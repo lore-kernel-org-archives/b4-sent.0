@@ -1,328 +1,232 @@
+From: Jim Cromie <jim.cromie@gmail.com>
+Subject: [PATCH v4 0/7] static_call, tracepoint, tracing: Batch multi-event
+ tracepoint updates
+Date: Fri, 18 Dec 2026 11:04:21 -0700
+Message-Id: <20261218-tracepoint-batch-v4-0-332f72c47853@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-sched-taprio-txtime-v3-1-ab3d6f3adc4d@certik.com>
-X-B4-Tracking: v=1; b=H4sIAKJyJWsC/yWMywrCMBBFf6XM2oGmLWL9FXGRx2hGNCmZUQql/
- 26iy3u452wgVJgEzt0GhT4snFMd46EDH226E3KoG4Z+OJrBnFB8pIBql8IZdVV+EbreuNFN5Od
- 5gmouhW68/qoXSKRw/UN5uwd5bb12c1aqW2zysSGhFDTnJzYO+/4FJMMHEZwAAAA=
-X-Change-ID: 20261218-sched-taprio-txtime-b01b3b4ec994
-From: Dickson Wu <dickson.wu@certik.com>
-Date: Fri, 18 Dec 2026 17:56:28 +0000
-Subject: [PATCH net v3] net/sched: taprio: check the usable txtime window
-To: netdev@vger.kernel.org
-Cc: vinicius.gomes@intel.com, jhs@mojatatu.com, jiri@resnulli.us, 
- davem@davemloft.net, edumazet@kernel.org, kuba@kernel.org, 
- pabeni@redhat.com, willemb@google.com, horms@kernel.org, 
- vedang.patel@intel.com
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797616290; l=12588;
- i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=KR1L0Yq2/g5721LhjkG60NlGOF4etapSOoFrVE0fa/8=;
- b=m9Sj34Rv9p4ade2L2zrgvxQ/cNR/d3lH54KSkfIdaubBtqWLAt5A4DAMJUBDhNsoomGOnsv5U
- Kgfy53WKbeIBzauokm7hgtI1yx6wR2V7t46BXd8gqJYhpJef9MlQU4h
-X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
- pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
-X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/4XOy07DMBCF4VexZl2j8SWTOCveA7GwnUljiTStb
+ SJQlXdHJJsKkFies/j036FwTlygF3fIvKaSlgv0wp4ExMlfzizTAL0AjZqURitr9pGvS7pUGXy
+ Nk0RrGsvYujF2cBJwzTymj518eT125tt7KqkeJwRfWMZlnlPtheuCHZxX7B0bFzi0FIaOwti2L
+ nJQhgmHZjDwbU2p1CV/7rWr2rEjTDW/w1YlUQZPjUbCaEZ6Ps8+vT3FZd6xVf8HaIlSkXFdaIh
+ c9D8B8wjQH4CRKDlSp4wO6K16BLZt+wJ2ZBeVfgEAAA==
+X-Change-ID: 20261204-tracepoint-batch-04354e079fc8
+To: Peter Zijlstra <peterz@infradead.org>, 
+ Josh Poimboeuf <jpoimboe@kernel.org>, Jason Baron <jbaron@akamai.com>, 
+ Alice Ryhl <aliceryhl@google.com>, Steven Rostedt <rostedt@goodmis.org>, 
+ Ard Biesheuvel <ardb@kernel.org>, Thomas Gleixner <tglx@kernel.org>, 
+ Ingo Molnar <mingo@redhat.com>, Borislav Petkov <bp@alien8.de>, 
+ Dave Hansen <dave.hansen@linux.intel.com>, x86@kernel.org, 
+ "H. Peter Anvin" <hpa@zytor.com>, Masami Hiramatsu <mhiramat@kernel.org>, 
+ Mathieu Desnoyers <mathieu.desnoyers@efficios.com>, 
+ Shuah Khan <shuah@kernel.org>, Paul Walmsley <pjw@kernel.org>, 
+ Palmer Dabbelt <palmer@dabbelt.com>, Albert Ou <aou@eecs.berkeley.edu>, 
+ Alexandre Ghiti <alex@ghiti.fr>
+Cc: linux-kernel@vger.kernel.org, linux-trace-kernel@vger.kernel.org, 
+ linux-kselftest@vger.kernel.org, linux-riscv@lists.infradead.org, 
+ Jim Cromie <jim.cromie@gmail.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797617063; l=10590;
+ i=jim.cromie@gmail.com; s=20260203; h=from:subject:message-id;
+ bh=BXoDOI8IZL4yfV/oYjW17U8fljq6yUesHadIGyPQJkM=;
+ b=SBu3gPAaQ0vn5DF0XCZDrBUf+d6LdeKhcF40f2FpI7VMkV/QNpGdd5tE05ttzXVGf/l5yczy1
+ NRfD1gZgnvbCcS24Q+xyff+fh7fRZ19w0wnOBLcbyANrJMC+85FxpwK
+X-Developer-Key: i=jim.cromie@gmail.com; a=ed25519;
+ pk=C6E5ODlPQo7ZBynATXH9wg7K6HxP0pIXyf4s38Qw0XE=
+X-Endpoint-Received: by B4 Relay for jim.cromie@gmail.com/20260203 with auth_id=958
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-In txtime-assist mode, find_entry_to_transmit() compares a packet's
-transmission time with the configured entry interval. A cycle can end
-an entry earlier, leaving a window shorter than the packet. The
-function still selects that entry, and get_packet_txtime() retries
-one cycle at a time while holding the qdisc lock. It never finds a
-window that fits.
+Enabling or disabling many tracepoints at once -- via events/enable,
+set_event, or tracefs instance teardown -- currently sends separate
+static_call and static_key text-poke IPIs for every tracepoint.
 
-The search also considers an entry starting exactly at the cycle end,
-even though the schedule restarts at its first entry there. Stop the
-search at the cycle boundary and compare against the usable window.
-A packet that fits no usable entry in either schedule takes the
-existing drop path.
+On a bare-metal 24-CPU Ryzen 9 3900X (vs v7.4-rc6 master, LOCKDEP=n,
+5-iter medians, idle), batching cuts mass-event text-poke IPIs by ~142x
+and wallclock by 2.6-6.1x:
 
-A link speed change can make the search and retry loop disagree if
-they compute the packet duration separately. Pass one duration from
-the caller so both checks use the same value.
+  Workload              master              tp-batch            Gain
+  ------------------------------------------------------------------
+  events/enable=1    447,456 / 158.75 ms   3,155 / 56.75 ms   141.8x CAL, 2.80x ms
+  events/enable=0    447,435 / 114.17 ms   3,141 / 18.95 ms   142.4x CAL, 6.02x ms
+  set_event=*:*      447,459 / 164.15 ms   3,157 / 60.53 ms   141.7x CAL, 2.71x ms
+  set_event=trunc    447,453 / 114.24 ms   3,144 / 18.84 ms   142.3x CAL, 6.06x ms
+  inst events=1      447,454 / 246.57 ms   3,148 / 62.72 ms   142.1x CAL, 3.93x ms
+  inst rmdir         447,505 / 154.17 ms   3,169 / 58.85 ms   141.2x CAL, 2.62x ms
+  events/sched=1       6,938 /  48.46 ms     172 / 28.57 ms    40.3x CAL, 1.70x ms
+  events/sched=0       6,914 /   2.39 ms     154 /  1.28 ms    44.9x CAL, 1.87x ms
+  events/kmem=1        5,690 /  42.77 ms     170 / 35.50 ms    33.5x CAL, 1.20x ms
+  events/kmem=0        5,671 /   2.24 ms     154 /  1.29 ms    36.8x CAL, 1.74x ms
+  record-cmd=1           771 /   1.22 ms     152 /  1.06 ms     5.1x CAL, 1.15x ms
+  record-cmd=0           773 /   1.22 ms     153 /  1.02 ms     5.1x CAL, 1.20x ms
 
-During an oper-to-admin transition, a packet may fit no usable window
-in the current oper cycle but fit a later cycle extended up to the
-admin base. Check the earliest such cycle with one bounded search,
-including an entry starting at that cycle. If it still cannot fit,
-search admin from its base. A retry may also move minimum_time past
-the admin base after using an extended oper window. Switch to admin
-before the next search in that case.
+Also verified on a 16-CPU Ryzen 9 6900HX (2,698 events, CONFIG_LOCKDEP=y)
+with similar ~141-143x CAL reductions, 3.1-5.6x mass-event speedups, and
+zero lockdep splats across idle and loaded runs.
 
-An entry may have a next_txtime in a later oper cycle. Compute the
-projected interval end in that cycle, accounting for its extension,
-instead of shifting the current cycle's end. Otherwise a packet that
-fits the extended window can be dropped.
+In 4-vCPU virtme-ng ftracetests (1,533 events):
+- toplevel-enable.tc: 239,592 -> 6,556 CAL (36.5x), 1,654.6 -> 1,309.5 ms
+- event-mod.tc:       133,173 -> 9,779 CAL (13.6x), 2,268.4 -> 2,112.2 ms
+- event-no-pid.tc:     43,499 -> 8,490 CAL ( 5.1x), 1,679.6 -> 1,654.0 ms
 
-A projected entry can also hide an earlier fitting window in the
-extended oper cycle. Probe that cycle even when the normal search
-finds an entry. Use an earlier fitting extended window while leaving
-a normal candidate on its ordinary retry path.
+Based on tip/locking/core (98b4d9a1ea9e, which carries the v6 jump_label
+batching series [1]), reusing x86's sorted smp_text_poke_batch_finish()
+and static_key_batch, this series adds batching across all three layers
+of the tracepoint stack:
 
-Normalize the cycle remainder and start an admin search no earlier
-than its base time. Reject SO_TXTIME timestamps before the oper base
-so validation does not use a cycle before that schedule starts.
-Validate SO_TXTIME against a pending admin schedule when the timestamp
-reaches its base.
+1. jump_label (1/7): Hold text_mutex under jump_label_mutex across
+   static_key_batch and jump_label_batch_lock() when
+   HAVE_JUMP_LABEL_BATCH is enabled, and assert text_mutex held in x86
+   and riscv arch_jump_label_transform_queue() (and x86 apply()) so the shared
+   text_poke_array remains exclusively owned across a batch.
 
-Let a packet start exactly when its gate opens and end exactly when it
-closes, for SO_TXTIME timestamps as well as generated txtimes. The old
-checks rejected both. A start time at the entry end stays invalid even
-when the packet's duration rounds to zero.
+2. x86/static_call (2/7): Define HAVE_STATIC_CALL_BATCH and add
+   arch_static_call_transform_queue() / _apply() on the shared
+   text_poke_array, adding smp_text_poke_batch_queued() and asserting
+   text_mutex held across queue and apply calls.
 
-An unprivileged user can trigger the lockup in a user and network
-namespace with one packet.
+3. static_call (3/7): Add non-nesting static_call_batch_begin/end(),
+   DEFINE_LOCK_GUARD_0(static_call_batch, ...), and internal
+   static_call_batch_lock/unlock() under cpus_read_lock(),
+   static_call_mutex, and text_mutex (when HAVE_STATIC_CALL_BATCH is
+   enabled). Flush early on same-key revisits (A -> B -> A) and convert
+   __static_call_update(), static_call_init(), and
+   static_call_module_notify() to batching.
 
-A reproducer is available on request.
+4. tracepoint (4/7): Add non-nesting tracepoint_batch_begin/end() and
+   DEFINE_LOCK_GUARD_0(tracepoint_batch, ...) under tracepoints_mutex.
+   Stage up to 256 TP_FUNC_{0,1,2} transitions, flushing early on
+   direction change, duplicate tracepoint revisit, or queue full, and
+   run one tp_rcu_cond_sync() plus ordered static_call_batch and
+   static_key_batch phases per flush.
 
-This bug was found and the fix prepared with AI coding tools (OpenAI Codex
-agents, with review by Claude).
+5. tracing (5/7): Batch tracing_sched_{register,unregister}() with
+   tracepoint_batch and collect matching trace_event_reg() files in
+   256-entry chunks inside __ftrace_set_clr_event_nolock(), keeping
+   cmdline/tgid refcounts and non-tracepoint callbacks outside
+   tracepoints_mutex to preserve existing lock ordering.
 
-Fixes: 4cfd5779bd6e ("taprio: Add support for txtime-assist mode")
-Signed-off-by: Dickson Wu <dickson.wu@certik.com>
+6. tracing (6/7): Extract ftrace_event_batch_add() (filtering no-ops
+   and soft_mode entries before queueing) and batch
+   ftrace_clear_events() (triggered on O_TRUNC of set_event, e.g.
+   "echo > set_event").
+
+7. selftests/ftrace (7/7): Add event-batch-race.tc stressing concurrent
+   static_call (set_event + function_graph) and jump_label
+   (dynamic_debug) batching.
+
+Verification & Tooling Disclosure:
+
+1. Tested bare-metal on 24-CPU Ryzen 9 3900X (LOCKDEP=n) and 16-CPU
+   Ryzen 9 6900HX (CONFIG_LOCKDEP=y) on v3; on v4 (4-vCPU
+   virtme-ng), verified lockdep (PROVE_LOCKING=y + CALL_THUNKS=y +
+   STATIC_CALL_SELFTEST=y, full ftracetest 89/89 PASS, 0 lockdep/WARN/
+   BUG splats) and b0-ftrace (full ftracetest ~180 PASS, 0 FAIL,
+   2 expected XFAILs, 0 warnings).
+
+2. AI coding assistants (Gemini CLI / Antigravity) assisted with
+   implementing the static_call_batch and tracepoint_batch plumbing,
+   commit splitting, and verification; all code and commit messages
+   were reviewed and tested by the author.
+
+[1] https://lore.kernel.org/r/20261212-jump-batch-261128-v6-0-3c6a1664e80e@gmail.com
+
+Signed-off-by: Jim Cromie <jim.cromie@gmail.com>
 ---
+Changes in v4:
+- Drop RFC prefix now that jump-batch is in tip/locking/core and
+  single text_poke_array alignment is resolved.
+- Implement Peter Zijlstra's single text_poke_array preference:
+  drop sc_poke_array and smp_text_poke_array_*() duplication in
+  jump_label, x86/static_call, and static_call, serializing the shared
+  text_poke_array by holding text_mutex across both static_key_batch
+  and static_call_batch.
+- x86/static_call: guard arch_static_call_transform_{queue,apply}()
+  under #ifdef HAVE_STATIC_CALL_BATCH for CONFIG_X86_32 builds.
+- static_call: document static_call_batch_begin/end() locking rules;
+  add WARN_ONCE() on non-init !kernel_text_address() sites in
+  __static_call_init(); check test_sc_fill_sum() after overflow batch
+  and fix stale selftest comments.
+- tracing: capture tr->trace_flags booleans before enabling in
+  ftrace_event_enable_disable_batch() to avoid stale RECORDED_CMD/TGID
+  rollback underflows; use explicit tracepoint_batch_begin/end() around
+  goto error paths in tracing_sched_register().
+- selftests/ftrace: trap INT/TERM/HUP to exit 1 instead of returning
+  from cleanup(); select dynamic_debug prefix dynamically and preserve
+  file:lineno excluding class: entries; race set_event (*:*) alongside
+  function_graph and verify set_event non-empty before clear; enable
+  CONFIG_DYNAMIC_DEBUG=y in tools/testing/selftests/ftrace/config.
+- Link to v3: https://lore.kernel.org/r/20261216-tracepoint-batch-v3-0-ec68132b0a41@gmail.com
+
 Changes in v3:
-- Reject SO_TXTIME timestamps before the oper base.
-- Accept a start exactly at gate open and an end exactly at gate close;
-  keep a start at gate close invalid even for a zero duration.
-- Validate SO_TXTIME against admin when the timestamp reaches its base.
-- Search the earliest future extended oper cycle once, including an entry
-  at its start.
-- Recompute projected interval ends in their own cycles, including the
-  extension.
-- Compare projected candidates with the extended oper cycle, keeping
-  the ordinary retry when the extended result is later.
-- Move to admin before retrying after its base.
-- v2: https://lore.kernel.org/r/20261210-sched-taprio-v2c-v2-1-7042eb1abe72@certik.com
-- v1: https://lore.kernel.org/r/20261205-sched-taprio2-v1-1-09c11317bcad@certik.com
+- x86/static_call: keep text_mutex held across
+  arch_static_call_transform_queue() (fixes callthunks_translate_call_dest()
+  and text_gen_insn() static-buffer race); parameterize active_poke_array
+  in smp_text_poke_array_finish() so sc_poke_array flushes without
+  touching text_poke_array; elide memcmp() no-ops unless already queued
+  in sc_poke_array; guard HAVE_STATIC_CALL_BATCH on
+  CONFIG_HAVE_STATIC_CALL_INLINE and add API locking kernel-docs.
+- static_call: move static_call_pokes_queued check into
+  static_call_queue_key() (fixes !HAVE_STATIC_CALL_BATCH builds such as
+  PPC32) and append key before checking batch limit; skip
+  !kernel_text_address() sites in __static_call_init() post-boot.
+- tracing: use test_bit(EVENT_FILE_FL_ENABLED_BIT, &file->flags) in
+  ftrace_event_batch_add() to avoid KCSAN unmarked read.
+- selftests/ftrace: hardened event-batch-race.tc against CONFIG_ACPI=n
+  false passes, host +p state clobbering, and signal/cleanup leaks.
+- Link to v2: https://lore.kernel.org/r/20261215-tracepoint-batch-v2-0-16398b5669ca@gmail.com
 
- net/sched/sch_taprio.c | 109 +++++++++++++++++++++++++++++++++++++++----------
- 1 file changed, 88 insertions(+), 21 deletions(-)
+Changes in v2:
+- x86/static_call: skip live-text memcmp() in batch mode and isolate
+  static_call into its own sc_poke_array via
+  smp_text_poke_array_{try_add,finish}() to avoid text_poke_array races
+  with jump_label and kgdb.
+- static_call: move static_call_queue_key() after all
+  static_call_transform_queue() calls to prevent mid-key overflow from
+  evicting key; drop batch_depth in favor of non-nesting
+  static_call_batch_begin/end() and static_call_batch_lock/unlock();
+  add test_static_call_batch_late() under CONFIG_STATIC_CALL_SELFTEST
+  (reproduced the v1 mid-key overflow+revert bug: 138 vs 120; passes
+  since v2).
+- tracepoint: drop tp_batch_depth for non-nesting semantics matching
+  static_key_batch, and add kernel-doc to tracepoint_batch_begin/end().
+- tracing: filter no-ops/soft_mode in ftrace_event_batch_add() before
+  queueing, and initialize __free(kfree) batch at declaration.
+- selftests/ftrace: added event-batch-race.tc to catch the
+  text_poke_array race flagged by sashiko on v1.
+- Link to v1: https://lore.kernel.org/r/20261215-tracepoint-batch-v1-0-ba652060c3f6@gmail.com
 
-diff --git a/net/sched/sch_taprio.c b/net/sched/sch_taprio.c
-index 4f69ef3d847a..fbfccad0eb11 100644
---- a/net/sched/sch_taprio.c
-+++ b/net/sched/sch_taprio.c
-@@ -228,13 +228,15 @@ static void switch_schedules(struct taprio_sched *q,
- }
- 
- /* Get how much time has been already elapsed in the current cycle. */
--static s32 get_cycle_time_elapsed(struct sched_gate_list *sched, ktime_t time)
-+static s64 get_cycle_time_elapsed(struct sched_gate_list *sched, ktime_t time)
- {
- 	ktime_t time_since_sched_start;
--	s32 time_elapsed;
-+	s64 time_elapsed;
- 
- 	time_since_sched_start = ktime_sub(time, sched->base_time);
--	div_s64_rem(time_since_sched_start, sched->cycle_time, &time_elapsed);
-+	div64_s64_rem(time_since_sched_start, sched->cycle_time, &time_elapsed);
-+	if (time_elapsed < 0)
-+		time_elapsed += sched->cycle_time;
- 
- 	return time_elapsed;
- }
-@@ -244,7 +246,7 @@ static ktime_t get_interval_end_time(struct sched_gate_list *sched,
- 				     struct sched_entry *entry,
- 				     ktime_t intv_start)
- {
--	s32 cycle_elapsed = get_cycle_time_elapsed(sched, intv_start);
-+	s64 cycle_elapsed = get_cycle_time_elapsed(sched, intv_start);
- 	ktime_t intv_end, cycle_ext_end, cycle_end;
- 
- 	cycle_end = ktime_add_ns(intv_start, sched->cycle_time - cycle_elapsed);
-@@ -334,19 +336,18 @@ static struct sched_entry *find_entry_to_transmit(struct sk_buff *skb,
- 						  ktime_t time,
- 						  ktime_t *interval_start,
- 						  ktime_t *interval_end,
-+						  ktime_t packet_transmit_time,
- 						  bool validate_interval)
- {
--	ktime_t curr_intv_start, curr_intv_end, cycle_end, packet_transmit_time;
-+	ktime_t curr_intv_start, curr_intv_end, cycle_end;
- 	ktime_t earliest_txtime = KTIME_MAX, txtime, cycle, transmit_end_time;
- 	struct sched_entry *entry = NULL, *entry_found = NULL;
--	struct taprio_sched *q = qdisc_priv(sch);
- 	struct net_device *dev = qdisc_dev(sch);
- 	bool entry_available = false;
--	s32 cycle_elapsed;
-+	s64 cycle_elapsed;
- 	int tc, n;
- 
- 	tc = netdev_get_prio_tc_map(dev, skb->priority);
--	packet_transmit_time = length_to_duration(q, qdisc_pkt_len(skb));
- 
- 	*interval_start = 0;
- 	*interval_end = 0;
-@@ -364,19 +365,20 @@ static struct sched_entry *find_entry_to_transmit(struct sk_buff *skb,
- 		curr_intv_end = get_interval_end_time(sched, admin, entry,
- 						      curr_intv_start);
- 
--		if (ktime_after(curr_intv_start, cycle_end))
-+		if (!ktime_before(curr_intv_start, cycle_end))
- 			break;
- 
- 		if (!(entry->gate_mask & BIT(tc)) ||
--		    packet_transmit_time > entry->interval)
-+		    packet_transmit_time > ktime_sub(curr_intv_end, curr_intv_start))
- 			continue;
- 
- 		txtime = entry->next_txtime;
- 
- 		if (ktime_before(txtime, time) || validate_interval) {
- 			transmit_end_time = ktime_add_ns(time, packet_transmit_time);
--			if ((ktime_before(curr_intv_start, time) &&
--			     ktime_before(transmit_end_time, curr_intv_end)) ||
-+			if ((!ktime_after(curr_intv_start, time) &&
-+			     ktime_before(time, curr_intv_end) &&
-+			     !ktime_after(transmit_end_time, curr_intv_end)) ||
- 			    (ktime_after(curr_intv_start, time) && !validate_interval)) {
- 				entry_found = entry;
- 				*interval_start = curr_intv_start;
-@@ -389,7 +391,8 @@ static struct sched_entry *find_entry_to_transmit(struct sk_buff *skb,
- 				entry_available = true;
- 				entry_found = entry;
- 				*interval_start = ktime_add_ns(curr_intv_start, cycle);
--				*interval_end = ktime_add_ns(curr_intv_end, cycle);
-+				*interval_end = get_interval_end_time(sched, admin, entry,
-+								      *interval_start);
- 			}
- 		} else if (ktime_before(txtime, earliest_txtime) &&
- 			   !entry_available) {
-@@ -397,7 +400,7 @@ static struct sched_entry *find_entry_to_transmit(struct sk_buff *skb,
- 			entry_found = entry;
- 			n = div_s64(ktime_sub(txtime, curr_intv_start), cycle);
- 			*interval_start = ktime_add(curr_intv_start, n * cycle);
--			*interval_end = ktime_add(curr_intv_end, n * cycle);
-+			*interval_end = get_interval_end_time(sched, admin, entry, *interval_start);
- 		}
- 	}
- 
-@@ -410,13 +413,23 @@ static bool is_valid_interval(struct sk_buff *skb, struct Qdisc *sch)
- 	struct sched_gate_list *sched, *admin;
- 	ktime_t interval_start, interval_end;
- 	struct sched_entry *entry;
-+	int packet_transmit_time;
-+
-+	packet_transmit_time = length_to_duration(q, qdisc_pkt_len(skb));
- 
- 	rcu_read_lock();
- 	sched = rcu_dereference(q->oper_sched);
- 	admin = rcu_dereference(q->admin_sched);
-+	if (admin && admin != sched &&
-+	    !ktime_before(skb->tstamp, admin->base_time))
-+		sched = admin;
- 
--	entry = find_entry_to_transmit(skb, sch, sched, admin, skb->tstamp,
--				       &interval_start, &interval_end, true);
-+	if (!sched || ktime_before(skb->tstamp, sched->base_time))
-+		entry = NULL;
-+	else
-+		entry = find_entry_to_transmit(skb, sch, sched, admin, skb->tstamp,
-+					       &interval_start, &interval_end,
-+					       packet_transmit_time, true);
- 	rcu_read_unlock();
- 
- 	return entry;
-@@ -491,7 +504,7 @@ static long get_packet_txtime(struct sk_buff *skb, struct Qdisc *sch)
- 	rcu_read_lock();
- 	admin = rcu_dereference(q->admin_sched);
- 	sched = rcu_dereference(q->oper_sched);
--	if (admin && ktime_after(minimum_time, admin->base_time))
-+	if (admin && !ktime_before(minimum_time, admin->base_time))
- 		switch_schedules(q, &admin, &sched);
- 
- 	/* Until the schedule starts, all the queues are open */
-@@ -504,12 +517,63 @@ static long get_packet_txtime(struct sk_buff *skb, struct Qdisc *sch)
- 	packet_transmit_time = length_to_duration(q, len);
- 
- 	do {
-+		struct sched_entry *extended_entry;
-+		ktime_t extended_start, extended_end, extended_txtime;
-+		ktime_t extended_cycle, next_cycle, candidate_txtime;
-+
- 		sched_changed = false;
-+		if (admin && admin != sched &&
-+		    !ktime_before(minimum_time, admin->base_time))
-+			sched = admin;
- 
- 		entry = find_entry_to_transmit(skb, sch, sched, admin,
- 					       minimum_time,
- 					       &interval_start, &interval_end,
--					       false);
-+					       packet_transmit_time, false);
-+		if (admin && admin != sched && sched->cycle_time_extension > 0) {
-+			extended_cycle = admin->base_time - sched->cycle_time_extension;
-+			extended_cycle -= get_cycle_time_elapsed(sched, extended_cycle);
-+			next_cycle = minimum_time;
-+			next_cycle -= get_cycle_time_elapsed(sched, minimum_time);
-+			next_cycle += sched->cycle_time;
-+			extended_cycle = max_t(ktime_t, extended_cycle, next_cycle);
-+			if (ktime_before(extended_cycle, admin->base_time)) {
-+				extended_entry = find_entry_to_transmit(skb, sch, sched,
-+									admin, extended_cycle,
-+									&extended_start,
-+									&extended_end,
-+									packet_transmit_time,
-+									false);
-+				if (extended_entry) {
-+					extended_txtime = max3(extended_entry->next_txtime,
-+							       extended_cycle, extended_start);
-+					candidate_txtime = KTIME_MAX;
-+					if (entry) {
-+						candidate_txtime = max3(entry->next_txtime,
-+									minimum_time,
-+									interval_start);
-+					}
-+					if (ktime_before(extended_txtime, admin->base_time) &&
-+					    ktime_before(extended_txtime, extended_end) &&
-+					    !ktime_after(ktime_add(extended_txtime,
-+								   packet_transmit_time),
-+							  extended_end) &&
-+					    (!entry || ktime_before(extended_txtime,
-+								      candidate_txtime))) {
-+						entry = extended_entry;
-+						interval_start = extended_start;
-+						interval_end = extended_end;
-+						minimum_time = extended_cycle;
-+					}
-+				}
-+			}
-+		}
-+		if (!entry && admin && admin != sched) {
-+			sched = admin;
-+			minimum_time = max_t(ktime_t, minimum_time, admin->base_time);
-+			sched_changed = true;
-+			continue;
-+		}
- 		if (!entry) {
- 			txtime = 0;
- 			goto done;
-@@ -520,8 +584,9 @@ static long get_packet_txtime(struct sk_buff *skb, struct Qdisc *sch)
- 		txtime = max_t(ktime_t, txtime, interval_start);
- 
- 		if (admin && admin != sched &&
--		    ktime_after(txtime, admin->base_time)) {
-+		    !ktime_before(txtime, admin->base_time)) {
- 			sched = admin;
-+			minimum_time = max_t(ktime_t, minimum_time, admin->base_time);
- 			sched_changed = true;
- 			continue;
- 		}
-@@ -532,9 +597,11 @@ static long get_packet_txtime(struct sk_buff *skb, struct Qdisc *sch)
- 		/* Update the txtime of current entry to the next time it's
- 		 * interval starts.
- 		 */
--		if (ktime_after(transmit_end_time, interval_end))
-+		if (!ktime_before(txtime, interval_end) ||
-+		    ktime_after(transmit_end_time, interval_end))
- 			entry->next_txtime = ktime_add(interval_start, sched->cycle_time);
--	} while (sched_changed || ktime_after(transmit_end_time, interval_end));
-+	} while (sched_changed || !ktime_before(txtime, interval_end) ||
-+		 ktime_after(transmit_end_time, interval_end));
- 
- 	entry->next_txtime = transmit_end_time;
- 
+---
+Jim Cromie (7):
+      jump_label: Hold text_mutex across static_key_batch
+      x86/static_call: Add arch_static_call_transform_queue() and apply()
+      static_call: Add static_call_batch API
+      tracepoint: Add tracepoint_batch API
+      tracing: Batch tracepoint updates across mass event enable/disable
+      tracing: Batch tracepoint updates in ftrace_clear_events()
+      selftests/ftrace: Add concurrent static_call and jump_label batch test
+
+ arch/riscv/kernel/jump_label.c                     |   3 +-
+ arch/x86/include/asm/static_call.h                 |   4 +
+ arch/x86/include/asm/text-patching.h               |   1 +
+ arch/x86/kernel/alternative.c                      |  16 ++
+ arch/x86/kernel/jump_label.c                       |  19 +-
+ arch/x86/kernel/static_call.c                      |  74 ++++-
+ include/linux/static_call.h                        |  15 +
+ include/linux/tracepoint.h                         |   8 +
+ kernel/jump_label.c                                |  38 ++-
+ kernel/static_call_inline.c                        | 303 +++++++++++++++++++--
+ kernel/trace/trace_events.c                        | 185 ++++++++++++-
+ kernel/trace/trace_sched_switch.c                  |  10 +-
+ kernel/tracepoint.c                                | 267 ++++++++++++++++--
+ tools/testing/selftests/ftrace/config              |   1 +
+ .../ftrace/test.d/event/event-batch-race.tc        | 113 ++++++++
+ 15 files changed, 983 insertions(+), 74 deletions(-)
+---
+base-commit: 98b4d9a1ea9e39beb76bd86bf779ceb13e60d5d3
+change-id: 20261204-tracepoint-batch-04354e079fc8
+
+Best regards,
 -- 
-2.43.0
+Jim Cromie <jim.cromie@gmail.com>
+
