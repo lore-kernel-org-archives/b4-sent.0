@@ -3,36 +3,36 @@ To: Sakari Ailus <sakari.ailus@linux.intel.com>,
  Arec Kao <arec.kao@intel.com>, Mauro Carvalho Chehab <mchehab@kernel.org>, 
  linux-media@vger.kernel.org, linux-kernel@vger.kernel.org
 Cc: Jialin Yang <zeshimengxin71453@gmail.com>
-Subject: [PATCH v2 1/2] media: i2c: ov13b10: implement get_selection pad op
-Date: Fri, 18 Dec 2026 18:21:21 +0800
-Message-Id: <20261218-ov13b10-ov8856-get-selection-v2-1-c137ffb247a5@gmail.com>
+Subject: [PATCH v2 2/2] media: i2c: ov8856: implement get_selection pad op
+Date: Fri, 18 Dec 2026 18:21:22 +0800
+Message-Id: <20261218-ov13b10-ov8856-get-selection-v2-2-c137ffb247a5@gmail.com>
 In-Reply-To: <20261218-ov13b10-ov8856-get-selection-v2-0-c137ffb247a5@gmail.com>
 References: <20261218-ov13b10-ov8856-get-selection-v2-0-c137ffb247a5@gmail.com>
 X-Mailer: b4 0.16.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
 MIME-Version: 1.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797589280; l=6989;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797589280; l=6811;
  i=zeshimengxin71453@gmail.com; s=20261218; h=from:subject:message-id;
- bh=e360uCadiU81/AbVOJjRSoygaANskeduUplJpVBdhS0=;
- b=K3m8cJDrI0SYJ2CNuKFPV3rnp+T/u8MlyllIIiCUAEVi2cA7aLCp18+AXd/W0esAa2iZX/Hoc
- doc0CIyp1SYCRl1krbi3Xk2FT5o6LKkMWaAjZsbhpuERWYnY7x5JFX9
+ bh=tmNovOdG+wnkXXIL5I3F6ox8TAPYp/JlKXICojiBNCY=;
+ b=P+NQhEhCS8pJ6lVh5QnpSoSHYMULgH5kqI2WaJh4BSuoHAkFNaRIgYDNuoGzZ14Y2t9YZjSmy
+ 4Q6bA8rZ/GlAVauRCu+6AySKMciXQlI5xu4ocrglZZjwyjQvNe3VWQw
 X-Developer-Key: i=zeshimengxin71453@gmail.com; a=ed25519;
  pk=xGA/zC6CKBm/ULj4hGbl9eLGeKlmdx5kfHaEtEOCjVI=
 X-Endpoint-Received: by B4 Relay for zeshimengxin71453@gmail.com/20261218 with auth_id=1923
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Implement the V4L2 subdev get_selection pad operation for the OV13B10
+Implement the V4L2 subdev get_selection pad operation for the OV8856
 sensor, reporting V4L2_SEL_TGT_NATIVE_SIZE, V4L2_SEL_TGT_CROP_BOUNDS,
 V4L2_SEL_TGT_CROP_DEFAULT and per-mode V4L2_SEL_TGT_CROP for both active
 and try states.
 
-The native size is the full 4240x3152 pixel array and the default crop
-bounds are the 4208x3120 active area starting at (16, 16).  Each mode's
+The native size is the full 3296x2480 pixel array and the default crop
+bounds are the 3280x2464 active area starting at (8, 8).  Each mode's
 crop rectangle is derived from that mode's sensor window registers
 (0x3800..0x3814) in native array coordinates.  Initialize the try crop
-in ov13b10_open() and update it on V4L2_SUBDEV_FORMAT_TRY in
-ov13b10_set_pad_format().
+in ov8856_open() and update it on V4L2_SUBDEV_FORMAT_TRY in
+ov8856_set_format().
 
 Without get_selection, libcamera logs ENOTTY for targets 2/1/0
 (CROP_BOUNDS, CROP_DEFAULT, CROP) and falls back to guessed pixel array
@@ -48,195 +48,188 @@ Changes in v2:
   no functional changes from v1.
 - v1: https://lore.kernel.org/r/CAJ5MVFJB=-uNBm2gErKXbzoZgoEpFV14bJtzFVdc+F=o8RUSAA@mail.gmail.com/
 
- drivers/media/i2c/ov13b10.c | 91 ++++++++++++++++++++++++++++++++++++-
- 1 file changed, 90 insertions(+), 1 deletion(-)
+ drivers/media/i2c/ov8856.c | 88 +++++++++++++++++++++++++++++++++++++-
+ 1 file changed, 87 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/media/i2c/ov13b10.c b/drivers/media/i2c/ov13b10.c
-index 59e94b2..639d76f 100644
---- a/drivers/media/i2c/ov13b10.c
-+++ b/drivers/media/i2c/ov13b10.c
-@@ -81,6 +81,14 @@
- /* Vertical Window Offset */
- #define OV13B10_REG_V_WIN_OFFSET	0x3813
+diff --git a/drivers/media/i2c/ov8856.c b/drivers/media/i2c/ov8856.c
+index 8e5fe1a..37d89be 100644
+--- a/drivers/media/i2c/ov8856.c
++++ b/drivers/media/i2c/ov8856.c
+@@ -101,6 +101,14 @@
+ #define OV8856_REG_MIRROR_OP_1			BIT(1)
+ #define OV8856_REG_MIRROR_OP_2			BIT(2)
  
-+/* Pixel array geometry (full 4240x3152 array, 4208x3120 active area) */
-+#define OV13B10_NATIVE_WIDTH		4240
-+#define OV13B10_NATIVE_HEIGHT		3152
-+#define OV13B10_PIXEL_ARRAY_LEFT	16
-+#define OV13B10_PIXEL_ARRAY_TOP		16
-+#define OV13B10_PIXEL_ARRAY_WIDTH	4208
-+#define OV13B10_PIXEL_ARRAY_HEIGHT	3120
++/* Pixel array geometry (full 3296x2480 array, 3280x2464 active area) */
++#define OV8856_NATIVE_WIDTH			3296
++#define OV8856_NATIVE_HEIGHT			2480
++#define OV8856_PIXEL_ARRAY_LEFT			8
++#define OV8856_PIXEL_ARRAY_TOP			8
++#define OV8856_PIXEL_ARRAY_WIDTH		3280
++#define OV8856_PIXEL_ARRAY_HEIGHT		2464
 +
- struct ov13b10_reg {
- 	u16 address;
- 	u8 val;
-@@ -116,6 +124,9 @@ struct ov13b10_mode {
- 	/* Pixels per line in current mode */
- 	u32 ppl;
+ #define to_ov8856(_sd)			container_of(_sd, struct ov8856, sd)
+ 
+ static const char * const ov8856_supply_names[] = {
+@@ -147,6 +155,9 @@ struct ov8856_mode {
+ 	/* Link frequency needed for this resolution */
+ 	u32 link_freq_index;
  
 +	/* Analog crop rectangle in native array coordinates */
 +	struct v4l2_rect crop;
 +
- 	/* Default register values */
- 	struct ov13b10_reg_list reg_list;
- };
-@@ -615,6 +626,12 @@ static const struct ov13b10_mode supported_4_lanes_modes[] = {
- 		.vts_def = OV13B10_VTS_30FPS,
- 		.vts_min = OV13B10_VTS_30FPS,
- 		.ppl = 4704,
+ 	/* Sensor register settings for this resolution */
+ 	const struct ov8856_reg_list reg_list;
+ 
+@@ -1482,6 +1493,12 @@ static const struct ov8856_lane_cfg lane_cfg_2 = {
+ 		.hts = 1928,
+ 		.vts_def = 2488,
+ 		.vts_min = 2488,
 +		.crop = {
-+			.left = 16,
-+			.top = 16,
-+			.width = 4208,
-+			.height = 3120,
-+		},
- 		.reg_list = {
- 			.num_of_regs = ARRAY_SIZE(mode_4208x3120_regs),
- 			.regs = mode_4208x3120_regs,
-@@ -627,6 +644,12 @@ static const struct ov13b10_mode supported_4_lanes_modes[] = {
- 		.vts_def = OV13B10_VTS_30FPS,
- 		.vts_min = OV13B10_VTS_30FPS,
- 		.ppl = 4704,
-+		.crop = {
-+			.left = 40,
-+			.top = 16,
-+			.width = 4160,
-+			.height = 3120,
-+		},
- 		.reg_list = {
- 			.num_of_regs = ARRAY_SIZE(mode_4160x3120_regs),
- 			.regs = mode_4160x3120_regs,
-@@ -639,6 +662,12 @@ static const struct ov13b10_mode supported_4_lanes_modes[] = {
- 		.vts_def = OV13B10_VTS_30FPS,
- 		.vts_min = OV13B10_VTS_30FPS,
- 		.ppl = 4704,
-+		.crop = {
-+			.left = 40,
-+			.top = 406,
-+			.width = 4160,
-+			.height = 2340,
-+		},
- 		.reg_list = {
- 			.num_of_regs = ARRAY_SIZE(mode_4160x2340_regs),
- 			.regs = mode_4160x2340_regs,
-@@ -651,6 +680,12 @@ static const struct ov13b10_mode supported_4_lanes_modes[] = {
- 		.vts_def = OV13B10_VTS_60FPS,
- 		.vts_min = OV13B10_VTS_60FPS,
- 		.ppl = 4704,
-+		.crop = {
-+			.left = 16,
-+			.top = 16,
-+			.width = 4208,
-+			.height = 3120,
-+		},
- 		.reg_list = {
- 			.num_of_regs = ARRAY_SIZE(mode_2104x1560_regs),
- 			.regs = mode_2104x1560_regs,
-@@ -663,6 +698,12 @@ static const struct ov13b10_mode supported_4_lanes_modes[] = {
- 		.vts_def = OV13B10_VTS_60FPS,
- 		.vts_min = OV13B10_VTS_60FPS,
- 		.ppl = 4704,
-+		.crop = {
-+			.left = 40,
-+			.top = 406,
-+			.width = 4160,
-+			.height = 2340,
-+		},
- 		.reg_list = {
- 			.num_of_regs = ARRAY_SIZE(mode_2080x1170_regs),
- 			.regs = mode_2080x1170_regs,
-@@ -676,6 +717,12 @@ static const struct ov13b10_mode supported_4_lanes_modes[] = {
- 		.vts_min = OV13B10_VTS_120FPS,
- 		.link_freq_index = OV13B10_LINK_FREQ_INDEX_0,
- 		.ppl = 4664,
-+		.crop = {
-+			.left = 754,
-+			.top = 854,
-+			.width = 2728,
-+			.height = 1536,
-+		},
- 		.reg_list = {
- 			.num_of_regs = ARRAY_SIZE(mode_1364x768_120fps_regs),
- 			.regs = mode_1364x768_120fps_regs,
-@@ -692,6 +739,12 @@ static const struct ov13b10_mode supported_2_lanes_modes[] = {
- 		.vts_min = OV13B10_VTS_60FPS,
- 		.link_freq_index = OV13B10_LINK_FREQ_INDEX_0,
- 		.ppl = 2352,
-+		.crop = {
-+			.left = 16,
-+			.top = 16,
-+			.width = 4208,
-+			.height = 3120,
++			.left = 8,
++			.top = 8,
++			.width = 3280,
++			.height = 2464,
 +		},
  		.reg_list = {
  			.num_of_regs =
- 				ARRAY_SIZE(mode_2lanes_2104x1560_60fps_regs),
-@@ -854,7 +907,7 @@ static int ov13b10_open(struct v4l2_subdev *sd, struct v4l2_subdev_fh *fh)
- 	try_fmt->code = MEDIA_BUS_FMT_SGRBG10_1X10;
- 	try_fmt->field = V4L2_FIELD_NONE;
- 
--	/* No crop or compose */
-+	*v4l2_subdev_state_get_crop(fh->state, 0) = default_mode->crop;
- 	mutex_unlock(&ov13b->mutex);
- 
- 	return 0;
-@@ -1146,6 +1199,7 @@ ov13b10_set_pad_format(struct v4l2_subdev *sd,
+ 			ARRAY_SIZE(lane_2_mode_3280x2464),
+@@ -1497,6 +1514,12 @@ static const struct ov8856_lane_cfg lane_cfg_2 = {
+ 		.hts = 3168,
+ 		.vts_def = 1514,
+ 		.vts_min = 1514,
++		.crop = {
++			.left = 8,
++			.top = 8,
++			.width = 3280,
++			.height = 2464,
++		},
+ 		.reg_list = {
+ 			.num_of_regs =
+ 			ARRAY_SIZE(lane_2_mode_1640x1232),
+@@ -1533,6 +1556,12 @@ static const struct ov8856_lane_cfg lane_cfg_4 = {
+ 			.hts = 1928,
+ 			.vts_def = 2488,
+ 			.vts_min = 2488,
++			.crop = {
++				.left = 8,
++				.top = 8,
++				.width = 3280,
++				.height = 2464,
++			},
+ 			.reg_list = {
+ 				.num_of_regs =
+ 				 ARRAY_SIZE(lane_4_mode_3280x2464),
+@@ -1548,6 +1577,12 @@ static const struct ov8856_lane_cfg lane_cfg_4 = {
+ 			.hts = 3820,
+ 			.vts_def = 1256,
+ 			.vts_min = 1256,
++			.crop = {
++				.left = 8,
++				.top = 8,
++				.width = 3280,
++				.height = 2464,
++			},
+ 			.reg_list = {
+ 				.num_of_regs =
+ 				 ARRAY_SIZE(lane_4_mode_1640x1232),
+@@ -1563,6 +1598,12 @@ static const struct ov8856_lane_cfg lane_cfg_4 = {
+ 			.hts = 1932,
+ 			.vts_def = 2482,
+ 			.vts_min = 2482,
++			.crop = {
++				.left = 16,
++				.top = 16,
++				.width = 3264,
++				.height = 2448,
++			},
+ 			.reg_list = {
+ 				.num_of_regs =
+ 				 ARRAY_SIZE(lane_4_mode_3264x2448),
+@@ -1578,6 +1619,12 @@ static const struct ov8856_lane_cfg lane_cfg_4 = {
+ 			.hts = 1932,
+ 			.vts_def = 2482,
+ 			.vts_min = 2482,
++			.crop = {
++				.left = 16,
++				.top = 16,
++				.width = 3264,
++				.height = 2448,
++			},
+ 			.reg_list = {
+ 				.num_of_regs =
+ 				 ARRAY_SIZE(lane_4_mode_1632x1224),
+@@ -2143,6 +2190,7 @@ static int ov8856_set_format(struct v4l2_subdev *sd,
+ 	ov8856_update_pad_format(ov8856, mode, &fmt->format);
  	if (fmt->which == V4L2_SUBDEV_FORMAT_TRY) {
- 		framefmt = v4l2_subdev_state_get_format(sd_state, fmt->pad);
- 		*framefmt = fmt->format;
+ 		*v4l2_subdev_state_get_format(sd_state, fmt->pad) = fmt->format;
 +		*v4l2_subdev_state_get_crop(sd_state, fmt->pad) = mode->crop;
  	} else {
- 		ov13b->cur_mode = mode;
- 		__v4l2_ctrl_s_ctrl(ov13b->link_freq, mode->link_freq_index);
-@@ -1171,6 +1225,40 @@ ov13b10_set_pad_format(struct v4l2_subdev *sd,
+ 		ov8856->cur_mode = mode;
+ 		__v4l2_ctrl_s_ctrl(ov8856->link_freq, mode->link_freq_index);
+@@ -2190,6 +2238,40 @@ static int ov8856_get_format(struct v4l2_subdev *sd,
  	return 0;
  }
  
-+static int ov13b10_get_selection(struct v4l2_subdev *sd,
-+				 struct v4l2_subdev_state *sd_state,
-+				 struct v4l2_subdev_selection *sel)
++static int ov8856_get_selection(struct v4l2_subdev *sd,
++				struct v4l2_subdev_state *sd_state,
++				struct v4l2_subdev_selection *sel)
 +{
-+	struct ov13b10 *ov13b = to_ov13b10(sd);
++	struct ov8856 *ov8856 = to_ov8856(sd);
 +
 +	switch (sel->target) {
 +	case V4L2_SEL_TGT_CROP:
-+		mutex_lock(&ov13b->mutex);
++		mutex_lock(&ov8856->mutex);
 +		if (sel->which == V4L2_SUBDEV_FORMAT_TRY)
 +			sel->r = *v4l2_subdev_state_get_crop(sd_state,
 +							     sel->pad);
 +		else
-+			sel->r = ov13b->cur_mode->crop;
-+		mutex_unlock(&ov13b->mutex);
++			sel->r = ov8856->cur_mode->crop;
++		mutex_unlock(&ov8856->mutex);
 +		return 0;
 +	case V4L2_SEL_TGT_NATIVE_SIZE:
 +		sel->r.left = 0;
 +		sel->r.top = 0;
-+		sel->r.width = OV13B10_NATIVE_WIDTH;
-+		sel->r.height = OV13B10_NATIVE_HEIGHT;
++		sel->r.width = OV8856_NATIVE_WIDTH;
++		sel->r.height = OV8856_NATIVE_HEIGHT;
 +		return 0;
 +	case V4L2_SEL_TGT_CROP_DEFAULT:
 +	case V4L2_SEL_TGT_CROP_BOUNDS:
-+		sel->r.left = OV13B10_PIXEL_ARRAY_LEFT;
-+		sel->r.top = OV13B10_PIXEL_ARRAY_TOP;
-+		sel->r.width = OV13B10_PIXEL_ARRAY_WIDTH;
-+		sel->r.height = OV13B10_PIXEL_ARRAY_HEIGHT;
++		sel->r.left = OV8856_PIXEL_ARRAY_LEFT;
++		sel->r.top = OV8856_PIXEL_ARRAY_TOP;
++		sel->r.width = OV8856_PIXEL_ARRAY_WIDTH;
++		sel->r.height = OV8856_PIXEL_ARRAY_HEIGHT;
 +		return 0;
 +	}
 +
 +	return -EINVAL;
 +}
 +
- /* Verify chip ID */
- static int ov13b10_identify_module(struct ov13b10 *ov13b)
+ static int ov8856_enum_mbus_code(struct v4l2_subdev *sd,
+ 				 struct v4l2_subdev_state *sd_state,
+ 				 struct v4l2_subdev_mbus_code_enum *code)
+@@ -2229,10 +2311,13 @@ static int ov8856_enum_frame_size(struct v4l2_subdev *sd,
+ static int ov8856_open(struct v4l2_subdev *sd, struct v4l2_subdev_fh *fh)
  {
-@@ -1343,6 +1431,7 @@ static const struct v4l2_subdev_pad_ops ov13b10_pad_ops = {
- 	.enum_mbus_code = ov13b10_enum_mbus_code,
- 	.get_fmt = ov13b10_get_pad_format,
- 	.set_fmt = ov13b10_set_pad_format,
-+	.get_selection = ov13b10_get_selection,
- 	.enum_frame_size = ov13b10_enum_frame_size,
- };
+ 	struct ov8856 *ov8856 = to_ov8856(sd);
++	const struct ov8856_mode *default_mode =
++		&ov8856->priv_lane->supported_modes[0];
  
+ 	mutex_lock(&ov8856->mutex);
+-	ov8856_update_pad_format(ov8856, &ov8856->priv_lane->supported_modes[0],
++	ov8856_update_pad_format(ov8856, default_mode,
+ 				 v4l2_subdev_state_get_format(fh->state, 0));
++	*v4l2_subdev_state_get_crop(fh->state, 0) = default_mode->crop;
+ 	mutex_unlock(&ov8856->mutex);
+ 
+ 	return 0;
+@@ -2245,6 +2330,7 @@ static const struct v4l2_subdev_video_ops ov8856_video_ops = {
+ static const struct v4l2_subdev_pad_ops ov8856_pad_ops = {
+ 	.set_fmt = ov8856_set_format,
+ 	.get_fmt = ov8856_get_format,
++	.get_selection = ov8856_get_selection,
+ 	.enum_mbus_code = ov8856_enum_mbus_code,
+ 	.enum_frame_size = ov8856_enum_frame_size,
+ };
 -- 
 2.56.1
 
