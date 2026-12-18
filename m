@@ -1,171 +1,86 @@
-From: Devon Openheim <devopenm@proton.me>
-Date: Fri, 18 Dec 2026 09:16:28 +0100
-Subject: [PATCH v3 2/2] arm64: dts: qcom: msm8937: Add ADSP remoteproc and
- APR nodes
+From: Tom Song <cucumber@salad.best>
+Date: Fri, 18 Dec 2026 16:58:24 +0800
+Subject: [PATCH] platform/x86/amd/pmc: Enable need_suspend_delay for
+ MECHREVO GM5HG7A
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-msm8937-adsp-v3-2-624d4f97261d@proton.me>
-References: <20261218-msm8937-adsp-v3-0-624d4f97261d@proton.me>
-In-Reply-To: <20261218-msm8937-adsp-v3-0-624d4f97261d@proton.me>
-To: Bjorn Andersson <andersson@kernel.org>, 
- Mathieu Poirier <mathieu.poirier@linaro.org>, Rob Herring <robh@kernel.org>, 
- Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Konrad Dybcio <konradybcio@kernel.org>, 
- Abel Vesa <abelvesa@kernel.org>, Manivannan Sadhasivam <mani@kernel.org>
-Cc: linux-arm-msm@vger.kernel.org, linux-remoteproc@vger.kernel.org, 
- devicetree@vger.kernel.org, Devon Openheim <devopenm@proton.me>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797581787; l=3655;
- i=devopenm@proton.me; s=20261208; h=from:subject:message-id;
- bh=aVgTHvBErQ9jt/Kmw0pN1WPkSYws4cVCZM/FoUp9yVc=;
- b=N9yokiMUVFPQI5XFOrX4aIAhGCOh6beKVI4PEa7oYKMRl0+o7cA29gyKvJU9Vkb/DUYCjp9Rx
- LvH1HjY8OHbAtieMm0lTLK/ms3k6/jh5C83vthBKiEk837eFshBKjGN
-X-Developer-Key: i=devopenm@proton.me; a=ed25519;
- pk=5QN9wX/PLHcvwrRZJtOUPxIcu+sgtgwwMGDIbYnlbeM=
-X-Endpoint-Received: by B4 Relay for devopenm@proton.me/20261208 with auth_id=1792
+Message-Id: <20261218-amd-pmc-gm5hg7a-v1-1-2a367118e419@salad.best>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqDMBBA0avIrDuQBI3iVUoXYzLGKcRKoqUg3
+ t1ol2/x/w6Zk3CGvtoh8VeyfOYC/ajATTQHRvHFYJSx2ugOKXpcosMQmym0hGPtrSPlrWoJSrU
+ kHuV3H5+vv/M2vNmt1waO4wQrwnMocwAAAA==
+X-Change-ID: 20261218-amd-pmc-gm5hg7a-f4d6ca0d607a
+To: Shyam Sundar S K <Shyam-sundar.S-k@amd.com>, 
+ Hans de Goede <hansg@kernel.org>, 
+ =?utf-8?q?Ilpo_J=C3=A4rvinen?= <ilpo.jarvinen@linux.intel.com>
+Cc: platform-driver-x86@vger.kernel.org, 
+ Mario Limonciello <mario.limonciello@amd.com>, 
+ Qingfei Meng <mqf080@gmail.com>, stable@vger.kernel.org, 
+ Tom Song <cucumber@salad.best>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797584353; l=2056;
+ i=cucumber@salad.best; s=20261214; h=from:subject:message-id;
+ bh=ljeYIg6TU0l2yvxwSE57dPQPSs3ixSoCeTLHY6S9ai4=;
+ b=xcmTuEhqMQ0T5Z/Mj7jHH/wDi3GXTFPOvoiuKGYxwD4AnEhV5LetdOl2XludftUoWYHLTrVit
+ sIpSKiii6PbDrHBBO4GDDpeweqgLfrTFF9mgl9rOgF4GMrg5lc3URkV
+X-Developer-Key: i=cucumber@salad.best; a=ed25519;
+ pk=wmL+1yTeHzEssrS8V/vcw2BjIcXQd2bphy2nHlK8c6I=
+X-Endpoint-Received: by B4 Relay for cucumber@salad.best/20261214 with auth_id=1872
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the ADSP/LPASS remoteproc node with its SMD edge and APR
-services to msm8937.dtsi.
+The MECHREVO Yilong15Pro Series GM5HG7A laptop suffers from an
+unresponsive internal PS/2 keyboard after resuming from s2idle,
+reporting `atkbd serio0: Failed to enable keyboard on isa0060/serio0`
+and `Spurious ACK`.
 
-Signed-off-by: Devon Openheim <devopenm@proton.me>
+This model already has an entry in `fwbug_list` using
+`quirk_spurious_8042` to avoid spurious IRQ1 wakeups. Combine
+`spurious_8042` and `need_suspend_delay` into a new quirk entry
+`quirk_spurious_8042_need_suspend_delay` and switch this laptop to it.
+
+Tested with `amd_pmc.delay_suspend=1` on both BIOS N.1.09MRO19
+(Arch Linux 7.3.8) and BIOS N.1.10MRO28 (Fedora 7.3.8) after cold
+EC power resets.
+
+Reported-by: Qingfei Meng <mqf080@gmail.com>
+Closes: https://lore.kernel.org/all/f8889b684bd17ba939427d1b83861850@gmail.com/
+Cc: stable@vger.kernel.org
+Signed-off-by: Tom Song <cucumber@salad.best>
 ---
- arch/arm64/boot/dts/qcom/msm8937.dtsi | 113 ++++++++++++++++++++++++++++++++++
- 1 file changed, 113 insertions(+)
+ drivers/platform/x86/amd/pmc/pmc-quirks.c | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
 
-diff --git a/arch/arm64/boot/dts/qcom/msm8937.dtsi b/arch/arm64/boot/dts/qcom/msm8937.dtsi
-index 7de6447de..7562f06a9 100644
---- a/arch/arm64/boot/dts/qcom/msm8937.dtsi
-+++ b/arch/arm64/boot/dts/qcom/msm8937.dtsi
-@@ -8,6 +8,8 @@
- #include <dt-bindings/clock/qcom,rpmcc.h>
- #include <dt-bindings/interrupt-controller/arm-gic.h>
- #include <dt-bindings/power/qcom-rpmpd.h>
-+#include <dt-bindings/soc/qcom,apr.h>
-+#include <dt-bindings/sound/qcom,q6asm.h>
- #include <dt-bindings/thermal/thermal.h>
+diff --git a/drivers/platform/x86/amd/pmc/pmc-quirks.c b/drivers/platform/x86/amd/pmc/pmc-quirks.c
+index 26a9388319af..24aa3e085ee7 100644
+--- a/drivers/platform/x86/amd/pmc/pmc-quirks.c
++++ b/drivers/platform/x86/amd/pmc/pmc-quirks.c
+@@ -38,6 +38,11 @@ static struct quirk_entry quirk_s2idle_need_suspend_delay = {
+ 	.need_suspend_delay = true,
+ };
  
- / {
-@@ -1840,6 +1842,117 @@ frame@b128000 {
- 				status = "disabled";
- 			};
- 		};
++static struct quirk_entry quirk_spurious_8042_need_suspend_delay = {
++	.spurious_8042 = true,
++	.need_suspend_delay = true,
++};
 +
-+		lpass: remoteproc@c200000 {
-+			compatible = "qcom,msm8937-adsp-pil", "qcom,msm8953-adsp-pil";
-+			reg = <0x0c200000 0x4040>;
-+
-+			interrupts-extended = <&intc GIC_SPI 293 IRQ_TYPE_EDGE_RISING>,
-+					      <&adsp_smp2p_in 0 IRQ_TYPE_EDGE_RISING>,
-+					      <&adsp_smp2p_in 1 IRQ_TYPE_EDGE_RISING>,
-+					      <&adsp_smp2p_in 2 IRQ_TYPE_EDGE_RISING>,
-+					      <&adsp_smp2p_in 3 IRQ_TYPE_EDGE_RISING>;
-+			interrupt-names = "wdog",
-+					  "fatal",
-+					  "ready",
-+					  "handover",
-+					  "stop-ack";
-+
-+			clocks = <&rpmcc RPM_SMD_XO_CLK_SRC>;
-+			clock-names = "xo";
-+
-+			power-domains = <&rpmpd RPMPD_VDDCX>;
-+			power-domain-names = "cx";
-+
-+			memory-region = <&adsp_mem>;
-+
-+			qcom,smem-states = <&adsp_smp2p_out 0>;
-+			qcom,smem-state-names = "stop";
-+
-+			status = "disabled";
-+
-+			smd-edge {
-+				interrupts = <GIC_SPI 289 IRQ_TYPE_EDGE_RISING>;
-+
-+				label = "lpass";
-+				mboxes = <&apcs1 8>;
-+				qcom,smd-edge = <1>;
-+				qcom,remote-pid = <2>;
-+
-+				apr {
-+					compatible = "qcom,apr-v2";
-+					qcom,smd-channels = "apr_audio_svc";
-+					qcom,domain = <APR_DOMAIN_ADSP>;
-+					#address-cells = <1>;
-+					#size-cells = <0>;
-+
-+					q6core: service@3 {
-+						compatible = "qcom,q6core";
-+						reg = <APR_SVC_ADSP_CORE>;
-+					};
-+
-+					q6afe: service@4 {
-+						compatible = "qcom,q6afe";
-+						reg = <APR_SVC_AFE>;
-+
-+						q6afedai: dais {
-+							compatible = "qcom,q6afe-dais";
-+							#address-cells = <1>;
-+							#size-cells = <0>;
-+							#sound-dai-cells = <1>;
-+						};
-+
-+						q6afecc: clock-controller {
-+							compatible = "qcom,q6afe-clocks";
-+							#clock-cells = <2>;
-+						};
-+					};
-+
-+					q6asm: service@7 {
-+						compatible = "qcom,q6asm";
-+						reg = <APR_SVC_ASM>;
-+
-+						q6asmdai: dais {
-+							compatible = "qcom,q6asm-dais";
-+							#address-cells = <1>;
-+							#size-cells = <0>;
-+							#sound-dai-cells = <1>;
-+
-+							dai@0 {
-+								reg = <MSM_FRONTEND_DAI_MULTIMEDIA1>;
-+								direction = <Q6ASM_DAI_RX>;
-+							};
-+
-+							dai@1 {
-+								reg = <MSM_FRONTEND_DAI_MULTIMEDIA2>;
-+								direction = <Q6ASM_DAI_TX>;
-+							};
-+
-+							dai@2 {
-+								reg = <MSM_FRONTEND_DAI_MULTIMEDIA3>;
-+								direction = <Q6ASM_DAI_RX>;
-+							};
-+
-+							dai@3 {
-+								reg = <MSM_FRONTEND_DAI_MULTIMEDIA4>;
-+								direction = <Q6ASM_DAI_RX>;
-+								is-compress-dai;
-+							};
-+						};
-+					};
-+
-+					q6adm: service@8 {
-+						compatible = "qcom,q6adm";
-+						reg = <APR_SVC_ADM>;
-+
-+						q6routing: routing {
-+							compatible = "qcom,q6adm-routing";
-+							#sound-dai-cells = <0>;
-+						};
-+					};
-+				};
-+			};
-+		};
- 	};
- 
- 	thermal_zones: thermal-zones {
+ static const struct dmi_system_id fwbug_list[] = {
+ 	{
+ 		.ident = "L14 Gen2 AMD",
+@@ -368,7 +373,7 @@ static const struct dmi_system_id fwbug_list[] = {
+ 	},
+ 	{
+ 		.ident = "MECHREVO Yilong15Pro Series GM5HG7A",
+-		.driver_data = &quirk_spurious_8042,
++		.driver_data = &quirk_spurious_8042_need_suspend_delay,
+ 		.matches = {
+ 			DMI_MATCH(DMI_SYS_VENDOR, "MECHREVO"),
+ 			DMI_MATCH(DMI_PRODUCT_NAME, "Yilong15Pro Series GM5HG7A"),
 
--- 
-2.56.1
+---
+base-commit: 4ec6bc80cce1534fe02ad10f031a47952b7affa7
+change-id: 20261218-amd-pmc-gm5hg7a-f4d6ca0d607a
+
+Best regards,
+--  
+Tom Song <cucumber@salad.best>
 
