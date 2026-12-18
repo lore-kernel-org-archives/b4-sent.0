@@ -1,14 +1,12 @@
 From: Alexandru Marc Serdeliuc <serdeliuk@yahoo.com>
-Subject: [PATCH 0/2] platform: Make platform_profile work without ACPI
-Date: Fri, 18 Dec 2026 11:18:08 +0100
-Message-Id: <20261218-platform-profile-generic-v1-0-5740bee32e4c@yahoo.com>
+Date: Fri, 18 Dec 2026 11:18:09 +0100
+Subject: [PATCH 1/2] platform: Move platform_profile out of drivers/acpi
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAGAIJWsC/x3MwQqEIBCA4VeJOe+ASkjtqywdRMcaKJUxlkB69
- 6Tjd/j/BpWEqcJ3aCD058o5dejPAH5zaSXk0A1GGauNnrDs7oxZDiySI++EK6W+8DjZcZ5t8Eo
- FBz0vQpGvd/1b7vsBxfPIsmoAAAA=
-X-Change-ID: 20261218-platform-profile-generic-864996dc00da
+Message-Id: <20261218-platform-profile-generic-v1-1-5740bee32e4c@yahoo.com>
+References: <20261218-platform-profile-generic-v1-0-5740bee32e4c@yahoo.com>
+In-Reply-To: <20261218-platform-profile-generic-v1-0-5740bee32e4c@yahoo.com>
 To: "Rafael J. Wysocki" <rafael@kernel.org>, 
  Hans de Goede <hansg@kernel.org>, 
  =?utf-8?q?Ilpo_J=C3=A4rvinen?= <ilpo.jarvinen@linux.intel.com>
@@ -18,76 +16,130 @@ Cc: Len Brown <lenb@kernel.org>, Armin Wolf <W_Armin@gmx.de>,
  linux-doc@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Alexandru Marc Serdeliuc <serdeliuk@yahoo.com>
 X-Mailer: b4 0.14.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797589088; l=3081;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797589088; l=4732;
  i=serdeliuk@yahoo.com; s=20240326; h=from:subject:message-id;
- bh=IXBe/CYPp95HqEispCK7ZhD/1avdx6HxgCeKcM+30W8=;
- b=OPtd3NyCEefK/J7PsymStQDJlnYk984dOjrI8hl12wWvYMWbOiyYPQ0T/Yf7q1do/II4qmi3a
- Aph2DaynSjFBevGRMkNWTIdQHa61xyaqBiBOVtA0ckCe4mmaP/kiRs7
+ bh=fdHsxSrLysgohf6STFQC3sFRjlo6MVz6klNjqhtI0fI=;
+ b=axp8CdYnzYRb5N3bktafjJg9Vuy82mWLncWxi4qhJ4DnGZURZnjWKOJKXnQhpD1MAiWNuYxRb
+ kw16V9AZ7MiBW/vOL/r+U4jj29vMXaXXE79xu/nYcq2y6TLkWJx8zCo
 X-Developer-Key: i=serdeliuk@yahoo.com; a=ed25519;
  pk=aWyveUE11qfDOOlRIFayXukrNn39BvZ9k9uq94dAsgY=
 X-Endpoint-Received: by B4 Relay for serdeliuk@yahoo.com/20240326 with auth_id=147
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Arm laptops, like the ones with a Snapdragon X1, boot Linux with a
-devicetree and without ACPI. Their embedded controllers have fan or
-power profiles, and platform_profile is the interface that desktops
-use to show and change them. This series makes platform_profile work
-on these devices.
+platform_profile is used by laptop drivers on every architecture, and
+apart from the legacy /sys/firmware/acpi/platform_profile file it does
+not use ACPI. Laptops that boot with a devicetree, like the Snapdragon
+based ones, cannot use it while it lives in drivers/acpi.
 
-platform_profile has a class interface in /sys/class/platform-profile/
-since 6.14, and it does not need ACPI. Only the legacy files in
-/sys/firmware/acpi/ do. Since commit dd133162c9cf ("ACPI:
-platform_profile: Avoid initializing on non-ACPI platforms") the module
-refuses to load without ACPI, so laptops that boot with a devicetree
-get no platform profiles at all.
+Move it to drivers/platform/, next to the platform drivers that use it,
+under the new symbol PLATFORM_PROFILE. ACPI_PLATFORM_PROFILE stays and
+selects it, so the drivers that select ACPI_PLATFORM_PROFILE need no
+change. PLATFORM_PROFILE still depends on ACPI, the next patch removes
+that. The file stays with the ACPI maintainers.
 
-When a fix for this was sent in May 2025, the answer was to convert the
-driver into a generic one first:
-https://lore.kernel.org/all/CAJZ5v0icRdTSToaKbdf=MdRin4NyB2MstUVaQo8VR6-n7DkVMQ@mail.gmail.com/
-
-This series does that. Patch 1 moves the code to drivers/platform/
-under a new PLATFORM_PROFILE symbol. ACPI_PLATFORM_PROFILE stays and
-selects it, so the drivers that use it need no change. I can convert
-them and drop the old symbol in a follow-up if that is preferred.
-Patch 2 drops the ACPI dependency and creates the legacy files only
-when ACPI is there.
-
-My EC driver for the ASUS Zenbook A14 offers four fan profiles through
-platform_profile and is under review:
-https://lore.kernel.org/r/20261216-b4-asus-hamoa-ec-v1-0-54a0ac6944de@yahoo.com
-A downstream driver for the Apple silicon Macs carries its own fix for
-the same reason, and hid-lenovo moved to KEY_PERFORMANCE because of it
-in commit 8599049a9685 ("HID: lenovo: Use KEY_PERFORMANCE instead of
-ACPI's platform_profile").
-
-power-profiles-daemon reads the class devices directly since:
-https://gitlab.freedesktop.org/upower/power-profiles-daemon/-/commit/f218cdb7584d98ecfd44f3524041ea2d75ed5ae0
-
-Tested on my Zenbook A14 (UX3407QA, Snapdragon X1) booted with a
-devicetree. The class device shows up, power-profiles-daemon switches
-the profiles, and nothing is created in /sys/firmware/acpi/. Built with
-W=1 on arm64 with and without ACPI, and on x86_64 with platform_profile
-built in next to amd-pstate.
+drivers/platform/ links after drivers/cpufreq/, and amd-pstate registers
+a profile from a device_initcall when built in. Register the class from
+a subsys_initcall, so it is there before any user. acpi_init() is a
+subsys_initcall too and links first, so acpi_kobj is still set up in
+time.
 
 Signed-off-by: Alexandru Marc Serdeliuc <serdeliuk@yahoo.com>
 ---
-Alexandru Marc Serdeliuc (2):
-      platform: Move platform_profile out of drivers/acpi
-      platform: platform_profile: Work on systems without ACPI
+ MAINTAINERS                                   | 2 ++
+ drivers/acpi/Kconfig                          | 2 ++
+ drivers/acpi/Makefile                         | 1 -
+ drivers/platform/Kconfig                      | 4 ++++
+ drivers/platform/Makefile                     | 1 +
+ drivers/{acpi => platform}/platform_profile.c | 2 +-
+ 6 files changed, 10 insertions(+), 2 deletions(-)
 
- .../userspace-api/sysfs-platform_profile.rst       |  3 ++
- MAINTAINERS                                        |  2 +
- drivers/acpi/Kconfig                               |  2 +
- drivers/acpi/Makefile                              |  1 -
- drivers/platform/Kconfig                           |  3 ++
- drivers/platform/Makefile                          |  1 +
- drivers/{acpi => platform}/platform_profile.c      | 56 ++++++++++++++++------
- 7 files changed, 52 insertions(+), 16 deletions(-)
----
-base-commit: 0c2bc7e77f8a46125d6da37a048612fe7dd4be24
-change-id: 20261218-platform-profile-generic-864996dc00da
+diff --git a/MAINTAINERS b/MAINTAINERS
+index 38fdab4554c68108289c910b8ba1d336a1d8237a..84f9a49c74b6ee39f300444ace580b77b5779515 100644
+--- a/MAINTAINERS
++++ b/MAINTAINERS
+@@ -291,11 +291,13 @@ F:	arch/x86/pci/acpi.c
+ F:	drivers/acpi/
+ F:	drivers/pci/*/*acpi*
+ F:	drivers/pci/*acpi*
++F:	drivers/platform/platform_profile.c
+ F:	drivers/pnp/pnpacpi/
+ F:	include/acpi/
+ F:	include/linux/acpi.h
+ F:	include/linux/fwnode.h
+ F:	include/linux/fw_table.h
++F:	include/linux/platform_profile.h
+ F:	lib/fw_table.c
+ F:	rust/kernel/acpi.rs
+ F:	tools/power/acpi/
+diff --git a/drivers/acpi/Kconfig b/drivers/acpi/Kconfig
+index fa3eb52b22cd84045ceb1e305d99b7e600d2ab2e..8423165b9cca1969c4765111c4576f8e0bc7e006 100644
+--- a/drivers/acpi/Kconfig
++++ b/drivers/acpi/Kconfig
+@@ -351,8 +351,10 @@ config ACPI_THERMAL
+ 	  To compile this driver as a module, choose M here:
+ 	  the module will be called thermal.
+ 
++# The platform_profile drivers select this, it pulls in the generic code
+ config ACPI_PLATFORM_PROFILE
+ 	tristate
++	select PLATFORM_PROFILE
+ 
+ config ACPI_CUSTOM_DSDT_FILE
+ 	string "Custom DSDT Table file to include"
+diff --git a/drivers/acpi/Makefile b/drivers/acpi/Makefile
+index 91584a3c1e0169483b24e8b3682cdb6fb6e791b5..4cf9500830b2f162f7f073a6a34e5d4ff55c6fc5 100644
+--- a/drivers/acpi/Makefile
++++ b/drivers/acpi/Makefile
+@@ -91,7 +91,6 @@ obj-$(CONFIG_ACPI_PROCESSOR)	+= processor.o
+ obj-$(CONFIG_ACPI)		+= container.o
+ obj-$(CONFIG_ACPI_THERMAL_LIB)	+= thermal_lib.o
+ obj-$(CONFIG_ACPI_THERMAL)	+= thermal.o
+-obj-$(CONFIG_ACPI_PLATFORM_PROFILE) 	+= platform_profile.o
+ obj-$(CONFIG_ACPI_NFIT)		+= nfit/
+ obj-$(CONFIG_ACPI_NHLT)		+= nhlt.o
+ obj-$(CONFIG_ACPI_NUMA)		+= numa/
+diff --git a/drivers/platform/Kconfig b/drivers/platform/Kconfig
+index 312788f249c950c1284b1d6beb3f1ac7a4c4bd54..b3c2ee948d24eec633a5847fdab9dab3bc0b6811 100644
+--- a/drivers/platform/Kconfig
++++ b/drivers/platform/Kconfig
+@@ -1,4 +1,8 @@
+ # SPDX-License-Identifier: GPL-2.0-only
++config PLATFORM_PROFILE
++	tristate
++	depends on ACPI
++
+ source "drivers/platform/mips/Kconfig"
+ 
+ source "drivers/platform/loongarch/Kconfig"
+diff --git a/drivers/platform/Makefile b/drivers/platform/Makefile
+index fa322e7f8716561493aefcdbc344c9ab4a949e22..9327217400b74a7c3be334b4e637e878a427e8f3 100644
+--- a/drivers/platform/Makefile
++++ b/drivers/platform/Makefile
+@@ -3,6 +3,7 @@
+ # Makefile for linux/drivers/platform
+ #
+ 
++obj-$(CONFIG_PLATFORM_PROFILE)	+= platform_profile.o
+ obj-$(CONFIG_X86)		+= x86/
+ obj-$(CONFIG_LOONGARCH)		+= loongarch/
+ obj-$(CONFIG_MELLANOX_PLATFORM)	+= mellanox/
+diff --git a/drivers/acpi/platform_profile.c b/drivers/platform/platform_profile.c
+similarity index 99%
+rename from drivers/acpi/platform_profile.c
+rename to drivers/platform/platform_profile.c
+index b4c91d57f3d486508010293779c06ff6f153c0e7..5212a5dea1433f629c73618c046f3d99cdb59a90 100644
+--- a/drivers/acpi/platform_profile.c
++++ b/drivers/platform/platform_profile.c
+@@ -725,7 +725,7 @@ static void __exit platform_profile_exit(void)
+ 	sysfs_remove_group(acpi_kobj, &platform_profile_group);
+ 	class_unregister(&platform_profile_class);
+ }
+-module_init(platform_profile_init);
++subsys_initcall(platform_profile_init);
+ module_exit(platform_profile_exit);
+ 
+ MODULE_AUTHOR("Mark Pearson <markpearson@lenovo.com>");
 
-Best regards,
 -- 
-Alexandru Marc Serdeliuc <serdeliuk@yahoo.com>
+2.51.0
 
