@@ -1,236 +1,128 @@
-From: Jialin Yang <zeshimengxin71453@gmail.com>
-To: Sakari Ailus <sakari.ailus@linux.intel.com>, 
- Arec Kao <arec.kao@intel.com>, Mauro Carvalho Chehab <mchehab@kernel.org>, 
- linux-media@vger.kernel.org, linux-kernel@vger.kernel.org
-Cc: Jialin Yang <zeshimengxin71453@gmail.com>
-Subject: [PATCH v2 2/2] media: i2c: ov8856: implement get_selection pad op
-Date: Fri, 18 Dec 2026 18:21:22 +0800
-Message-Id: <20261218-ov13b10-ov8856-get-selection-v2-2-c137ffb247a5@gmail.com>
-In-Reply-To: <20261218-ov13b10-ov8856-get-selection-v2-0-c137ffb247a5@gmail.com>
-References: <20261218-ov13b10-ov8856-get-selection-v2-0-c137ffb247a5@gmail.com>
-X-Mailer: b4 0.16.0
+From: Michiel van Beers <michielvanbeers@gmail.com>
+Subject: [PATCH v3 0/3] regulator: Add Maxim MAX17135 E-paper PMIC driver
+Date: Fri, 18 Dec 2026 11:22:02 +0100
+Message-Id: <20261218-max17135-v3-0-812e15abee9d@gmail.com>
+MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-MIME-Version: 1.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797589280; l=6811;
- i=zeshimengxin71453@gmail.com; s=20261218; h=from:subject:message-id;
- bh=tmNovOdG+wnkXXIL5I3F6ox8TAPYp/JlKXICojiBNCY=;
- b=P+NQhEhCS8pJ6lVh5QnpSoSHYMULgH5kqI2WaJh4BSuoHAkFNaRIgYDNuoGzZ14Y2t9YZjSmy
- 4Q6bA8rZ/GlAVauRCu+6AySKMciXQlI5xu4ocrglZZjwyjQvNe3VWQw
-X-Developer-Key: i=zeshimengxin71453@gmail.com; a=ed25519;
- pk=xGA/zC6CKBm/ULj4hGbl9eLGeKlmdx5kfHaEtEOCjVI=
-X-Endpoint-Received: by B4 Relay for zeshimengxin71453@gmail.com/20261218 with auth_id=1923
+X-B4-Tracking: v=1; b=H4sIAEoJJWsC/22NzQ6DIBAGX8VwLg2giPbU92h64GdVmioNWGJjf
+ PeCvXjoZZNJZr5dUQBvIaBLsSIP0QbrpgTlqUB6kFMP2JrEiBFW03TwKBcqaMkxgVarSnDWNR1
+ K+stDZ5d96nb/cXirB+g599kYbJid/+y/Is3en9lIMcEKJNRKEMMFv/ajtM+zdiPKs5Edw/YQs
+ hQ2pRamAlIZJY/htm1fb2wZnusAAAA=
+X-Change-ID: 20261202-max17135-0e9cb4752f8f
+To: Michiel van Beers <michielvanbeers@gmail.com>, 
+ Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Guenter Roeck <linux@roeck-us.net>, 
+ Jonathan Corbet <corbet@lwn.net>, Shuah Khan <skhan@linuxfoundation.org>, 
+ Randy Dunlap <rdunlap@infradead.org>
+Cc: linux-kernel@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-hwmon@vger.kernel.org, linux-doc@vger.kernel.org, 
+ Andreas Kemnade <andreas@kemnade.info>, Pablo Mazzini <pmazzini@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797589338; l=4796;
+ i=michielvanbeers@gmail.com; s=20261107; h=from:subject:message-id;
+ bh=oLywWkGSU/qF6PnhsxHooGA6nM7zaJn8Hrap3jF37vg=;
+ b=FwbFWUwrSE7rJ72+3ryfWBwNkZh0Mm84Y4O020tUFO6uQKKR831EaksfJcdzOhuzlFqD6XspS
+ vmZYJNCvTH6D71quRO3hAvYj7JyFAUZuHqby2RgvFij3pQXVCq6lMQg
+X-Developer-Key: i=michielvanbeers@gmail.com; a=ed25519;
+ pk=C+lOje7u3+2x3o2NLMXrwz2veP2++eXfIi9MtYsUo4k=
+X-Endpoint-Received: by B4 Relay for michielvanbeers@gmail.com/20261107 with auth_id=1444
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Implement the V4L2 subdev get_selection pad operation for the OV8856
-sensor, reporting V4L2_SEL_TGT_NATIVE_SIZE, V4L2_SEL_TGT_CROP_BOUNDS,
-V4L2_SEL_TGT_CROP_DEFAULT and per-mode V4L2_SEL_TGT_CROP for both active
-and try states.
+This series adds support for the Maxim MAX17135, a power management IC
+for E-paper displays. It provides the source and gate driver rails, a
+VCOM amplifier and a temperature sensor. My use case is the Onyx Boox
+Leaf e-reader (SDM636). The board devicetree is not upstream yet.
 
-The native size is the full 3296x2480 pixel array and the default crop
-bounds are the 3280x2464 active area starting at (8, 8).  Each mode's
-crop rectangle is derived from that mode's sensor window registers
-(0x3800..0x3814) in native array coordinates.  Initialize the try crop
-in ov8856_open() and update it on V4L2_SUBDEV_FORMAT_TRY in
-ov8856_set_format().
+The layout follows the TPS65185, FP9931 and SY7636A drivers. Patch 1
+adds the binding, patch 2 the regulator driver and patch 3 the hwmon
+driver, which needs the header that patch 2 adds.
 
-Without get_selection, libcamera logs ENOTTY for targets 2/1/0
-(CROP_BOUNDS, CROP_DEFAULT, CROP) and falls back to guessed pixel array
-dimensions.
+The chip keeps VCOM and the sequencing delays in a non-volatile memory
+that survives only a few writes. The driver never writes it; both are
+only set through the volatile registers.
 
-Signed-off-by: Jialin Yang <zeshimengxin71453@gmail.com>
+Testing:
+- Onyx Boox Leaf, 7.2.y kernel (sdm660-mainline) with this series and
+  two local patches: devm_kzalloc() instead of devm_kzalloc_obj(), which
+  7.2 lacks, and a board specific supply and preset check. 14 display
+  updates, one of them after a suspend to idle and resume, all drew
+  correctly. The die temperature reads 22.5 to 25.5 degrees C.
+  With the v2 change: two more display updates, one of them after a
+  suspend to idle and resume, drew correctly, and VCOM kept its value.
+  With the v3 changes: 13 more display updates, one of them after a
+  suspend to idle and resume, drew correctly, and the registers read
+  the same as with v2.
+- dt_binding_check, arm64 build with W=1 and sparse, x86_64 build with
+  W=1 and CONFIG_OF disabled, htmldocs: no warnings.
+
+Not tested, as this board does not use them: switching with the EN and
+CEN GPIOs, an active-low power good GPIO, and setting VCOM and the
+delays from the devicetree. The board keeps the chip powered in suspend,
+so restoring the registers after a power loss is not tested either, nor
+is hibernation. The power good timeout and fault paths did not trigger.
+
+AI disclosure: I prepared this series with Claude Code (Anthropic,
+Claude Fable 5.2). It drafted the binding, the drivers and the commit
+messages from the datasheet and my requirements. The builds and tests
+above were run under my supervision; I checked the display in the
+hardware tests, reviewed every line, and take responsibility for the
+patches.
+
 ---
+Changes in v3:
+- Patch 1: separate vin-supply (IN) and vinn-supply (INN), and require
+  vdd-supply. Dropped Rob's Reviewed-by because of this change.
+- Patch 1: describe each sequencing delay.
+- Patch 2: leave EN and CEN as found at probe, and no longer switch the
+  rails off on unbind and at shutdown.
+- Patch 2: add a register cache. On resume, restore the registers and
+  the enables if the chip lost power, also after hibernation.
+- Patch 2: drop the VCOM calibration check; warn at probe instead.
+- Patch 2: do not report a power good timeout when the interrupt is
+  late, and follow the polarity of the power good GPIO.
+- Patch 2: switching off clears both the GPIO and the register bit.
+- Patch 2: clear the shutdown bit at probe.
+- Patch 2: only use single register transfers.
+- Patch 2: depend on GPIOLIB || COMPILE_TEST.
+- Patch 2: C++ style header comment.
+- Link to v2: https://patch.msgid.link/20261209-max17135-v2-0-83c7d4e04dba@gmail.com
+
 Changes in v2:
-- Rebased onto media-committers.git next at
-  <fe39b5f0500489dd8ee38ba4ad149ce3d081f4fa> as requested by the media CI
-  robot.
-- Resent as clean plain-text patches without mail-client line wrapping;
-  no functional changes from v1.
-- v1: https://lore.kernel.org/r/CAJ5MVFJB=-uNBm2gErKXbzoZgoEpFV14bJtzFVdc+F=o8RUSAA@mail.gmail.com/
+- Patch 2: a voltage that the regulator core applies at registration no
+  longer counts as a chosen VCOM. The core does this when the chip's
+  value is outside a devicetree range. Whether the chip is calibrated is
+  now read once, before the regulator is registered. Reported by
+  sashiko-bot.
+- Patch 2: always restore DVR on resume.
+- Patch 1: collected Reviewed-by from Rob Herring.
+- Patch 3: collected Acked-by from Guenter Roeck.
+- Link to v1: https://patch.msgid.link/20261202-max17135-v1-0-beae6b70d575@gmail.com
 
- drivers/media/i2c/ov8856.c | 88 +++++++++++++++++++++++++++++++++++++-
- 1 file changed, 87 insertions(+), 1 deletion(-)
+---
+Michiel van Beers (3):
+      regulator: dt-bindings: Add Maxim MAX17135
+      regulator: Add Maxim MAX17135 driver
+      hwmon: Add Maxim MAX17135 temperature sensor driver
 
-diff --git a/drivers/media/i2c/ov8856.c b/drivers/media/i2c/ov8856.c
-index 8e5fe1a..37d89be 100644
---- a/drivers/media/i2c/ov8856.c
-+++ b/drivers/media/i2c/ov8856.c
-@@ -101,6 +101,14 @@
- #define OV8856_REG_MIRROR_OP_1			BIT(1)
- #define OV8856_REG_MIRROR_OP_2			BIT(2)
- 
-+/* Pixel array geometry (full 3296x2480 array, 3280x2464 active area) */
-+#define OV8856_NATIVE_WIDTH			3296
-+#define OV8856_NATIVE_HEIGHT			2480
-+#define OV8856_PIXEL_ARRAY_LEFT			8
-+#define OV8856_PIXEL_ARRAY_TOP			8
-+#define OV8856_PIXEL_ARRAY_WIDTH		3280
-+#define OV8856_PIXEL_ARRAY_HEIGHT		2464
-+
- #define to_ov8856(_sd)			container_of(_sd, struct ov8856, sd)
- 
- static const char * const ov8856_supply_names[] = {
-@@ -147,6 +155,9 @@ struct ov8856_mode {
- 	/* Link frequency needed for this resolution */
- 	u32 link_freq_index;
- 
-+	/* Analog crop rectangle in native array coordinates */
-+	struct v4l2_rect crop;
-+
- 	/* Sensor register settings for this resolution */
- 	const struct ov8856_reg_list reg_list;
- 
-@@ -1482,6 +1493,12 @@ static const struct ov8856_lane_cfg lane_cfg_2 = {
- 		.hts = 1928,
- 		.vts_def = 2488,
- 		.vts_min = 2488,
-+		.crop = {
-+			.left = 8,
-+			.top = 8,
-+			.width = 3280,
-+			.height = 2464,
-+		},
- 		.reg_list = {
- 			.num_of_regs =
- 			ARRAY_SIZE(lane_2_mode_3280x2464),
-@@ -1497,6 +1514,12 @@ static const struct ov8856_lane_cfg lane_cfg_2 = {
- 		.hts = 3168,
- 		.vts_def = 1514,
- 		.vts_min = 1514,
-+		.crop = {
-+			.left = 8,
-+			.top = 8,
-+			.width = 3280,
-+			.height = 2464,
-+		},
- 		.reg_list = {
- 			.num_of_regs =
- 			ARRAY_SIZE(lane_2_mode_1640x1232),
-@@ -1533,6 +1556,12 @@ static const struct ov8856_lane_cfg lane_cfg_4 = {
- 			.hts = 1928,
- 			.vts_def = 2488,
- 			.vts_min = 2488,
-+			.crop = {
-+				.left = 8,
-+				.top = 8,
-+				.width = 3280,
-+				.height = 2464,
-+			},
- 			.reg_list = {
- 				.num_of_regs =
- 				 ARRAY_SIZE(lane_4_mode_3280x2464),
-@@ -1548,6 +1577,12 @@ static const struct ov8856_lane_cfg lane_cfg_4 = {
- 			.hts = 3820,
- 			.vts_def = 1256,
- 			.vts_min = 1256,
-+			.crop = {
-+				.left = 8,
-+				.top = 8,
-+				.width = 3280,
-+				.height = 2464,
-+			},
- 			.reg_list = {
- 				.num_of_regs =
- 				 ARRAY_SIZE(lane_4_mode_1640x1232),
-@@ -1563,6 +1598,12 @@ static const struct ov8856_lane_cfg lane_cfg_4 = {
- 			.hts = 1932,
- 			.vts_def = 2482,
- 			.vts_min = 2482,
-+			.crop = {
-+				.left = 16,
-+				.top = 16,
-+				.width = 3264,
-+				.height = 2448,
-+			},
- 			.reg_list = {
- 				.num_of_regs =
- 				 ARRAY_SIZE(lane_4_mode_3264x2448),
-@@ -1578,6 +1619,12 @@ static const struct ov8856_lane_cfg lane_cfg_4 = {
- 			.hts = 1932,
- 			.vts_def = 2482,
- 			.vts_min = 2482,
-+			.crop = {
-+				.left = 16,
-+				.top = 16,
-+				.width = 3264,
-+				.height = 2448,
-+			},
- 			.reg_list = {
- 				.num_of_regs =
- 				 ARRAY_SIZE(lane_4_mode_1632x1224),
-@@ -2143,6 +2190,7 @@ static int ov8856_set_format(struct v4l2_subdev *sd,
- 	ov8856_update_pad_format(ov8856, mode, &fmt->format);
- 	if (fmt->which == V4L2_SUBDEV_FORMAT_TRY) {
- 		*v4l2_subdev_state_get_format(sd_state, fmt->pad) = fmt->format;
-+		*v4l2_subdev_state_get_crop(sd_state, fmt->pad) = mode->crop;
- 	} else {
- 		ov8856->cur_mode = mode;
- 		__v4l2_ctrl_s_ctrl(ov8856->link_freq, mode->link_freq_index);
-@@ -2190,6 +2238,40 @@ static int ov8856_get_format(struct v4l2_subdev *sd,
- 	return 0;
- }
- 
-+static int ov8856_get_selection(struct v4l2_subdev *sd,
-+				struct v4l2_subdev_state *sd_state,
-+				struct v4l2_subdev_selection *sel)
-+{
-+	struct ov8856 *ov8856 = to_ov8856(sd);
-+
-+	switch (sel->target) {
-+	case V4L2_SEL_TGT_CROP:
-+		mutex_lock(&ov8856->mutex);
-+		if (sel->which == V4L2_SUBDEV_FORMAT_TRY)
-+			sel->r = *v4l2_subdev_state_get_crop(sd_state,
-+							     sel->pad);
-+		else
-+			sel->r = ov8856->cur_mode->crop;
-+		mutex_unlock(&ov8856->mutex);
-+		return 0;
-+	case V4L2_SEL_TGT_NATIVE_SIZE:
-+		sel->r.left = 0;
-+		sel->r.top = 0;
-+		sel->r.width = OV8856_NATIVE_WIDTH;
-+		sel->r.height = OV8856_NATIVE_HEIGHT;
-+		return 0;
-+	case V4L2_SEL_TGT_CROP_DEFAULT:
-+	case V4L2_SEL_TGT_CROP_BOUNDS:
-+		sel->r.left = OV8856_PIXEL_ARRAY_LEFT;
-+		sel->r.top = OV8856_PIXEL_ARRAY_TOP;
-+		sel->r.width = OV8856_PIXEL_ARRAY_WIDTH;
-+		sel->r.height = OV8856_PIXEL_ARRAY_HEIGHT;
-+		return 0;
-+	}
-+
-+	return -EINVAL;
-+}
-+
- static int ov8856_enum_mbus_code(struct v4l2_subdev *sd,
- 				 struct v4l2_subdev_state *sd_state,
- 				 struct v4l2_subdev_mbus_code_enum *code)
-@@ -2229,10 +2311,13 @@ static int ov8856_enum_frame_size(struct v4l2_subdev *sd,
- static int ov8856_open(struct v4l2_subdev *sd, struct v4l2_subdev_fh *fh)
- {
- 	struct ov8856 *ov8856 = to_ov8856(sd);
-+	const struct ov8856_mode *default_mode =
-+		&ov8856->priv_lane->supported_modes[0];
- 
- 	mutex_lock(&ov8856->mutex);
--	ov8856_update_pad_format(ov8856, &ov8856->priv_lane->supported_modes[0],
-+	ov8856_update_pad_format(ov8856, default_mode,
- 				 v4l2_subdev_state_get_format(fh->state, 0));
-+	*v4l2_subdev_state_get_crop(fh->state, 0) = default_mode->crop;
- 	mutex_unlock(&ov8856->mutex);
- 
- 	return 0;
-@@ -2245,6 +2330,7 @@ static const struct v4l2_subdev_video_ops ov8856_video_ops = {
- static const struct v4l2_subdev_pad_ops ov8856_pad_ops = {
- 	.set_fmt = ov8856_set_format,
- 	.get_fmt = ov8856_get_format,
-+	.get_selection = ov8856_get_selection,
- 	.enum_mbus_code = ov8856_enum_mbus_code,
- 	.enum_frame_size = ov8856_enum_frame_size,
- };
--- 
-2.56.1
+ .../bindings/regulator/maxim,max17135.yaml         | 173 +++++
+ Documentation/hwmon/index.rst                      |   1 +
+ Documentation/hwmon/max17135.rst                   |  37 ++
+ MAINTAINERS                                        |  10 +
+ drivers/hwmon/Kconfig                              |  11 +
+ drivers/hwmon/Makefile                             |   1 +
+ drivers/hwmon/max17135-hwmon.c                     | 135 ++++
+ drivers/regulator/Kconfig                          |  15 +
+ drivers/regulator/Makefile                         |   1 +
+ drivers/regulator/max17135.c                       | 714 +++++++++++++++++++++
+ include/linux/regulator/max17135.h                 |  18 +
+ 11 files changed, 1116 insertions(+)
+---
+base-commit: b19c571ddc0aa041ffc10e6f655e12c82fe3aff3
+change-id: 20261202-max17135-0e9cb4752f8f
 
+Best regards,
+--  
+Michiel van Beers <michielvanbeers@gmail.com>
 
