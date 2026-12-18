@@ -1,86 +1,127 @@
-From: Tom Song <cucumber@salad.best>
-Date: Fri, 18 Dec 2026 16:58:24 +0800
-Subject: [PATCH] platform/x86/amd/pmc: Enable need_suspend_delay for
- MECHREVO GM5HG7A
+From: lixianming <lixianming.19951001@bytedance.com>
+Date: Fri, 18 Dec 2026 17:01:45 +0800
+Subject: [PATCH v2] vduse: Roll back partial bounce mappings on allocation
+ failure
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-amd-pmc-gm5hg7a-v1-1-2a367118e419@salad.best>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqDMBBA0avIrDuQBI3iVUoXYzLGKcRKoqUg3
- t1ol2/x/w6Zk3CGvtoh8VeyfOYC/ajATTQHRvHFYJSx2ugOKXpcosMQmym0hGPtrSPlrWoJSrU
- kHuV3H5+vv/M2vNmt1waO4wQrwnMocwAAAA==
-X-Change-ID: 20261218-amd-pmc-gm5hg7a-f4d6ca0d607a
-To: Shyam Sundar S K <Shyam-sundar.S-k@amd.com>, 
- Hans de Goede <hansg@kernel.org>, 
- =?utf-8?q?Ilpo_J=C3=A4rvinen?= <ilpo.jarvinen@linux.intel.com>
-Cc: platform-driver-x86@vger.kernel.org, 
- Mario Limonciello <mario.limonciello@amd.com>, 
- Qingfei Meng <mqf080@gmail.com>, stable@vger.kernel.org, 
- Tom Song <cucumber@salad.best>
+Content-Transfer-Encoding: 8bit
+Message-Id: <20261218-vduse-bounce-rollback-v2-1-a8b6fba38669@bytedance.com>
+X-B4-Tracking: v=1; b=H4sIAHn2JGsC/4WOQQ6DIBBFr9Kw7jSAUWNXvUfjAnAstBYaQKIx3
+ r1gD9Dln3n/5W8koDcYyPW0EY/JBONsDvx8IkoL+0AwQ86EU94wTltIwxwQpJutQvBumqRQL6g
+ FDmKsZDuyjuTux+NolsN77385zPKJKhZZIaQoGi+s0uWUtAsRJmPnBSwuEcq/cNqE6Px6DEys+
+ P5tSQwYDGNTSeyopLW4yTXmeRm6KPcm/b7vXy7nBn34AAAA
+X-Change-ID: 20261207-vduse-bounce-rollback-5aedaf3b7f19
+To: mst@redhat.com, jasowangio@gmail.com, eperezma@redhat.com
+Cc: xuanzhuo@linux.alibaba.com, xieyongji@bytedance.com, 
+ virtualization@lists.linux.dev, linux-kernel@vger.kernel.org, 
+ zhangtianci.1997@bytedance.com, 
+ lixianming <lixianming.19951001@bytedance.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797584353; l=2056;
- i=cucumber@salad.best; s=20261214; h=from:subject:message-id;
- bh=ljeYIg6TU0l2yvxwSE57dPQPSs3ixSoCeTLHY6S9ai4=;
- b=xcmTuEhqMQ0T5Z/Mj7jHH/wDi3GXTFPOvoiuKGYxwD4AnEhV5LetdOl2XludftUoWYHLTrVit
- sIpSKiii6PbDrHBBO4GDDpeweqgLfrTFF9mgl9rOgF4GMrg5lc3URkV
-X-Developer-Key: i=cucumber@salad.best; a=ed25519;
- pk=wmL+1yTeHzEssrS8V/vcw2BjIcXQd2bphy2nHlK8c6I=
-X-Endpoint-Received: by B4 Relay for cucumber@salad.best/20261214 with auth_id=1872
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797584573; l=3362;
+ i=lixianming.19951001@bytedance.com; s=vduse-b4; h=from:subject:message-id;
+ bh=UO0/nY3aUvXhmPwwvQyvgKuXKGYERYzAD88ZPvni90A=;
+ b=C5fuCdALkXHaM6XnGT26fas9664LPTlVP55Zh5itWg4qdH4OWFqo4mwT9PXJ8DRHUJgvZhMTX
+ 3BptTCaRs9lCOWmS/CkRdeV2BLcKkaLoVKRwXgFnFRsfsOsmrj4+QDM
+X-Developer-Key: i=lixianming.19951001@bytedance.com; a=ed25519;
+ pk=ne6n3n46ZykOkCn0cwAjdILh+xAH3iUfqS3LxrHcs7k=
+X-Endpoint-Received: by B4 Relay for lixianming.19951001@bytedance.com/vduse-b4 with auth_id=1777
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The MECHREVO Yilong15Pro Series GM5HG7A laptop suffers from an
-unresponsive internal PS/2 keyboard after resuming from s2idle,
-reporting `atkbd serio0: Failed to enable keyboard on isa0060/serio0`
-and `Spurious ACK`.
+vduse_domain_map_bounce_page() registers each bounce slot as it goes.
+If a later bounce page allocation fails, the caller frees the IOVA
+while the previously registered slots retain their orig_phys values.
+If these entries are still present at domain release, cleanup warns
+and skips their reclamation.
 
-This model already has an entry in `fwbug_list` using
-`quirk_spurious_8042` to avoid spurious IRQ1 wakeups. Combine
-`spurious_8042` and `need_suspend_delay` into a new quirk entry
-`quirk_spurious_8042_need_suspend_delay` and switch this laptop to it.
+Unmap the registered prefix before returning -ENOMEM. Compute its
+length from the starting IOVA and the slot where allocation failed.
+Leave the bounce pages cached and let the caller free the IOVA.
 
-Tested with `amd_pmc.delay_suspend=1` on both BIOS N.1.09MRO19
-(Arch Linux 7.3.8) and BIOS N.1.10MRO28 (Fedora 7.3.8) after cold
-EC power resets.
+Codex assisted with comparing the upstream error path and drafting the
+rollback and commit message.
 
-Reported-by: Qingfei Meng <mqf080@gmail.com>
-Closes: https://lore.kernel.org/all/f8889b684bd17ba939427d1b83861850@gmail.com/
-Cc: stable@vger.kernel.org
-Signed-off-by: Tom Song <cucumber@salad.best>
+Fixes: 8c773d53fb7b ("vduse: Implement an MMU-based software IOTLB")
+Acked-by: Eugenio Pérez <eperezma@redhat.com>
+Signed-off-by: lixianming <lixianming.19951001@bytedance.com>
 ---
- drivers/platform/x86/amd/pmc/pmc-quirks.c | 7 ++++++-
- 1 file changed, 6 insertions(+), 1 deletion(-)
+Changes in v2:
+- Move vduse_domain_unmap_bounce_page() before its caller to avoid
+  a forward declaration.
+- Add the Acked-by from Eugenio Pérez.
+- Link to v1: https://patch.msgid.link/20261207-vduse-bounce-rollback-v1-1-df63be90b05a@bytedance.com
+---
+ drivers/vdpa/vdpa_user/iova_domain.c | 32 +++++++++++++++++++-------------
+ 1 file changed, 19 insertions(+), 13 deletions(-)
 
-diff --git a/drivers/platform/x86/amd/pmc/pmc-quirks.c b/drivers/platform/x86/amd/pmc/pmc-quirks.c
-index 26a9388319af..24aa3e085ee7 100644
---- a/drivers/platform/x86/amd/pmc/pmc-quirks.c
-+++ b/drivers/platform/x86/amd/pmc/pmc-quirks.c
-@@ -38,6 +38,11 @@ static struct quirk_entry quirk_s2idle_need_suspend_delay = {
- 	.need_suspend_delay = true,
- };
+diff --git a/drivers/vdpa/vdpa_user/iova_domain.c b/drivers/vdpa/vdpa_user/iova_domain.c
+index 8acd0672f..3b04d6e82 100644
+--- a/drivers/vdpa/vdpa_user/iova_domain.c
++++ b/drivers/vdpa/vdpa_user/iova_domain.c
+@@ -110,11 +110,25 @@ void vduse_domain_clear_map(struct vduse_iova_domain *domain,
+ 	spin_unlock(&domain->iotlb_lock);
+ }
  
-+static struct quirk_entry quirk_spurious_8042_need_suspend_delay = {
-+	.spurious_8042 = true,
-+	.need_suspend_delay = true,
-+};
++static void vduse_domain_unmap_bounce_page(struct vduse_iova_domain *domain,
++					   u64 iova, u64 size)
++{
++	struct vduse_bounce_map *map;
++	u64 last = iova + size - 1;
 +
- static const struct dmi_system_id fwbug_list[] = {
- 	{
- 		.ident = "L14 Gen2 AMD",
-@@ -368,7 +373,7 @@ static const struct dmi_system_id fwbug_list[] = {
- 	},
- 	{
- 		.ident = "MECHREVO Yilong15Pro Series GM5HG7A",
--		.driver_data = &quirk_spurious_8042,
-+		.driver_data = &quirk_spurious_8042_need_suspend_delay,
- 		.matches = {
- 			DMI_MATCH(DMI_SYS_VENDOR, "MECHREVO"),
- 			DMI_MATCH(DMI_PRODUCT_NAME, "Yilong15Pro Series GM5HG7A"),
++	while (iova <= last) {
++		map = &domain->bounce_maps[iova >> BOUNCE_MAP_SHIFT];
++		map->orig_phys = INVALID_PHYS_ADDR;
++		iova += BOUNCE_MAP_SIZE;
++	}
++}
++
+ static int vduse_domain_map_bounce_page(struct vduse_iova_domain *domain,
+ 					 u64 iova, u64 size, u64 paddr)
+ {
+ 	struct vduse_bounce_map *map, *head_map;
+ 	struct page *tmp_page;
++	u64 start = iova;
+ 	u64 last = iova + size - 1;
+ 
+ 	while (iova <= last) {
+@@ -136,7 +150,7 @@ static int vduse_domain_map_bounce_page(struct vduse_iova_domain *domain,
+ 			if (!head_map->bounce_page) {
+ 				tmp_page = alloc_page(GFP_ATOMIC | __GFP_ZERO);
+ 				if (!tmp_page)
+-					return -ENOMEM;
++					goto err_unmap;
+ 				if (cmpxchg(&head_map->bounce_page, NULL, tmp_page))
+ 					__free_page(tmp_page);
+ 			}
+@@ -147,19 +161,11 @@ static int vduse_domain_map_bounce_page(struct vduse_iova_domain *domain,
+ 		iova += BOUNCE_MAP_SIZE;
+ 	}
+ 	return 0;
+-}
+-
+-static void vduse_domain_unmap_bounce_page(struct vduse_iova_domain *domain,
+-					   u64 iova, u64 size)
+-{
+-	struct vduse_bounce_map *map;
+-	u64 last = iova + size - 1;
+ 
+-	while (iova <= last) {
+-		map = &domain->bounce_maps[iova >> BOUNCE_MAP_SHIFT];
+-		map->orig_phys = INVALID_PHYS_ADDR;
+-		iova += BOUNCE_MAP_SIZE;
+-	}
++err_unmap:
++	if (iova != start)
++		vduse_domain_unmap_bounce_page(domain, start, iova - start);
++	return -ENOMEM;
+ }
+ 
+ static unsigned int offset_in_bounce_page(dma_addr_t addr)
 
 ---
-base-commit: 4ec6bc80cce1534fe02ad10f031a47952b7affa7
-change-id: 20261218-amd-pmc-gm5hg7a-f4d6ca0d607a
+base-commit: d849109353abbc32a3a10bbe65678b8f878fc099
+change-id: 20261207-vduse-bounce-rollback-5aedaf3b7f19
 
 Best regards,
 --  
-Tom Song <cucumber@salad.best>
+lixianming <lixianming.19951001@bytedance.com>
 
