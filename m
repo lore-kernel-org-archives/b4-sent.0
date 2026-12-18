@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Sat, 19 Dec 2026 01:11:28 +0200
-Subject: [PATCH v16 02/70] dt-bindings: display: msm: gpu: describe the
- A5xx GX and rail power domains
+Date: Sat, 19 Dec 2026 01:11:29 +0200
+Subject: [PATCH v16 03/70] drm/msm/a5xx: support the GX and rail power
+ domains
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-cpr3-gfx-v16-2-34de6f321794@oss.qualcomm.com>
+Message-Id: <20261219-cpr3-gfx-v16-3-34de6f321794@oss.qualcomm.com>
 References: <20261219-cpr3-gfx-v16-0-34de6f321794@oss.qualcomm.com>
 In-Reply-To: <20261219-cpr3-gfx-v16-0-34de6f321794@oss.qualcomm.com>
 To: Rob Clark <robin.clark@oss.qualcomm.com>, Sean Paul <sean@poorly.run>, 
@@ -38,96 +38,167 @@ Cc: linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org,
  linux-kernel@vger.kernel.org, linux-pm@vger.kernel.org, mfd@lists.linux.dev, 
  linux-clk@vger.kernel.org, Krzysztof Kozlowski <krzk@kernel.org>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2333;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=4894;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=GXldrBgrRhHiegHNUmeVAT4mV0B/3QlcGu/3jSCI4vI=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrJb2k7t2Z7L89HFWCs3hCzbBSjfcEoHLu5KvL9
- jb0lQELy+2JATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCayW9pAAKCRCLPIo+Aiko
- 1b3oCACWqqa2ryyLWxfDpMfbpGCCDbBl+upkMdTJ8pVSHzkLHUcWDZS0UGnA2W1KyJqGfWbZx2R
- nT6nxfahomtRQuw/ZYC76FjMCMjNzG4PC+DHJxWmB2+iiavx6ZwqJBOYVm2NchzVAtHQ0xYup2x
- QMMnhK7PiAHGBaTO3Z9U0SxdsB653XL26jAQiRaQ8p7MiFCB3YsqLgnLbUY+qHyIv133Cb76ZMW
- 5z02Tx9bZxvxjuZnaZEXldXigr8hoP63bPZlHb7ZzbZKufOtRa2lEKNQ1I9t+F2qbqtSJOtzC/0
- SE/9HqNFmSTdVPiNubaoQz3FuT3zuydKtCUgQ96PZ9W3Gk8Z
+ bh=wkZx0LCRpKnDMPE1sniD+Y7Gmv6TfL1AjxYdz0K5ziU=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrJb2l2D6f+FeN3wUzFosaVaVqjB2MbomH++iHS
+ BqXvVN8dwSJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCayW9pQAKCRCLPIo+Aiko
+ 1bGYCACWn0T318BGAW+G1ATaIXOz3M6mIXg7Tc0nWT9S9abihxWQXqJb5fiWO9Cn+BRf5cV+zEh
+ jvE27/vyII9uFdo4c418qZRyLC7XDwOmq54Fo17r8U2bnbAbn1QIckQ8CWI7oanle4IGwtB5p9l
+ +15l7iB2/y0hdG+lB48sj3PlZklxKxa/TL/oOLwrDpRMGvoseAXNUKNEEVX6X2JuyGGc7xDEBmm
+ 9P544mptBqQ5kG6cjTOmXYSCzSkFZ/+DswTOQFvbNYtnS+MdW7bb+1CMnN1mTfcAP9wCX/sLrJ1
+ 7ELOi4/du69mLo/MD4dwA8j6gP1QW/QGOUfmV5XFLcqCJMne
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On MSM8996, MSM8998 and SDM630/SDM660 the A5xx GPU runs from a rail
-whose voltage follows the GPU frequency, scaled by a CPR controller, and
-the GPU OPPs also need a level on MX. The binding allows a single power
-domain, so the GPU node can describe only GX.
+With voltage scaling the A5xx GPU needs three power domains: the GX
+GDSC plus the performance domains of its rail and of MX that carry the
+per-frequency level votes. The rail is the CPR domain on MSM8996 and
+MSM8998 and the GFX memory accelerator one on SDM630/SDM660. When the DT
+lists several power domains, the driver core attaches none of them, so
+the GPU never powers up.
 
-Allow the A508, A509, A512, A530 and A540 to list the GX power domain
-together with the CPR performance domain of their rail and the MX
-domain, named, and require the names when more than one domain is
-listed: the driver looks GX up by name. Keep a single domain for every
-other Adreno.
+Attach the GX domain by name and control it manually around runtime
+suspend and resume, and hand every other named domain to the OPP core
+so that every frequency change votes the levels listed in the OPP
+table's required-opps.
+
+DTs with at most one power domain keep the current behaviour: the core
+attaches GX as the device power domain and the new code stays inactive,
+so older device trees continue to work unchanged.
 
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- .../devicetree/bindings/display/msm/gpu.yaml       | 41 +++++++++++++++++++++-
- 1 file changed, 40 insertions(+), 1 deletion(-)
+ drivers/gpu/drm/msm/adreno/a5xx_gpu.c | 60 ++++++++++++++++++++++++++++++++++-
+ drivers/gpu/drm/msm/adreno/a5xx_gpu.h |  2 ++
+ 2 files changed, 61 insertions(+), 1 deletion(-)
 
-diff --git a/Documentation/devicetree/bindings/display/msm/gpu.yaml b/Documentation/devicetree/bindings/display/msm/gpu.yaml
-index 3c90a09febe7..4142c78d5160 100644
---- a/Documentation/devicetree/bindings/display/msm/gpu.yaml
-+++ b/Documentation/devicetree/bindings/display/msm/gpu.yaml
-@@ -96,7 +96,12 @@ properties:
-     type: object
+diff --git a/drivers/gpu/drm/msm/adreno/a5xx_gpu.c b/drivers/gpu/drm/msm/adreno/a5xx_gpu.c
+index 647628cc772e..d31d11ddd34a 100644
+--- a/drivers/gpu/drm/msm/adreno/a5xx_gpu.c
++++ b/drivers/gpu/drm/msm/adreno/a5xx_gpu.c
+@@ -6,6 +6,7 @@
+ #include <linux/types.h>
+ #include <linux/cpumask.h>
+ #include <linux/firmware/qcom/qcom_pas.h>
++#include <linux/pm_domain.h>
+ #include <linux/pm_opp.h>
+ #include <linux/nvmem-consumer.h>
+ #include <linux/slab.h>
+@@ -1064,6 +1065,9 @@ static void a5xx_destroy(struct msm_gpu *gpu)
  
-   power-domains:
--    maxItems: 1
-+    minItems: 1
-+    maxItems: 3
+ 	DBG("%s", gpu->name);
+ 
++	if (a5xx_gpu->gxpd)
++		dev_pm_domain_detach(a5xx_gpu->gxpd, true);
 +
-+  power-domain-names:
-+    minItems: 1
-+    maxItems: 3
+ 	a5xx_preempt_fini(gpu);
  
-   zap-shader:
-     type: object
-@@ -297,6 +302,40 @@ allOf:
-             - const: core
-               description: GPU Core clock
+ 	if (a5xx_gpu->pm4_bo) {
+@@ -1383,12 +1387,23 @@ static void a5xx_dump(struct msm_gpu *gpu)
+ static int a5xx_pm_resume(struct msm_gpu *gpu)
+ {
+ 	struct adreno_gpu *adreno_gpu = to_adreno_gpu(gpu);
++	struct a5xx_gpu *a5xx_gpu = to_a5xx_gpu(adreno_gpu);
+ 	int ret;
  
-+  - if:
-+      properties:
-+        compatible:
-+          contains:
-+            pattern: '^qcom,adreno-5(08|09|12|30|40)\.[0-9]+$'
-+    then:
-+      properties:
-+        power-domains:
-+          minItems: 1
-+          items:
-+            - description: GX power domain
-+            - description: CPR performance domain of the GPU rail
-+            - description: MX performance domain
-+        power-domain-names:
-+          minItems: 1
-+          items:
-+            - const: gx
-+            - const: cpr
-+            - const: mx
-+      if:
-+        properties:
-+          power-domains:
-+            minItems: 2
-+        required:
-+          - power-domains
-+      then:
-+        required:
-+          - power-domain-names
-+    else:
-+      properties:
-+        power-domains:
-+          maxItems: 1
-+        power-domain-names: false
++	/* Power the GX domain up first when it is under manual control */
++	if (a5xx_gpu->gxpd) {
++		ret = pm_runtime_resume_and_get(a5xx_gpu->gxpd);
++		if (ret < 0)
++			return ret;
++	}
 +
-   - if:
-       properties:
-         compatible:
+ 	/* Turn on the core power */
+ 	ret = msm_gpu_pm_resume(gpu);
+-	if (ret)
++	if (ret) {
++		if (a5xx_gpu->gxpd)
++			pm_runtime_put_sync(a5xx_gpu->gxpd);
+ 		return ret;
++	}
+ 
+ 	/* Adreno 505, 506, 508, 509, 510, 512 needs manual RBBM sus/res control */
+ 	if (!(adreno_is_a530(adreno_gpu) || adreno_is_a540(adreno_gpu))) {
+@@ -1429,6 +1444,8 @@ static int a5xx_pm_resume(struct msm_gpu *gpu)
+ 
+ err_suspend:
+ 	msm_gpu_pm_suspend(gpu);
++	if (a5xx_gpu->gxpd)
++		pm_runtime_put_sync(a5xx_gpu->gxpd);
+ 
+ 	return ret;
+ }
+@@ -1465,6 +1482,9 @@ static int a5xx_pm_suspend(struct msm_gpu *gpu)
+ 	if (ret)
+ 		return ret;
+ 
++	if (a5xx_gpu->gxpd)
++		pm_runtime_put_sync(a5xx_gpu->gxpd);
++
+ 	if (a5xx_gpu->has_whereami)
+ 		for (i = 0; i < gpu->nr_rings; i++)
+ 			a5xx_gpu->shadow[i] = 0;
+@@ -1848,6 +1868,44 @@ static struct msm_gpu *a5xx_gpu_init(struct drm_device *dev)
+ 	if (config->info->revn == 510)
+ 		nr_rings = 1;
+ 
++	/* With several power domains the core attaches none of them */
++	if (of_count_phandle_with_args(pdev->dev.of_node, "power-domains",
++				       "#power-domain-cells") > 1) {
++		const char *names[4], *perf_pds[3];
++		struct dev_pm_domain_attach_data perf_data = {
++			.pd_names = perf_pds,
++			.pd_flags = PD_FLAG_DEV_LINK_ON | PD_FLAG_REQUIRED_OPP,
++		};
++		struct device *pd;
++		int i, n;
++
++		/* Every domain but GX carries the rail levels of the OPPs */
++		n = of_property_read_string_array(pdev->dev.of_node,
++						  "power-domain-names",
++						  names, ARRAY_SIZE(names));
++		for (i = 0; i < n; i++) {
++			if (strcmp(names[i], "gx") &&
++			    perf_data.num_pd_names < ARRAY_SIZE(perf_pds))
++				perf_pds[perf_data.num_pd_names++] = names[i];
++		}
++
++		pd = dev_pm_domain_attach_by_name(&pdev->dev, "gx");
++		if (IS_ERR_OR_NULL(pd)) {
++			kfree(a5xx_gpu);
++			return pd ? ERR_CAST(pd) : ERR_PTR(-ENODEV);
++		}
++
++		a5xx_gpu->gxpd = pd;
++
++		ret = devm_pm_domain_attach_list(&pdev->dev, &perf_data,
++						 &a5xx_gpu->pd_list);
++		if (ret < 0) {
++			dev_pm_domain_detach(pd, true);
++			kfree(a5xx_gpu);
++			return ERR_PTR(ret);
++		}
++	}
++
+ 	ret = adreno_gpu_init(dev, pdev, adreno_gpu, config->info->funcs, nr_rings);
+ 	if (ret) {
+ 		a5xx_destroy(&(a5xx_gpu->base.base));
+diff --git a/drivers/gpu/drm/msm/adreno/a5xx_gpu.h b/drivers/gpu/drm/msm/adreno/a5xx_gpu.h
+index fb05f1ca3e81..42dbcfdade46 100644
+--- a/drivers/gpu/drm/msm/adreno/a5xx_gpu.h
++++ b/drivers/gpu/drm/msm/adreno/a5xx_gpu.h
+@@ -14,6 +14,8 @@
+ 
+ struct a5xx_gpu {
+ 	struct adreno_gpu base;
++	struct device *gxpd;
++	struct dev_pm_domain_list *pd_list;
+ 
+ 	struct drm_gem_object *pm4_bo;
+ 	uint64_t pm4_iova;
 
 -- 
 2.47.3
