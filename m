@@ -1,119 +1,128 @@
-From: Hyeonsik Kim <gustlr3308@naver.com>
-Date: Fri, 18 Dec 2026 14:37:17 +0900
-Subject: [PATCH] media: ipu-bridge: Clear secondary fwnode before freeing
- sensor swnodes
+From: Charlie Jenkins <charjenkins@tesla.com>
+Date: Thu, 17 Dec 2026 22:06:11 -0800
+Subject: [PATCH] pstore: Avoid self-deadlock on nested dump
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-ipu-bridge-secondary-v1-1-63184d09880d@naver.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x2MQQqAIBQFrxJ/naAGkl0lWlS+6m8svhRFePek5
- TDMvJQgjERd9ZLg4sR7LGDqiuZtjCsUh8JktXXGmlbxcapJOBSTMO8xjPIoh8Z7owM8PJX0ECx
- 8/9t+yPkDyq/UimYAAAA=
-X-Change-ID: 20261218-ipu-bridge-secondary-6e39910de9e9
-To: Sakari Ailus <sakari.ailus@linux.intel.com>, 
- Dan Scally <dan.scally@ideasonboard.com>
-Cc: Hans de Goede <hansg@kernel.org>, 
- Mauro Carvalho Chehab <mchehab@kernel.org>, linux-media@vger.kernel.org, 
- stable@vger.kernel.org, Hyeonsik Kim <gustlr3308@naver.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797572238; l=3484;
- i=gustlr3308@naver.com; s=20261218; h=from:subject:message-id;
- bh=CCohjo+wvEydSVCUNw0SOX+6CoyHCt0qScs/8HDPtWM=;
- b=qQDzDzRb9WMo+b9JoOYU9xP9ia06CnNkv9nISvOUxW0t9NXS/rs68MEMzMl2cmb0ql5YM9K+x
- ju5jkHzdSyWC/MbPjQTv6a5+281El9/1DoRGhDp+fGcKSt1etfGRRor
-X-Developer-Key: i=gustlr3308@naver.com; a=ed25519;
- pk=2+Jd9//hslqNqwEwkdL8sPQS6mMrYwWkDbRnfNCtAxo=
-X-Endpoint-Received: by B4 Relay for gustlr3308@naver.com/20261218 with auth_id=1921
+Message-Id: <20261217-pstore_lock-v1-1-856c4cf926f1@tesla.com>
+X-B4-Tracking: v=1; b=H4sIAFLNJGsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDI0Nz3YLikvyi1Pic/ORsXeNUk+SUVIuUJAMDMyWgjoKi1LTMCrBp0bE
+ QfnFpUlZqcgnICKXaWgA9uqJzbwAAAA==
+X-Change-ID: 20261217-pstore_lock-3e4cde8db006
+To: Kees Cook <kees@kernel.org>, Tony Luck <tony.luck@intel.com>, 
+ "Guilherme G. Piccoli" <gpiccoli@igalia.com>, 
+ Catalin Marinas <catalin.marinas@arm.com>
+Cc: linux-kernel@vger.kernel.org, Charlie Jenkins <charjenkins@tesla.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797573991; l=3035;
+ i=charjenkins@tesla.com; s=20261111; h=from:subject:message-id;
+ bh=hvRBWo/2aPiA8pNkTcUDbPADJyHGjCc1dIKMQneayNA=;
+ b=OffoxfB/QJGVH1VSxFOfOiJte44k74XSdyb8Wf5UQhOHdWQCF7yN8Qf+QlEfTt2BIO73VDGI7
+ mGRzWe3r/h8CFZNLiSuCbDZ70vHVHZBPQm8Ac9+9UISRbN3S2/zwGEO
+X-Developer-Key: i=charjenkins@tesla.com; a=ed25519;
+ pk=UcHY2MxMlGrG4OWEpbHAPZ2iB7xhVAktL8U7+7y1MhU=
+X-Endpoint-Received: by B4 Relay for charjenkins@tesla.com/20261111 with auth_id=1484
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ipu_bridge_connect_sensor() sets the sensor ACPI fwnode's ->secondary
-to the sensor software node. If a later step fails, the error paths
-(ipu_bridge_unregister_sensors() and the ipu_bridge_instantiate_ivsc()
-failure path) unregister and free the software nodes but leave
-->secondary pointing at the freed node.
+pstore_dump() serializes access to the shared dump buffer with
+psinfo->buf_lock.
 
-When the sensor's I2C client is registered afterwards, once the INT3472
-_DEP is cleared, software_node_notify() and fw_devlink follow the stale
-->secondary pointer:
+If the dump itself faults, die() is re-entered on the same CPU which in
+turn lands at the pstore_dump() buf_lock with irqs disabled. Abort the
+pstore dump if the same CPU is already holding buf_lock to avoid this
+nested psotre_dump() deadlock.
 
-  refcount_t: addition on 0; use-after-free.
-  WARNING: lib/refcount.c:25 at refcount_warn_saturate+0x7e/0xb0
-  Workqueue: async async_run_entry_fn
-  Call Trace:
-   kobject_get+0x94/0xb0
-   software_node_notify+0x67/0xb0
-   device_add+0xf6/0x700
-   i2c_new_client_device+0x1f0/0x310
-   i2c_acpi_notify+0x15c/0x180
-   ...
-   acpi_scan_clear_dep_fn+0x2f/0x60
-
-and, when the freed memory has already been reused, an oops:
-
-  BUG: unable to handle page fault for address: 00000000000293ba
-  #PF: supervisor instruction fetch in kernel mode
-  RIP: 0010:0x293ba
-  Call Trace:
-   fwnode_get_next_available_child_node+0x2b/0x80
-   fw_devlink_parse_fwtree+0x50/0x90
-   device_add+0x619/0x700
-   i2c_new_client_device+0x1f0/0x310
-
-This was hit on a Lenovo 21Q6 (IPU7, Sony IMX471) running a
-distribution kernel that had a duplicate "SONY471A" entry in
-ipu_supported_sensors[], which made ipu_bridge_init() fail with -EEXIST
-on every boot. The refcount warning appeared on 12 of 14 boots, and one
-boot hung on the oops above. With the duplicate entry re-added for
-testing, the warning reproduces without this patch and is gone with it.
-
-Clear ->secondary before the software nodes are unregistered.
-
-Fixes: 803abec64ef9 ("media: ipu3-cio2: Add cio2-bridge to ipu3-cio2 driver")
-Cc: stable@vger.kernel.org
-Assisted-by: Claude:claude-opus-5-5
-Signed-off-by: Hyeonsik Kim <gustlr3308@naver.com>
+Signed-off-by: Charlie Jenkins <charjenkins@tesla.com>
 ---
-checkpatch reports the Assisted-by: tag as non-standard; it follows the
-format used in commit 3d42d1c82717 ("media: ipu-bridge: Fix use-after-free
-in IVSC error path").
+I had pstore_dump() fail during deflate. To have a rough reproducer, a
+patch like the following can be used:
 
-Based on media-committers next at fe39b5f05004 ("media: rcar-fcp: Request
-the shared reset control"). The base-commit below refers to a local
-snapshot of that tree's ipu-bridge.c.
+diff --git a/fs/pstore/platform.c b/fs/pstore/platform.c
+index 0f832421e0ecc..18416725609d3 100644
+--- a/fs/pstore/platform.c
++++ b/fs/pstore/platform.c
+@@ -184,6 +184,8 @@ static int pstore_compress(const void *in, void *out,
+ 	};
+ 	int ret;
+ 
++	printk("Failing to compress");
++	*(volatile int *)NULL = 0;
+ 	if (!IS_ENABLED(CONFIG_PSTORE_COMPRESS))
+ 		return -EINVAL;
+
+Then trigger an oops:
+
+echo 1 > /proc/sys/kernel/panic_on_oops
+mount -t debugfs none /sys/kernel/debug
+echo EXCEPTION > /sys/kernel/debug/provoke-crash/DIRECT
+
+You should see it succesfully dump and then do the reboot after this patch.
+Before this patch it should deadlock. On an arm64 system requires [1].
+
+[1] https://lore.kernel.org/all/179742541274.3074278.5556568025399535305.b4-ty@kernel.org/
 ---
- drivers/media/pci/intel/ipu-bridge.c | 5 ++++-
- 1 file changed, 4 insertions(+), 1 deletion(-)
+ fs/pstore/platform.c | 18 ++++++++++++++++--
+ 1 file changed, 16 insertions(+), 2 deletions(-)
 
-diff --git a/drivers/media/pci/intel/ipu-bridge.c b/drivers/media/pci/intel/ipu-bridge.c
-index 2a38c4b..c1c85a8 100644
---- a/drivers/media/pci/intel/ipu-bridge.c
-+++ b/drivers/media/pci/intel/ipu-bridge.c
-@@ -933,6 +933,7 @@ static void ipu_bridge_unregister_sensors(struct ipu_bridge *bridge)
+diff --git a/fs/pstore/platform.c b/fs/pstore/platform.c
+index 1ad6e40f49529..0f832421e0ecc 100644
+--- a/fs/pstore/platform.c
++++ b/fs/pstore/platform.c
+@@ -53,6 +53,8 @@ static const char * const pstore_type_names[] = {
+ 	"powerpc-opal",
+ };
  
- 	for (i = 0; i < bridge->n_sensors; i++) {
- 		sensor = &bridge->sensors[i];
-+		acpi_fwnode_handle(sensor->adev)->secondary = NULL;
- 		software_node_unregister_node_group(sensor->group);
- 		acpi_dev_put(sensor->adev);
- 		put_device(sensor->csi_dev);
-@@ -991,8 +992,10 @@ static int ipu_bridge_connect_sensor(const struct ipu_sensor_config *cfg,
- 		primary->secondary = fwnode;
++static int pstore_dump_cpu = -1;
++
+ static int pstore_new_entry;
  
- 		ret = ipu_bridge_instantiate_ivsc(sensor);
--		if (ret)
-+		if (ret) {
-+			primary->secondary = NULL;
- 			goto err_free_swnodes;
-+		}
+ static void pstore_timefunc(struct timer_list *);
+@@ -290,18 +292,29 @@ static void pstore_dump(struct kmsg_dumper *dumper,
+ 	unsigned long	flags = 0;
+ 	int		saved_ret = 0;
+ 	int		ret;
++	int		cpu;
  
- 		dev_info(bridge->dev, "Found supported sensor %s (%pfw)\n",
- 			 acpi_dev_name(adev), primary);
+ 	why = kmsg_dump_reason_str(detail->reason);
+ 
++	local_irq_save(flags);
++	cpu = smp_processor_id();
++
++	if (READ_ONCE(pstore_dump_cpu) == cpu) {
++		local_irq_restore(flags);
++		return;
++	}
++
+ 	if (pstore_cannot_block_path(detail->reason)) {
+-		if (!raw_spin_trylock_irqsave(&psinfo->buf_lock, flags)) {
++		if (!raw_spin_trylock(&psinfo->buf_lock)) {
+ 			pr_err("dump skipped in %s path because of concurrent dump\n",
+ 					in_nmi() ? "NMI" : why);
++			local_irq_restore(flags);
+ 			return;
+ 		}
+ 	} else {
+-		raw_spin_lock_irqsave(&psinfo->buf_lock, flags);
++		raw_spin_lock(&psinfo->buf_lock);
+ 	}
++	WRITE_ONCE(pstore_dump_cpu, cpu);
+ 
+ 	kmsg_dump_rewind(&iter);
+ 
+@@ -371,6 +384,7 @@ static void pstore_dump(struct kmsg_dumper *dumper,
+ 		total += record.size;
+ 		part++;
+ 	}
++	WRITE_ONCE(pstore_dump_cpu, -1);
+ 	raw_spin_unlock_irqrestore(&psinfo->buf_lock, flags);
+ 
+ 	if (saved_ret) {
 
 ---
-base-commit: 5412971f19b3062824843b241197ceb04a07499a
-change-id: 20261218-ipu-bridge-secondary-6e39910de9e9
+base-commit: 0c2bc7e77f8a46125d6da37a048612fe7dd4be24
+change-id: 20261217-pstore_lock-3e4cde8db006
 
 Best regards,
--- 
-Hyeonsik Kim <gustlr3308@naver.com>
+--  
+Charlie Jenkins <charjenkins@tesla.com>
 
