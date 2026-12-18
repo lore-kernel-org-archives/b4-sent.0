@@ -1,294 +1,155 @@
-From: Michiel van Beers <michielvanbeers@gmail.com>
-Date: Fri, 18 Dec 2026 11:22:05 +0100
-Subject: [PATCH v3 3/3] hwmon: Add Maxim MAX17135 temperature sensor driver
+From: Sihyeon Park <me@7xz.dev>
+Date: Fri, 18 Dec 2026 19:25:29 +0900
+Subject: [PATCH] nvmet: tie I/O queues to the admin queue's authentication
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-max17135-v3-3-812e15abee9d@gmail.com>
-References: <20261218-max17135-v3-0-812e15abee9d@gmail.com>
-In-Reply-To: <20261218-max17135-v3-0-812e15abee9d@gmail.com>
-To: Michiel van Beers <michielvanbeers@gmail.com>, 
- Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Guenter Roeck <linux@roeck-us.net>, 
- Jonathan Corbet <corbet@lwn.net>, Shuah Khan <skhan@linuxfoundation.org>, 
- Randy Dunlap <rdunlap@infradead.org>
-Cc: linux-kernel@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-hwmon@vger.kernel.org, linux-doc@vger.kernel.org, 
- Andreas Kemnade <andreas@kemnade.info>, Pablo Mazzini <pmazzini@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797589338; l=8025;
- i=michielvanbeers@gmail.com; s=20261107; h=from:subject:message-id;
- bh=bXMqOgkezsh/MBjhBq/gH42OHPul3N6LOehEHsefAIc=;
- b=uaUl44L6ODoUtym8lqsgLJDHmoJIpiBdNbpfkehZpSzf6gfLsKoQQegct2ZdZ/0lylAW4ys2K
- P4+Za4XjAMxAK1srUccZxcuhx8o8aR7RpNYgjs6PimRiJjwtx3q9P5w
-X-Developer-Key: i=michielvanbeers@gmail.com; a=ed25519;
- pk=C+lOje7u3+2x3o2NLMXrwz2veP2++eXfIi9MtYsUo4k=
-X-Endpoint-Received: by B4 Relay for michielvanbeers@gmail.com/20261107 with auth_id=1444
+Message-Id: <20261218-nvmet-io-connect-fix-v1-1-2aeb8316ec45@7xz.dev>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x2MSQqAMAwAvyI5GzAV3L4iHmyNmoOptFIE8e8Wj
+ zMw80DkIBxhKB4InCSK1wxUFuD2WTdGWTKDqUxDhjrUdPCF4tF5VXYXrnJj3diaFttbanvI6Rk
+ 46387Tu/7AZwUs2lmAAAA
+X-Change-ID: 20261218-nvmet-io-connect-fix-36b31db9b179
+To: Hannes Reinecke <hare@suse.de>, Christoph Hellwig <hch@lst.de>, 
+ Sagi Grimberg <sagi@grimberg.me>, Chaitanya Kulkarni <kch@nvidia.com>, 
+ Keith Busch <kbusch@kernel.org>
+Cc: Hannes Reinecke <hare@kernel.org>, linux-nvme@lists.infradead.org, 
+ stable@vger.kernel.org, Sihyeon Park <me@7xz.dev>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797589561; l=5342;
+ i=me@7xz.dev; s=20261218; h=from:subject:message-id;
+ bh=rjsoLg3SZVSbp9tEdlB5AdBw2SXqRoNXNuMfkB6zgxE=;
+ b=0CBtmK3olJxu67UZboy8WVNbCbVxBsvsWLkqnSCzB8RFr0ey170ftJ/BcbgaE+EN9ULC3dS8+
+ Um4aSPuK9rNCm+fl6N08lrHvtoSXArg+MALwSyuh6RheGEYhCA/3bIv
+X-Developer-Key: i=me@7xz.dev; a=ed25519;
+ pk=lYky2gsIcPW+uVpKPuhniUu5fxwShp/FaNs+A+fIzIQ=
+X-Endpoint-Received: by B4 Relay for me@7xz.dev/20261218 with auth_id=1924
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The MAX17135 E-paper display PMIC has a temperature sensor that measures
-the die and an external diode. Add a driver for it. The driver binds to
-the auxiliary device that the regulator driver creates.
+Since commit c91a20129185 ("nvmet-auth: authenticate on admin queue
+only") I/O queues do not run DH-HMAC-CHAP and rely on the admin queue
+having authenticated. nvmet_execute_io_connect() however attaches an I/O
+queue to an existing controller based only on the subsystem NQN, host NQN
+and controller ID from the Connect data, none of which is secret. Nothing
+ties the new queue to the connection that authenticated the admin queue,
+so a peer that does not hold the host's DH-HMAC-CHAP secret can add an
+I/O queue to an authenticated and enabled controller and access its
+namespaces.
 
-Reading the external channel fails with -ENODATA while the chip reports
-the diode as open or shorted.
+The same holds for controllers whose admin queue uses TLS, which
+includes secure channel concatenation: nvmet_setup_auth() skips
+DH-HMAC-CHAP on a TLS admin queue, and on a port that does not require
+TLS (which secure channel concatenation needs) an I/O queue Connect over
+plain TCP is accepted for such a controller.
 
-Acked-by: Guenter Roeck <linux@roeck-us.net>
-Signed-off-by: Michiel van Beers <michielvanbeers@gmail.com>
+Record the admin queue's TLS PSK in the controller and accept an I/O
+queue Connect only over a connection using the same PSK, or using no TLS
+when the admin queue did not use TLS. I/O queues without TLS have to
+authenticate on their own again, as they did before that commit. I/O
+queues that use the admin queue's PSK keep relying on the admin queue's
+authentication, which secure channel concatenation needs because the
+host does not authenticate its I/O queues there.
+
+Tested in QEMU on v7.4-rc7 with a Linux host using DH-HMAC-CHAP and
+with a Linux host using secure channel concatenation: the hosts connect
+and do I/O as before, and an I/O queue Connect from a peer without the
+secret, or over plain TCP to a TLS controller, can no longer be used for
+I/O.
+
+This was found and fixed with AI assistance.
+
+Fixes: c91a20129185 ("nvmet-auth: authenticate on admin queue only")
+Fixes: fa2e0f8bbc68 ("nvmet-tcp: support secure channel concatenation")
+Cc: stable@vger.kernel.org
+Signed-off-by: Sihyeon Park <me@7xz.dev>
 ---
- Documentation/hwmon/index.rst    |   1 +
- Documentation/hwmon/max17135.rst |  37 +++++++++++
- MAINTAINERS                      |   2 +
- drivers/hwmon/Kconfig            |  11 ++++
- drivers/hwmon/Makefile           |   1 +
- drivers/hwmon/max17135-hwmon.c   | 135 +++++++++++++++++++++++++++++++++++++++
- 6 files changed, 187 insertions(+)
+ drivers/nvme/target/auth.c        |  6 +++++-
+ drivers/nvme/target/core.c        |  2 ++
+ drivers/nvme/target/fabrics-cmd.c | 16 ++++++++++++----
+ drivers/nvme/target/nvmet.h       |  1 +
+ 4 files changed, 20 insertions(+), 5 deletions(-)
 
-diff --git a/Documentation/hwmon/index.rst b/Documentation/hwmon/index.rst
-index 199ca79621e9..a4207f737197 100644
---- a/Documentation/hwmon/index.rst
-+++ b/Documentation/hwmon/index.rst
-@@ -164,6 +164,7 @@ Hardware Monitoring Kernel Drivers
-    max1619
-    max16601
-    max1668
-+   max17135
-    max17616
-    max197
-    max20730
-diff --git a/Documentation/hwmon/max17135.rst b/Documentation/hwmon/max17135.rst
-new file mode 100644
-index 000000000000..dad24d6f677e
---- /dev/null
-+++ b/Documentation/hwmon/max17135.rst
-@@ -0,0 +1,37 @@
-+.. SPDX-License-Identifier: GPL-2.0-only
-+
-+Kernel driver max17135-hwmon
-+============================
-+
-+Supported chips:
-+
-+  * Maxim MAX17135
-+
-+    Prefix: 'max17135'
-+
-+    Datasheet:
-+
-+	https://www.analog.com/media/en/technical-documentation/data-sheets/MAX17135.pdf
-+
-+Author: Michiel van Beers <michielvanbeers@gmail.com>
-+
-+Description
-+-----------
-+
-+The MAX17135 is a power management IC for E-paper displays. This driver
-+supports its temperature sensor, which measures the temperature of the die and
-+of an external diode.
-+
-+Both channels have a resolution of 0.5 degrees Celsius. The chip converts once
-+per second by default.
-+
-+Sysfs entries
-+-------------
-+
-+=============== ==============================================================
-+temp1_input     Die temperature
-+temp2_input     Temperature of the external diode. Reading it fails with
-+                ENODATA while temp2_fault is set.
-+temp2_fault     1 if the external diode is open or shorted, for example
-+                because the board has none
-+=============== ==============================================================
-diff --git a/MAINTAINERS b/MAINTAINERS
-index 6b2af23ec2bf..6bc6d22339f8 100644
---- a/MAINTAINERS
-+++ b/MAINTAINERS
-@@ -16496,6 +16496,8 @@ M:	Michiel van Beers <michielvanbeers@gmail.com>
- L:	linux-kernel@vger.kernel.org
- S:	Maintained
- F:	Documentation/devicetree/bindings/regulator/maxim,max17135.yaml
-+F:	Documentation/hwmon/max17135.rst
-+F:	drivers/hwmon/max17135-hwmon.c
- F:	drivers/regulator/max17135.c
- F:	include/linux/regulator/max17135.h
+diff --git a/drivers/nvme/target/auth.c b/drivers/nvme/target/auth.c
+index a4a2a5cfd8..e1dba6338a 100644
+--- a/drivers/nvme/target/auth.c
++++ b/drivers/nvme/target/auth.c
+@@ -281,7 +281,11 @@ void nvmet_destroy_auth(struct nvmet_ctrl *ctrl)
+ bool nvmet_check_auth_status(struct nvmet_req *req)
+ {
+ 	if (req->sq->ctrl->host_key) {
+-		if (req->sq->qid > 0)
++		/*
++		 * An I/O queue that uses the admin queue's TLS PSK (checked at
++		 * Connect time) relies on the admin queue's authentication.
++		 */
++		if (req->sq->qid > 0 && nvmet_queue_tls_keyid(req->sq))
+ 			return true;
+ 		if (!req->sq->authenticated)
+ 			return false;
+diff --git a/drivers/nvme/target/core.c b/drivers/nvme/target/core.c
+index e31d65228c..c384b334fa 100644
+--- a/drivers/nvme/target/core.c
++++ b/drivers/nvme/target/core.c
+@@ -1740,6 +1740,8 @@ struct nvmet_ctrl *nvmet_alloc_ctrl(struct nvmet_alloc_ctrl_args *args)
  
-diff --git a/drivers/hwmon/Kconfig b/drivers/hwmon/Kconfig
-index 247507a4ddde..2f6d5d9517ef 100644
---- a/drivers/hwmon/Kconfig
-+++ b/drivers/hwmon/Kconfig
-@@ -1311,6 +1311,17 @@ config SENSORS_MAX1668
- 	  This driver can also be built as a module. If so, the module
- 	  will be called max1668.
+ 	nvmet_start_keep_alive_timer(ctrl);
  
-+config SENSORS_MAX17135
-+	tristate "Maxim MAX17135 temperature sensor"
-+	depends on REGULATOR_MAX17135
-+	help
-+	  If you say yes here you get support for the temperature sensor
-+	  of the Maxim MAX17135 E-paper display PMIC: the die temperature
-+	  and an external diode.
++	ctrl->admin_tls_keyid = nvmet_queue_tls_keyid(args->sq);
 +
-+	  This driver can also be built as a module. If so, the module
-+	  will be called max17135-hwmon.
-+
- config SENSORS_MAX197
- 	tristate "Maxim MAX197 and compatibles"
- 	help
-diff --git a/drivers/hwmon/Makefile b/drivers/hwmon/Makefile
-index d4c345ed7261..a96bdb037592 100644
---- a/drivers/hwmon/Makefile
-+++ b/drivers/hwmon/Makefile
-@@ -162,6 +162,7 @@ obj-$(CONFIG_SENSORS_MAX127)	+= max127.o
- obj-$(CONFIG_SENSORS_MAX16065)	+= max16065.o
- obj-$(CONFIG_SENSORS_MAX1619)	+= max1619.o
- obj-$(CONFIG_SENSORS_MAX1668)	+= max1668.o
-+obj-$(CONFIG_SENSORS_MAX17135)	+= max17135-hwmon.o
- obj-$(CONFIG_SENSORS_MAX197)	+= max197.o
- obj-$(CONFIG_SENSORS_MAX31722)	+= max31722.o
- obj-$(CONFIG_SENSORS_MAX31730)	+= max31730.o
-diff --git a/drivers/hwmon/max17135-hwmon.c b/drivers/hwmon/max17135-hwmon.c
-new file mode 100644
-index 000000000000..c49f98e8c8e3
---- /dev/null
-+++ b/drivers/hwmon/max17135-hwmon.c
-@@ -0,0 +1,135 @@
-+// SPDX-License-Identifier: GPL-2.0-only
-+/*
-+ * Temperature sensor of the Maxim MAX17135 E-paper display PMIC
-+ *
-+ * Copyright (C) 2026 Michiel van Beers
-+ */
-+
-+#include <linux/auxiliary_bus.h>
-+#include <linux/bits.h>
-+#include <linux/device.h>
-+#include <linux/device/devres.h>
-+#include <linux/err.h>
-+#include <linux/errno.h>
-+#include <linux/hwmon.h>
-+#include <linux/module.h>
-+#include <linux/regmap.h>
-+#include <linux/regulator/max17135.h>
-+#include <linux/types.h>
-+
-+#define MAX17135_REG_STATUS	0x05
-+#define MAX17135_STATUS_OPEN	BIT(1)
-+#define MAX17135_STATUS_SHORT	BIT(2)
-+
-+struct max17135_hwmon {
-+	struct device *chip;
-+	struct regmap *regmap;
-+};
-+
-+static int max17135_hwmon_diode_fault(struct max17135_hwmon *hwmon, long *val)
-+{
-+	unsigned int status;
-+	int ret;
-+
-+	ret = regmap_read(hwmon->regmap, MAX17135_REG_STATUS, &status);
-+	if (ret)
-+		return ret;
-+
-+	*val = !!(status & (MAX17135_STATUS_OPEN | MAX17135_STATUS_SHORT));
-+
-+	return 0;
-+}
-+
-+static int max17135_hwmon_read_input(struct max17135_hwmon *hwmon, int channel,
-+				     long *val)
-+{
-+	long fault;
-+	int ret;
-+
-+	if (channel == 0)
-+		return max17135_read_temp(hwmon->chip, MAX17135_TEMP_INTERNAL,
-+					  val);
-+
-+	/* Without a working diode the register holds a dummy value. */
-+	ret = max17135_hwmon_diode_fault(hwmon, &fault);
-+	if (ret)
-+		return ret;
-+	if (fault)
-+		return -ENODATA;
-+
-+	return max17135_read_temp(hwmon->chip, MAX17135_TEMP_EXTERNAL, val);
-+}
-+
-+static int max17135_hwmon_read(struct device *dev,
-+			       enum hwmon_sensor_types type, u32 attr,
-+			       int channel, long *val)
-+{
-+	struct max17135_hwmon *hwmon = dev_get_drvdata(dev);
-+
-+	switch (attr) {
-+	case hwmon_temp_input:
-+		return max17135_hwmon_read_input(hwmon, channel, val);
-+	case hwmon_temp_fault:
-+		return max17135_hwmon_diode_fault(hwmon, val);
-+	default:
-+		return -EOPNOTSUPP;
+ 	dhchap_status = nvmet_setup_auth(ctrl, args->sq, false);
+ 	if (dhchap_status) {
+ 		pr_err("Failed to setup authentication, dhchap status %u\n",
+diff --git a/drivers/nvme/target/fabrics-cmd.c b/drivers/nvme/target/fabrics-cmd.c
+index 35d8c2abfc..43c13b36bc 100644
+--- a/drivers/nvme/target/fabrics-cmd.c
++++ b/drivers/nvme/target/fabrics-cmd.c
+@@ -253,10 +253,6 @@ static u32 nvmet_connect_result(struct nvmet_ctrl *ctrl, struct nvmet_sq *sq)
+ 	bool needs_auth = nvmet_has_auth(ctrl, sq);
+ 	key_serial_t keyid = nvmet_queue_tls_keyid(sq);
+ 
+-	/* Do not authenticate I/O queues */
+-	if (sq->qid)
+-		needs_auth = false;
+-
+ 	if (keyid)
+ 		pr_debug("%s: ctrl %d qid %d should %sauthenticate, tls psk %08x\n",
+ 			 __func__, ctrl->cntlid, sq->qid,
+@@ -376,6 +372,18 @@ static void nvmet_execute_io_connect(struct nvmet_req *req)
+ 		goto out;
+ 	}
+ 
++	/*
++	 * The Connect data only names the subsystem, the host NQN and the
++	 * controller ID, none of which is secret. An I/O queue may only join
++	 * a controller over the same secure channel as its admin queue.
++	 */
++	if (nvmet_queue_tls_keyid(req->sq) != ctrl->admin_tls_keyid) {
++		pr_warn("ctrl %d qid %d: TLS PSK does not match the admin queue\n",
++			ctrl->cntlid, qid);
++		status = NVME_SC_CONNECT_INVALID_HOST | NVME_STATUS_DNR;
++		goto out_ctrl_put;
 +	}
-+}
 +
-+static const struct hwmon_channel_info * const max17135_hwmon_info[] = {
-+	HWMON_CHANNEL_INFO(temp,
-+			   HWMON_T_INPUT,
-+			   HWMON_T_INPUT | HWMON_T_FAULT),
-+	NULL
-+};
-+
-+static const struct hwmon_ops max17135_hwmon_ops = {
-+	.visible = 0444,
-+	.read = max17135_hwmon_read,
-+};
-+
-+static const struct hwmon_chip_info max17135_hwmon_chip_info = {
-+	.ops = &max17135_hwmon_ops,
-+	.info = max17135_hwmon_info,
-+};
-+
-+static int max17135_hwmon_probe(struct auxiliary_device *adev,
-+				const struct auxiliary_device_id *id)
-+{
-+	struct device *dev = &adev->dev;
-+	struct max17135_hwmon *hwmon;
-+	struct device *hwmon_dev;
-+
-+	hwmon = devm_kzalloc_obj(dev, *hwmon);
-+	if (!hwmon)
-+		return -ENOMEM;
-+
-+	hwmon->chip = dev->parent;
-+	hwmon->regmap = dev_get_regmap(dev->parent, NULL);
-+	if (!hwmon->regmap)
-+		return -ENODEV;
-+
-+	hwmon_dev = devm_hwmon_device_register_with_info(dev, "max17135",
-+							 hwmon,
-+							 &max17135_hwmon_chip_info,
-+							 NULL);
-+
-+	return PTR_ERR_OR_ZERO(hwmon_dev);
-+}
-+
-+static const struct auxiliary_device_id max17135_hwmon_ids[] = {
-+	{ .name = "max17135.hwmon" },
-+	{ }
-+};
-+MODULE_DEVICE_TABLE(auxiliary, max17135_hwmon_ids);
-+
-+static struct auxiliary_driver max17135_hwmon_driver = {
-+	.probe = max17135_hwmon_probe,
-+	.id_table = max17135_hwmon_ids,
-+};
-+module_auxiliary_driver(max17135_hwmon_driver);
-+
-+MODULE_AUTHOR("Michiel van Beers <michielvanbeers@gmail.com>");
-+MODULE_DESCRIPTION("Maxim MAX17135 temperature sensor driver");
-+MODULE_IMPORT_NS("MAX17135");
-+MODULE_LICENSE("GPL");
+ 	if (unlikely(qid > ctrl->max_qid)) {
+ 		pr_warn("invalid queue id (%d)\n", qid);
+ 		status = NVME_SC_CONNECT_INVALID_PARAM | NVME_STATUS_DNR;
+diff --git a/drivers/nvme/target/nvmet.h b/drivers/nvme/target/nvmet.h
+index e33884a81e..fd4f397c7a 100644
+--- a/drivers/nvme/target/nvmet.h
++++ b/drivers/nvme/target/nvmet.h
+@@ -308,6 +308,7 @@ struct nvmet_ctrl {
+ 	struct nvme_error_slot	slots[NVMET_ERROR_LOG_SLOTS];
+ 	bool			pi_support;
+ 	bool			concat;
++	key_serial_t		admin_tls_keyid;
+ #ifdef CONFIG_NVME_TARGET_AUTH
+ 	struct nvme_dhchap_key	*host_key;
+ 	struct nvme_dhchap_key	*ctrl_key;
 
+---
+base-commit: 93204efc930bd7e1d6c4ac323e77b7d1bd856023
+change-id: 20261218-nvmet-io-connect-fix-36b31db9b179
+
+Best regards,
 -- 
-2.43.0
+Sihyeon Park <me@7xz.dev>
 
