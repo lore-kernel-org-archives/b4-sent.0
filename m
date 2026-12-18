@@ -1,166 +1,150 @@
-From: Bin Luo <luob87709@gmail.com>
-To: Gerd Hoffmann <kraxel@redhat.com>, 
- Vivek Kasireddy <vivek.kasireddy@intel.com>
-Cc: Sumit Semwal <sumit.semwal@linaro.org>, 
- =?utf-8?q?Christian_K=C3=B6nig?= <christian.koenig@amd.com>, 
- Philipp Stanner <phasta@kernel.org>, dri-devel@lists.freedesktop.org, 
- linux-media@vger.kernel.org, linaro-mm-sig@lists.linaro.org, 
- linux-kernel@vger.kernel.org, stable@vger.kernel.org
-Subject: [PATCH v3] dma-buf/udmabuf: serialize sg_table init and map
- bidirectionally
-Date: Fri, 18 Dec 2026 14:25:21 +0800
-Message-ID: <20261218062521.515-1-luob87709@gmail.com>
-Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
+From: Igor Velkov <iav@iav.lv>
+Date: Fri, 18 Dec 2026 06:33:13 +0000
+Subject: [PATCH v2] serial: meson: Restore the port after hibernation
 MIME-Version: 1.0
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797575121; l=4832;
- i=luob87709@gmail.com; h=from:subject:message-id;
- bh=iAQiSMT+C3N3VaIHP7U8vj81F8ckEt2TsfqP4e3d4Io=;
- b=tZrCLlFv1UQjcHZND0Lc/bn8eNI31eVfxKxiWxTd/sP+sB7fIcskb8+XUIvTezyecEnLbd1wq
- O9IRIqUMTULC7jaNe8R0wltM1eJTu03u7Y0Z+wLkWd425bOiAykxVmu
-X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
- pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
-X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261218-b4-meson-uart-pm-v2-1-9ce0b456dc23@iav.lv>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/32NQQ6DIBBFr2Jm3WkKCgVXvUfjAgTrJBUNWNLGe
+ PdSD9Dle8l/f4PkI/kEbbVB9JkSzaEAP1XQjyY8PJIrDPzCJeOsRtvg5NMc8GXiisuEVgmua9d
+ YdpVQZkv0A72P5L0rPFJa5/g5HjL72T+xzJChGZTSQrheSn0jk8/PDN2+719+W2uirQAAAA==
+X-Change-ID: 20261213-b4-meson-uart-pm-b85293d4b176
+To: Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
+ Jiri Slaby <jirislaby@kernel.org>
+Cc: Neil Armstrong <neil.armstrong@linaro.org>, 
+ Kevin Hilman <khilman@baylibre.com>, Jerome Brunet <jbrunet@baylibre.com>, 
+ Martin Blumenstingl <martin.blumenstingl@googlemail.com>, 
+ linux-serial@vger.kernel.org, linux-amlogic@lists.infradead.org, 
+ linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org, 
+ Igor Velkov <iav@iav.lv>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=openpgp-sha256; l=4422; i=iav@iav.lv;
+ h=from:subject:message-id; bh=mizbMs62i/CIXQd/5kfGRUCbuo6ql884/vS6BBH61OA=;
+ b=owGbwMvMwCVmNH1q96v4SmbG02pJDNkql9eo8QllnPjh3XflzNzcA/pXz9zYn9uWba3mZbViT
+ fs047s3OkpZGMS4GGTFFFkmHNK4lbHk6l9/D/MHMHNYmUCGMHBxCsBEPM4w/A9d4748se25y2af
+ wDVtr446SvafY8o8/s0or+ZQ1IlWv/UM/4xURT1TPF9cCH7y18F79TXZM1a/2myu3724+64Wq1s
+ gIwsA
+X-Developer-Key: i=iav@iav.lv; a=openpgp;
+ fpr=90C228DA68A4D5FD4F4837E03297958BEA5F7903
+X-Endpoint-Received: by B4 Relay for iav@iav.lv/default with auth_id=1060
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Bin Luo <luob87709@gmail.com>
+meson_uart has no system sleep callbacks, so after resume from
+hibernation the UART registers stay as the kernel that loaded the
+image left them. On ODROID-HC4 that kernel does not open ttyAML0:
+AML_UART_CONTROL has RX_INT_EN and TX_INT_EN cleared, and
+AML_UART_MISC keeps an RX interrupt threshold of 15 bytes, which the
+driver never sets. The console prints, but input, SysRq included, is
+lost.
 
-dma_buf_begin_cpu_access() and dma_buf_end_cpu_access() invoke the
-exporter's .begin_cpu_access() and .end_cpu_access() callbacks without
-holding any lock.  In udmabuf, begin_cpu_udmabuf() lazily allocates and
-DMA-maps ubuf->sg without synchronization, causing three issues:
+Suspend and resume the ports with uart_suspend_port() and
+uart_resume_port(). With no_console_suspend the serial core resumes
+the console with set_termios() and start_rx() only, so add a
+start_rx(). For an open port it writes AML_UART_MISC with the values
+startup() uses, resets the RX FIFO and clears the error bits, as
+meson_uart_reset() does, to drop what was left from before the sleep,
+and enables the receiver and its interrupt. A closed port has no
+interrupt handler and is left alone. With no_console_suspend and
+start_rx() in place, the serial core also stops the console receiver
+on suspend.
 
-1. Concurrent DMA_BUF_IOCTL_SYNC (DMA_BUF_SYNC_START) calls on a fresh
-   udmabuf race on `if (!ubuf->sg)` and concurrently call get_sg_table().
-   The overlapping writes to ubuf->sg leak both the displaced sg_table
-   allocations and their active DMA mappings, and trigger overlapping
-   cacheline warnings under CONFIG_DMA_API_DEBUG=y:
+Tested on the ODROID-HC4 console: input works after 5 of 5
+hibernation cycles with no_console_suspend and 3 of 3 without it,
+0 of 4 before. s2idle and deep pass, 3 of 3 each. Other ports were
+not tested.
 
-   DMA-API: exceeded 7 overlapping mappings of cacheline 0x000000000028a0c0
-   WARNING: kernel/dma/debug.c:465 at add_dma_entry+0x312/0x3d0
-    debug_dma_map_sg+0x51b/0xcb0
-    dma_map_sgtable+0x6a/0xe0
-    get_sg_table.isra.0+0xcc/0x150
-    begin_cpu_udmabuf+0x161/0x230
-
-2. Assigning `ubuf->sg = get_sg_table(...)` before checking IS_ERR()
-   transiently exposes an ERR_PTR() in ubuf->sg to concurrent
-   begin_cpu_udmabuf() and end_cpu_udmabuf() callers.
-
-3. Mapping the cached buffer-wide ubuf->sg with the first caller's
-   unidirectional direction (e.g., DMA_FROM_DEVICE) triggers a DMA-API
-   direction-mismatch warning as soon as a subsequent sync uses a
-   different direction (e.g., DMA_TO_DEVICE or DMA_BIDIRECTIONAL):
-
-   DMA-API: misc udmabuf: device driver syncs DMA memory with different
-   direction [mapped with DMA_FROM_DEVICE] [synced with DMA_BIDIRECTIONAL]
-   WARNING: kernel/dma/debug.c:1183 at check_sync+0xd7b/0x1bd0
-    end_cpu_udmabuf+0x13e/0x1a0
-
-Serialize begin_cpu_udmabuf() and end_cpu_udmabuf() with the existing
-dma_resv lock (buf->resv), storing ubuf->sg only after get_sg_table()
-succeeds.  Map and unmap the cached ubuf->sg with DMA_BIDIRECTIONAL
-(keeping DMA_ATTR_SKIP_CPU_SYNC in get_sg_table() so each sync still
-performs only the caller-requested direction).
-
-Fixes: 284562e1f348 ("udmabuf: implement begin_cpu_access/end_cpu_access hooks")
-Fixes: fb7b1a0ab25a ("udmabuf: fix DMA direction mismatch in release_udmabuf()")
-Cc: stable@vger.kernel.org
-Signed-off-by: Bin Luo <luob87709@gmail.com>
+Signed-off-by: Igor Velkov <iav@iav.lv>
 ---
-Changes in v3:
-- Drop the custom ubuf->lock mutex and smp_load_acquire()/smp_store_release()
-  fast path; use the existing dma_resv lock (buf->resv) directly in
-  begin_cpu_udmabuf() and end_cpu_udmabuf() (suggested by Christian K��nig).
-- Re-tested with W=1, checkpatch --strict, and 500-iteration concurrent KVM
-  regression with CONFIG_PROVE_LOCKING=y and CONFIG_DMA_API_DEBUG=y
-  (delta=0, zero lockdep/KASAN/DMA-API warnings).
-
 Changes in v2:
-- Use lock-free smp_load_acquire()/smp_store_release() on the steady-state
-  fast path (dropped in v3).
- drivers/dma-buf/udmabuf.c | 36 +++++++++++++++++++++---------------
- 1 file changed, 21 insertions(+), 15 deletions(-)
+- start_rx(): leave a closed port alone, it has no interrupt handler [1]
+- start_rx(): reset the RX FIFO and clear the error bits before enabling
+  the RX interrupt, to drop what was left from before the sleep [1]
+- Retested on the HC4 with v2, same results
+- Link to v1: https://lore.kernel.org/r/20261213-b4-meson-uart-pm-v1-1-af88955dc669@iav.lv
 
-diff --git a/drivers/dma-buf/udmabuf.c b/drivers/dma-buf/udmabuf.c
-index df6dd00..71b202e 100644
---- a/drivers/dma-buf/udmabuf.c
-+++ b/drivers/dma-buf/udmabuf.c
-@@ -40,7 +40,6 @@ struct udmabuf {
- 	struct folio **pinned_folios;
+[1] https://lore.kernel.org/r/sashiko-outbox-267213@kernel.org
+---
+ drivers/tty/serial/meson_uart.c | 40 ++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 40 insertions(+)
+
+diff --git a/drivers/tty/serial/meson_uart.c b/drivers/tty/serial/meson_uart.c
+index 03faa39de51a..05f3087c050e 100644
+--- a/drivers/tty/serial/meson_uart.c
++++ b/drivers/tty/serial/meson_uart.c
+@@ -122,6 +122,27 @@ static void meson_uart_stop_rx(struct uart_port *port)
+ 	writel(val, port->membase + AML_UART_CONTROL);
+ }
  
- 	struct sg_table *sg;
--	enum dma_data_direction sg_dir;
- 	struct miscdevice *device;
++static void meson_uart_start_rx(struct uart_port *port)
++{
++	u32 val;
++
++	/* A closed port has no handler for the RX interrupt */
++	if (!tty_port_initialized(&port->state->port))
++		return;
++
++	/* A hibernation restore leaves the IRQ thresholds of the boot stages */
++	writel(AML_UART_RECV_IRQ(1) | AML_UART_XMIT_IRQ(port->fifosize / 2),
++	       port->membase + AML_UART_MISC);
++
++	/* Drop the bytes and errors left from before the sleep */
++	val = readl(port->membase + AML_UART_CONTROL);
++	val &= ~(AML_UART_RX_RST | AML_UART_CLEAR_ERR);
++	writel(val | AML_UART_RX_RST | AML_UART_CLEAR_ERR,
++	       port->membase + AML_UART_CONTROL);
++	val |= AML_UART_RX_EN | AML_UART_RX_INT_EN;
++	writel(val, port->membase + AML_UART_CONTROL);
++}
++
+ static void meson_uart_shutdown(struct uart_port *port)
+ {
+ 	unsigned long flags;
+@@ -516,6 +537,7 @@ static const struct uart_ops meson_uart_ops = {
+ 	.start_tx	= meson_uart_start_tx,
+ 	.stop_tx	= meson_uart_stop_tx,
+ 	.stop_rx	= meson_uart_stop_rx,
++	.start_rx	= meson_uart_start_rx,
+ 	.startup	= meson_uart_startup,
+ 	.shutdown	= meson_uart_shutdown,
+ 	.set_termios	= meson_uart_set_termios,
+@@ -805,6 +827,23 @@ static void meson_uart_remove(struct platform_device *pdev)
+ 	uart_unregister_driver(uart_driver);
+ }
+ 
++static int meson_uart_suspend(struct device *dev)
++{
++	struct uart_port *port = dev_get_drvdata(dev);
++
++	return uart_suspend_port(meson_uart_current(port->private_data), port);
++}
++
++static int meson_uart_resume(struct device *dev)
++{
++	struct uart_port *port = dev_get_drvdata(dev);
++
++	return uart_resume_port(meson_uart_current(port->private_data), port);
++}
++
++static DEFINE_SIMPLE_DEV_PM_OPS(meson_uart_pm_ops, meson_uart_suspend,
++				meson_uart_resume);
++
+ static struct meson_uart_data meson_g12a_uart_data = {
+ 	.has_xtal_div2 = true,
+ };
+@@ -846,6 +885,7 @@ static  struct platform_driver meson_uart_platform_driver = {
+ 	.driver		= {
+ 		.name		= "meson_uart",
+ 		.of_match_table	= meson_uart_dt_match,
++		.pm		= pm_sleep_ptr(&meson_uart_pm_ops),
+ 	},
  };
  
-@@ -213,7 +212,7 @@ static void release_udmabuf(struct dma_buf *buf)
- 	struct device *dev = ubuf->device->this_device;
- 
- 	if (ubuf->sg)
--		put_sg_table(dev, ubuf->sg, ubuf->sg_dir);
-+		put_sg_table(dev, ubuf->sg, DMA_BIDIRECTIONAL);
- 
- 	deinit_udmabuf(ubuf);
- 	kfree(ubuf);
-@@ -224,22 +223,24 @@ static int begin_cpu_udmabuf(struct dma_buf *buf,
- {
- 	struct udmabuf *ubuf = buf->priv;
- 	struct device *dev = ubuf->device->this_device;
-+	int ret = 0;
-+
-+	dma_resv_lock(buf->resv, NULL);
- 
- 	if (!ubuf->sg) {
--		ubuf->sg = get_sg_table(dev, buf, direction);
--		if (IS_ERR(ubuf->sg)) {
--			int ret;
--
--			ret = PTR_ERR(ubuf->sg);
--			ubuf->sg = NULL;
--			return ret;
--		} else {
--			ubuf->sg_dir = direction;
-+		struct sg_table *sg = get_sg_table(dev, buf, DMA_BIDIRECTIONAL);
-+
-+		if (IS_ERR(sg)) {
-+			ret = PTR_ERR(sg);
-+			goto out;
- 		}
-+		ubuf->sg = sg;
- 	}
- 
- 	dma_sync_sgtable_for_cpu(dev, ubuf->sg, direction);
--	return 0;
-+out:
-+	dma_resv_unlock(buf->resv);
-+	return ret;
- }
- 
- static int end_cpu_udmabuf(struct dma_buf *buf,
-@@ -247,12 +248,17 @@ static int end_cpu_udmabuf(struct dma_buf *buf,
- {
- 	struct udmabuf *ubuf = buf->priv;
- 	struct device *dev = ubuf->device->this_device;
-+	int ret = 0;
-+
-+	dma_resv_lock(buf->resv, NULL);
- 
- 	if (!ubuf->sg)
--		return -EINVAL;
-+		ret = -EINVAL;
-+	else
-+		dma_sync_sgtable_for_device(dev, ubuf->sg, direction);
- 
--	dma_sync_sgtable_for_device(dev, ubuf->sg, direction);
--	return 0;
-+	dma_resv_unlock(buf->resv);
-+	return ret;
- }
- 
- static const struct dma_buf_ops udmabuf_ops = {
--- 
-2.43.0
 
+---
+base-commit: 9fad79584d4dfea535eb3c43a83d2ed639a6537f
+change-id: 20261213-b4-meson-uart-pm-b85293d4b176
+
+Best regards,
+-- 
+Igor Velkov <iav@iav.lv>
 
