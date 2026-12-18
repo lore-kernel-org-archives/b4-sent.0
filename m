@@ -1,10 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Sat, 19 Dec 2026 01:11:53 +0200
-Subject: [PATCH v16 27/70] pmdomain: qcom: add the CPR3 register map
+Date: Sat, 19 Dec 2026 01:11:54 +0200
+Subject: [PATCH v16 28/70] pmdomain: qcom: cpr-common: add the corner
+ arithmetic helpers
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-cpr3-gfx-v16-27-34de6f321794@oss.qualcomm.com>
+Message-Id: <20261219-cpr3-gfx-v16-28-34de6f321794@oss.qualcomm.com>
 References: <20261219-cpr3-gfx-v16-0-34de6f321794@oss.qualcomm.com>
 In-Reply-To: <20261219-cpr3-gfx-v16-0-34de6f321794@oss.qualcomm.com>
 To: Rob Clark <robin.clark@oss.qualcomm.com>, Sean Paul <sean@poorly.run>, 
@@ -37,132 +38,112 @@ Cc: linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org,
  linux-kernel@vger.kernel.org, linux-pm@vger.kernel.org, mfd@lists.linux.dev, 
  linux-clk@vger.kernel.org, Krzysztof Kozlowski <krzk@kernel.org>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=4068;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=3326;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=f04TiWm0dRjK9nSOQvCKQ6gex6dp0FO0srvh0v+bxMM=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrJb2xNz5f1hk0Igg9jyVStS4OOOR6SuS9dw0JP
- REJNYhd+/qJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCayW9sQAKCRCLPIo+Aiko
- 1XMjB/9UC3ihT1VOizsh1Z1yZoxexzmsw3/4L9m9HvJzINGG8qKAWyQjOnoAL7kTuZapcnh4xDP
- GLP+6jy4HPTILgbCanA1nAIInSEL5loTbuhiWtDXU52FP8bTt9ddt8joAxjhpvzLiKsyGpb+O4F
- iv6Gc2ueGz9db7MINYwS6TjLry4qkj3tmu/rGw1/3BNhNS6OpmySl1AM3i68Mtuq3uN9zlkvuDy
- M7Lf1T4yVBqPP8ZTcfXum1j6yDzTshiqwh2De0mZ46mLaFm94mlp2UVAkBrgXf0v3+q9kx9i9z2
- MOoQj/r64h0TCsa8aOD0uwoYTFiyY4ShSeS0dSjDx58yf+i3
+ bh=zticVpQGdJzst9ob275a3FywiSUhkFo+/vwFYmI/iJo=;
+ b=owGbwMvMwMXYbdNlx6SpcZXxtFoSQ7bq3k2xvxLN5163Zw2Y1X9Jg0vQxK+mcIfbdMM5Ee3Ws
+ z8tlfPvZDRmYWDkYpAVU2TxKWiZGrMpOezDjqn1MINYmUCmMHBxCsBEVnpwMHQJsLD76ipoyt/R
+ tp8dsCb06H81sW3vJy5TjLG4/P9didTud96Mq8snRL3J22z1qkhh7qSfZqufye7Z5HlroXDPndJ
+ NUm0fihyirVlFeU2lGsqmv5IL3Lnc84lI/4Gn2wTSatSD3raEFy7YZSy9YrpBleTLYhZ+tWVfpa
+ 8Ws+z9ayfhZLf+XJne67/y64MzjmQ9P5cd3vK7UofB+5VRq+eDdau38uT7xjUkr04IPHc8NKPv2
+ hsvXhl1mY/bk4qlDrr92WZauaevYL9yHWNkCMNrmac9Uwq/a7f/CJQy+Dcx7PVqvsTzDS1qWwwk
+ EprnmbkkvOHYMkNn0gYmlsee0fnbq8yDFtv/LRP+/IkFAA==
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The CPRh driver and the GFX and CPU CPR3 drivers that follow all program
-the same CPR3 register block. Describe it once, in a header they can
-share, instead of in each driver under its own names.
+The CPRh, GFX CPR3 and CPU CPR3 drivers that follow all interpolate
+linearly between fuse corners the way the vendor drivers do, adjust the
+target quotients for a voltage change and decode the sign-magnitude
+fused voltages, which cpr_read_fuse_uV() so far did inline.
+
+Add these as inline helpers to the common header, and decode the fused
+voltage in cpr_read_fuse_uV() with the helper.
 
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/pmdomain/qcom/cpr3-regs.h | 96 +++++++++++++++++++++++++++++++++++++++
- 1 file changed, 96 insertions(+)
+ drivers/pmdomain/qcom/cpr-common.c | 10 +---------
+ drivers/pmdomain/qcom/cpr-common.h | 33 +++++++++++++++++++++++++++++++++
+ 2 files changed, 34 insertions(+), 9 deletions(-)
 
-diff --git a/drivers/pmdomain/qcom/cpr3-regs.h b/drivers/pmdomain/qcom/cpr3-regs.h
-new file mode 100644
-index 000000000000..0ae220076af1
---- /dev/null
-+++ b/drivers/pmdomain/qcom/cpr3-regs.h
-@@ -0,0 +1,96 @@
-+/* SPDX-License-Identifier: GPL-2.0-only */
-+/*
-+ * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
-+ */
-+
-+#ifndef __QCOM_CPR3_REGS_H__
-+#define __QCOM_CPR3_REGS_H__
-+
+diff --git a/drivers/pmdomain/qcom/cpr-common.c b/drivers/pmdomain/qcom/cpr-common.c
+index ab29aec1b1e1..7bb5457683dc 100644
+--- a/drivers/pmdomain/qcom/cpr-common.c
++++ b/drivers/pmdomain/qcom/cpr-common.c
+@@ -52,7 +52,6 @@ static int cpr_read_fuse_uV(int init_v_width, int step_size_uV, int ref_uV,
+ 			    int adj, const char *init_v_efuse,
+ 			    struct device *dev)
+ {
+-	int steps, uV;
+ 	u32 bits = 0;
+ 	int ret;
+ 
+@@ -60,15 +59,8 @@ static int cpr_read_fuse_uV(int init_v_width, int step_size_uV, int ref_uV,
+ 	if (ret)
+ 		return ret;
+ 
+-	steps = bits & ~BIT(init_v_width - 1);
+-	/* Not two's complement.. instead highest bit is sign bit */
+-	if (bits & BIT(init_v_width - 1))
+-		steps = -steps;
+-
+-	uV = ref_uV + steps * step_size_uV;
+-
+ 	/* Apply open-loop fixed adjustments to fused values */
+-	return uV + adj;
++	return cpr_fused_uV(bits, init_v_width, step_size_uV, ref_uV) + adj;
+ }
+ 
+ const struct cpr_fuse *cpr_get_fuses(struct device *dev, int tid,
+diff --git a/drivers/pmdomain/qcom/cpr-common.h b/drivers/pmdomain/qcom/cpr-common.h
+index 1f4268b8baf6..575d4409e89e 100644
+--- a/drivers/pmdomain/qcom/cpr-common.h
++++ b/drivers/pmdomain/qcom/cpr-common.h
+@@ -1,6 +1,8 @@
+ /* SPDX-License-Identifier: GPL-2.0 */
+ 
 +#include <linux/bits.h>
+ #include <linux/clk.h>
++#include <linux/math64.h>
+ #include <linux/platform_device.h>
+ #include <linux/pm_opp.h>
+ #include <linux/regulator/consumer.h>
+@@ -111,3 +113,34 @@ int cpr_interpolate(const struct corner *corner, int step_volt,
+ 		    const struct fuse_corner_data *fdata);
+ int cpr_check_vreg_constraints(struct device *dev, struct regulator *vreg,
+ 			       struct fuse_corner *f);
 +
-+#define CPR3_RO_COUNT				16
-+#define CPR3_RO_MASK				GENMASK(CPR3_RO_COUNT - 1, 0)
++/*
++ * Voltage of a fuse holding a sign-magnitude number of steps from the
++ * reference voltage: the highest of its @width bits is the sign.
++ */
++static inline int cpr_fused_uV(u32 fuse, int width, int step_uV, int ref_uV)
++{
++	int steps = fuse & (BIT(width - 1) - 1);
 +
-+#define CPR3_REG_CPR_VERSION			0x0
++	if (fuse & BIT(width - 1))
++		steps = -steps;
 +
-+#define CPR3_REG_CPR_CTL			0x4
-+#define CPR3_CPR_CTL_LOOP_EN			BIT(0)
-+#define CPR3_CPR_CTL_IDLE_CLOCKS		GENMASK(5, 1)
-+#define CPR3_CPR_CTL_COUNT_MODE			GENMASK(7, 6)
-+#define CPR3_CPR_CTL_COUNT_MODE_ALL_AT_ONCE_MIN	0
-+#define CPR3_CPR_CTL_COUNT_MODE_ALL_AT_ONCE_MAX	1
-+#define CPR3_CPR_CTL_COUNT_MODE_STAGGERED	2
-+#define CPR3_CPR_CTL_COUNT_MODE_ALL_AT_ONCE_AGE	3
-+#define CPR3_CPR_CTL_COUNT_REPEAT		GENMASK(31, 9)
++	return ref_uV + steps * step_uV;
++}
 +
-+#define CPR3_REG_CPR_STATUS			0x8
-+#define CPR3_CPR_STATUS_BUSY			BIT(0)
++/* Interpolate at @f between two set points, like the vendor drivers do */
++static inline int cpr_interpolate_linear(u64 f_low, int y_low, u64 f_high,
++					 int y_high, u64 f)
++{
++	if (f_low >= f_high || y_low > y_high || f < f_low || f > f_high)
++		return y_high;
 +
-+/* Absent on controllers supporting HW closed loop, but for CPR4 APSS */
-+#define CPR3_REG_CPR_TIMER_AUTO_CONT		0xc
++	return y_high - (int)div64_u64((u64)(y_high - y_low) * (f_high - f),
++				       f_high - f_low);
++}
 +
-+#define CPR3_REG_CPR_STEP_QUOT			0x14
-+#define CPR3_CPR_STEP_QUOT_MIN			GENMASK(5, 0)
-+#define CPR3_CPR_STEP_QUOT_MAX			GENMASK(11, 6)
-+
-+#define CPR3_REG_GCNT(ro)			(0xa0 + 0x4 * (ro))
-+#define CPR3_REG_PD_THROTTLE			0xe8
-+#define CPR3_REG_SENSOR_OWNER(sensor)		(0x200 + 0x4 * (sensor))
-+
-+#define CPR3_REG_LAST_MEASUREMENT		0x7f8
-+#define CPR3_LAST_MEAS_THREAD_DN(t)		BIT(t)
-+#define CPR3_LAST_MEAS_THREAD_UP(t)		BIT(4 + (t))
-+#define CPR3_LAST_MEAS_AGGR_DN			BIT(8)
-+#define CPR3_LAST_MEAS_AGGR_MID			BIT(9)
-+#define CPR3_LAST_MEAS_AGGR_UP			BIT(10)
-+#define CPR3_LAST_MEAS_VALID			BIT(11)
-+#define CPR3_LAST_MEAS_SAW_ERROR		BIT(12)
-+#define CPR3_LAST_MEAS_PD_BYPASS		GENMASK(23, 16)
-+
-+#define CPR3_REG_CONT_CMD			0x800
-+#define CPR3_CONT_CMD_ACK			0x1
-+#define CPR3_CONT_CMD_NACK			0x0
-+
-+#define CPR3_REG_THRESH(t)			(0x808 + 0x440 * (t))
-+#define CPR3_THRESH_CONS_DOWN			GENMASK(3, 0)
-+#define CPR3_THRESH_CONS_UP			GENMASK(7, 4)
-+#define CPR3_THRESH_DOWN_THRESH			GENMASK(12, 8)
-+#define CPR3_THRESH_UP_THRESH			GENMASK(17, 13)
-+
-+#define CPR3_REG_RO_MASK(t)			(0x80c + 0x440 * (t))
-+
-+#define CPR3_REG_RESULT0(t)			(0x810 + 0x440 * (t))
-+#define CPR3_RESULT0_BUSY			BIT(0)
-+#define CPR3_RESULT0_STEP_DN			BIT(1)
-+#define CPR3_RESULT0_STEP_UP			BIT(2)
-+#define CPR3_RESULT0_ERROR_STEPS		GENMASK(7, 3)
-+#define CPR3_RESULT0_ERROR			GENMASK(19, 8)
-+#define CPR3_RESULT0_NEG			BIT(20)
-+
-+#define CPR3_REG_RESULT1(t)			(0x814 + 0x440 * (t))
-+#define CPR3_RESULT1_QUOT_MIN			GENMASK(11, 0)
-+#define CPR3_RESULT1_QUOT_MAX			GENMASK(23, 12)
-+#define CPR3_RESULT1_RO_MIN			GENMASK(27, 24)
-+#define CPR3_RESULT1_RO_MAX			GENMASK(31, 28)
-+
-+#define CPR3_REG_RESULT2(t)			(0x818 + 0x440 * (t))
-+#define CPR3_RESULT2_STEP_QUOT_MIN		GENMASK(5, 0)
-+#define CPR3_RESULT2_STEP_QUOT_MAX		GENMASK(11, 6)
-+#define CPR3_RESULT2_SENSOR_MIN			GENMASK(23, 16)
-+#define CPR3_RESULT2_SENSOR_MAX			GENMASK(31, 24)
-+
-+#define CPR3_REG_IRQ_EN				0x81c
-+#define CPR3_REG_IRQ_CLEAR			0x820
-+#define CPR3_REG_IRQ_STATUS			0x824
-+#define CPR3_IRQ_UP				BIT(3)
-+#define CPR3_IRQ_MID				BIT(2)
-+#define CPR3_IRQ_DOWN				BIT(1)
-+
-+#define CPR3_REG_TARGET_QUOT(t, ro)		(0x840 + 0x440 * (t) + 0x4 * (ro))
-+
-+#define CPR3_REG_HW_CLOSED_LOOP			0x3000
-+#define CPR3_HW_CLOSED_LOOP_DISABLE		BIT(0)
-+#define CPR3_REG_CPR_TIMER_MID_CONT		0x3004
-+#define CPR3_REG_CPR_TIMER_UP_DN_CONT		0x3008
-+
-+#endif /* __QCOM_CPR3_REGS_H__ */
++/* Quotient change resulting from @uV with an RO scaling @ro_scale per V */
++static inline int cpr_quot_adjustment(int ro_scale, int uV)
++{
++	return div_s64((s64)ro_scale * uV, 1000000);
++}
 
 -- 
 2.47.3
