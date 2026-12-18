@@ -1,70 +1,94 @@
 From: Jiang Tianyou <jiangtianyou189@gmail.com>
-Date: Fri, 18 Dec 2026 15:48:23 +0000
-Subject: [PATCH v2] scsi: ufs: core: Clear clki->enabled on clock enable
- rollback
+Date: Fri, 18 Dec 2026 15:48:26 +0000
+Subject: [PATCH v2] drm/exynos: Remove conflicting framebuffers before
+ registering
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-ufshcd-clk-rollback-enabled-v2-1-0386b63a2954@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMwQ6CMAwA0F8hPdvEDWfUXzEctq5IZRlmFWNC+
- HeGHt/lLaBchBVuzQKFP6Iy5Qp7aIAGnx+MEqvBHu3ZWHPBudeBIlIasUwpBU8jcvYhccT26oI
- zxrYn56EOr8K9fH/7vftb5/Bkeu8lrOsGycApqH8AAAA=
-X-Change-ID: 20261218-ufshcd-clk-rollback-enabled-395b5112345a
-To: James.Bottomley@HansenPartnership.com, mkp@kernel.org
-Cc: beanhuo@micron.com, linux-kernel@vger.kernel.org, stanleyjhu@google.com, 
- linux-scsi@vger.kernel.org, alim.akhtar@samsung.com, bvanassche@acm.org
+Message-Id: <20261218-drm-exynos-aperture-remove-v2-1-8d86649ed765@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMTQ6CMBAG0KuQWTsJlJ80XsW4aOFTakJLZoBgC
+ He36vJt3kEKCVC6FgcJtqAhxQxzKagfXXyCw5BNpjRdZSrLg0yM/R2TspshyypgwZQ2sLNNU/v
+ Wdi085WAWPML+y2/3v3X1L/TLd6Tz/ACcdgcofgAAAA==
+X-Change-ID: 20261218-drm-exynos-aperture-remove-a8443b5865eb
+To: simona@ffwll.ch, sw0312.kim@samsung.com, airlied@gmail.com, 
+ krzk@kernel.org, inki.dae@samsung.com, kyungmin.park@samsung.com
+Cc: peter.griffin@linaro.org, linux-samsung-soc@vger.kernel.org, 
+ dri-devel@lists.freedesktop.org, linux-kernel@vger.kernel.org, 
+ alim.akhtar@samsung.com
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797608902; l=1707;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797608906; l=2589;
  i=jiangtianyou189@gmail.com; s=default; h=from:subject:message-id;
- bh=BvS0dcFijWCG2XxmUUVwGDM2pxMC8JBEShB4brKc2ZY=;
- b=6+PuY90du7yAPVZNs0ER396ZrWWK6Lcnwn4AC2sWPN+Q5YOu+etBcnUurxTs/qx6SodIQB5tI
- p6dQBerJk6YA1DYJICo5EN+lVr81odIiROsuzveowV9jobfW7QsbpL/
+ bh=pqtFO1aDA2Z89IsYMYCXSZiGKbt/bOQso5mkB+wWQMc=;
+ b=eteKdQPkZWzIkXb6TePRZ0dRZszztRDNPu8zXT8fp632DZJevXR0ifEbttguD9W1nq0fT98QE
+ NW2fBPSuJjUBtwa3b+9jsq3/ZuO+Dhu7va2qmnibkbXlHAydPFXmvA/
 X-Developer-Key: i=jiangtianyou189@gmail.com; a=ed25519;
  pk=4uLehdKTyYvyZDq7e33C2k5cY7Jo95krjI//yU5NOKo=
 X-Endpoint-Received: by B4 Relay for jiangtianyou189@gmail.com/default with auth_id=1914
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-In ufshcd_setup_clocks(), if clk_prepare_enable() fails partway through
-the clock list, the error path disables and unprepares all previously
-enabled clocks but leaves clki->enabled set to true.
+When booting an Exynos platform with a bootloader-provided framebuffer
+(e.g. simpledrm via simple-framebuffer), exynos_drm_bind() currently
+registers its DRM device without removing conflicting firmware
+framebuffers, leaving two DRM devices claiming the display.
 
-As a result, subsequent clock disable calls will disable those clocks a
-second time, causing clock enable count underflow warnings, while
-subsequent enable calls will skip re-enabling them.
+Call aperture_remove_all_conflicting_devices() after all components have
+bound and before drm_dev_register(), but only when at least one physical
+Exynos display CRTC (EXYNOS_DISPLAY_TYPE_LCD or EXYNOS_DISPLAY_TYPE_HDMI)
+has been registered. This avoids tearing down an active firmware
+framebuffer when exynos_drm_bind() only binds virtual VIDI or
+non-display accelerator components (such as G2D or GSC).
 
-Clear clki->enabled after calling clk_disable_unprepare() in the rollback
-loop.
-
-Fixes: c6e79dacd86f ("ufs: Add clock initialization support")
 Signed-off-by: Jiang Tianyou <jiangtianyou189@gmail.com>
 ---
 Changes in v2:
-- Add Fixes: c6e79dacd86f ("ufs: Add clock initialization support").
-- Link to v1: https://lore.kernel.org/r/20261218-ufshcd-clk-rollback-enabled-v1-1-ab2166632ab6@gmail.com
+- Only call aperture_remove_all_conflicting_devices() when at least one
+  physical display CRTC (EXYNOS_DISPLAY_TYPE_LCD or
+  EXYNOS_DISPLAY_TYPE_HDMI) is bound, avoiding tearing down the active
+  firmware framebuffer when only virtual VIDI or non-display accelerators
+  (such as G2D or GSC) bind.
+- Link to v1: https://lore.kernel.org/r/20261218-drm-exynos-aperture-remove-v1-1-f8a2977016e8@gmail.com
 ---
- drivers/ufs/core/ufshcd.c | 4 +++-
- 1 file changed, 3 insertions(+), 1 deletion(-)
+ drivers/gpu/drm/exynos/exynos_drm_drv.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
 
-diff --git a/drivers/ufs/core/ufshcd.c b/drivers/ufs/core/ufshcd.c
-index c9b2eef..bc24451 100644
---- a/drivers/ufs/core/ufshcd.c
-+++ b/drivers/ufs/core/ufshcd.c
-@@ -9955,8 +9955,10 @@ static int ufshcd_setup_clocks(struct ufs_hba *hba, bool on)
- out:
- 	if (ret) {
- 		list_for_each_entry(clki, head, list) {
--			if (!IS_ERR_OR_NULL(clki->clk) && clki->enabled)
-+			if (!IS_ERR_OR_NULL(clki->clk) && clki->enabled) {
- 				clk_disable_unprepare(clki->clk);
-+				clki->enabled = false;
-+			}
- 		}
- 	} else if (!ret && on && hba->clk_gating.is_initialized) {
- 		scoped_guard(spinlock_irqsave, &hba->clk_gating.lock)
+diff --git a/drivers/gpu/drm/exynos/exynos_drm_drv.c b/drivers/gpu/drm/exynos/exynos_drm_drv.c
+index 9ee3008..ad8cc6a 100644
+--- a/drivers/gpu/drm/exynos/exynos_drm_drv.c
++++ b/drivers/gpu/drm/exynos/exynos_drm_drv.c
+@@ -7,6 +7,7 @@
+  *	Seung-Woo Kim <sw0312.kim@samsung.com>
+  */
+ 
++#include <linux/aperture.h>
+ #include <linux/component.h>
+ #include <linux/dma-mapping.h>
+ #include <linux/platform_device.h>
+@@ -24,6 +25,7 @@
+ #include <drm/drm_vblank.h>
+ #include <drm/exynos_drm.h>
+ 
++#include "exynos_drm_crtc.h"
+ #include "exynos_drm_drv.h"
+ #include "exynos_drm_fb.h"
+ #include "exynos_drm_fbdev.h"
+@@ -282,6 +284,13 @@ static int exynos_drm_bind(struct device *dev)
+ 	/* init kms poll for handling hpd */
+ 	drm_kms_helper_poll_init(drm);
+ 
++	if (!IS_ERR(exynos_drm_crtc_get_by_type(drm, EXYNOS_DISPLAY_TYPE_LCD)) ||
++	    !IS_ERR(exynos_drm_crtc_get_by_type(drm, EXYNOS_DISPLAY_TYPE_HDMI))) {
++		ret = aperture_remove_all_conflicting_devices(exynos_drm_driver.name);
++		if (ret)
++			goto err_cleanup_poll;
++	}
++
+ 	/* register the DRM device */
+ 	ret = drm_dev_register(drm, 0);
+ 	if (ret < 0)
 
 ---
-base-commit: d2c42cf1d03f6eea545bb4b6c579664871fb27f3
-change-id: 20261218-ufshcd-clk-rollback-enabled-395b5112345a
+base-commit: c4edc0fc0f5d6878548448c593fe115ab25d00fa
+change-id: 20261218-drm-exynos-aperture-remove-a8443b5865eb
 
 Best regards,
 --  
