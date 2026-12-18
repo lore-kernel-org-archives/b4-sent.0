@@ -1,99 +1,103 @@
-From: Igor Velkov <iav@iav.lv>
-Date: Fri, 18 Dec 2026 01:08:27 +0000
-Subject: [PATCH v3 2/2] PCI: rockchip-host: Power the port down even if the
- link does not enter L2
+From: Rudraksha Gupta <guptarud@gmail.com>
+Subject: [PATCH RESEND v2 0/2] Pinephone Pro Connectivity: Adding Modem,
+ Bluetooth, and Wi-Fi
+Date: Thu, 17 Dec 2026 17:22:17 -0800
+Message-Id: <20261217-ppp_connectivity-v2-0-4bcfd79647b2@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-b4-rockchip-pcie-hib-v3-2-07d30efb6636@iav.lv>
-References: <20261218-b4-rockchip-pcie-hib-v3-0-07d30efb6636@iav.lv>
-In-Reply-To: <20261218-b4-rockchip-pcie-hib-v3-0-07d30efb6636@iav.lv>
-To: Shawn Lin <shawn.lin@rock-chips.com>, 
- Manivannan Sadhasivam <mani@kernel.org>, 
- Lorenzo Pieralisi <lpieralisi@kernel.org>, 
- =?utf-8?q?Krzysztof_Wilczy=C5=84ski?= <kwilczynski@kernel.org>, 
- Bjorn Helgaas <bhelgaas@google.com>
-Cc: Rob Herring <robh@kernel.org>, Heiko Stuebner <heiko@sntech.de>, 
- Brian Norris <briannorris@chromium.org>, Anand Moon <linux.amoon@gmail.com>, 
- linux-pci@vger.kernel.org, linux-rockchip@lists.infradead.org, 
- linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org, 
- Igor Velkov <iav@iav.lv>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2340; i=iav@iav.lv;
- h=from:subject:message-id; bh=CII433FdCcK0RgSUH0Ha61XFR3eGKsa5Q7lM9FPmq+c=;
- b=owGbwMvMwCVmNH1q96v4SmbG02pJDNkq7X07ZNRW7k04yBqapWE1pztPYOP860dZQh7pmW+0j
- V+x8ltkRykLgxgXg6yYIsuEQxq3MpZc/evvYf4AZg4rE8gQBi5OAZjI/fMM/ysFr/p9sPgQcfso
- h7yf3ubAFs1/ipo3fhc+nsbinBTNGcLI8NCJTTH6KQdr//Opj9yYrKv/pLMVb7gZepn70Ub3A02
- sTAA=
-X-Developer-Key: i=iav@iav.lv; a=openpgp;
- fpr=90C228DA68A4D5FD4F4837E03297958BEA5F7903
-X-Endpoint-Received: by B4 Relay for iav@iav.lv/default with auth_id=1060
+To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Heiko Stuebner <heiko@sntech.de>, 
+ Lee Jones <lee@kernel.org>, Michael Turquette <mturquette@baylibre.com>, 
+ Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney@redhat.com>
+Cc: devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ linux-rockchip@lists.infradead.org, linux-kernel@vger.kernel.org, 
+ Rudraksha Gupta <guptarud@gmail.com>, linux-clk@vger.kernel.org, 
+ mfd@lists.linux.dev, Martijn Braam <martijn@brixit.nl>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797556938; l=3287;
+ i=guptarud@gmail.com; s=20240916; h=from:subject:message-id;
+ bh=h9X3ULjORDLfLlKL+ltfKF+Oxc6H+gGKqu4sX13fgSA=;
+ b=KQ6bUacCqRyL7NbVN0LNbRKJui5/HS0RGRopJG37yrAN3Ov/qE9GvcbA1Guaxxhc2B2g1qImo
+ VmPloMbDJyMAJkq19AeqCoG2i31GttzGkyeVM/ieFItVoHCHw1VAu0N
+X-Developer-Key: i=guptarud@gmail.com; a=ed25519;
+ pk=ETrudRugWAtOpr0OhRiheQ1lXM4Kk4KGFnBySlKDi2I=
+X-Endpoint-Received: by B4 Relay for guptarud@gmail.com/20240916 with auth_id=211
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-rockchip_pcie_suspend_noirq() aborts the sleep if the link does not
-enter L2 within 5 s of PME_Turn_Off. PCIe r7.0, sec 5.3.3.2.1 recommends
-going on with the power-down even if a device does not answer, and
-dw_pcie_suspend_noirq() does so.
+Continuing the work on upstreaming Pinephone Pro functionality,
+this patch series gets the connectivity side of the Pinephone Pro
+mainlined. Here are the following sources:
 
-Warn and power the port down anyway.
+- https://codeberg.org/megi/linux
+- https://gitlab.com/pine64-org/linux/-/commit/f9f847c6fd1
 
-Fixes: 013dd3d5e183 ("PCI: rockchip: Add system PM support")
-Signed-off-by: Igor Velkov <iav@iav.lv>
+All credits to the following folks:
+- Martijn Braam: original author for the Pinephone Pro bringup
+- Kamil Trzcinski: original author for the Pinephone Pro bringup. No
+  longer credited as I can't seem to contact this person
+- Ondrej Jirman: maintains https://codeberg.org/megi/linux
+- Dang Huynh: for the modem patch above
+
+As far as I can tell, I've credited everyone that I know about, but
+may be missing some because of how long its been since the original
+implementation till now has been.
+
+I've also included a short guide on how to test these patches. This
+generally follows this page:
+https://wiki.postmarketos.org/wiki/PINE64_PinePhone_Pro_(pine64-pinephonepro)
+
+To test, please follow the following steps:
+    https://wiki.postmarketos.org/wiki/PINE64_PinePhone_Pro_(pine64-pinephonepro)#External_storage_(microSD_card)
+
+To build your own image, you will need to do something like this:
+pmbootstrap init    # I typically choose Phosh. Defaults should work
+wget https://gitlab.postmarketos.org/postmarketOS/pmaports/-/raw/main/device/community/linux-pine64-pinephonepro/config-pine64-pinephonepro.aarch64 -O arch/arm64/configs/orangepi_defconfig
+make LLVM=1 CC="ccache clang" O=.output ARCH=arm64 -j $(nproc) W=1 orangepi_defconfig all
+pmbootstrap build --envkernel linux-pine64-pinephonepro
+pmbootstrap build --force device-pine64-pinephonepro
+pmbootstrap install --sdcard=/dev/sdX    # Change /dev/sdX appropriately
+pmbootstrap -y zap -a    # Cleanup everything
+
+Signed-off-by: Rudraksha Gupta <guptarud@gmail.com>
 ---
- drivers/pci/controller/pcie-rockchip-host.c | 18 +++++-------------
- 1 file changed, 5 insertions(+), 13 deletions(-)
+Changes in v2:
+- dropped removing the interrupt GPIO for Wifi as that is now merged into mainline
+- reworked clkout2
+- dropped all the signed-off-by's. credited in cover letter
+- Link to v1: https://lore.kernel.org/r/20260112-ppp_connectivity-v1-0-284d6e83b212@gmail.com
 
-diff --git a/drivers/pci/controller/pcie-rockchip-host.c b/drivers/pci/controller/pcie-rockchip-host.c
-index bc55c50dc381..fe757b102778 100644
---- a/drivers/pci/controller/pcie-rockchip-host.c
-+++ b/drivers/pci/controller/pcie-rockchip-host.c
-@@ -826,7 +826,7 @@ static int rockchip_pcie_cfg_atu(struct rockchip_pcie *rockchip)
- 	return err;
- }
- 
--static int rockchip_pcie_wait_l2(struct rockchip_pcie *rockchip)
-+static void rockchip_pcie_wait_l2(struct rockchip_pcie *rockchip)
- {
- 	u32 value;
- 	int err;
-@@ -838,12 +838,9 @@ static int rockchip_pcie_wait_l2(struct rockchip_pcie *rockchip)
- 	err = readl_poll_timeout(rockchip->apb_base + PCIE_CLIENT_DEBUG_OUT_0,
- 				 value, PCIE_LINK_IS_L2(value), 20,
- 				 jiffies_to_usecs(5 * HZ));
--	if (err) {
--		dev_err(rockchip->dev, "PCIe link enter L2 timeout!\n");
--		return err;
--	}
--
--	return 0;
-+	/* PCIe r7.0, sec 5.3.3.2.1: power down even without PME_TO_Ack */
-+	if (err)
-+		dev_warn(rockchip->dev, "PCIe link enter L2 timeout!\n");
- }
- 
- static void rockchip_pcie_power_down(struct rockchip_pcie *rockchip)
-@@ -868,7 +865,6 @@ static int rockchip_pcie_suspend_noirq(struct device *dev)
- 	struct rockchip_pcie *rockchip = dev_get_drvdata(dev);
- 	struct pci_host_bridge *bridge = pci_host_bridge_from_priv(rockchip);
- 	bool pme_capable = false;
--	int ret;
- 
- 	if (rockchip->powered_down)
- 		return 0;
-@@ -888,11 +884,7 @@ static int rockchip_pcie_suspend_noirq(struct device *dev)
- 			    PCIE_CLIENT_INT_CLI, PCIE_CLIENT_INT_MASK);
- 	rockchip_pcie_write(rockchip, (u32)PCIE_CORE_INT, PCIE_CORE_INT_MASK);
- 
--	ret = rockchip_pcie_wait_l2(rockchip);
--	if (ret) {
--		rockchip_pcie_enable_interrupts(rockchip);
--		return ret;
--	}
-+	rockchip_pcie_wait_l2(rockchip);
- 
- 	rockchip_pcie_power_down(rockchip);
- 
+To: Rob Herring <robh@kernel.org>
+To: Krzysztof Kozlowski <krzk+dt@kernel.org>
+To: Conor Dooley <conor+dt@kernel.org>
+To: Heiko Stuebner <heiko@sntech.de>
+To: Michael Turquette <mturquette@baylibre.com>
+To: Stephen Boyd <sboyd@kernel.org>
+To: Brian Masney <bmasney@redhat.com>
+To: Lee Jones <lee@kernel.org>
+Cc: devicetree@vger.kernel.org
+Cc: linux-arm-kernel@lists.infradead.org
+Cc: linux-rockchip@lists.infradead.org
+Cc: linux-kernel@vger.kernel.org
+Cc: linux-clk@vger.kernel.org
+Cc: mfd@lists.linux.dev
 
+---
+Martijn Braam (2):
+      arm64: dts: rockchip: Enable the EG25-G modem on the Pinephone Pro
+      clk: rk808: Select the clock function of CLK32KOUT2 on the RK818
+
+ .../boot/dts/rockchip/rk3399-pinephone-pro.dts     | 69 ++++++++++++++++++++++
+ drivers/clk/clk-rk808.c                            | 46 ++++++++++++++-
+ include/linux/mfd/rk808.h                          |  1 +
+ 3 files changed, 115 insertions(+), 1 deletion(-)
+---
+base-commit: 237a1c39e8dfd3e1c6f1f023eea37a48ec04cc63
+change-id: 20260112-ppp_connectivity-5edddd7b4904
+
+Best regards,
+--
+Rudraksha Gupta <guptarud@gmail.com>
 -- 
-2.53.0
+Rudraksha Gupta <guptarud@gmail.com>
 
