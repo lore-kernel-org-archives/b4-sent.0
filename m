@@ -1,155 +1,173 @@
-From: Sihyeon Park <me@7xz.dev>
-Date: Fri, 18 Dec 2026 19:25:29 +0900
-Subject: [PATCH] nvmet: tie I/O queues to the admin queue's authentication
+From: Gleb Pesin <dormancygrace@gmail.com>
+Date: Fri, 18 Dec 2026 12:38:07 +0200
+Subject: [PATCH] mmc: sdhci-cadence: leave CQE completion status to the
+ controller
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-nvmet-io-connect-fix-v1-1-2aeb8316ec45@7xz.dev>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x2MSQqAMAwAvyI5GzAV3L4iHmyNmoOptFIE8e8Wj
- zMw80DkIBxhKB4InCSK1wxUFuD2WTdGWTKDqUxDhjrUdPCF4tF5VXYXrnJj3diaFttbanvI6Rk
- 46387Tu/7AZwUs2lmAAAA
-X-Change-ID: 20261218-nvmet-io-connect-fix-36b31db9b179
-To: Hannes Reinecke <hare@suse.de>, Christoph Hellwig <hch@lst.de>, 
- Sagi Grimberg <sagi@grimberg.me>, Chaitanya Kulkarni <kch@nvidia.com>, 
- Keith Busch <kbusch@kernel.org>
-Cc: Hannes Reinecke <hare@kernel.org>, linux-nvme@lists.infradead.org, 
- stable@vger.kernel.org, Sihyeon Park <me@7xz.dev>
+Message-Id: <20261218-cdns-cqe-int-v1-1-a959649ba63b@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x2MQQqAIBAAvxJ7TkgTkb4SHUzX2ouVRgTi31s6z
+ sBMhYKZsMDUVcj4UKEjMci+A7+7tKGgwAxqUEYqaYUPqQh/sU+3cKvB0RttdVTAyZkx0vvv5qW
+ 1DxXVfLBeAAAA
+X-Change-ID: 20261218-cdns-cqe-int-ab6e3c6484f2
+To: Adrian Hunter <adrian.hunter@intel.com>, Ulf Hansson <ulfh@kernel.org>
+Cc: linux-mmc@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ pawell@cadence.com, mparab@cadence.com, razb@mobileye.com, 
+ sjakhade@cadence.com, blarson@amd.com, rohan1sj@cadence.com, 
+ mpillai@cadence.com, Gleb Pesin <dormancygrace@gmail.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797589561; l=5342;
- i=me@7xz.dev; s=20261218; h=from:subject:message-id;
- bh=rjsoLg3SZVSbp9tEdlB5AdBw2SXqRoNXNuMfkB6zgxE=;
- b=0CBtmK3olJxu67UZboy8WVNbCbVxBsvsWLkqnSCzB8RFr0ey170ftJ/BcbgaE+EN9ULC3dS8+
- Um4aSPuK9rNCm+fl6N08lrHvtoSXArg+MALwSyuh6RheGEYhCA/3bIv
-X-Developer-Key: i=me@7xz.dev; a=ed25519;
- pk=lYky2gsIcPW+uVpKPuhniUu5fxwShp/FaNs+A+fIzIQ=
-X-Endpoint-Received: by B4 Relay for me@7xz.dev/20261218 with auth_id=1924
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797590288; l=6236;
+ i=dormancygrace@gmail.com; s=20261006; h=from:subject:message-id;
+ bh=sZlg/+2WfsjU2OQP+voYt4CUcsYQYgUa3Am2BJ2ocG0=;
+ b=piv+W8FLn8QZ5law1Gwwti4T0qTmQZzOXbwz90bMwpH4aMvQFoxTDRGRzrOOrzTh/wxVWloEP
+ 2V/fBaFXewSDPD22TkuW60noSK51Vh0SRQZvv8JElDgqjvv3BzFxTAI
+X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
+ pk=Ha8pk6XE0bhPh/mNtu1MKWgYqiX+CxZdhLyDR1rgD/M=
+X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/20261006 with auth_id=1121
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Since commit c91a20129185 ("nvmet-auth: authenticate on admin queue
-only") I/O queues do not run DH-HMAC-CHAP and rely on the admin queue
-having authenticated. nvmet_execute_io_connect() however attaches an I/O
-queue to an existing controller based only on the subsystem NQN, host NQN
-and controller ID from the Connect data, none of which is secret. Nothing
-ties the new queue to the connection that authenticated the admin queue,
-so a peer that does not hold the host's DH-HMAC-CHAP secret can add an
-I/O queue to an authenticated and enabled controller and access its
-namespaces.
+With the CQE running, the Cadence controller sets Command Complete and
+Transfer Complete in the normal interrupt status enable register on its
+own and latches them for the commands the CQE issues. sdhci_cqe_irq()
+treats them as unexpected and clears them. The CQE needs them: once they
+are cleared, a queued task stays pending on the device, the request times
+out and the CQE fails to halt. Writing the enable register back to
+host->cqe_ier stalls the queue the same way.
 
-The same holds for controllers whose admin queue uses TLS, which
-includes secure channel concatenation: nvmet_setup_auth() skips
-DH-HMAC-CHAP on a TLS admin queue, and on a port that does not require
-TLS (which secure channel concatenation needs) an I/O queue Connect over
-plain TCP is accepted for such a controller.
+Leave the two bits alone while the CQE is on and clear them in the
+disable path, before sdhci_cqe_disable() enables them as interrupts
+again.
 
-Record the admin queue's TLS PSK in the controller and accept an I/O
-queue Connect only over a connection using the same PSK, or using no TLS
-when the admin queue did not use TLS. I/O queues without TLS have to
-authenticate on their own again, as they did before that commit. I/O
-queues that use the admin queue's PSK keep relying on the admin queue's
-authentication, which secure channel concatenation needs because the
-host does not authenticate its I/O queues there.
-
-Tested in QEMU on v7.4-rc7 with a Linux host using DH-HMAC-CHAP and
-with a Linux host using secure channel concatenation: the hosts connect
-and do I/O as before, and an I/O queue Connect from a peer without the
-secret, or over plain TCP to a TLS controller, can no longer be used for
-I/O.
-
-This was found and fixed with AI assistance.
-
-Fixes: c91a20129185 ("nvmet-auth: authenticate on admin queue only")
-Fixes: fa2e0f8bbc68 ("nvmet-tcp: support secure channel concatenation")
-Cc: stable@vger.kernel.org
-Signed-off-by: Sihyeon Park <me@7xz.dev>
+Assisted-by: LLM
+Signed-off-by: Gleb Pesin <dormancygrace@gmail.com>
 ---
- drivers/nvme/target/auth.c        |  6 +++++-
- drivers/nvme/target/core.c        |  2 ++
- drivers/nvme/target/fabrics-cmd.c | 16 ++++++++++++----
- drivers/nvme/target/nvmet.h       |  1 +
- 4 files changed, 20 insertions(+), 5 deletions(-)
+This applies on top of the v4 series "CQE support for cadence eMMC host
+controller":
+https://lore.kernel.org/linux-mmc/20260825-cdns_sdhci_cqe-support-v4-2-e9f72e338373@cadence.com/
 
-diff --git a/drivers/nvme/target/auth.c b/drivers/nvme/target/auth.c
-index a4a2a5cfd8..e1dba6338a 100644
---- a/drivers/nvme/target/auth.c
-+++ b/drivers/nvme/target/auth.c
-@@ -281,7 +281,11 @@ void nvmet_destroy_auth(struct nvmet_ctrl *ctrl)
- bool nvmet_check_auth_status(struct nvmet_req *req)
- {
- 	if (req->sq->ctrl->host_key) {
--		if (req->sq->qid > 0)
-+		/*
-+		 * An I/O queue that uses the admin queue's TLS PSK (checked at
-+		 * Connect time) relies on the admin queue's authentication.
-+		 */
-+		if (req->sq->qid > 0 && nvmet_queue_tls_keyid(req->sq))
- 			return true;
- 		if (!req->sq->authenticated)
- 			return false;
-diff --git a/drivers/nvme/target/core.c b/drivers/nvme/target/core.c
-index e31d65228c..c384b334fa 100644
---- a/drivers/nvme/target/core.c
-+++ b/drivers/nvme/target/core.c
-@@ -1740,6 +1740,8 @@ struct nvmet_ctrl *nvmet_alloc_ctrl(struct nvmet_alloc_ctrl_args *args)
+Rohan, if the change looks right to you, please fold it into v5 of
+"mmc: sdhci-cadence: Add CQE support".
+
+I ran v4 on the Axera AX630C (Sipeed NanoKVM Pro). It has a Cadence
+SD4HC with a CQE at offset 0x400 (CQHCI version 5.10) and an eMMC in
+HS400 enhanced strobe at 200 MHz. The CQE enables, but the first
+sustained read stalls:
+
+  mmc0: CQE: Unexpected interrupt 0x00000001.
+  mmc0: sdhci: Int enab:  0x02ff4003 | Sig enab: 0x02ff4000
+  mmc0: CQE: Unexpected interrupt 0x00000002.
+  mmc0: cqhci: timeout for tag 0, qcnt 8
+  mmc0: cqhci: Doorbell:  0x000003f3 | TCN:      0x00000000
+  mmc0: cqhci: Dev queue: 0x00000000 | Dev Pend: 0x00000001
+  mmc0: running CQE recovery
+  mmc0: cqhci: Failed to halt
+
+SDHCI_INT_ENABLE reads 0x02ff4000 right after sdhci_cqe_enable(), as
+written from host->cqe_ier, and 0x02ff4003 by the first error. I found
+no write of bits 0 and 1 in the driver in between, so the controller
+seems to set Command Complete and Transfer Complete itself and to latch them
+for the commands the CQE issues. sdhci_cqe_irq() treats them as
+unexpected and clears them, and from then on a task stays pending on
+the device.
+
+What I tried, each under the same load (parallel 4 KiB direct reads
+plus a sequential reader):
+
+- Acknowledging the two bits in the ->irq hook before
+  sdhci_cqe_irq(): same stall.
+- Writing SDHCI_INT_ENABLE back to host->cqe_ier on each interrupt:
+  same stall.
+- Setting CQHCI_SSC1 to its reset value 0x00011000 (it reads 0 on this
+  controller): same stall.
+- Leaving the two bits alone while the CQE is on and clearing them
+  before sdhci_cqe_disable(): no stall.
+
+Does the SD4HC documentation say that the CQE owns these two status
+bits while it runs? As
+the bits stay set while the CQE runs, sdhci_irq() re-reads the status a
+few more times per interrupt (about 7 passes per interrupt here). I
+could not measure a CPU cost from that: a background CPU load got the
+same share with and without the CQE.
+
+With the change, on top of v4 on v7.3.9 (plus the AX630C platform
+patches and a change that keeps Elba out of the CQE path):
+
+- 30 rounds of parallel direct and buffered reads plus ext4 writes,
+  with full reads of the boot partitions in parallel, so the CQE turns
+  off and on at every partition switch. The written files are read back
+  after dropping the page cache: no mismatch and no MMC error.
+- Data errors injected on CQE interrupts (a debug build that passes
+  -EILSEQ to cqhci_irq()): the recovery runs, the data read across it
+  is intact and the queue goes on.
+- Parallel 4 KiB direct reads with 8 streams: 25,300/s with the CQE,
+  17,200/s without it. Writes: 23,100/s and 12,700/s.
+
+One thing I have not explained yet: a round with an injected error takes
+10-24 s instead of about 3 s.
+---
+ drivers/mmc/host/sdhci-cadence.c | 31 ++++++++++++++++++++++++++++++-
+ 1 file changed, 30 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/mmc/host/sdhci-cadence.c b/drivers/mmc/host/sdhci-cadence.c
+index bc1ae39f5..6cf8b33d0 100644
+--- a/drivers/mmc/host/sdhci-cadence.c
++++ b/drivers/mmc/host/sdhci-cadence.c
+@@ -392,11 +392,40 @@ static void sdhci_cdns_set_uhs_signaling(struct sdhci_host *host,
+ 		sdhci_set_uhs_signaling(host, timing);
+ }
  
- 	nvmet_start_keep_alive_timer(ctrl);
- 
-+	ctrl->admin_tls_keyid = nvmet_queue_tls_keyid(args->sq);
++/*
++ * While the CQE runs, the controller sets Command Complete and Transfer
++ * Complete in the normal interrupt status enable register on its own (it
++ * reads back with them set although only host->cqe_ier was written) and
++ * latches them for the commands the CQE issues. The CQE needs these bits:
++ * clearing them from the driver leaves a queued task pending on the device
++ * and the CQE never finishes it (the request times out and the CQE fails to
++ * halt); writing the enable register back has the same effect. Leave them
++ * to the controller while the CQE is on and clear them when it is disabled
++ * (the queue is idle or halted by then). They stay set meanwhile, so
++ * sdhci_irq() reads the status a few more times per interrupt.
++ */
++#define SDHCI_CDNS_CQE_OWNED_INT	(SDHCI_INT_RESPONSE | SDHCI_INT_DATA_END)
 +
- 	dhchap_status = nvmet_setup_auth(ctrl, args->sq, false);
- 	if (dhchap_status) {
- 		pr_err("Failed to setup authentication, dhchap status %u\n",
-diff --git a/drivers/nvme/target/fabrics-cmd.c b/drivers/nvme/target/fabrics-cmd.c
-index 35d8c2abfc..43c13b36bc 100644
---- a/drivers/nvme/target/fabrics-cmd.c
-+++ b/drivers/nvme/target/fabrics-cmd.c
-@@ -253,10 +253,6 @@ static u32 nvmet_connect_result(struct nvmet_ctrl *ctrl, struct nvmet_sq *sq)
- 	bool needs_auth = nvmet_has_auth(ctrl, sq);
- 	key_serial_t keyid = nvmet_queue_tls_keyid(sq);
++static void sdhci_cdns_cqe_disable(struct mmc_host *mmc, bool recovery)
++{
++	struct sdhci_host *host = mmc_priv(mmc);
++
++	/* Before sdhci_cqe_disable() enables them as interrupts again */
++	sdhci_writel(host, SDHCI_CDNS_CQE_OWNED_INT, SDHCI_INT_STATUS);
++	sdhci_cqe_disable(mmc, recovery);
++}
++
+ static u32 sdhci_cdns_cqhci_irq(struct sdhci_host *host, u32 intmask)
+ {
+ 	int cmd_err = 0;
+ 	int data_err = 0;
  
--	/* Do not authenticate I/O queues */
--	if (sq->qid)
--		needs_auth = false;
--
- 	if (keyid)
- 		pr_debug("%s: ctrl %d qid %d should %sauthenticate, tls psk %08x\n",
- 			 __func__, ctrl->cntlid, sq->qid,
-@@ -376,6 +372,18 @@ static void nvmet_execute_io_connect(struct nvmet_req *req)
- 		goto out;
- 	}
- 
-+	/*
-+	 * The Connect data only names the subsystem, the host NQN and the
-+	 * controller ID, none of which is secret. An I/O queue may only join
-+	 * a controller over the same secure channel as its admin queue.
-+	 */
-+	if (nvmet_queue_tls_keyid(req->sq) != ctrl->admin_tls_keyid) {
-+		pr_warn("ctrl %d qid %d: TLS PSK does not match the admin queue\n",
-+			ctrl->cntlid, qid);
-+		status = NVME_SC_CONNECT_INVALID_HOST | NVME_STATUS_DNR;
-+		goto out_ctrl_put;
++	if (host->cqe_on) {
++		intmask &= ~SDHCI_CDNS_CQE_OWNED_INT;
++		if (!intmask)
++			return 0;
 +	}
 +
- 	if (unlikely(qid > ctrl->max_qid)) {
- 		pr_warn("invalid queue id (%d)\n", qid);
- 		status = NVME_SC_CONNECT_INVALID_PARAM | NVME_STATUS_DNR;
-diff --git a/drivers/nvme/target/nvmet.h b/drivers/nvme/target/nvmet.h
-index e33884a81e..fd4f397c7a 100644
---- a/drivers/nvme/target/nvmet.h
-+++ b/drivers/nvme/target/nvmet.h
-@@ -308,6 +308,7 @@ struct nvmet_ctrl {
- 	struct nvme_error_slot	slots[NVMET_ERROR_LOG_SLOTS];
- 	bool			pi_support;
- 	bool			concat;
-+	key_serial_t		admin_tls_keyid;
- #ifdef CONFIG_NVME_TARGET_AUTH
- 	struct nvme_dhchap_key	*host_key;
- 	struct nvme_dhchap_key	*ctrl_key;
+ 	/* return original intmask to be handled by other handlers if it's not a CQE interrupt */
+ 	if (!sdhci_cqe_irq(host, intmask, &cmd_err, &data_err))
+ 		return intmask;
+@@ -408,7 +437,7 @@ static u32 sdhci_cdns_cqhci_irq(struct sdhci_host *host, u32 intmask)
+ 
+ static const struct cqhci_host_ops sdhci_cdns_cqhci_ops = {
+ 	.enable		= sdhci_cqe_enable,
+-	.disable	= sdhci_cqe_disable,
++	.disable	= sdhci_cdns_cqe_disable,
+ };
+ 
+ static int sdhci_cdns_cqe_add_host(struct sdhci_host *host, struct platform_device *pdev)
 
 ---
-base-commit: 93204efc930bd7e1d6c4ac323e77b7d1bd856023
-change-id: 20261218-nvmet-io-connect-fix-36b31db9b179
+base-commit: bf4a70a5a6bc87cff3929a19c11fe30906a58039
+change-id: 20261218-cdns-cqe-int-ab6e3c6484f2
 
 Best regards,
 -- 
-Sihyeon Park <me@7xz.dev>
+Gleb Pesin <dormancygrace@gmail.com>
 
