@@ -1,82 +1,83 @@
-From: Seimon Williams <seimon@mobot.uk.com>
-Date: Fri, 18 Dec 2026 15:06:11 +0000
-Subject: [PATCH rtw-next] wifi: rtw88: splice C2H events queue to local to
- prevent racing
+From: Ishu Brar <patches@brar.si>
+Subject: [PATCH v3 0/2] clk: qcom: Add SM7250 display clock controller
+Date: Fri, 18 Dec 2026 20:36:30 +0530
+Message-Id: <20261218-dispcc-sm7250-v3-0-c0012a85e5d7@brar.si>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-rtw88-c2h-race-v1-1-ca2ee9adf1f5@mobot.uk.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yWMQQ6CQAxFr0K6tgltgjPhKsYF1CJlMZrOqCSEu
- zPq8uX/9zbI6qYZ+mYD17dle6QKdGpA5iHdFe1WGbjlMzFF9PKJEYVn9EEUu4klKBGHEKBKT9f
- J1l/wAvWLSdcC1/+SX+OiUr492PcDWf9WW3wAAAA=
-X-Change-ID: 20261218-rtw88-c2h-race-5f2c7e112777
-To: Ping-Ke Shih <pkshih@realtek.com>
-Cc: linux-wireless@vger.kernel.org, Seimon Williams <seimon@mobot.uk.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797606386; l=2077;
- i=seimon@mobot.uk.com; s=20261218; h=from:subject:message-id;
- bh=luVm7fWHLHWG0Mnac+aZ9SsTZYAP2pQd0aP1aD/wO84=;
- b=M536KPQ2Tc25pnc6HHphJWkeHau0V1D+I/3PwhyZwQdl/Wu3eO/6nXVReETnBnVN+K/9GkK59
- 6jGqXJjvNn6AXFtn6f4zKan2tRl4fk07pagY5Vb4jrfF//PTVMoC2R9
-X-Developer-Key: i=seimon@mobot.uk.com; a=ed25519;
- pk=IToQh8Aq3VJCKbzOiY4ERcEtId6blK4lT6WUuGP2Uz0=
-X-Endpoint-Received: by B4 Relay for seimon@mobot.uk.com/20261218 with auth_id=1926
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WOywrCMBBFf6VkbSSTPuPK/xAXTTqxI2hr0gal9
+ N9Nq1AQXJ7hnntnYh4doWeHZGIOA3nq7hHSXcJMW98vyKmJzKSQBQiZ8oZ8bwz3t1LmgltMASE
+ r80xYFp3eoaXn2nc6f9iP+opmWEq+CYePMQ4NW6wlP3TutX4RYLn+GwzABRelbtBqpSoBR+1qt
+ /fElp4gN1dC8evK6BqESmlVqLyuNnee5zehFZ1GCwEAAA==
+X-Change-ID: 20261023-dispcc-sm7250-fe31e147540f
+To: Bjorn Andersson <andersson@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
+ Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
+ Jerome Brunet <jbrunet+clk@baylibre.com>, Rob Herring <robh@kernel.org>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>
+Cc: linux-arm-msm@vger.kernel.org, linux-clk@vger.kernel.org, 
+ devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ David Wronek <david@mainlining.org>, Jens Reidel <adrian@travitia.xyz>, 
+ Taniya Das <taniya.das@oss.qualcomm.com>, Ishu Brar <patches@brar.si>, 
+ Danila Tikhonov <danila@mainlining.org>, 
+ Krzysztof Kozlowski <krzysztof.kozlowski@oss.qualcomm.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797606404; l=2009;
+ i=patches@brar.si; h=from:subject:message-id;
+ bh=Z+BRrjo6zNraZGVELOwRKYXNg+ujnlnYdKL0Rx3tjKo=;
+ b=YYDU6VssCpoISg0coSpCPlp12tHBlhW1rXzLNfItQt2at/LCX8ACbEngmuVIX7mluq07c2S9Q
+ he7fQ6ondIJCuzfUYWPLJoESXwhWjUZe7ikEeGnoIis+iqRemcLtPeB
+X-Developer-Key: i=patches@brar.si; a=ed25519;
+ pk=Ds+E23E3ntzjPzuBDyVRkOouclcNI5k75R+N42yJtCk=
+X-Endpoint-Received: by B4 Relay for patches@brar.si/default with auth_id=1189
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The RX path queues C2H events with skb_queue_tail() and schedules
-c2h_work, which walks the queue with skb_queue_walk_safe() without
-holding its lock. The walk can then race with a later enqueue on another
-CPU. On arm64 the walker can see the new skb linked in before that skb's
-next pointer is written, take NULL as the next entry and dereference it:
+Add the display clock controller (DISPCC) of the Qualcomm SM7250 SoC
+(Snapdragon 765/765G/768G) to the SM7150 schema. It has the same input
+clocks, power domain and clock, reset and GDSC indices as SM7150, so
+the existing header is reused.
 
-  Unable to handle kernel NULL pointer dereference at virtual address 0000000000000000
-  Workqueue: phy0 rtw_c2h_work
-  pc : rtw_c2h_work+0x58/0x78
-  Call trace:
-   rtw_c2h_work+0x58/0x78
-   process_one_work+0x170/0x3fc
-   worker_thread+0x320/0x438
-   kthread+0x110/0x114
-   ret_from_fork+0x10/0x20
+The two are not compatible: SM7250 has a Lucid PLL where SM7150 has a
+Fabia PLL, with a different register layout and rate, so it gets its
+own compatible.
 
-Splice the queue to a local list under its lock, then walk that, as
-commit b47d748110fd ("wifi: rtw89: splice C2H events queue to local to
-prevent racing") does for rtw89.
+Tested on a OnePlus Nord with next-20261215: the DSI panel works and
+five DPMS off/on cycles leave no clock stuck. DisplayPort and the second
+DSI link are untested (the board has neither).
 
-Signed-off-by: Seimon Williams <seimon@mobot.uk.com>
+Signed-off-by: Ishu Brar <patches@brar.si>
 ---
- drivers/net/wireless/realtek/rtw88/main.c | 11 +++++++++--
- 1 file changed, 9 insertions(+), 2 deletions(-)
+Changes in v3:
+- Patch 1: reword commit message, register layout is not same as
+  SM7150, PLL differs (Krzysztof)
+- Patch 2: fix list of differences from SM7150 in commit message
+  (sashiko-bot)
+- Collect Reviewed-by from Krzysztof
+- Link to v2: https://patch.msgid.link/20261216-dispcc-sm7250-v2-0-ce189b9695a8@brar.si
 
-diff --git a/drivers/net/wireless/realtek/rtw88/main.c b/drivers/net/wireless/realtek/rtw88/main.c
-index e0aee595e..f7bda14b7 100644
---- a/drivers/net/wireless/realtek/rtw88/main.c
-+++ b/drivers/net/wireless/realtek/rtw88/main.c
-@@ -316,9 +316,16 @@ static void rtw_c2h_work(struct work_struct *work)
- {
- 	struct rtw_dev *rtwdev = container_of(work, struct rtw_dev, c2h_work);
- 	struct sk_buff *skb, *tmp;
-+	struct sk_buff_head c2hq;
-+	unsigned long flags;
- 
--	skb_queue_walk_safe(&rtwdev->c2h_queue, skb, tmp) {
--		skb_unlink(skb, &rtwdev->c2h_queue);
-+	__skb_queue_head_init(&c2hq);
-+
-+	spin_lock_irqsave(&rtwdev->c2h_queue.lock, flags);
-+	skb_queue_splice_init(&rtwdev->c2h_queue, &c2hq);
-+	spin_unlock_irqrestore(&rtwdev->c2h_queue.lock, flags);
-+
-+	skb_queue_walk_safe(&c2hq, skb, tmp) {
- 		rtw_fw_c2h_cmd_handle(rtwdev, skb);
- 		dev_kfree_skb_any(skb);
- 	}
+Changes in v2:
+- Add qcom,sm7250-dispcc to the SM7150 DISPCC schema and reuse its header,
+  instead of adding a copy of both (sashiko-bot)
+- Set CLK_SET_RATE_PARENT on dispcc_mdss_byte0_intf_clk, like byte1 and the
+  other SoCs (sashiko-bot)
+- Rebase on the qcom for-next branch, the GCC dependency is applied
+- Link to v1: https://patch.msgid.link/20261023-dispcc-sm7250-v1-0-07bdefb99801@brar.si
 
 ---
-base-commit: efc24ec80017ce5a8566aedcf2bb67d2b5d8c4ea
-change-id: 20261218-rtw88-c2h-race-5f2c7e112777
+Ishu Brar (2):
+      dt-bindings: clock: qcom,sm7150-dispcc: Add SM7250
+      clk: qcom: Add SM7250 display clock controller driver
+
+ .../bindings/clock/qcom,sm7150-dispcc.yaml         |    9 +-
+ drivers/clk/qcom/Kconfig                           |   10 +
+ drivers/clk/qcom/Makefile                          |    1 +
+ drivers/clk/qcom/dispcc-sm7250.c                   | 1018 ++++++++++++++++++++
+ 4 files changed, 1035 insertions(+), 3 deletions(-)
+---
+base-commit: fe13a9e3e62e03e2d6daa2754c77a6377b1b12da
+change-id: 20261023-dispcc-sm7250-fe31e147540f
 
 Best regards,
 --  
-Seimon Williams <seimon@mobot.uk.com>
+Ishu Brar <patches@brar.si>
 
