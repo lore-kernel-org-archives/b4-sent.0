@@ -1,118 +1,102 @@
-From: Roland Dreier <rolanddreier@rivian.com>
-Date: Fri, 18 Dec 2026 02:59:20 +0000
-Subject: [PATCH v2 3/3] dmaengine: dw-axi-dmac: Decode errors in the
- transfer failure log
+From: Alexandre Hamamdjian <azkali.limited@gmail.com>
+Date: Fri, 18 Dec 2026 10:20:12 +0700
+Subject: [PATCH] arm64: dts: qcom: qcs8550-ayaneo-pocket-ds: add the lower
+ panel 1.8V supply
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-dw-axi-fixes-v2-3-aab5b5ae0998@rivian.com>
-References: <20261218-dw-axi-fixes-v2-0-aab5b5ae0998@rivian.com>
-In-Reply-To: <20261218-dw-axi-fixes-v2-0-aab5b5ae0998@rivian.com>
-To: Eugeniy Paltsev <Eugeniy.Paltsev@synopsys.com>, 
- Vinod Koul <vkoul@kernel.org>, Frank Li <Frank.Li@kernel.org>
-Cc: dmaengine@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Roland Dreier <rolanddreier@rivian.com>, Frank Li <Frank.Li@nxp.com>
+Message-Id: <20261218-pocketds-panel-1p8-v1-1-41a5f6e76983@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMTQqDMBBA4avIrDtgRvGnVykuNBl12hJDRktBv
+ LuxXX6L93ZQjsIK92yHyB9RWXyCuWVg595PjOKSgXKqDJkGw2JfvDrF0Ht+owkNFmSprtrWjVR
+ CCkPkUb6/6aP7W7fhyXa9TnAcJ7FlvSJ2AAAA
+X-Change-ID: 20261218-pocketds-panel-1p8-32c27699df24
+To: Bjorn Andersson <andersson@kernel.org>, 
+ Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Teguh Sobirin <teguh@sobir.in>
+Cc: Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>, 
+ linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org, 
+ Alexandre Hamamdjian <azkali.limited@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797562772; l=3938;
- i=rolanddreier@rivian.com; s=20260814; h=from:subject:message-id;
- bh=y64MH0z7QTO/R+BRJ7oEHh8bEvNkRyaYMpbjhfBHfMA=;
- b=s0cQPkgInOUIGeC5g9tVU/uA40jQnCVcv3/FcD9mqkCFAt7Vbr0hWlnhh3YOx81XZEiKRuH0X
- 0ntFK4Y9PV9C7Uhhp5qQb3OCZnwyM1y+RyGka4qNBnECO36G/Zw7A72
-X-Developer-Key: i=rolanddreier@rivian.com; a=ed25519;
- pk=C7SBXsDIlarq7BpINqyDL67XV/AGNqNt09NCCpFcExk=
-X-Endpoint-Received: by B4 Relay for rolanddreier@rivian.com/20260814 with auth_id=952
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797564013; l=2181;
+ i=azkali.limited@gmail.com; s=20260510; h=from:subject:message-id;
+ bh=MLiij4m8StPkapzBBZankP2dnfkwaBGUPFRKgIlVKgk=;
+ b=k+yuEqVuFh0k4+tPvBMg0UGhxUpB4Ks5drOsahQnU5tybev9z+gMh80Dfmr1M1Gtkcru5jQi/
+ DfKJ+iYVXM8ChsQ2UTJwLlmNEqky1mQ/ajvS/b2GDZVvoRPJa1+VIpl
+X-Developer-Key: i=azkali.limited@gmail.com; a=ed25519;
+ pk=I0Z0IdCdQJqNGX+FQUnXhrHg950u3cM6Xzz3YT6JOyQ=
+X-Endpoint-Received: by B4 Relay for azkali.limited@gmail.com/20260510 with auth_id=774
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-axi_chan_handle_err() reports every error with "Bad descriptor
-submitted" and dumps the transfer's LLIs. Common errors are source and
-destination decode or slave errors, from an undecoded address or a
-target returning an error response. These errors don't necessarily
-indicate a malformed descriptor, so the message is misleading. The
-dump also has one line per LLI without any indication where the
-transfer failed.
+GPIO 41 switches the 1.8V rail of the lower panel, and the TCA6408 does
+not answer on I2C when it is off. The bootloader can leave it off, so
+describe it and keep it always on.
 
-Report the first matching error name and the raw interrupt status so
-additional error bits remain visible. Include SAR, DAR and LLP to
-provide hardware progress and linked-list context without dumping
-every LLI. (It's a diagnostic snapshot, not necessarily the exact
-addresses of the failing transactions if the engine progresses before
-software reacts)
-
-Dump the LLIs only when a descriptor or programming error is present.
-Leave the transfer result and recovery path unchanged.
-
-Signed-off-by: Roland Dreier <rolanddreier@rivian.com>
-Reviewed-by: Frank Li <Frank.Li@nxp.com>
+Fixes: b1d387319cdf ("arm64: dts: qcom: qcs8550: add basic devicetree for Ayaneo Pocket DS gaming console")
+Assisted-by: Claude:claude-fable-5-2
+Signed-off-by: Alexandre Hamamdjian <azkali.limited@gmail.com>
 ---
- drivers/dma/dw-axi-dmac/dw-axi-dmac-platform.c | 46 +++++++++++++++++++++++---
- 1 file changed, 42 insertions(+), 4 deletions(-)
+Tested on the device, as a devicetree change on top of a 7.4 kernel.
+---
+ .../boot/dts/qcom/qcs8550-ayaneo-pocket-ds.dts     | 25 ++++++++++++++++++++++
+ 1 file changed, 25 insertions(+)
 
-diff --git a/drivers/dma/dw-axi-dmac/dw-axi-dmac-platform.c b/drivers/dma/dw-axi-dmac/dw-axi-dmac-platform.c
-index 1ca0a9e47248..b084e10a3325 100644
---- a/drivers/dma/dw-axi-dmac/dw-axi-dmac-platform.c
-+++ b/drivers/dma/dw-axi-dmac/dw-axi-dmac-platform.c
-@@ -1058,6 +1058,36 @@ static void axi_chan_list_dump_lli(struct axi_dma_chan *chan,
- 		axi_chan_dump_lli(chan, &desc_head->hw_desc[i]);
- }
+diff --git a/arch/arm64/boot/dts/qcom/qcs8550-ayaneo-pocket-ds.dts b/arch/arm64/boot/dts/qcom/qcs8550-ayaneo-pocket-ds.dts
+index 72c81667c085..38ce39b34ef2 100644
+--- a/arch/arm64/boot/dts/qcom/qcs8550-ayaneo-pocket-ds.dts
++++ b/arch/arm64/boot/dts/qcom/qcs8550-ayaneo-pocket-ds.dts
+@@ -314,6 +314,22 @@ upd720201_vdd33_reg: upd720201-vdd33-regulator {
+ 		pinctrl-names = "default";
+ 	};
  
-+#define AXI_DMA_DATA_ERR	(DWAXIDMAC_IRQ_SRC_DEC_ERR | \
-+			 DWAXIDMAC_IRQ_SRC_SLV_ERR | \
-+			 DWAXIDMAC_IRQ_DST_DEC_ERR | \
-+			 DWAXIDMAC_IRQ_DST_SLV_ERR)
++	vreg_panel1_1p8: panel1-1p8-regulator {
++		compatible = "regulator-fixed";
 +
-+static const char *axi_chan_err_str(u32 status)
-+{
-+	if (status & DWAXIDMAC_IRQ_SRC_DEC_ERR)
-+		return "source decode error";
-+	if (status & DWAXIDMAC_IRQ_SRC_SLV_ERR)
-+		return "source slave error";
-+	if (status & DWAXIDMAC_IRQ_DST_DEC_ERR)
-+		return "destination decode error";
-+	if (status & DWAXIDMAC_IRQ_DST_SLV_ERR)
-+		return "destination slave error";
-+	if (status & DWAXIDMAC_IRQ_LLI_RD_DEC_ERR)
-+		return "LLI read decode error";
-+	if (status & DWAXIDMAC_IRQ_LLI_RD_SLV_ERR)
-+		return "LLI read slave error";
-+	if (status & DWAXIDMAC_IRQ_LLI_WR_DEC_ERR)
-+		return "LLI write-back decode error";
-+	if (status & DWAXIDMAC_IRQ_LLI_WR_SLV_ERR)
-+		return "LLI write-back slave error";
-+	if (status & DWAXIDMAC_IRQ_INVALID_ERR)
-+		return "invalid LLI or shadow register";
-+	if (status & DWAXIDMAC_IRQ_MULTIBLKTYPE_ERR)
-+		return "invalid multi-block transfer type";
-+	return "slave interface error";
-+}
++		regulator-name = "panel1_1p8";
++		regulator-min-microvolt = <1800000>;
++		regulator-max-microvolt = <1800000>;
 +
- static noinline void axi_chan_handle_err(struct axi_dma_chan *chan, u32 status)
- {
- 	struct virt_dma_desc *vd;
-@@ -1077,11 +1107,19 @@ static noinline void axi_chan_handle_err(struct axi_dma_chan *chan, u32 status)
- 	/* Remove the completed descriptor from issued list */
- 	list_del(&vd->node);
++		gpios = <&tlmm 41 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++		regulator-always-on;
++		regulator-boot-on;
++
++		pinctrl-0 = <&panel1_1p8_en>;
++		pinctrl-names = "default";
++	};
++
+ 	vreg_panel1_iovcc: panel1-iovcc-regulator {
+ 		compatible = "regulator-fixed";
  
--	/* WARN about bad descriptor */
-+	/*
-+	 * SAR and DAR advance as each burst is issued, so with bursts still
-+	 * outstanding they can be a little past the one that failed.
-+	 */
- 	dev_err(vchan_chan_dev(&chan->vc),
--		"Bad descriptor submitted for %s, cookie: %d, irq: 0x%08x\n",
--		axi_chan_name(chan), vd->tx.cookie, status);
--	axi_chan_list_dump_lli(chan, vd_to_axi_desc(vd));
-+		"%s for %s, cookie: %d, irq: 0x%08x, SAR: 0x%llx DAR: 0x%llx LLP: 0x%llx\n",
-+		axi_chan_err_str(status), axi_chan_name(chan), vd->tx.cookie,
-+		status, lo_hi_readq(chan->chan_regs + CH_SAR),
-+		lo_hi_readq(chan->chan_regs + CH_DAR),
-+		lo_hi_readq(chan->chan_regs + CH_LLP));
-+	/* Only dump LLIs on non-data errors */
-+	if (status & (DWAXIDMAC_IRQ_ALL_ERR & ~AXI_DMA_DATA_ERR))
-+		axi_chan_list_dump_lli(chan, vd_to_axi_desc(vd));
+@@ -323,6 +339,8 @@ vreg_panel1_iovcc: panel1-iovcc-regulator {
  
- 	if (status & (DWAXIDMAC_IRQ_SRC_DEC_ERR | DWAXIDMAC_IRQ_SRC_SLV_ERR))
- 		vd->tx_result.result = DMA_TRANS_READ_FAILED;
+ 		gpios = <&tca6408 0 GPIO_ACTIVE_HIGH>;
+ 		enable-active-high;
++
++		vin-supply = <&vreg_panel1_1p8>;
+ 	};
+ 
+ 	vdd_fan_5v0: vdd-fan-5v0-regulator {
+@@ -1555,6 +1573,13 @@ fan_int: fan-int-state {
+ 		bias-pull-up;
+ 	};
+ 
++	panel1_1p8_en: panel1-1p8-en-state {
++		pins = "gpio41";
++		function = "gpio";
++		drive-strength = <2>;
++		bias-disable;
++	};
++
+ 	upd720201_avdd33: upd720201-avdd33-state {
+ 		pins = "gpio10";
+ 		function = "gpio";
 
--- 
-2.54.0
+---
+base-commit: 7689e5ba871e9f586cf016f475187f3a31f645bd
+change-id: 20261218-pocketds-panel-1p8-32c27699df24
+
+Best regards,
+--  
+Alexandre Hamamdjian <azkali.limited@gmail.com>
 
