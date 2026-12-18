@@ -1,11 +1,11 @@
 From: Jim Cromie <jim.cromie@gmail.com>
-Date: Fri, 18 Dec 2026 11:04:27 -0700
-Subject: [PATCH v4 6/7] tracing: Batch tracepoint updates in
- ftrace_clear_events()
+Date: Fri, 18 Dec 2026 11:04:28 -0700
+Subject: [PATCH v4 7/7] selftests/ftrace: Add concurrent static_call and
+ jump_label batch test
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-tracepoint-batch-v4-6-332f72c47853@gmail.com>
+Message-Id: <20261218-tracepoint-batch-v4-7-332f72c47853@gmail.com>
 References: <20261218-tracepoint-batch-v4-0-332f72c47853@gmail.com>
 In-Reply-To: <20261218-tracepoint-batch-v4-0-332f72c47853@gmail.com>
 To: Peter Zijlstra <peterz@infradead.org>, 
@@ -23,147 +23,162 @@ Cc: linux-kernel@vger.kernel.org, linux-trace-kernel@vger.kernel.org,
  linux-kselftest@vger.kernel.org, linux-riscv@lists.infradead.org, 
  Jim Cromie <jim.cromie@gmail.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797617063; l=4622;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797617063; l=4147;
  i=jim.cromie@gmail.com; s=20260203; h=from:subject:message-id;
- bh=OVLaXHrkGJ0PJu4jNSAhetCkbU3dLhW0QYuLmFd6hz8=;
- b=026wuvG3VdAh5JDSLYREKRyfsMjzlPu5oIQiyvdMYYxhZqKv9ZuEop0+EgmSrvemOMxY/3ymG
- 1QnTfaBnM0EBxv/qWXY24IH10Mk02MkwxVWDKPSWfBzmdgTV34qGSA5
+ bh=gOO+sGoqA2K0b6JkwMwBNBSxkhHLjJybZURrLgKqqRk=;
+ b=p2hTG70FEkJONPsUWFM24evDINM/VZaLOR9xC8n7DUv01tVsBb2/87cLZx2EIyPatIl2882mZ
+ OJ2gBYWo2PyA7g6xIGncaieKGkJvdLeEngdFaa7iRtGt4cKKzaKKdlY
 X-Developer-Key: i=jim.cromie@gmail.com; a=ed25519;
  pk=C6E5ODlPQo7ZBynATXH9wg7K6HxP0pIXyf4s38Qw0XE=
 X-Endpoint-Received: by B4 Relay for jim.cromie@gmail.com/20260203 with auth_id=958
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Truncating set_event (such as "echo > set_event") invokes
-ftrace_clear_events() on open, which walks the trace array's event list
-and disables every event one at a time. When many events are armed,
-this triggers per-event static_call and jump_label text-poke IPIs
-even though mass enable/disable via events/enable is already batched.
-
-On a 4-CPU virtme-ng VM with 1,533 events enabled, truncating set_event
-drops from 14,638 CAL IPIs (29,539 on master) to 413 CAL IPIs, and
-ftracetest's toplevel-enable.tc drops from 63,477 to 6,553 CAL IPIs.
-
-Move the 256-entry queue/flush/fallback logic out of
-__ftrace_set_clr_event_nolock() into a shared ftrace_event_batch_add()
-helper that filters no-ops and updates soft-disabled state before
-queueing, and use it in ftrace_clear_events() with the batch array
-allocated before taking event_mutex.
+Add an ftrace selftest that concurrently toggles mass set_event
+enable/clear (static_call_batch via tracepoint_batch) and
+function_graph tracing (static_call_update) against dynamic_debug
+pr_debug enabling/disabling (static_key_batch under jump_label_mutex),
+then verifies set_event enable/clear counts, to catch cross-subsystem
+races on x86 text patching.  Enable CONFIG_DYNAMIC_DEBUG=y in
+tools/testing/selftests/ftrace/config so kselftest-merge kernels run
+the test.
 
 Signed-off-by: Jim Cromie <jim.cromie@gmail.com>
 ---
- kernel/trace/trace_events.c | 68 ++++++++++++++++++++++++++++++++-------------
- 1 file changed, 48 insertions(+), 20 deletions(-)
+ tools/testing/selftests/ftrace/config              |   1 +
+ .../ftrace/test.d/event/event-batch-race.tc        | 113 +++++++++++++++++++++
+ 2 files changed, 114 insertions(+)
 
-diff --git a/kernel/trace/trace_events.c b/kernel/trace/trace_events.c
-index dc43a482dff7..7f35e8d9bd2d 100644
---- a/kernel/trace/trace_events.c
-+++ b/kernel/trace/trace_events.c
-@@ -1069,6 +1069,42 @@ static int ftrace_event_enable_disable_batch(struct trace_array *tr,
- 	return ret;
- }
- 
-+static int ftrace_event_batch_add(struct trace_array *tr,
-+				  struct trace_event_file **batch,
-+				  unsigned int *nr_batch,
-+				  struct trace_event_file *file, int set)
-+{
-+	struct trace_event_call *call = file->event_call;
+diff --git a/tools/testing/selftests/ftrace/config b/tools/testing/selftests/ftrace/config
+index 29f05f7c6e2c..a6f42664aba9 100644
+--- a/tools/testing/selftests/ftrace/config
++++ b/tools/testing/selftests/ftrace/config
+@@ -3,6 +3,7 @@ CONFIG_BOOTTIME_TRACING=y
+ CONFIG_BPF_SYSCALL=y
+ CONFIG_DEBUG_INFO_BTF=y
+ CONFIG_DEBUG_INFO_DWARF4=y
++CONFIG_DYNAMIC_DEBUG=y
+ CONFIG_EPROBE_EVENTS=y
+ CONFIG_FPROBE=y
+ CONFIG_FPROBE_EVENTS=y
+diff --git a/tools/testing/selftests/ftrace/test.d/event/event-batch-race.tc b/tools/testing/selftests/ftrace/test.d/event/event-batch-race.tc
+new file mode 100644
+index 000000000000..7d5a315b3928
+--- /dev/null
++++ b/tools/testing/selftests/ftrace/test.d/event/event-batch-race.tc
+@@ -0,0 +1,113 @@
++#!/bin/sh
++# SPDX-License-Identifier: GPL-2.0
++# description: event tracing - concurrent static_call and jump_label batching
++# requires: set_event function_graph:tracer
 +
-+	if (!batch || !call->class || call->class->reg != trace_event_reg)
-+		return ftrace_event_enable_disable(file, set);
-+
-+	if (!set) {
-+		bool soft_mode = atomic_read(&file->sm_ref) != 0;
-+
-+		if (soft_mode) {
-+			set_bit(EVENT_FILE_FL_SOFT_DISABLED_BIT, &file->flags);
-+			return 0;
-+		}
-+		clear_bit(EVENT_FILE_FL_SOFT_DISABLED_BIT, &file->flags);
-+		if (!test_bit(EVENT_FILE_FL_ENABLED_BIT, &file->flags))
-+			return 0;
-+	} else {
-+		clear_bit(EVENT_FILE_FL_SOFT_DISABLED_BIT, &file->flags);
-+		if (test_bit(EVENT_FILE_FL_ENABLED_BIT, &file->flags))
-+			return 0;
-+	}
-+
-+	batch[(*nr_batch)++] = file;
-+	if (*nr_batch == EVENT_TP_BATCH_SIZE) {
-+		int ret = ftrace_event_enable_disable_batch(tr, batch,
-+							    *nr_batch, set);
-+		*nr_batch = 0;
-+		return ret;
-+	}
-+	return 0;
++do_reset() {
++	reset_tracer || :
++	echo > set_event || :
++	clear_trace || :
 +}
 +
- #ifdef CONFIG_MODULES
- struct event_mod_load {
- 	struct list_head	list;
-@@ -1193,12 +1229,16 @@ static int cache_mod(struct trace_array *tr, const char *mod, int set,
- 
- static void ftrace_clear_events(struct trace_array *tr)
- {
-+	struct trace_event_file **batch __free(kfree) =
-+		kmalloc_array(EVENT_TP_BATCH_SIZE, sizeof(*batch), GFP_KERNEL);
- 	struct trace_event_file *file;
-+	unsigned int nr_batch = 0;
- 
- 	mutex_lock(&event_mutex);
--	list_for_each_entry(file, &tr->events, list) {
--		ftrace_event_enable_disable(file, 0);
--	}
-+	list_for_each_entry(file, &tr->events, list)
-+		ftrace_event_batch_add(tr, batch, &nr_batch, file, 0);
-+	if (nr_batch)
-+		ftrace_event_enable_disable_batch(tr, batch, nr_batch, 0);
- 	clear_mod_events(tr);
- 	mutex_unlock(&event_mutex);
- }
-@@ -1497,7 +1537,8 @@ __ftrace_set_clr_event_nolock(struct trace_array *tr, const char *match,
- 			      const char *mod, char *filter)
- {
- 	struct trace_event_file *file;
--	struct trace_event_file **batch __free(kfree) = NULL;
-+	struct trace_event_file **batch __free(kfree) =
-+		kmalloc_array(EVENT_TP_BATCH_SIZE, sizeof(*batch), GFP_KERNEL);
- 	struct trace_event_call *call;
- 	char *module __free(kfree) = NULL;
- 	const char *name;
-@@ -1505,8 +1546,6 @@ __ftrace_set_clr_event_nolock(struct trace_array *tr, const char *match,
- 	int ret = -EINVAL;
- 	int eret = 0;
- 
--	batch = kmalloc_array(EVENT_TP_BATCH_SIZE, sizeof(*batch), GFP_KERNEL);
--
- 	if (mod) {
- 		char *p;
- 
-@@ -1551,20 +1590,9 @@ __ftrace_set_clr_event_nolock(struct trace_array *tr, const char *match,
- 		if (filter)
- 			ret = apply_event_filter(file, filter);
- 
--		if (!filter || !ret) {
--			if (batch && call->class->reg == trace_event_reg) {
--				batch[nr_batch++] = file;
--				if (nr_batch == EVENT_TP_BATCH_SIZE) {
--					ret = ftrace_event_enable_disable_batch(tr, batch,
--										nr_batch, set);
--					nr_batch = 0;
--				} else {
--					ret = 0;
--				}
--			} else {
--				ret = ftrace_event_enable_disable(file, set);
--			}
--		}
-+		if (!filter || !ret)
-+			ret = ftrace_event_batch_add(tr, batch, &nr_batch,
-+						     file, set);
- 
- 		/*
- 		 * Save the first error and return that. Some events
++fail() { #msg
++	echo "$1"
++	exit_fail
++}
++
++DD_CTL="/proc/dynamic_debug/control"
++if [ ! -w "$DD_CTL" ]; then
++	echo "$DD_CTL not writable"
++	exit_unsupported
++fi
++
++dd_prefix=
++for p in drivers/base/ drivers/acpi/ kernel/ fs/ net/; do
++	if awk -v pfx="$p" '!/^#/ && index($1, pfx) == 1 && $NF !~ /^class:/ { found=1; exit } END { exit !found }' "$DD_CTL"; then
++		dd_prefix=$p
++		break
++	fi
++done
++if [ -z "$dd_prefix" ]; then
++	dd_prefix=$(awk '!/^#/ && $NF !~ /^class:/ {
++		sub(/:.*/, "", $1); sub(/[^\/]+$/, "", $1); print $1; exit
++	}' "$DD_CTL")
++fi
++if [ -z "$dd_prefix" ]; then
++	echo "no dynamic_debug callsites"
++	exit_unsupported
++fi
++
++saved_dd=$(awk -v pfx="$dd_prefix" '
++	!/^#/ && index($1, pfx) == 1 && $3 ~ /p/ && $NF !~ /^class:/ {
++		print "file " $1 " +p"
++	}' "$DD_CTL")
++
++# Stress concurrent static_call_batch() (via set_event) and
++# static_call_update() (via function_graph) against jump_label
++# static_key_batch() (via dynamic_debug).
++cleanup() {
++	if [ -n "${pid_sc:-}" ]; then
++		kill "$pid_sc" 2>/dev/null || :
++		wait "$pid_sc" 2>/dev/null || :
++		pid_sc=
++	fi
++	if [ -n "${pid_dd:-}" ]; then
++		kill "$pid_dd" 2>/dev/null || :
++		wait "$pid_dd" 2>/dev/null || :
++		pid_dd=
++	fi
++	echo "file ${dd_prefix}* -p" > "$DD_CTL" 2>/dev/null || :
++	if [ -n "$saved_dd" ]; then
++		printf '%s\n' "$saved_dd" | while IFS= read -r q; do
++			echo "$q" > "$DD_CTL" 2>/dev/null || :
++		done
++	fi
++	do_reset
++}
++trap cleanup EXIT
++trap 'exit 1' INT TERM HUP
++
++(
++	i=0
++	while [ "$i" -lt 6 ]; do
++		echo '*:*' > set_event
++		echo > set_event
++		echo function_graph > current_tracer
++		echo nop > current_tracer
++		i=$((i + 1))
++	done
++) &
++pid_sc=$!
++
++(
++	i=0
++	while [ "$i" -lt 6 ]; do
++		echo "file ${dd_prefix}* +p" > "$DD_CTL"
++		echo "file ${dd_prefix}* -p" > "$DD_CTL"
++		i=$((i + 1))
++	done
++) &
++pid_dd=$!
++
++rc=0
++wait "$pid_sc" || rc=$?
++pid_sc=
++wait "$pid_dd" || rc=$?
++pid_dd=
++if [ "$rc" -ne 0 ]; then
++	fail "background worker failed ($rc)"
++fi
++
++# Verify mass event enable armed events and clear_events disarms them.
++echo '*:*' > set_event
++count=$(wc -l < set_event)
++if [ "$count" -eq 0 ]; then
++	fail "set_event empty after enable"
++fi
++echo > set_event
++count=$(wc -l < set_event)
++if [ "$count" -ne 0 ]; then
++	fail "set_event not empty after clear"
++fi
++
++exit 0
 
 -- 
 2.56.1
