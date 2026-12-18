@@ -1,11 +1,11 @@
 From: Bryam Vargas <hexlabsecurity@proton.me>
-Date: Fri, 18 Dec 2026 16:05:12 -0500
-Subject: [PATCH mt76 v2 2/3] wifi: mt76: mt792x: reset on vendor request
+Date: Fri, 18 Dec 2026 16:05:13 -0500
+Subject: [PATCH mt76 v2 3/3] wifi: mt76: mt792x: reset on MCU command
  -EPROTO
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-b4-disp-a80ea67b-v2-2-1153167fdeba@proton.me>
+Message-Id: <20261218-b4-disp-a80ea67b-v2-3-1153167fdeba@proton.me>
 References: <20261218-b4-disp-a80ea67b-v2-0-1153167fdeba@proton.me>
 In-Reply-To: <20261218-b4-disp-a80ea67b-v2-0-1153167fdeba@proton.me>
 To: Lorenzo Bianconi <lorenzo@kernel.org>, 
@@ -20,172 +20,204 @@ Cc: linux-usb@vger.kernel.org, WangYuli <wangyuli@uniontech.com>,
  Xu Rao <raoxu@uniontech.com>, Hao Zhang <hao.zhang@mediatek.com>, 
  Nelson Yu <nelson.yu@mediatek.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797627910; l=7862;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797627910; l=9022;
  i=hexlabsecurity@proton.me; s=default; h=from:subject:message-id;
- bh=NNIBvwxDxVgqlTdYJWKNzJlZkc6ATX16sF/3S/PrGKY=;
- b=97Qd4fZ7PJmG8xQI8lfykO8VRGDXAd8B3sMx7EdPeCy02Y0Q2evw50H2F/wb6X5pCURnK80mf
- C6dvp+lqWRUDmukcN4wUK6cppgAAJllbOTOZROz4kZsKKqDBN/7acxl
+ bh=AnYUlZ/U9kqwXb8Uf5KO2J7k+d+vKdASS3SPUN8JvAE=;
+ b=DqLha5fFTBfZHCsIUaNCVcnHQcuzsOa1FjNM+xTZIZz4WGzSJ/2rmzIIrkbgJQocilkecdSN9
+ l9l0374I2v1BgGQ89c5aTf4EKoJVexnXSSrfvhr2/8qcp1gTECpUT6P
 X-Developer-Key: i=hexlabsecurity@proton.me; a=ed25519;
  pk=xw1AhCtQdvuoQc+bOQIYy9o8G++cp4/VniI2G/tc3G8=
 X-Endpoint-Received: by B4 Relay for hexlabsecurity@proton.me/default with auth_id=893
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Since commit f1b1e133a770 ("wifi: mt76: mt76u_vendor_request: Do not
-print error messages when -EPROTO"), __mt76u_vendor_request() handles
--EPROTO as -ENODEV and marks the device removed: an unplug can end a
-control transfer with -EPROTO, and the retries used to fill the log.
-But a transfer can also fail with -EPROTO on a device that stays
-attached. Then every register access is dropped, a chip reset does
-nothing and nothing resets the USB device, until the driver is bound
-again.
+When the bulk transfer of an MCU command fails, the command returns
+the error without waiting for an answer. So if the endpoint keeps
+failing with -EPROTO, no command times out and no chip reset is
+queued: every command fails at once for as long as the driver stays
+bound. A chip reset would not help either: it sends its own commands
+over the same endpoint.
 
-For mt792x-usb, handle -EPROTO as a hung bus, the same way as a request
-that times out: stop register access and queue a USB reset. The request
-is not tried again, so an unplug still does not fill the log. mt76x0u,
-mt76x2u and mt7663u keep marking the device removed on -EPROTO.
+Handle -EPROTO on the bulk transfer of a command as a hung bus and
+queue a USB reset, as for a vendor request that gets -EPROTO. One
+error is enough: the command is not tried again. The firmware download
+goes through the same function, on another endpoint, and is handled
+the same way. Add mt792xu_bus_error() for this, and use it in
+mt792xu_reset_on_bus_error() too.
 
-Fixes: f1b1e133a770 ("wifi: mt76: mt76u_vendor_request: Do not print error messages when -EPROTO")
+Fixes: 0d2afe09fad5 ("mt76: mt7921: add mt7921u driver")
+Fixes: c948b5da6bbe ("wifi: mt76: mt7925: add Mediatek Wi-Fi7 driver for mt7925 chips")
 Signed-off-by: Bryam Vargas <hexlabsecurity@proton.me>
 ---
 Test setup as in the cover letter, "before", "after" and (v1) as in
-1/3's notes. One vendor request fails with -EPROTO after 15 s of
-work, and the MT7921U model stays attached. Before (v1): "device
-marked removed", no USB reset, no vendor request reaches the model
-again, a chip reset through debugfs does nothing, and a scan started
-5 s after the error had not returned after 120 s. After: "marking bus
-hung", the reset 1.06 s later, a new interface 1.73 s after the
-error, 200 frames on it, and no other reset in the next 30 s.
+1/3's notes. The modified dummy_hcd fails every transfer on the
+command OUT endpoint with -EPROTO until the port is reset; the
+MT7921U model stays attached. One MCU command every 5 s (the hwmon
+temperature read):
 
-The same on the MT7925U model: before (v1), "device marked removed"
-and no reset; after, the reset 1.065 s after the error, and a scan on
-the new interface with results. With the init fix named in the cover
-letter, an error inside the init work of mt7925u gives "hardware init
-failed", no interface while the bus is hung, then the reset and a
-working interface. Without that fix, the init work goes on to the
-WARNING in wiphy_register() (v1's notes, with v1 of this series).
+  before (v1):  6 of 6 commands return -71 in about 10 ms each, with
+                no "Message ... timeout" line. No USB reset. A chip
+                reset through debugfs fails its 10 tries ("chip reset
+                failed")
+  after:        the first failed command gives "USB transport access
+                failed (-71), queueing device reset" 1.00 s later,
+                once. A new interface 1.7 s after the error; the next
+                five commands work, and so does a chip reset through
+                debugfs, with no other USB reset
 
-At an unplug. An unplug can end a vendor request with -EPROTO before
-the USB core sees it; with 1/3 the reset waits at least 1 s, so that
-the disconnect cancels it first. The error on a device bound for
-15 s, then the unplug 0 ms and 150 ms after it: one line, "... -71,
-marking bus hung", no reset asked for, and the next plug works. A
-test build without the 1 s minimum, the unplug 0 ms after the error:
-"queueing device reset", and the reset starts less than 1 ms after
-the error, before the unplug, as in v1. The unpatched tree also prints
-one line, "device marked removed" (by reading).
+The same on the MT7925U model. Before (v1): 7 of 7 commands return -71
+and nothing resets. After: the reset 1.062 s after the failed
+command, and a new interface.
 
-The first request in a resume (pm_test "devices"): "marking bus hung"
-in the resume, and mac80211's two WARNINGs for hardware that does not
-come back (ieee80211_reconfig() and drv_stop()); the reset runs once,
-0.82 s after tasks are thawed, and a new interface comes up. On the
-mt76 tree at b46b0a6506b6 without the patch (v1): "device marked
-removed", the resume returns 0, no reset, and no WARNING: mac80211
-goes on with a device that has no register access.
+The firmware download goes through the same function, on another
+endpoint, failing here from before the probe until the port is reset.
+Before (v1), on mt7921u: the init work fails its 10 tries with -71
+("hardware init failed"), and the device stays bound with no
+interface. After: "hardware init failed", the reset 10.0 s after the
+bind (1/3's wait), the next probe loads the firmware, and the
+interface is there 11.1 s after the plug. The same on the MT7925U
+model, with the init fix named in the cover letter. If the error
+comes back after every probe, 1/3 stops after three resets.
 
-A chip reset asks for the USB reset twice when the vendor request of
-its bus check times out; with this patch, by reading, also when that
-request gets -EPROTO. The fix this series is on top of makes that one
-request for each binding; its notes have a run with the timeout.
-
-A request in the probe, by reading (not run on v2). Before the DMA
-init, the error fails the probe with -5, and its error path cancels
-the reset. Inside the DMA init, the hung bus reads 0, the DMA polls
-end at once, the probe returns 0 and the init work fails (on mt7925u,
-with the init fix); the reset comes 10 s after the bind (1/3's
-wait), as for a control timeout there. The review of v1 [1] asked the
-DMA init to fail on a hung bus; then the probe's error path would
-cancel the reset, and the interface would stay unbound until a
+Why one -EPROTO is enough. A command that fails this way is not sent
+again, nor is a vendor request that gets -EPROTO. On real adapters
+this error has been seen twice, both after a test changed the state
+of the command endpoint from the host side, both without this patch
+(v1's notes). On one MT7921AU, after a test module reset the host
+side of the endpoint (usb_reset_endpoint()), all 143 transfers on it
+completed with -71: 44 commands failed in 127 s with no kernel line
+and no reset, then a chip reset failed its 10 tries; a USB reset
+removed the -71, and the link came back. On another, through QEMU USB
+passthrough, after a clear-halt of the endpoint from the guest, the
+10 commands of a chip reset all completed with -71; after a USB reset
+none did (the commands then timed out). I cannot tell whether that -71
+came from the device, the host controller or QEMU, and that adapter's
+firmware did not start before or after. Whether a real adapter can get
+one -EPROTO on this endpoint and then work again was not tested. By
+reading, one error costs a USB reset, which also resets the Bluetooth
+function and counts toward 1/3's limit: an adapter with a passing
+error every few minutes would lose its Wi-Fi function at the fourth
+such error, each less than 10 minutes after the one before, until a
 replug.
 
-On real hardware the error has only been injected (v1's notes, with
-an earlier version of this patch, without 1/3 and without lockdep):
-on one associated MT7921AU, a kretprobe on usb_control_msg()
-replaced the return value of one vendor request with -EPROTO.
-Before, every register read 0xffffffff, a chip reset did nothing, and
-"iw scan" did not return in 198 s. After, the adapter was associated
-again 6.6 s and 14.2 s after the error; btusb set Bluetooth up again
-in 138 ms. That shows the reset path on an adapter in working order,
-not what a real -EPROTO looks like, nor that a reset is what it
-needs.
+Why only -EPROTO: it is what xHCI, EHCI and dwc2 report when a
+transfer fails on the bus after their own retries, and the only error
+these runs inject. Other errors from this transfer (-ETIMEDOUT after
+the 1 s limit, -EPIPE, -EILSEQ) are returned as before, with no
+reset.
 
-Why only -EPROTO: it is the error that the driver turns into
-"removed" today. -EILSEQ and -ETIME, which host controllers can
-report for the same faults, are retried, and a request that still
-fails after its retries is handled as one that timed out.
+The check on bus_hung before the call only saves a second call: every
+place that marks the bus hung also asks for the reset. A command that
+passed the check just before another thread marked the bus hung still
+makes one, and it returns at once: usb_reset_pending stays set for
+the binding, with the fix this series is on top of [1].
+
+By reading, not run: a command in flight at an unplug can take this
+path too, if the host controller ends it with -EPROTO; the reset then
+waits at least 1 s, and the disconnect cancels it. An -EPROTO on an
+MCU command inside a chip reset asks for one reset, and the chip
+reset stops on the hung bus.
 
 Kernel reports: as in 1/3's notes.
 
-Changes in v2: code and commit message body unchanged; subject
-shortened; notes rewritten, with the probe cases above [1].
-v1: https://lore.kernel.org/all/20261218-b4-disp-1d164c1d-v1-2-3e4a4e9c9e3a@proton.me/
+Changes in v2: mt792xu_reset_on_bus_error() calls mt792xu_bus_error()
+[1]; the comment above the new call no longer says that a command in
+flight cannot ask for a second reset [1]; Fixes tags added; commit
+message extended; subject shortened.
+v1: https://lore.kernel.org/all/20261218-b4-disp-1d164c1d-v1-3-3e4a4e9c9e3a@proton.me/
 
-[1] https://sashiko.dev/#/patchset/20261218-b4-disp-1d164c1d-v1-0-3e4a4e9c9e3a@proton.me?part=2
+[1] https://sashiko.dev/#/patchset/20261218-b4-disp-1d164c1d-v1-0-3e4a4e9c9e3a@proton.me?part=3
 ---
- drivers/net/wireless/mediatek/mt76/mt76.h       |  1 +
- drivers/net/wireless/mediatek/mt76/mt792x_usb.c |  6 +++++-
- drivers/net/wireless/mediatek/mt76/usb.c        | 13 +++++++++++++
- 3 files changed, 19 insertions(+), 1 deletion(-)
+ drivers/net/wireless/mediatek/mt76/mt7921/usb.c |  8 ++++++++
+ drivers/net/wireless/mediatek/mt76/mt7925/usb.c |  8 ++++++++
+ drivers/net/wireless/mediatek/mt76/mt792x.h     |  1 +
+ drivers/net/wireless/mediatek/mt76/mt792x_usb.c | 13 ++++++++-----
+ 4 files changed, 25 insertions(+), 5 deletions(-)
 
-diff --git a/drivers/net/wireless/mediatek/mt76/mt76.h b/drivers/net/wireless/mediatek/mt76/mt76.h
-index 215e8456219b..fecbd240032b 100644
---- a/drivers/net/wireless/mediatek/mt76/mt76.h
-+++ b/drivers/net/wireless/mediatek/mt76/mt76.h
-@@ -723,6 +723,7 @@ struct mt76_usb {
- 	u8 out_ep[__MT_EP_OUT_MAX];
- 	u8 in_ep[__MT_EP_IN_MAX];
- 	void (*ctrl_timeout)(struct mt76_dev *dev, int err);
-+	bool ctrl_eproto;
- 	bool sg_en;
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7921/usb.c b/drivers/net/wireless/mediatek/mt76/mt7921/usb.c
+index 1e74c63c9910..fdcc40b77e24 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7921/usb.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7921/usb.c
+@@ -59,6 +59,14 @@ mt7921u_mcu_send_message(struct mt76_dev *mdev, struct sk_buff *skb,
+ 			     1000, ep);
+ 	dev_kfree_skb(skb);
  
- 	struct mt76u_mcu {
++	/* No command times out on this error, so no chip reset starts, and
++	 * a chip reset would send its commands over this endpoint too. Ask for
++	 * a USB reset. Once the bus is marked hung, the reset is already asked
++	 * for.
++	 */
++	if (ret == -EPROTO && !atomic_read(&dev->mt76.bus_hung))
++		mt792xu_bus_error(dev, ret);
++
+ 	return ret;
+ }
+ 
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7925/usb.c b/drivers/net/wireless/mediatek/mt76/mt7925/usb.c
+index 8c17f2f6331c..86ff336c8523 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7925/usb.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7925/usb.c
+@@ -50,6 +50,14 @@ mt7925u_mcu_send_message(struct mt76_dev *mdev, struct sk_buff *skb,
+ 			     1000, ep);
+ 	dev_kfree_skb(skb);
+ 
++	/* No command times out on this error, so no chip reset starts, and
++	 * a chip reset would send its commands over this endpoint too. Ask for
++	 * a USB reset. Once the bus is marked hung, the reset is already asked
++	 * for.
++	 */
++	if (ret == -EPROTO && !atomic_read(&dev->mt76.bus_hung))
++		mt792xu_bus_error(dev, ret);
++
+ 	return ret;
+ }
+ 
+diff --git a/drivers/net/wireless/mediatek/mt76/mt792x.h b/drivers/net/wireless/mediatek/mt76/mt792x.h
+index 97a77c88095b..76b08143a82c 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt792x.h
++++ b/drivers/net/wireless/mediatek/mt76/mt792x.h
+@@ -884,6 +884,7 @@ int mt792xu_wfsys_reset(struct mt792x_dev *dev);
+ int mt792xu_init_reset(struct mt792x_dev *dev);
+ void mt792xu_reset_work_init(struct mt792x_dev *dev);
+ void mt792xu_reset_work_cleanup(struct mt792x_dev *dev);
++void mt792xu_bus_error(struct mt792x_dev *dev, int err);
+ int mt792xu_check_bus(struct mt792x_dev *dev);
+ int mt792xu_reset_on_bus_error(struct mt792x_dev *dev);
+ u32 mt792xu_rr(struct mt76_dev *dev, u32 addr);
 diff --git a/drivers/net/wireless/mediatek/mt76/mt792x_usb.c b/drivers/net/wireless/mediatek/mt76/mt792x_usb.c
-index 9a3ef25c26b6..d354876a19ec 100644
+index d354876a19ec..3aba0cc0cf8e 100644
 --- a/drivers/net/wireless/mediatek/mt76/mt792x_usb.c
 +++ b/drivers/net/wireless/mediatek/mt76/mt792x_usb.c
-@@ -317,6 +317,7 @@ void mt792xu_reset_work_init(struct mt792x_dev *dev)
- 		mt792xu_reset_rec_get(interface_to_usbdev(usb_intf));
- 	atomic_set(&dev->usb_reset_pending, 0);
- 	dev->mt76.usb.ctrl_timeout = mt792xu_ctrl_timeout;
-+	dev->mt76.usb.ctrl_eproto = true;
+@@ -298,13 +298,17 @@ static void mt792xu_set_bus_hung(struct mt792x_dev *dev)
+ 	WRITE_ONCE(dev->mt76.bus, &mt792xu_bus_hung_ops);
  }
- EXPORT_SYMBOL_GPL(mt792xu_reset_work_init);
  
-@@ -582,7 +583,10 @@ static void mt792xu_wait_udma_idle(struct mt792x_dev *dev)
+-static void mt792xu_ctrl_timeout(struct mt76_dev *mdev, int err)
++void mt792xu_bus_error(struct mt792x_dev *dev, int err)
+ {
+-	struct mt792x_dev *dev = container_of(mdev, struct mt792x_dev, mt76);
+-
+ 	mt792xu_set_bus_hung(dev);
+ 	mt792xu_queue_usb_reset(dev, err);
+ }
++EXPORT_SYMBOL_GPL(mt792xu_bus_error);
++
++static void mt792xu_ctrl_timeout(struct mt76_dev *mdev, int err)
++{
++	mt792xu_bus_error(container_of(mdev, struct mt792x_dev, mt76), err);
++}
  
- 	mt76_set(dev, MT_UDMA_WLCFG_0, MT_WL_RX_FLUSH);
+ void mt792xu_reset_work_init(struct mt792x_dev *dev)
+ {
+@@ -371,8 +375,7 @@ int mt792xu_reset_on_bus_error(struct mt792x_dev *dev)
  
--	/* after mt76_set() above, a device that is gone is marked removed */
-+	/* After mt76_set() above, a device that is gone is marked removed.
-+	 * One that got -EPROTO has its bus marked hung: the poll below then
-+	 * reads 0 and returns at once.
-+	 */
- 	if (test_bit(MT76_REMOVED, &dev->mphy.state))
- 		return;
+ 	err = mt792xu_check_bus(dev);
+ 	if (err) {
+-		mt792xu_set_bus_hung(dev);
+-		mt792xu_queue_usb_reset(dev, err);
++		mt792xu_bus_error(dev, err);
  
-diff --git a/drivers/net/wireless/mediatek/mt76/usb.c b/drivers/net/wireless/mediatek/mt76/usb.c
-index 6e0c783f59c4..402fb28b43cc 100644
---- a/drivers/net/wireless/mediatek/mt76/usb.c
-+++ b/drivers/net/wireless/mediatek/mt76/usb.c
-@@ -36,6 +36,19 @@ int __mt76u_vendor_request(struct mt76_dev *dev, u8 req, u8 req_type,
- 
- 		ret = usb_control_msg(udev, pipe, req, req_type, val,
- 				      offset, buf, len, MT_VEND_REQ_TOUT_MS);
-+		if (ret == -EPROTO && dev->usb.ctrl_eproto &&
-+		    dev->usb.ctrl_timeout) {
-+			/* The device may still be attached. Stop the register
-+			 * access and let the driver reset it, as after a
-+			 * timeout.
-+			 */
-+			atomic_set(&dev->bus_hung, true);
-+			dev_info(dev->dev,
-+				 "vendor request req:%02x off:%04x: %d, marking bus hung\n",
-+				 req, offset, ret);
-+			dev->usb.ctrl_timeout(dev, ret);
-+			return ret;
-+		}
- 		if (ret == -ENODEV || ret == -EPROTO) {
- 			if (!test_and_set_bit(MT76_REMOVED, &dev->phy.state) &&
- 			    ret == -EPROTO)
+ 		return err;
+ 	}
 
 -- 
 2.56.1
