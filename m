@@ -1,85 +1,61 @@
-From: Minase Ray <nemu1.2500.o.o@gmail.com>
-Date: Fri, 18 Dec 2026 11:55:01 +0900
-Subject: [PATCH v2 3/3] pinctrl: mediatek: mt2701: Fix pull settings of
- some MSDC pins
+From: Roland Dreier <rolanddreier@rivian.com>
+Subject: [PATCH v2 0/3] dmaengine: dw-axi-dmac: Fix LLP search, error
+ reporting, and error dump
+Date: Fri, 18 Dec 2026 02:59:17 +0000
+Message-Id: <20261218-dw-axi-fixes-v2-0-aab5b5ae0998@rivian.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-mt7623-sort-pull-tables-v2-3-c82592633af8@gmail.com>
-References: <20261218-mt7623-sort-pull-tables-v2-0-c82592633af8@gmail.com>
-In-Reply-To: <20261218-mt7623-sort-pull-tables-v2-0-c82592633af8@gmail.com>
-To: Sean Wang <sean.wang@kernel.org>, Linus Walleij <linusw@kernel.org>, 
- Matthias Brugger <matthias.bgg@gmail.com>, 
- AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>
-Cc: linux-mediatek@lists.infradead.org, linux-gpio@vger.kernel.org, 
- linux-kernel@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- Minase Ray <nemu1.2500.o.o@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAIWhJGsC/3WNwQ6CMBBEf4Xs2TVtwZJ68j8Mh0IXWRPBtFgxh
+ H+3xbPHl5k3s0IgzxTgXKzgKXLgaUygDgV0gx1vhOwSgxJKSyE0ujfahbHnhQJWvdDa1s7USkB
+ Snp72IBnX5sfh1d6pm/NGbgwc5sl/9r8oc+/PdJQosGxLaag6aWfKi+fIdjx20wOabdu+DAXit
+ rsAAAA=
+X-Change-ID: 20261006-dw-axi-fixes-4f066a7d9720
+To: Eugeniy Paltsev <Eugeniy.Paltsev@synopsys.com>, 
+ Vinod Koul <vkoul@kernel.org>, Frank Li <Frank.Li@kernel.org>
+Cc: dmaengine@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Roland Dreier <rolanddreier@rivian.com>, Frank Li <Frank.Li@nxp.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797562498; l=2868;
- i=nemu1.2500.o.o@gmail.com; s=20261215; h=from:subject:message-id;
- bh=rYeyAwgi8q1Jm0u5iT/28QHHglbJAkGUZqVc+UqlQdE=;
- b=aH24O8q7UPXk9i8Z6oRdCO40jAoSPP1/BUwhuD3e+Aaoy7PBNzz7sXOAOVN6CIEY1ltjN3Bwb
- eSh5Ny24ZqDBPD+tzH8Li89JWw7MEG/psSm1571x5nOImCUNqBqn7mt
-X-Developer-Key: i=nemu1.2500.o.o@gmail.com; a=ed25519;
- pk=9wd0CUTSeF6wZ8XfZxKudI3ko8o+Fe2XFmlv3pc3Q4M=
-X-Endpoint-Received: by B4 Relay for nemu1.2500.o.o@gmail.com/20261215 with auth_id=1884
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797562772; l=1311;
+ i=rolanddreier@rivian.com; s=20260814; h=from:subject:message-id;
+ bh=UOg95IlcR2KthjSRIFEwFUPnO5qfi8kj900ZoMvA8aE=;
+ b=/uDrqSEnOnujGXmPgwWuZFPaPjW2Dp09LIMxq2uSl/E/p+TdnR4Hqw/EelTpGS41Y055tf/23
+ uiJPMRBY51CBWhmF6n3Wecic+98V8K6VvBUCC43t39hnGnwchXkGV1v
+X-Developer-Key: i=rolanddreier@rivian.com; a=ed25519;
+ pk=C7SBXsDIlarq7BpINqyDL67XV/AGNqNt09NCCpFcExk=
+X-Endpoint-Received: by B4 Relay for rolanddreier@rivian.com/20260814 with auth_id=952
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The pull settings of some MSDC data pins use the wrong bits:
+Jia Wang fixed an out-of-bounds read in the LLI dump in commit
+e6b49f8016ee ("dmaengine: dw-axi-dmac: Fix LLI dump out-of-bounds access").
+The first patch is the same fix for the cyclic LLP search.
 
-- Pin 110 (MSDC1_DAT3) uses register 0xc60 instead of 0xd60. 0xc60 is
-  RDSEL_CFG4, so setting the pull changes unrelated bits and has no
-  effect on the pin.
-- Pin 108 (MSDC1_DAT1) uses the bits of pin 109, with PUPD and R0
-  swapped, and pin 109 (MSDC1_DAT2) uses the bits of pin 108.
-- Pins 88 and 89 (MSDC2_DAT1 and DAT2) have the same problem in
-  register 0xdc0.
+The other two patches report failed transfers to clients through
+tx_result and add the error type and channel registers to log
+messages. They do the LLI dump for descriptor and programming
+errors.
 
-mt7623.dtsi binds to this driver, so boards with MT7623 are affected.
-SD cards still work, because all data lines get a pull-up with R1R0 set
-to 10. That is the reset value of pin 110, and for the other pins the
-swapped bits end up with the right values.
-
-The MT7623 driver has the same wrong entries and is fixed by the
-previous patch. The values were checked against the public MT7623N
-datasheet. No MT2701 document was available.
-
-Found by code inspection with the help of Claude Code, which also
-drafted the fix and this message. Only compile tested.
-
-Fixes: 148b95eea00b ("pinctrl: mediatek: Add Pinctrl/GPIO/EINT driver for mt2701")
-Link: https://cdn.hackaday.io/files/1598986841076032/MT7623N_Public_Datasheet_for_Development_Board_v1.1.pdf # MT7623N datasheet, pages 208 and 212
-Signed-off-by: Minase Ray <nemu1.2500.o.o@gmail.com>
+Signed-off-by: Roland Dreier <rolanddreier@rivian.com>
 ---
- drivers/pinctrl/mediatek/pinctrl-mt2701.c | 10 +++++-----
- 1 file changed, 5 insertions(+), 5 deletions(-)
+Changes in v2:
+- Rebase on dmaengine/next as requested by Vinod. Use vchan_chan_dev()
+  in the error log to match the current driver.
+- Carry Frank Li's Reviewed-by on all three patches.
+- Link to v1: https://patch.msgid.link/20261006-dw-axi-fixes-v1-0-3b319e456d93@rivian.com
 
-diff --git a/drivers/pinctrl/mediatek/pinctrl-mt2701.c b/drivers/pinctrl/mediatek/pinctrl-mt2701.c
-index 9e04f5b7c..f1af56bd5 100644
---- a/drivers/pinctrl/mediatek/pinctrl-mt2701.c
-+++ b/drivers/pinctrl/mediatek/pinctrl-mt2701.c
-@@ -244,15 +244,15 @@ static const struct mtk_pin_spec_pupd_set_samereg mt2701_spec_pupd[] = {
- 	MTK_PIN_PUPD_SPEC_SR(105, 0xd40, 8, 9, 10),	/* ms1 cmd */
- 	MTK_PIN_PUPD_SPEC_SR(106, 0xd30, 8, 9, 10),	/* ms1 clk */
- 	MTK_PIN_PUPD_SPEC_SR(107, 0xd60, 0, 1, 2),	/* ms1 dat0 */
--	MTK_PIN_PUPD_SPEC_SR(108, 0xd60, 10, 9, 8),	/* ms1 dat1 */
--	MTK_PIN_PUPD_SPEC_SR(109, 0xd60, 4, 5, 6),	/* ms1 dat2 */
--	MTK_PIN_PUPD_SPEC_SR(110, 0xc60, 12, 13, 14),	/* ms1 dat3 */
-+	MTK_PIN_PUPD_SPEC_SR(108, 0xd60, 4, 5, 6),	/* ms1 dat1 */
-+	MTK_PIN_PUPD_SPEC_SR(109, 0xd60, 8, 9, 10),	/* ms1 dat2 */
-+	MTK_PIN_PUPD_SPEC_SR(110, 0xd60, 12, 13, 14),	/* ms1 dat3 */
- 
- 	MTK_PIN_PUPD_SPEC_SR(85, 0xda0, 8, 9, 10),	/* ms2 cmd */
- 	MTK_PIN_PUPD_SPEC_SR(86, 0xd90, 8, 9, 10),	/* ms2 clk */
- 	MTK_PIN_PUPD_SPEC_SR(87, 0xdc0, 0, 1, 2),	/* ms2 dat0 */
--	MTK_PIN_PUPD_SPEC_SR(88, 0xdc0, 10, 9, 8),	/* ms2 dat1 */
--	MTK_PIN_PUPD_SPEC_SR(89, 0xdc0, 4, 5, 6),	/* ms2 dat2 */
-+	MTK_PIN_PUPD_SPEC_SR(88, 0xdc0, 4, 5, 6),	/* ms2 dat1 */
-+	MTK_PIN_PUPD_SPEC_SR(89, 0xdc0, 8, 9, 10),	/* ms2 dat2 */
- 	MTK_PIN_PUPD_SPEC_SR(90, 0xdc0, 12, 13, 14),	/* ms2 dat3 */
- 
- 	MTK_PIN_PUPD_SPEC_SR(249, 0x140, 0, 1, 2),	/* ms0e rstb */
+---
+Roland Dreier (3):
+      dmaengine: dw-axi-dmac: Bound the cyclic LLP search to the descriptor
+      dmaengine: dw-axi-dmac: Report failed transfers in the descriptor result
+      dmaengine: dw-axi-dmac: Decode errors in the transfer failure log
 
--- 
-2.53.0
+ drivers/dma/dw-axi-dmac/dw-axi-dmac-platform.c | 56 +++++++++++++++++++++++---
+ 1 file changed, 50 insertions(+), 6 deletions(-)
+---
+base-commit: f09bbc0b0bf9dd8cb3145f2d6d4f7a26130f32e0
+change-id: 20261006-dw-axi-fixes-4f066a7d9720
+
+Best regards,
+--  
+Roland Dreier <rolanddreier@rivian.com>
 
