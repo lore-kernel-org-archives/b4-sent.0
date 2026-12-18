@@ -1,188 +1,77 @@
-From: Jiang Tianyou <jiangtianyou189@gmail.com>
-Date: Fri, 18 Dec 2026 15:22:27 +0000
-Subject: [PATCH 2/2] Input: tm2-touchkey - add support for
- cypress,zeroflte-touchkey
+From: Alexandre Hamamdjian <azkali.limited@gmail.com>
+Date: Fri, 18 Dec 2026 22:31:05 +0700
+Subject: [PATCH] ASoC: dt-bindings: nxp,tfa989x: Add TFA9887
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-input-tm2-touchkey-zeroflte-v1-2-b3bba093bcc6@gmail.com>
-References: <20261218-input-tm2-touchkey-zeroflte-v1-0-b3bba093bcc6@gmail.com>
-In-Reply-To: <20261218-input-tm2-touchkey-zeroflte-v1-0-b3bba093bcc6@gmail.com>
-To: dmitry.torokhov@gmail.com, conor+dt@kernel.org, stephan@gerhold.net, 
- robh@kernel.org, krzk+dt@kernel.org
-Cc: linux-kernel@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-input@vger.kernel.org
+Message-Id: <20261218-tfa9887-binding-v1-1-4f0f3c6c4096@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yXMQQ6CMBAF0KtM/pomdJRSexXjAsoUxkU1LRoTw
+ t0Nunybt6FKUakItKHIW6s+MgLZhhCXIc9idEIgcMvOsvVmTcPF+96MmifNs+EUHZ87cSfp0RC
+ eRZJ+fuP19nd9jXeJ69Fg37/170rncwAAAA==
+X-Change-ID: 20261218-tfa9887-binding-2fc6245e63e7
+To: Stephan Gerhold <stephan@gerhold.net>, 
+ Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>
+Cc: linux-sound@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-tegra@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Alexandre Hamamdjian <azkali.limited@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797607345; l=4880;
- i=jiangtianyou189@gmail.com; s=default; h=from:subject:message-id;
- bh=zzMhoCbxP47u7dAQb3/eGc6DFICVgAWe6L2/utuXEBo=;
- b=2M7/6KnY63+EtkbH62+bLFibKtNhGFRxiaVG/acIxhTudgNFtC9sPKv7eiFV2QKCKbD39fx9I
- qS1lma9aBKzC4Xjij4W7P30DPTHQUBj+7doKjAycAQnrmxiGuvvgryz
-X-Developer-Key: i=jiangtianyou189@gmail.com; a=ed25519;
- pk=4uLehdKTyYvyZDq7e33C2k5cY7Jo95krjI//yU5NOKo=
-X-Endpoint-Received: by B4 Relay for jiangtianyou189@gmail.com/default with auth_id=1914
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797607864; l=1567;
+ i=azkali.limited@gmail.com; s=20261218; h=from:subject:message-id;
+ bh=Ts26a7EPqTvoUG8h1LEPOXLPy76cDlGcC+ZbHllJNXQ=;
+ b=CKiv+/wWxwK8nttM5Bz8TX9wXpdvmoqnP5gylcU9MdxySyfs9GvuVsUa1HZYZgMSEdWEGUb6y
+ JkX1RMNQgtHDRf6v45GjvhU4NSKXMW9gjtb8pdrQ1Qtr4HwUqUBEMxm
+X-Developer-Key: i=azkali.limited@gmail.com; a=ed25519;
+ pk=76CMjtryjo7+vXWLhDyPiyjTZndpMKhUlX2ATuW10t4=
+X-Endpoint-Received: by B4 Relay for azkali.limited@gmail.com/20261218 with auth_id=1925
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Samsung Galaxy S6 (zeroflte) boards use a Cypress capacitive touchkey
-controller that shares the same I2C keycode register (0x03), regulator
-power-up sequencing, and keycode mapping as the TM2 touchkey controller,
-but encodes events in register 0x03 as a two-bit status field per key:
+The two TFA9887 amplifiers on the NVIDIA SHIELD Portable report the same
+revision as the TFA9895 (0x12) and play with its setup, so describe the
+TFA9887 with a fallback to nxp,tfa9895.
 
-  0b00 - no event
-  0b01 - key pressed
-  0b10 - key released
-
-It also does not implement the TM2 I2C LED control protocol.
-
-Extend struct touchkey_variant with bitmask_events and no_led flags,
-track per-key pressed state (releasing any held keys on suspend), and
-add the "cypress,zeroflte-touchkey" match entry.
-
-Signed-off-by: Jiang Tianyou <jiangtianyou189@gmail.com>
+Signed-off-by: Alexandre Hamamdjian <azkali.limited@gmail.com>
 ---
- drivers/input/keyboard/tm2-touchkey.c | 70 ++++++++++++++++++++++++++++++++++-
- 1 file changed, 69 insertions(+), 1 deletion(-)
+The NVIDIA SHIELD Portable (Tegra114, roth) drives its speakers with two
+TFA9887. Tested there on v7.4-rc7 with the existing tfa989x driver through
+the nxp,tfa9895 fallback: both amplifiers probe and play.
 
-diff --git a/drivers/input/keyboard/tm2-touchkey.c b/drivers/input/keyboard/tm2-touchkey.c
-index 2f5ea04..560dde4 100644
---- a/drivers/input/keyboard/tm2-touchkey.c
-+++ b/drivers/input/keyboard/tm2-touchkey.c
-@@ -32,6 +32,16 @@
- #define TM2_TOUCHKEY_BIT_KEYCODE	GENMASK(2, 0)
- #define TM2_TOUCHKEY_LED_VOLTAGE_MIN	2500000
- #define TM2_TOUCHKEY_LED_VOLTAGE_MAX	3300000
-+#define TM2_TOUCHKEY_MAX_KEYS		4
-+
-+/*
-+ * Zeroflte Cypress touchkey register 0x03 uses a 2-bit status field per key:
-+ *   0b00: no event
-+ *   0b01: key pressed
-+ *   0b10: key released
-+ */
-+#define ZEROFLTE_TOUCHKEY_KEY_MASK	GENMASK(1, 0)
-+#define ZEROFLTE_TOUCHKEY_KEY_PRESS	BIT(0)
- 
- struct touchkey_variant {
- 	u8 keycode_reg;
-@@ -39,6 +49,8 @@ struct touchkey_variant {
- 	u8 cmd_led_on;
- 	u8 cmd_led_off;
- 	bool no_reg;
-+	bool no_led;
-+	bool bitmask_events;
- 	bool fixed_regulator;
- };
- 
-@@ -49,7 +61,8 @@ struct tm2_touchkey_data {
- 	struct regulator *vdd;
- 	struct regulator_bulk_data regulators[3];
- 	const struct touchkey_variant *variant;
--	u32 keycodes[4];
-+	u32 keycodes[TM2_TOUCHKEY_MAX_KEYS];
-+	bool pressed[TM2_TOUCHKEY_MAX_KEYS];
- 	int num_keycodes;
- };
- 
-@@ -82,6 +95,12 @@ static const struct touchkey_variant tc360_touchkey_variant = {
- 	.cmd_led_off = TM2_TOUCHKEY_CMD_LED_OFF,
- };
- 
-+static const struct touchkey_variant zeroflte_touchkey_variant = {
-+	.keycode_reg = 0x03,
-+	.no_led = true,
-+	.bitmask_events = true,
-+};
-+
- static int tm2_touchkey_led_brightness_set(struct led_classdev *led_dev,
- 					    enum led_brightness brightness)
- {
-@@ -130,6 +149,31 @@ static void tm2_touchkey_power_disable(void *data)
- 			       touchkey->regulators);
- }
- 
-+static void tm2_touchkey_report_bitmask(struct tm2_touchkey_data *touchkey,
-+					int data)
-+{
-+	unsigned int state;
-+	bool press;
-+	int i;
-+
-+	for (i = 0; i < touchkey->num_keycodes; i++) {
-+		state = (data >> (2 * i)) & ZEROFLTE_TOUCHKEY_KEY_MASK;
-+		if (!state)
-+			continue;
-+
-+		press = state & ZEROFLTE_TOUCHKEY_KEY_PRESS;
-+		if (press == touchkey->pressed[i])
-+			continue;
-+
-+		touchkey->pressed[i] = press;
-+		input_event(touchkey->input_dev, EV_MSC, MSC_SCAN, i);
-+		input_report_key(touchkey->input_dev, touchkey->keycodes[i],
-+				 press);
-+	}
-+
-+	input_sync(touchkey->input_dev);
-+}
-+
- static irqreturn_t tm2_touchkey_irq_handler(int irq, void *devid)
- {
- 	struct tm2_touchkey_data *touchkey = devid;
-@@ -148,6 +192,11 @@ static irqreturn_t tm2_touchkey_irq_handler(int irq, void *devid)
- 		goto out;
- 	}
- 
-+	if (touchkey->variant->bitmask_events) {
-+		tm2_touchkey_report_bitmask(touchkey, data);
-+		return IRQ_HANDLED;
-+	}
-+
- 	index = (data & TM2_TOUCHKEY_BIT_KEYCODE) - 1;
- 	if (index < 0 || index >= touchkey->num_keycodes) {
- 		dev_warn(&touchkey->client->dev,
-@@ -276,6 +325,9 @@ static int tm2_touchkey_probe(struct i2c_client *client)
- 		return error;
- 	}
- 
-+	if (touchkey->variant->no_led)
-+		return 0;
-+
- 	/* led device */
- 	touchkey->led_dev.name = TM2_TOUCHKEY_DEV_NAME;
- 	touchkey->led_dev.brightness = LED_ON;
-@@ -300,8 +352,21 @@ static int tm2_touchkey_suspend(struct device *dev)
- {
- 	struct i2c_client *client = to_i2c_client(dev);
- 	struct tm2_touchkey_data *touchkey = i2c_get_clientdata(client);
-+	int i;
- 
- 	disable_irq(client->irq);
-+
-+	if (touchkey->variant->bitmask_events) {
-+		for (i = 0; i < touchkey->num_keycodes; i++) {
-+			if (!touchkey->pressed[i])
-+				continue;
-+			touchkey->pressed[i] = false;
-+			input_report_key(touchkey->input_dev,
-+					 touchkey->keycodes[i], 0);
-+		}
-+		input_sync(touchkey->input_dev);
-+	}
-+
- 	tm2_touchkey_power_disable(touchkey);
- 
- 	return 0;
-@@ -341,6 +406,9 @@ static const struct of_device_id tm2_touchkey_of_match[] = {
- 	}, {
- 		.compatible = "cypress,aries-touchkey",
- 		.data = &aries_touchkey_variant,
-+	}, {
-+		.compatible = "cypress,zeroflte-touchkey",
-+		.data = &zeroflte_touchkey_variant,
- 	}, {
- 		.compatible = "coreriver,tc360-touchkey",
- 		.data = &tc360_touchkey_variant,
+The board side depends on an upcoming Tegra series: a multi-codec link in
+tegra_asoc_machine and the roth device tree.
+---
+ Documentation/devicetree/bindings/sound/nxp,tfa989x.yaml | 12 ++++++++----
+ 1 file changed, 8 insertions(+), 4 deletions(-)
 
--- 
-2.56.1
+diff --git a/Documentation/devicetree/bindings/sound/nxp,tfa989x.yaml b/Documentation/devicetree/bindings/sound/nxp,tfa989x.yaml
+index fd2415e231eb..d3e2abd16037 100644
+--- a/Documentation/devicetree/bindings/sound/nxp,tfa989x.yaml
++++ b/Documentation/devicetree/bindings/sound/nxp,tfa989x.yaml
+@@ -14,10 +14,14 @@ allOf:
+ 
+ properties:
+   compatible:
+-    enum:
+-      - nxp,tfa9890
+-      - nxp,tfa9895
+-      - nxp,tfa9897
++    oneOf:
++      - enum:
++          - nxp,tfa9890
++          - nxp,tfa9895
++          - nxp,tfa9897
++      - items:
++          - const: nxp,tfa9887
++          - const: nxp,tfa9895
+ 
+   reg:
+     maxItems: 1
+
+---
+base-commit: 4ec6bc80cce1534fe02ad10f031a47952b7affa7
+change-id: 20261218-tfa9887-binding-2fc6245e63e7
+
+Best regards,
+--  
+Alexandre Hamamdjian <azkali.limited@gmail.com>
 
