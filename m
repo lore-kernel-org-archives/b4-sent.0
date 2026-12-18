@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Sat, 19 Dec 2026 01:11:29 +0200
-Subject: [PATCH v16 03/70] drm/msm/a5xx: support the GX and rail power
- domains
+Date: Sat, 19 Dec 2026 01:11:30 +0200
+Subject: [PATCH v16 04/70] drm/msm/a5xx: map the A508, A509 and A512 speed
+ bin fuses
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-cpr3-gfx-v16-3-34de6f321794@oss.qualcomm.com>
+Message-Id: <20261219-cpr3-gfx-v16-4-34de6f321794@oss.qualcomm.com>
 References: <20261219-cpr3-gfx-v16-0-34de6f321794@oss.qualcomm.com>
 In-Reply-To: <20261219-cpr3-gfx-v16-0-34de6f321794@oss.qualcomm.com>
 To: Rob Clark <robin.clark@oss.qualcomm.com>, Sean Paul <sean@poorly.run>, 
@@ -38,167 +38,168 @@ Cc: linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org,
  linux-kernel@vger.kernel.org, linux-pm@vger.kernel.org, mfd@lists.linux.dev, 
  linux-clk@vger.kernel.org, Krzysztof Kozlowski <krzk@kernel.org>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=4894;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=4950;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=wkZx0LCRpKnDMPE1sniD+Y7Gmv6TfL1AjxYdz0K5ziU=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrJb2l2D6f+FeN3wUzFosaVaVqjB2MbomH++iHS
- BqXvVN8dwSJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCayW9pQAKCRCLPIo+Aiko
- 1bGYCACWn0T318BGAW+G1ATaIXOz3M6mIXg7Tc0nWT9S9abihxWQXqJb5fiWO9Cn+BRf5cV+zEh
- jvE27/vyII9uFdo4c418qZRyLC7XDwOmq54Fo17r8U2bnbAbn1QIckQ8CWI7oanle4IGwtB5p9l
- +15l7iB2/y0hdG+lB48sj3PlZklxKxa/TL/oOLwrDpRMGvoseAXNUKNEEVX6X2JuyGGc7xDEBmm
- 9P544mptBqQ5kG6cjTOmXYSCzSkFZ/+DswTOQFvbNYtnS+MdW7bb+1CMnN1mTfcAP9wCX/sLrJ1
- 7ELOi4/du69mLo/MD4dwA8j6gP1QW/QGOUfmV5XFLcqCJMne
+ bh=bC/qaTtzzQqDGN5kgv7v3k9FThyzt6SRc/gUoqhgVjc=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrJb2lAENfXmOFgA47Co/KAJ083Px6r2Xci9WjC
+ l+RnEfzGbyJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCayW9pQAKCRCLPIo+Aiko
+ 1RqSB/0bwz5ESOr209Ypc7xDnVqnBMdlv3RQ3sagarR02O9ZEMaKRq+mDqLLL4I2K+VmI7P0whr
+ xuwm809dhLlyaFIJxOj6mo7aNaQtS+AOzxYOyImmx2TNAc4WU7HxZZEp7C16XZYTprHz/DC0Lny
+ Pm21jHsSSM+Kmr1LqGcQufpYoMQmLy7BLnII4ShklNLKIyhjCAh21iYRofpb8awzzkBwrcTLfPK
+ n8Y7R2M780tyEqzWMjbqnryYZ1cb036ggvu0/GeOsw0NiKc0WoIAEIDMAqwGNR7LjQlCdXsDlCg
+ D+S4vwoGrhJLrKeSHK6Z7t+pJ0OT9t4lCjKwfacNJChmtpqR
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-With voltage scaling the A5xx GPU needs three power domains: the GX
-GDSC plus the performance domains of its rail and of MX that carry the
-per-frequency level votes. The rail is the CPR domain on MSM8996 and
-MSM8998 and the GFX memory accelerator one on SDM630/SDM660. When the DT
-lists several power domains, the driver core attaches none of them, so
-the GPU never powers up.
+The A508, A509 and A512 GPU OPP tables are filtered by speed bin, but
+there is no mapping from the fuse value to the bin: check_speed_bin()
+uses the raw fuse value as a bit index. Most fuse values are well beyond
+31; on arm64 the shift wraps and picks an unrelated bit. SDM660 fuse
+135 lands on bit 7, which the SDM630-derived table enables for 775 MHz,
+above the 647 MHz that bin runs, while fuses 157, 146, 122, 90 and 78
+select no OPP and the GPU fails to probe.
 
-Attach the GX domain by name and control it manually around runtime
-suspend and resume, and hand every other named domain to the OPP core
-so that every frequency change votes the levels listed in the OPP
-table's required-opps.
+Add the fuse to bin tables of the vendor kernel to the catalog and use
+them when present, and defer the probe while the fuse cannot be read
+yet. Leave bin 0 for an unknown fuse, so that such a part only gets the
+OPPs every bin runs, and put fuse 0, the vendor default, in the top bin.
 
-DTs with at most one power domain keep the current behaviour: the core
-attaches GX as the device power domain and the new code stays inactive,
-so older device trees continue to work unchanged.
+Pick the bin numbers so that the existing device trees stay safe. The
+SDM630 775 MHz OPP is masked with 0xa2, so the A508 bins are numbered
+from 1: the top bin gets it, bins 2 and 3 do not. The SDM660 and SDM636
+device trees merge the same table into theirs, with the other OPPs
+masked 0xff. The A509 and A512 bins running 647 MHz or faster use bits
+2 to 4, outside 0xa2, and get at most 647 MHz from such a table. The
+bins topping out at 585, 430 and 370 MHz use bits 8 to 10 and still get
+no OPP from it, rather than frequencies they cannot run.
 
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/gpu/drm/msm/adreno/a5xx_gpu.c | 60 ++++++++++++++++++++++++++++++++++-
- drivers/gpu/drm/msm/adreno/a5xx_gpu.h |  2 ++
- 2 files changed, 61 insertions(+), 1 deletion(-)
+ drivers/gpu/drm/msm/adreno/a5xx_catalog.c | 24 +++++++++++++++++++++
+ drivers/gpu/drm/msm/adreno/a5xx_gpu.c     | 36 ++++++++++++++++++++++++++++---
+ 2 files changed, 57 insertions(+), 3 deletions(-)
 
+diff --git a/drivers/gpu/drm/msm/adreno/a5xx_catalog.c b/drivers/gpu/drm/msm/adreno/a5xx_catalog.c
+index babd320f3b73..92c284317164 100644
+--- a/drivers/gpu/drm/msm/adreno/a5xx_catalog.c
++++ b/drivers/gpu/drm/msm/adreno/a5xx_catalog.c
+@@ -58,6 +58,12 @@ static const struct adreno_info a5xx_gpus[] = {
+ 		.quirks = ADRENO_QUIRK_LMLOADKILL_DISABLE,
+ 		.funcs = &a5xx_gpu_funcs,
+ 		.zapfw = "a508_zap.mdt",
++		.speedbins = ADRENO_SPEEDBINS(
++			{ 0,   1 },
++			{ 162, 1 },
++			{ 146, 2 },
++			{ 135, 3 },
++		),
+ 	}, {
+ 		.chip_ids = ADRENO_CHIP_IDS(0x05000900),
+ 		.family = ADRENO_5XX,
+@@ -76,6 +82,15 @@ static const struct adreno_info a5xx_gpus[] = {
+ 		.funcs = &a5xx_gpu_funcs,
+ 		/* Adreno 509 uses the same ZAP as 512 */
+ 		.zapfw = "a512_zap.mdt",
++		.speedbins = ADRENO_SPEEDBINS(
++			{ 0,   2 },
++			{ 157, 2 },
++			{ 146, 3 },
++			{ 135, 4 },
++			{ 122, 8 },
++			{ 90,  9 },
++			{ 78,  10 },
++		),
+ 	}, {
+ 		.chip_ids = ADRENO_CHIP_IDS(0x05010000),
+ 		.family = ADRENO_5XX,
+@@ -108,6 +123,15 @@ static const struct adreno_info a5xx_gpus[] = {
+ 		.quirks = ADRENO_QUIRK_LMLOADKILL_DISABLE,
+ 		.funcs = &a5xx_gpu_funcs,
+ 		.zapfw = "a512_zap.mdt",
++		.speedbins = ADRENO_SPEEDBINS(
++			{ 0,   2 },
++			{ 157, 2 },
++			{ 146, 3 },
++			{ 135, 4 },
++			{ 122, 8 },
++			{ 90,  9 },
++			{ 78,  10 },
++		),
+ 	}, {
+ 		.chip_ids = ADRENO_CHIP_IDS(
+ 			0x05030002,
 diff --git a/drivers/gpu/drm/msm/adreno/a5xx_gpu.c b/drivers/gpu/drm/msm/adreno/a5xx_gpu.c
-index 647628cc772e..d31d11ddd34a 100644
+index d31d11ddd34a..db6d5a7e522b 100644
 --- a/drivers/gpu/drm/msm/adreno/a5xx_gpu.c
 +++ b/drivers/gpu/drm/msm/adreno/a5xx_gpu.c
-@@ -6,6 +6,7 @@
- #include <linux/types.h>
- #include <linux/cpumask.h>
- #include <linux/firmware/qcom/qcom_pas.h>
-+#include <linux/pm_domain.h>
- #include <linux/pm_opp.h>
- #include <linux/nvmem-consumer.h>
- #include <linux/slab.h>
-@@ -1064,6 +1065,9 @@ static void a5xx_destroy(struct msm_gpu *gpu)
- 
- 	DBG("%s", gpu->name);
- 
-+	if (a5xx_gpu->gxpd)
-+		dev_pm_domain_detach(a5xx_gpu->gxpd, true);
-+
- 	a5xx_preempt_fini(gpu);
- 
- 	if (a5xx_gpu->pm4_bo) {
-@@ -1383,12 +1387,23 @@ static void a5xx_dump(struct msm_gpu *gpu)
- static int a5xx_pm_resume(struct msm_gpu *gpu)
- {
- 	struct adreno_gpu *adreno_gpu = to_adreno_gpu(gpu);
-+	struct a5xx_gpu *a5xx_gpu = to_a5xx_gpu(adreno_gpu);
- 	int ret;
- 
-+	/* Power the GX domain up first when it is under manual control */
-+	if (a5xx_gpu->gxpd) {
-+		ret = pm_runtime_resume_and_get(a5xx_gpu->gxpd);
-+		if (ret < 0)
-+			return ret;
-+	}
-+
- 	/* Turn on the core power */
- 	ret = msm_gpu_pm_resume(gpu);
--	if (ret)
-+	if (ret) {
-+		if (a5xx_gpu->gxpd)
-+			pm_runtime_put_sync(a5xx_gpu->gxpd);
- 		return ret;
-+	}
- 
- 	/* Adreno 505, 506, 508, 509, 510, 512 needs manual RBBM sus/res control */
- 	if (!(adreno_is_a530(adreno_gpu) || adreno_is_a540(adreno_gpu))) {
-@@ -1429,6 +1444,8 @@ static int a5xx_pm_resume(struct msm_gpu *gpu)
- 
- err_suspend:
- 	msm_gpu_pm_suspend(gpu);
-+	if (a5xx_gpu->gxpd)
-+		pm_runtime_put_sync(a5xx_gpu->gxpd);
- 
- 	return ret;
+@@ -1806,10 +1806,11 @@ static bool a5xx_progress(struct msm_gpu *gpu, struct msm_ringbuffer *ring)
+ 	return progress;
  }
-@@ -1465,6 +1482,9 @@ static int a5xx_pm_suspend(struct msm_gpu *gpu)
- 	if (ret)
- 		return ret;
  
-+	if (a5xx_gpu->gxpd)
-+		pm_runtime_put_sync(a5xx_gpu->gxpd);
-+
- 	if (a5xx_gpu->has_whereami)
- 		for (i = 0; i < gpu->nr_rings; i++)
- 			a5xx_gpu->shadow[i] = 0;
-@@ -1848,6 +1868,44 @@ static struct msm_gpu *a5xx_gpu_init(struct drm_device *dev)
- 	if (config->info->revn == 510)
- 		nr_rings = 1;
+-static void check_speed_bin(struct device *dev)
++static int check_speed_bin(struct device *dev, const struct adreno_info *info)
+ {
+ 	struct nvmem_cell *cell;
+-	u32 val;
++	u32 val, fuse;
++	int i, ret;
  
-+	/* With several power domains the core attaches none of them */
-+	if (of_count_phandle_with_args(pdev->dev.of_node, "power-domains",
-+				       "#power-domain-cells") > 1) {
-+		const char *names[4], *perf_pds[3];
-+		struct dev_pm_domain_attach_data perf_data = {
-+			.pd_names = perf_pds,
-+			.pd_flags = PD_FLAG_DEV_LINK_ON | PD_FLAG_REQUIRED_OPP,
-+		};
-+		struct device *pd;
-+		int i, n;
+ 	/*
+ 	 * If the OPP table specifies a opp-supported-hw property then we have
+@@ -1820,6 +1821,29 @@ static void check_speed_bin(struct device *dev)
+ 	 */
+ 	val = 0x80;
+ 
++	if (info->speedbins) {
++		ret = adreno_read_speedbin(dev, &fuse);
++		if (ret == -ENOENT)
++			fuse = 0;
++		else if (ret)
++			return dev_err_probe(dev, ret, "failed to read the speed bin\n");
 +
-+		/* Every domain but GX carries the rail levels of the OPPs */
-+		n = of_property_read_string_array(pdev->dev.of_node,
-+						  "power-domain-names",
-+						  names, ARRAY_SIZE(names));
-+		for (i = 0; i < n; i++) {
-+			if (strcmp(names[i], "gx") &&
-+			    perf_data.num_pd_names < ARRAY_SIZE(perf_pds))
-+				perf_pds[perf_data.num_pd_names++] = names[i];
++		val = BIT(0);
++		for (i = 0; info->speedbins[i].fuse != SHRT_MAX; i++) {
++			if (info->speedbins[i].fuse == fuse) {
++				val = BIT(info->speedbins[i].speedbin);
++				break;
++			}
 +		}
 +
-+		pd = dev_pm_domain_attach_by_name(&pdev->dev, "gx");
-+		if (IS_ERR_OR_NULL(pd)) {
-+			kfree(a5xx_gpu);
-+			return pd ? ERR_CAST(pd) : ERR_PTR(-ENODEV);
-+		}
++		if (info->speedbins[i].fuse == SHRT_MAX)
++			DRM_DEV_ERROR(dev, "missing support for speed-bin: %u\n",
++				      fuse);
 +
-+		a5xx_gpu->gxpd = pd;
-+
-+		ret = devm_pm_domain_attach_list(&pdev->dev, &perf_data,
-+						 &a5xx_gpu->pd_list);
-+		if (ret < 0) {
-+			dev_pm_domain_detach(pd, true);
-+			kfree(a5xx_gpu);
-+			return ERR_PTR(ret);
-+		}
++		devm_pm_opp_set_supported_hw(dev, &val, 1);
++		return 0;
 +	}
 +
- 	ret = adreno_gpu_init(dev, pdev, adreno_gpu, config->info->funcs, nr_rings);
- 	if (ret) {
- 		a5xx_destroy(&(a5xx_gpu->base.base));
-diff --git a/drivers/gpu/drm/msm/adreno/a5xx_gpu.h b/drivers/gpu/drm/msm/adreno/a5xx_gpu.h
-index fb05f1ca3e81..42dbcfdade46 100644
---- a/drivers/gpu/drm/msm/adreno/a5xx_gpu.h
-+++ b/drivers/gpu/drm/msm/adreno/a5xx_gpu.h
-@@ -14,6 +14,8 @@
+ 	cell = nvmem_cell_get(dev, "speed_bin");
  
- struct a5xx_gpu {
- 	struct adreno_gpu base;
-+	struct device *gxpd;
-+	struct dev_pm_domain_list *pd_list;
+ 	if (!IS_ERR(cell)) {
+@@ -1836,6 +1860,8 @@ static void check_speed_bin(struct device *dev)
+ 	}
  
- 	struct drm_gem_object *pm4_bo;
- 	uint64_t pm4_iova;
+ 	devm_pm_opp_set_supported_hw(dev, &val, 1);
++
++	return 0;
+ }
+ 
+ static struct msm_gpu *a5xx_gpu_init(struct drm_device *dev)
+@@ -1861,7 +1887,11 @@ static struct msm_gpu *a5xx_gpu_init(struct drm_device *dev)
+ 
+ 	a5xx_gpu->lm_leakage = 0x4E001A;
+ 
+-	check_speed_bin(&pdev->dev);
++	ret = check_speed_bin(&pdev->dev, config->info);
++	if (ret) {
++		kfree(a5xx_gpu);
++		return ERR_PTR(ret);
++	}
+ 
+ 	nr_rings = 4;
+ 
 
 -- 
 2.47.3
