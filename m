@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Sat, 19 Dec 2026 01:12:22 +0200
-Subject: [PATCH v16 56/70] arm64: dts: qcom: sdm660: don't merge the SDM630
- GPU OPPs into the SDM660 table
+Date: Sat, 19 Dec 2026 01:12:23 +0200
+Subject: [PATCH v16 57/70] arm64: dts: qcom: sdm660: use the SDM660 GPU
+ bandwidth
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-cpr3-gfx-v16-56-34de6f321794@oss.qualcomm.com>
+Message-Id: <20261219-cpr3-gfx-v16-57-34de6f321794@oss.qualcomm.com>
 References: <20261219-cpr3-gfx-v16-0-34de6f321794@oss.qualcomm.com>
 In-Reply-To: <20261219-cpr3-gfx-v16-0-34de6f321794@oss.qualcomm.com>
 To: Rob Clark <robin.clark@oss.qualcomm.com>, Sean Paul <sean@poorly.run>, 
@@ -38,45 +38,107 @@ Cc: linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org,
  linux-kernel@vger.kernel.org, linux-pm@vger.kernel.org, mfd@lists.linux.dev, 
  linux-clk@vger.kernel.org, Krzysztof Kozlowski <krzk@kernel.org>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=843;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2715;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=IGLaLUXSN6AbLhBlZx/LmyM4hdsqqY0oX+lXwmN/PDE=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrJb3BfVpl/dqRQXcUFt+gjnGIxgKhl+E+zA/3k
- WDqxuALKhSJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCayW9wQAKCRCLPIo+Aiko
- 1dX4B/4risbT5gLNngkDJJ2v3a3afK0l1GNhhLC3uyl8krdTIAsAwhmUs/u+5SGTUL7qpnsjqKQ
- FhRkZlHn+F5KkEd3zSh3gi1S4sPpnYG/fUesAE3QTNJHheoN2zlM2CL1WS2dtEEUKELWl7MDaP0
- DL1cBH+SSwJQmraBeaVMoKiJUnVhigaYk4R4LfLbvazq2YcnglVhkPqJEal8ZqwL3PR1OQ1RbFT
- DphoTkDsIMQBCNqM9BDct7a+jXm2Cv8DVXTuXyyyw6FrmyAveuP9+EPu2erEUXz+V2zK/OyM58Y
- 72MV2kH/K255fRWsiPTzvOuRTl+1YxjsE3kYuq/MjlY62MLu
+ bh=dsst+E1wj1Y4hX9HzY82VNREA0JhKYvqv62SCU1iafc=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrJb3C/RVS/L9U2MznYnzuLORjp2c9EDNP5eR00
+ 7PJvi0WDtOJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCayW9wgAKCRCLPIo+Aiko
+ 1XCCB/4ok3FHF+Mqn7z0VmRDs7w7E5+TLZLDpezcLb8y+fuWJAJ/Xy8HjLmjOxhPOl0JiVkWzBL
+ oiLtvKJtwU8YpxWbFmF8icz8u0+yaGKz3ZF/LpxV9U5bh7DAfgPyDhyKRMk1uOuk5/6fRPsXxGS
+ 4v++cA/lUdZDHmllkN01aKwHkxRuzr0o/xzTqudJ39j0yNo4FiVK3YXYjLCpRYrTTziqDI2EY6U
+ ILPjivwEySJJlEEoq374WGiP6HOoTlZ0czPCVbopT9ce1Jq7j/zQhYwrHh04MBqzlraWAP/TCnQ
+ FG6ttk49wBPcZMKTrz3XWCjhgnas1GiE2RbfYx436uU6u9+j
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The SDM660 GPU OPP table is added under the same node name as the SDM630
-one it is meant to replace, so the overlay merges both: the SDM660 GPU
-ends up with the SDM630-only OPPs as well.
+The SDM660 GPU OPP table carries the DDR bandwidth of the SDM630 GPU,
+which sits on a slower bus table: at 266 and 160 MHz the vendor kernel
+votes 2.2 and 1.6 GB/s, but the table asks for 1.6 and 1.2 GB/s. The
+commented-out levels above them carry the SDM630 values too, up to
+5.4 GB/s where the vendor top level votes 7.2 GB/s.
 
-Delete the SDM630 table first.
+Use the bus-max of each level from the vendor SDM660 table, for the
+commented-out levels too.
 
 Fixes: 05aa0eb325c9 ("arm64: dts: qcom: sdm660: Make the DTS an overlay on top of 630")
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- arch/arm64/boot/dts/qcom/sdm660.dtsi | 1 +
- 1 file changed, 1 insertion(+)
+ arch/arm64/boot/dts/qcom/sdm660.dtsi | 16 ++++++++--------
+ 1 file changed, 8 insertions(+), 8 deletions(-)
 
 diff --git a/arch/arm64/boot/dts/qcom/sdm660.dtsi b/arch/arm64/boot/dts/qcom/sdm660.dtsi
-index 0fca9662c64a..c171739c3210 100644
+index c171739c3210..42e6495fbc60 100644
 --- a/arch/arm64/boot/dts/qcom/sdm660.dtsi
 +++ b/arch/arm64/boot/dts/qcom/sdm660.dtsi
-@@ -10,6 +10,7 @@
- #include "sdm630.dtsi"
+@@ -57,7 +57,7 @@ gpu_sdm660_opp_table: opp-table {
+ 		opp-750000000 {
+ 			opp-hz = /bits/ 64 <750000000>;
+ 			opp-level = <RPM_SMD_LEVEL_TURBO>;
+-			opp-peak-kBps = <5412000>;
++			opp-peak-kBps = <7216000>;
+ 			opp-supported-hw = <0xCHECKME>;
+ 		};
  
- /delete-node/ &buffer_mem;
-+/delete-node/ &gpu_sdm630_opp_table;
+@@ -68,35 +68,35 @@ opp-750000000 {
+ 		opp-700000000 {
+ 			opp-hz = /bits/ 64 <700000000>;
+ 			opp-level = <RPM_SMD_LEVEL_TURBO>;
+-			opp-peak-kBps = <5184000>;
++			opp-peak-kBps = <7216000>;
+ 			opp-supported-hw = <0xff>;
+ 		};
  
- / {
- 	smp2p-cdsp {
+ 		opp-647000000 {
+ 			opp-hz = /bits/ 64 <647000000>;
+ 			opp-level = <RPM_SMD_LEVEL_NOM_PLUS>;
+-			opp-peak-kBps = <4068000>;
++			opp-peak-kBps = <6220000>;
+ 			opp-supported-hw = <0xff>;
+ 		};
+ 
+ 		opp-588000000 {
+ 			opp-hz = /bits/ 64 <588000000>;
+ 			opp-level = <RPM_SMD_LEVEL_NOM>;
+-			opp-peak-kBps = <3072000>;
++			opp-peak-kBps = <6220000>;
+ 			opp-supported-hw = <0xff>;
+ 		};
+ 
+ 		opp-465000000 {
+ 			opp-hz = /bits/ 64 <465000000>;
+ 			opp-level = <RPM_SMD_LEVEL_SVS_PLUS>;
+-			opp-peak-kBps = <2724000>;
++			opp-peak-kBps = <5412000>;
+ 			opp-supported-hw = <0xff>;
+ 		};
+ 
+ 		opp-370000000 {
+ 			opp-hz = /bits/ 64 <370000000>;
+ 			opp-level = <RPM_SMD_LEVEL_SVS>;
+-			opp-peak-kBps = <2188000>;
++			opp-peak-kBps = <4068000>;
+ 			opp-supported-hw = <0xff>;
+ 		};
+ 		*/
+@@ -104,14 +104,14 @@ opp-370000000 {
+ 		opp-266000000 {
+ 			opp-hz = /bits/ 64 <266000000>;
+ 			opp-level = <RPM_SMD_LEVEL_LOW_SVS>;
+-			opp-peak-kBps = <1648000>;
++			opp-peak-kBps = <2188000>;
+ 			opp-supported-hw = <0xff>;
+ 		};
+ 
+ 		opp-160000000 {
+ 			opp-hz = /bits/ 64 <160000000>;
+ 			opp-level = <RPM_SMD_LEVEL_MIN_SVS>;
+-			opp-peak-kBps = <1200000>;
++			opp-peak-kBps = <1648000>;
+ 			opp-supported-hw = <0xff>;
+ 		};
+ 	};
 
 -- 
 2.47.3
