@@ -1,90 +1,124 @@
-From: Haipeng Lin <jimmie.lin@gmail.com>
-Date: Fri, 18 Dec 2026 00:02:12 -0500
-Subject: [PATCH 6/6] arm64: dts: mediatek: add Motorola Moto Pad 2026
- (sycamore)
+From: NanamiKite <nanami@yosoro.hk>
+Subject: [PATCH v3 0/2] iio: imu: Add support for QST QMI8658C
+Date: Fri, 18 Dec 2026 13:14:21 +0800
+Message-Id: <20261218-qmi8658-v2-v3-0-9fa5c570c5ac@yosoro.hk>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-b4-mt6835-minimal-v1-6-3020a777e8e6@gmail.com>
-References: <20261218-b4-mt6835-minimal-v1-0-3020a777e8e6@gmail.com>
-In-Reply-To: <20261218-b4-mt6835-minimal-v1-0-3020a777e8e6@gmail.com>
-To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, 
- Matthias Brugger <matthias.bgg@gmail.com>, 
- AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
- Sean Wang <sean.wang@mediatek.com>, 
- Wim Van Sebroeck <wim@linux-watchdog.org>, 
- Guenter Roeck <linux@roeck-us.net>, 
- Daniel Lezcano <daniel.lezcano@kernel.org>, 
- Thomas Gleixner <tglx@kernel.org>
-Cc: devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
- linux-arm-kernel@lists.infradead.org, linux-mediatek@lists.infradead.org, 
- linux-watchdog@vger.kernel.org, Haipeng Lin <jimmie.lin@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/23MsQ7CIBAA0F8hNxcD15RWJv/DdKgclYuxVDDEp
+ uHfjZ1d3/B2yD6xz2DFDskXzhwXsKJtBLgwLXcvmcAKQIVGo0b5evJgukEWlDcyM54NtUQOGgF
+ r8jN/juw6NgIC53dM23EX/OnfpqBUUnW+JzeQnnq6bDHHFE/hAWOt9QsYKJYMpAAAAA==
+X-Change-ID: 20261212-qmi8658-v2-bd6f296d3ddc
+To: Jonathan Cameron <jic23@kernel.org>, 
+ David Lechner <dlechner@baylibre.com>, 
+ =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
+ Andy Shevchenko <andy@kernel.org>, Rob Herring <robh@kernel.org>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>
+Cc: Siratul Islam <siratul.islam@linux.dev>, 
+ =?utf-8?q?Uwe_Kleine-K=C3=B6nig?= <u.kleine-koenig@baylibre.com>, 
+ linux-iio@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, NanamiKite <nanami@yosoro.hk>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797570141; l=2039;
- i=jimmie.lin@gmail.com; s=20261011; h=from:subject:message-id;
- bh=f26xWelbtUutd260Y8RYRcyoZGZzgb4lUBUjHaGNzFo=;
- b=TC0WQPHzeWIBXrjglBVe14Pm5FESJwvVqWn7Zq4snT3PzvLvzo74830Ll1BcDl6EyzbraU/hv
- Iv0SjRCdx6XAA28zpnyjbGRaor+fXCNYa9dJP+Qp8zt0VJErdwfqANW
-X-Developer-Key: i=jimmie.lin@gmail.com; a=ed25519;
- pk=3KDRF1RQ/9A7ZUVTdRVEZnVrGltdmq1bRocsOYeXezI=
-X-Endpoint-Received: by B4 Relay for jimmie.lin@gmail.com/20261011 with auth_id=1164
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797570873; l=4852;
+ i=nanami@yosoro.hk; h=from:subject:message-id;
+ bh=Qq4mumRI3ZjCKfDtrW55GmKZGx5tvY7QuOr+Q2qncXY=;
+ b=f5dqpVoalBXFPBrs7lghcTTml7Rzv4LDmVDC1NBo9Bp9umkgh67xl45518WnliWm2Sc6+rgI0
+ +LDqIv9v82OCGnJw9Ez12x62YbQMQZd4grO/FBQMYTjP2p+V2L/5Ijv
+X-Developer-Key: i=nanami@yosoro.hk; a=ed25519;
+ pk=547Q2jsqEWm9bjQGtAn/OBVUeMr6sXvlFoaDP8VMPnc=
+X-Endpoint-Received: by B4 Relay for nanami@yosoro.hk/default with auth_id=1742
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the initial board devicetree for the Motorola Moto Pad 2026
-(XT2575), an MT6835 tablet with 8 GiB of RAM manufactured by Lenovo
-under the codename "sycamore".
+This series adds Device Tree bindings and an I2C IIO driver for the QST
+QMI8658C 6-axis IMU (3-axis accelerometer, 3-axis gyroscope, and die
+temperature sensor).
 
-Describes the board and its memory node. The bootloader updates the
-memory node at boot with the detected DRAM layout.
+None of the existing drivers under drivers/iio/imu/ or the QST
+magnetometer drivers (qmc5883l, qmc6308) match this chip: the QMI8658C
+uses the QST/FIS2108 register layout (WHO_AM_I 0x05 at 0x00,
+CTRL1..CTRL9 at 0x02..0x0a, contiguous 16-bit output registers at
+0x33..0x40, soft reset 0xb0 to 0x60, and coupled 6DOF/accel-only ODR
+encodings).
 
-Signed-off-by: Haipeng Lin <jimmie.lin@gmail.com>
+As an initial driver policy to keep the shared 6DOF ODR table, both
+accelerometer and gyroscope remain enabled while the device is bound and
+are read via I2C direct-mode transfers; hardware FIFO buffering and
+runtime PM are left for follow-up patches. Tested on a Raspberry Pi 4B
+over I2C (0x6b, REVISION_ID 0x7b).
+
+Changes in v3:
+- Rename the driver file, Kconfig symbol, symbols, and
+  i2c_driver.driver.name to qmi8658c to match the first supported part
+  (Siratul).
+- Drop REGCACHE_MAPLE and volatile_table/regcache_drop_region() since
+  regcache_sync() is not used in this initial driver, and the driver
+  already tracks active FS/ODR indices in struct qmi8658c_data (Siratul).
+- Add a precious_table for QMI8658C_REG_STATUS0 so regmap debugfs dumps
+  cannot clear readiness bits observed to clear on read, and tighten
+  rd_ranges/wr_ranges (and register defines) to the registers actually
+  used (Jonathan, Sashiko).
+- Accumulate STATUS0 bits (seen |= status) in a single
+  regmap_read_poll_timeout() loop so bits cleared on read are not lost if
+  ADA and GDA assert across different poll iterations (Sashiko).
+- Write CTRL2 and CTRL3 individually via regmap_write() in
+  qmi8658c_set_samp_freq() instead of regmap_bulk_write(), as Datasheet
+  Rev A Section 16.1 forbids burst writes to configuration registers.
+- Document why accelerometer and gyroscope ODRs stay synchronized
+  (Jonathan).
+- Use regmap_update_bits_check() when clearing CTRL1.SensorDisable before
+  soft reset and wait 20 ms (t0 max 15 ms, Section 7.3) when exiting
+  Power-Down, avoiding any extra delay on cold boot.
+- Clean up register macro indentation/grouping, unify
+  QMI8658C_RESET_DELAY_US, document CTRL7 power-down writes, reorder
+  immutable orientation above mutex in struct qmi8658c_data, fix reverse
+  Xmas tree ordering and 80-column formatting, move the dedicated-driver
+  rationale to the cover letter, and switch Link: to Datasheet:
+  (Jonathan, Siratul).
+- Link to v2: https://lore.kernel.org/r/20261212-qmi8658-v2-v2-0-05e7dc8d1a7d@yosoro.hk
+
+Changes in v2:
+- Drop the RFC tag and switch to b4 web relay so the series stays in a
+  single thread (Jonathan, Andy).
+- Explain why a dedicated driver is needed rather than extending an
+  existing IMU or QST driver (Andy).
+- dt-bindings: lowercase interrupt-names to int1/int2 (Krzysztof), update
+  datasheet link to Rev A, and drop L: from MAINTAINERS (Jonathan).
+- Expose a single shared sampling_frequency (info_mask_shared_by_all)
+  updating CTRL2 and CTRL3 together to match the untagged FIFO ODR
+  constraint, and inline qmi8658_update_locked() (Jonathan).
+- Align 6DOF ODRs (28.025..7174.4 Hz), gyro full-scale table (max
+  +/-1024 dps), VDDIO-before-VDD power-up order, POR/reset t0 delay
+  (20 ms via fsleep()), and regmap access ranges (excluding reserved
+  0x07) with official Datasheet Rev A.
+- Add REGCACHE_MAPLE with a volatile table, clear CTRL1.SensorDisable
+  before soft reset, and replace the fixed post-enable sleep in
+  chip_init() with a one-shot STATUS0 readiness poll on the first raw
+  read (Sashiko, hardware testing).
+- Clean up IWYU headers (drop mod_devicetable.h and device.h, use
+  asm/byteorder.h), use a named initializer in qmi8658_id[], use
+  sign_extend32() and MILLI, downgrade unexpected WHO_AM_I to dev_info(),
+  drop data->dev, move devm_add_action_or_reset() to probe(), and remove
+  the extra blank line in Makefile (Jonathan, Andy, Uwe).
+- Link to v1: https://lore.kernel.org/linux-iio/tencent_B56B88B0062C57D844D703DB526F00460A09@qq.com/
+- Link to v1 (patches): https://lore.kernel.org/linux-iio/tencent_022CC05CE10211C280F48ABCE864A0552A06@qq.com/
+
 ---
- arch/arm64/boot/dts/mediatek/Makefile              |  1 +
- .../boot/dts/mediatek/mt6835-lenovo-sycamore.dts   | 22 ++++++++++++++++++++++
- 2 files changed, 23 insertions(+)
+NanamiKite (2):
+      dt-bindings: iio: imu: Add QST QMI8658C
+      iio: imu: Add driver for QST QMI8658C
 
-diff --git a/arch/arm64/boot/dts/mediatek/Makefile b/arch/arm64/boot/dts/mediatek/Makefile
-index a86fb313b1a9..fd33d1de83c7 100644
---- a/arch/arm64/boot/dts/mediatek/Makefile
-+++ b/arch/arm64/boot/dts/mediatek/Makefile
-@@ -6,6 +6,7 @@ dtb-$(CONFIG_ARCH_MEDIATEK) += mt6795-evb.dtb
- dtb-$(CONFIG_ARCH_MEDIATEK) += mt6795-sony-xperia-m5.dtb
- dtb-$(CONFIG_ARCH_MEDIATEK) += mt6797-evb.dtb
- dtb-$(CONFIG_ARCH_MEDIATEK) += mt6797-x20-dev.dtb
-+dtb-$(CONFIG_ARCH_MEDIATEK) += mt6835-lenovo-sycamore.dtb
- dtb-$(CONFIG_ARCH_MEDIATEK) += mt7622-rfb1.dtb
- dtb-$(CONFIG_ARCH_MEDIATEK) += mt7622-bananapi-bpi-r64.dtb
- dtb-$(CONFIG_ARCH_MEDIATEK) += mt7981b-cudy-wr3000-v1.dtb
-diff --git a/arch/arm64/boot/dts/mediatek/mt6835-lenovo-sycamore.dts b/arch/arm64/boot/dts/mediatek/mt6835-lenovo-sycamore.dts
-new file mode 100644
-index 000000000000..1856789602ef
---- /dev/null
-+++ b/arch/arm64/boot/dts/mediatek/mt6835-lenovo-sycamore.dts
-@@ -0,0 +1,22 @@
-+// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
-+/*
-+ * Motorola Moto Pad (2026) (XT2575, Lenovo codename "sycamore").
-+ *
-+ * Copyright (c) 2026 Haipeng Lin <jimmie.lin@gmail.com>
-+ */
-+
-+/dts-v1/;
-+
-+#include "mt6835.dtsi"
-+
-+/ {
-+	model = "Motorola Moto Pad (2026) (XT2575)";
-+	compatible = "lenovo,sycamore", "mediatek,mt6835";
-+	chassis-type = "tablet";
-+
-+	/* 8 GiB. This node is updated by the bootloader at boot. */
-+	memory@40000000 {
-+		device_type = "memory";
-+		reg = <0 0x40000000 2 0>;
-+	};
-+};
+ .../bindings/iio/imu/qstcorp,qmi8658c.yaml         |  71 +++
+ MAINTAINERS                                        |   6 +
+ drivers/iio/imu/Kconfig                            |  12 +
+ drivers/iio/imu/Makefile                           |   1 +
+ drivers/iio/imu/qmi8658c.c                         | 658 +++++++++++++++++++++
+ 5 files changed, 748 insertions(+)
+---
+base-commit: 0b5bb03d26a268f2606e3f574b277a1105136328
+change-id: 20261212-qmi8658-v2-bd6f296d3ddc
 
+Best regards,
 -- 
-2.56.1
+NanamiKite <nanami@yosoro.hk>
 
