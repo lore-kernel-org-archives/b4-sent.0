@@ -1,11 +1,11 @@
 From: Alexandre Hamamdjian <azkali.limited@gmail.com>
-Date: Fri, 18 Dec 2026 23:36:41 +0700
-Subject: [PATCH 1/3] ASoC: dt-bindings: nvidia,tegra-audio-complex: Allow
- several codecs
+Date: Fri, 18 Dec 2026 23:36:42 +0700
+Subject: [PATCH 2/3] ASoC: tegra: machine: Read nvidia,audio-codec as a
+ list
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-tegra-rt5640-amps-v1-1-8c1d66b818e2@gmail.com>
+Message-Id: <20261218-tegra-rt5640-amps-v1-2-8c1d66b818e2@gmail.com>
 References: <20261218-tegra-rt5640-amps-v1-0-8c1d66b818e2@gmail.com>
 In-Reply-To: <20261218-tegra-rt5640-amps-v1-0-8c1d66b818e2@gmail.com>
 To: Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
@@ -19,54 +19,76 @@ Cc: Thierry Reding <thierry.reding@gmail.com>, linux-sound@vger.kernel.org,
  devicetree@vger.kernel.org, linux-tegra@vger.kernel.org, 
  Alexandre Hamamdjian <azkali.limited@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797611800; l=1674;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797611800; l=2247;
  i=azkali.limited@gmail.com; s=20261218; h=from:subject:message-id;
- bh=tNWTR1w4PHpZKntVUX5OmScgC5zqBn9MTrowSgEgJYo=;
- b=evu4OfnHDDRbE1cNo4jS79JiI/qX4dmGMH6c70eTN7Z6lEIQq3ux3F9W5stMr+3AECgC3AV0H
- EvtCamEuw5ZDDPyzIDEZCgI8SF+dFCIJfn5csi2ROPBNovgExqmU29k
+ bh=vXA9lgWQxILBigx+MsZyS904RTveH2429CkDMXxOoBs=;
+ b=MdnqlJ2pT+JiE1zJXhufXQn9wAhJ0+xvCy5yRaiGXE5ES9lbEP0JKcunik92dI5a56E9Yy0Lf
+ 8B2ycG38+giBsnQqh8AEdDAc2GioPj6s9FIhPyjNLALW8ohq/dDYaoI
 X-Developer-Key: i=azkali.limited@gmail.com; a=ed25519;
  pk=76CMjtryjo7+vXWLhDyPiyjTZndpMKhUlX2ATuW10t4=
 X-Endpoint-Received: by B4 Relay for azkali.limited@gmail.com/20261218 with auth_id=1925
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Some boards put speaker amplifiers on the same I2S lines as the codec.
-Let nvidia,audio-codec list them after the codec. The first entry stays
-the codec the card clocks and configures, so existing device trees keep
-their meaning.
-
-nvidia,aux-devs does not fit: such amplifiers get their stream and their
-sample rate through the DAI link.
-
-This binding text was drafted with the Claude AI assistant and reviewed
-by me.
+Fill every codec slot of the DAI link from nvidia,audio-codec instead of
+the first one only. Cards with a single codec are unaffected.
 
 Signed-off-by: Alexandre Hamamdjian <azkali.limited@gmail.com>
 ---
- .../devicetree/bindings/sound/nvidia,tegra-audio-complex.yaml | 11 +++++++++--
- 1 file changed, 9 insertions(+), 2 deletions(-)
+ sound/soc/tegra/tegra_asoc_machine.c | 19 +++++++++++--------
+ 1 file changed, 11 insertions(+), 8 deletions(-)
 
-diff --git a/Documentation/devicetree/bindings/sound/nvidia,tegra-audio-complex.yaml b/Documentation/devicetree/bindings/sound/nvidia,tegra-audio-complex.yaml
-index d5506ff4a4c6..3f558c99a93d 100644
---- a/Documentation/devicetree/bindings/sound/nvidia,tegra-audio-complex.yaml
-+++ b/Documentation/devicetree/bindings/sound/nvidia,tegra-audio-complex.yaml
-@@ -86,8 +86,15 @@ properties:
-     description: The phandle of the Tegra I2S controller
+diff --git a/sound/soc/tegra/tegra_asoc_machine.c b/sound/soc/tegra/tegra_asoc_machine.c
+index fcb5ff58414c..b73a6fbee70b 100644
+--- a/sound/soc/tegra/tegra_asoc_machine.c
++++ b/sound/soc/tegra/tegra_asoc_machine.c
+@@ -454,12 +454,12 @@ static void tegra_machine_node_release(void *of_node)
+ }
  
-   nvidia,audio-codec:
--    $ref: /schemas/types.yaml#/definitions/phandle
--    description: The phandle of audio codec
-+    $ref: /schemas/types.yaml#/definitions/phandle-array
-+    minItems: 1
-+    maxItems: 3
-+    items:
-+      maxItems: 1
-+    description:
-+      The phandle of the audio codec, optionally followed by the phandles
-+      of further codecs sharing its DAI link, such as speaker amplifiers.
-+      The first entry is the codec the card clocks and configures.
+ static struct device_node *
+-tegra_machine_parse_phandle(struct device *dev, const char *name)
++tegra_machine_parse_phandle(struct device *dev, const char *name, int index)
+ {
+ 	struct device_node *np;
+ 	int err;
  
-   nvidia,aux-devs:
-     $ref: /schemas/types.yaml#/definitions/phandle-array
+-	np = of_parse_phandle(dev->of_node, name, 0);
++	np = of_parse_phandle(dev->of_node, name, index);
+ 	if (!np) {
+ 		dev_err(dev, "Property '%s' missing or invalid\n", name);
+ 		return ERR_PTR(-EINVAL);
+@@ -572,23 +572,26 @@ static int tegra_asoc_machine_probe(struct platform_device *pdev)
+ 		if (err)
+ 			return err;
+ 
+-		np_ac97 = tegra_machine_parse_phandle(dev, "nvidia,ac97-controller");
++		np_ac97 = tegra_machine_parse_phandle(dev, "nvidia,ac97-controller", 0);
+ 		if (IS_ERR(np_ac97))
+ 			return PTR_ERR(np_ac97);
+ 
+ 		card->dai_link->cpus->of_node = np_ac97;
+ 		card->dai_link->platforms->of_node = np_ac97;
+ 	} else {
+-		np_codec = tegra_machine_parse_phandle(dev, "nvidia,audio-codec");
+-		if (IS_ERR(np_codec))
+-			return PTR_ERR(np_codec);
++		for (int i = 0; i < card->dai_link->num_codecs; i++) {
++			np_codec = tegra_machine_parse_phandle(dev, "nvidia,audio-codec", i);
++			if (IS_ERR(np_codec))
++				return PTR_ERR(np_codec);
+ 
+-		np_i2s = tegra_machine_parse_phandle(dev, "nvidia,i2s-controller");
++			card->dai_link->codecs[i].of_node = np_codec;
++		}
++
++		np_i2s = tegra_machine_parse_phandle(dev, "nvidia,i2s-controller", 0);
+ 		if (IS_ERR(np_i2s))
+ 			return PTR_ERR(np_i2s);
+ 
+ 		card->dai_link->cpus->of_node = np_i2s;
+-		card->dai_link->codecs->of_node = np_codec;
+ 		card->dai_link->platforms->of_node = np_i2s;
+ 	}
+ 
 
 -- 
 2.56.1
