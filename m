@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Sat, 19 Dec 2026 01:12:20 +0200
-Subject: [PATCH v16 54/70] arm64: dts: qcom: msm8996-oneplus3t: use the
- MSM8996 Pro SoC description
+Date: Sat, 19 Dec 2026 01:12:21 +0200
+Subject: [PATCH v16 55/70] arm64: dts: qcom: msm8996pro: read the GPU speed
+ bin from its own fuse
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-cpr3-gfx-v16-54-34de6f321794@oss.qualcomm.com>
+Message-Id: <20261219-cpr3-gfx-v16-55-34de6f321794@oss.qualcomm.com>
 References: <20261219-cpr3-gfx-v16-0-34de6f321794@oss.qualcomm.com>
 In-Reply-To: <20261219-cpr3-gfx-v16-0-34de6f321794@oss.qualcomm.com>
 To: Rob Clark <robin.clark@oss.qualcomm.com>, Sean Paul <sean@poorly.run>, 
@@ -38,82 +38,75 @@ Cc: linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org,
  linux-kernel@vger.kernel.org, linux-pm@vger.kernel.org, mfd@lists.linux.dev, 
  linux-clk@vger.kernel.org, Krzysztof Kozlowski <krzk@kernel.org>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2420;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1876;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=9bq4yZIERQKp3P+qfZAiqYkIxSi8p/uSyJ1t0BDJF8Q=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrJb3AaQXyxu+2xpdxyoUK9ow4SGcuC51E27M7q
- t08oqNfC2qJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCayW9wAAKCRCLPIo+Aiko
- 1T3IB/4s5c5LuYAghOqemyC7+sar6r89/cQnn2SpJ642dXEMfyRPadw7shyTj4bqofOzA5a0HaI
- RD1SEqt249IzG1VxhCLQAcE0N4SDIU2OmHmKpDy4L84jCCZVzC4NXo/KvruIghk+28VAR9LD3Ly
- NYofAPTKrBgXVauGU1cFXybHv80iiUCYA467M6f4txW06a9cRb/co3OVDM5s6y9FJeri5vAlpCj
- XBPsaA7jh8GbdGl9haxX7bICLV2ubWPeYhX+ZXalazXvKmxsQ2rODXMBdWhoQrriHuZmEHIOq9V
- Jz6RuOZpMUaEI52lL9uUSB8D7mlGyrq8ulpawmY3TgwetyN8
+ bh=jNWBLk2xii4lzZc+5s0Q4aMvHX/rPlPYzqQdwSLfSyM=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrJb3Bn2xGk1VZpeuG6blAymLqVLheFVhr42M/x
+ I/gTYcS4/SJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCayW9wQAKCRCLPIo+Aiko
+ 1TJaB/oC1FbicKL17zXixSC0kCsfG4ZYX59eO9laZOI9TceP4M5d1vLFEVCIMIUS4yv1/UzZiQh
+ y6VEcs8oeYDaa7A3JyYP6zzhxGAdYRUN378M3BbFsCABmuBWF6yZAZBxMtxELx5+RfGycpACsUB
+ woXyIbVDly1DPHd4viuhGE7nJ4R7M96j3qkkcRehZYMOuroxgPlp6szMPslx3Qh5JxcRDlgI7kB
+ 4GDs1t6ItrPHmPKpgyo0mOQ0YUILob+kBPuiMYkqajEKi1GaSQTVmZtfqMz9wHOpn8bhMOhmi/t
+ 4Zo6JQGxoTHSlM/5DUtwFZA+Q/zEnch6YsVhhoWoZdLmrPqR
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The OnePlus 3T has an MSM8996 Pro (MSM8996SG), but both OnePlus boards
-include msm8996.dtsi through the common file. On the SG SoC IDs
-qcom-cpufreq-nvmem puts the speed bin in bits 4-6 of the supported
-hardware mask, and no MSM8996 cluster OPP has those bits set, so the 3T
-ends up with no CPU OPPs at all. The non-Pro CBF, GPU and CPR tables
-are wrong for that silicon as well.
+The MSM8996 Pro GPU OPP table is filtered by the speed bin read from
+the MSM8996 GPU fuse at 0x133, but MSM8996 Pro fuses the GPU speed bin
+separately, in bits 4 and 5 of 0x13f, which is where the vendor kernel
+reads it from. The value at 0x133 is the CPU speed bin, so a part whose
+CPU and GPU bins differ gets the wrong set of GPU frequencies.
 
-Include the SoC dtsi from the board files, as the Xiaomi boards do, and
-have the 3T use msm8996pro.dtsi with the matching compatible. The
-OnePlus 3 output is unchanged.
+Describe the MSM8996 Pro GPU speed bin fuse and use it for the GPU.
 
-Fixes: 5a134c940cd3 ("arm64: dts: qcom: msm8996: add support for oneplus3(t)")
+Fixes: 1ae55caf9e93 ("arm64: dts: qcom: msm8996pro: expand Adreno OPP table")
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- arch/arm64/boot/dts/qcom/msm8996-oneplus-common.dtsi | 1 -
- arch/arm64/boot/dts/qcom/msm8996-oneplus3.dts        | 1 +
- arch/arm64/boot/dts/qcom/msm8996-oneplus3t.dts       | 3 ++-
- 3 files changed, 3 insertions(+), 2 deletions(-)
+ arch/arm64/boot/dts/qcom/msm8996.dtsi    |  2 +-
+ arch/arm64/boot/dts/qcom/msm8996pro.dtsi | 11 +++++++++++
+ 2 files changed, 12 insertions(+), 1 deletion(-)
 
-diff --git a/arch/arm64/boot/dts/qcom/msm8996-oneplus-common.dtsi b/arch/arm64/boot/dts/qcom/msm8996-oneplus-common.dtsi
-index 546ca9fcd9af..fcf5ee35396f 100644
---- a/arch/arm64/boot/dts/qcom/msm8996-oneplus-common.dtsi
-+++ b/arch/arm64/boot/dts/qcom/msm8996-oneplus-common.dtsi
-@@ -3,7 +3,6 @@
-  * Copyright (c) 2022, Harry Austen <hpausten@protonmail.com>
-  */
+diff --git a/arch/arm64/boot/dts/qcom/msm8996.dtsi b/arch/arm64/boot/dts/qcom/msm8996.dtsi
+index a75347a2d4f8..fb31882d9a4c 100644
+--- a/arch/arm64/boot/dts/qcom/msm8996.dtsi
++++ b/arch/arm64/boot/dts/qcom/msm8996.dtsi
+@@ -751,7 +751,7 @@ rpm_msg_ram: sram@68000 {
+ 			reg = <0x00068000 0x6000>;
+ 		};
  
--#include "msm8996.dtsi"
- #include "pm8994.dtsi"
- #include "pmi8994.dtsi"
- #include "pmi8996.dtsi"
-diff --git a/arch/arm64/boot/dts/qcom/msm8996-oneplus3.dts b/arch/arm64/boot/dts/qcom/msm8996-oneplus3.dts
-index 0bb9e3d8f714..3ad5b3f8db27 100644
---- a/arch/arm64/boot/dts/qcom/msm8996-oneplus3.dts
-+++ b/arch/arm64/boot/dts/qcom/msm8996-oneplus3.dts
-@@ -5,6 +5,7 @@
+-		qfprom@74000 {
++		qfprom: qfprom@74000 {
+ 			compatible = "qcom,msm8996-qfprom", "qcom,qfprom";
+ 			reg = <0x00074000 0x8ff>;
+ 			#address-cells = <1>;
+diff --git a/arch/arm64/boot/dts/qcom/msm8996pro.dtsi b/arch/arm64/boot/dts/qcom/msm8996pro.dtsi
+index 60e2d4270f08..a2c6a263878f 100644
+--- a/arch/arm64/boot/dts/qcom/msm8996pro.dtsi
++++ b/arch/arm64/boot/dts/qcom/msm8996pro.dtsi
+@@ -312,6 +312,10 @@ opp-2342400000 {
+ 	};
+ };
  
- /dts-v1/;
- 
-+#include "msm8996.dtsi"
- #include "msm8996-oneplus-common.dtsi"
- 
- / {
-diff --git a/arch/arm64/boot/dts/qcom/msm8996-oneplus3t.dts b/arch/arm64/boot/dts/qcom/msm8996-oneplus3t.dts
-index 1d7b27c5aff6..711a757505d0 100644
---- a/arch/arm64/boot/dts/qcom/msm8996-oneplus3t.dts
-+++ b/arch/arm64/boot/dts/qcom/msm8996-oneplus3t.dts
-@@ -5,11 +5,12 @@
- 
- /dts-v1/;
- 
-+#include "msm8996pro.dtsi"
- #include "msm8996-oneplus-common.dtsi"
- 
- / {
- 	model = "OnePlus 3T";
--	compatible = "oneplus,oneplus3t", "qcom,msm8996";
-+	compatible = "oneplus,oneplus3t", "qcom,msm8996pro", "qcom,msm8996";
- 	chassis-type = "handset";
- 	qcom,board-id = <8 0 15811 26>,
- 			<8 0 15811 27>,
++&gpu {
++	nvmem-cells = <&gpu_speed_bin>;
++};
++
+ &gpu_opp_table {
+ 	/*
+ 	 * Unlike CPU opp tables, the GPU driver does not shift speed bins.
+@@ -344,3 +348,10 @@ &cbf {
+ &kryocc {
+ 	compatible = "qcom,msm8996pro-apcc", "qcom,msm8996-apcc";
+ };
++
++&qfprom {
++	gpu_speed_bin: gpu-speed-bin@13f {
++		reg = <0x13f 0x1>;
++		bits = <4 2>;
++	};
++};
 
 -- 
 2.47.3
