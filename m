@@ -1,97 +1,76 @@
 From: Bryam Vargas <hexlabsecurity@proton.me>
-Date: Fri, 18 Dec 2026 13:51:45 -0500
-Subject: [PATCH mt76 v2 2/2] wifi: mt76: mt7615: do not fail a scheduled
- scan stop
+Subject: [PATCH wireless 0/3] wifi: end scheduled scans whose stop fails at
+ interface close
+Date: Fri, 18 Dec 2026 14:02:40 -0500
+Message-Id: <20261218-b4-disp-7d662483-v1-0-c7f5badeed9b@proton.me>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-b4-disp-2d130fbf-v2-2-a7e077da80eb@proton.me>
-References: <20261218-b4-disp-2d130fbf-v2-0-a7e077da80eb@proton.me>
-In-Reply-To: <20261218-b4-disp-2d130fbf-v2-0-a7e077da80eb@proton.me>
-To: Felix Fietkau <nbd@nbd.name>, Lorenzo Bianconi <lorenzo@kernel.org>, 
- Ryder Lee <ryder.lee@mediatek.com>
-Cc: Nelson Yu <nelson.yu@mediatek.com>, 
- Soul Huang <Soul.Huang@mediatek.com>, linux-kernel@vger.kernel.org, 
- Shayne Chen <shayne.chen@mediatek.com>, Quan Zhou <quan.zhou@mediatek.com>, 
- linux-mediatek@lists.infradead.org, Leon Yen <leon.yen@mediatek.com>, 
- linux-wireless@vger.kernel.org, Deren Wu <deren.wu@mediatek.com>, 
- linux-arm-kernel@lists.infradead.org, Sean Wang <sean.wang@mediatek.com>, 
- Hao Zhang <hao.zhang@mediatek.com>, Rong Yan <rong.yan@mediatek.com>, 
- Matthias Brugger <matthias.bgg@gmail.com>, 
- Johannes Berg <johannes@sipsolutions.net>, 
- Mingyen Hsieh <mingyen.hsieh@mediatek.com>, 
- AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMwQ6CMBAFf4Xs2U3oUivxV4wHSp+6xiDpopIQ/
+ p2qx8lkZiFDVhgdq4Uy3mr6HAq4XUX9rRuuYE2FSWoJTlzL0XNSG/mQQhDfNuz3se6cR4Q0VLI
+ x46Lzb3mij2Y8YEbnv7FXvKOfvkda1w3w/ITUfgAAAA==
+X-Change-ID: 20261218-b4-disp-7d662483-45b0a14ebe23
+To: Johannes Berg <johannes@sipsolutions.net>
+Cc: Luciano Coelho <coelho@ti.com>, Eliad Peller <eliad@wizery.com>, 
+ "John W. Linville" <linville@tuxdriver.com>, linux-wireless@vger.kernel.org, 
+ linux-kernel@vger.kernel.org
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797619904; l=2515;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797620561; l=2364;
  i=hexlabsecurity@proton.me; s=default; h=from:subject:message-id;
- bh=nQ5HBmacfvqcygs32JFq6q5tWn56j//FQ0sIvXBDIpc=;
- b=niyQiITdhN5HKPo/AQUV9uBY/Y5WtbthmZ9tkAcUnmQxi4G65X9q8gzZPphxC5FuPLyRframM
- gS4iAV9b3rBATIRFpZkYXZ/G/JOFsxSf1E2n7f5GpJJJHvWADrKp8/y
+ bh=AO2bDEy89Kv79+aMjck/VdhDxblge++KuyLUSr6dFQY=;
+ b=9y04ke7W8bRuyNm9+p28AH6BDgL/1qdETUE8UKfvRIJSxDbcIFcJf32D+Dz2rUV5Ihrw9eQbO
+ 1b5qTZXjHCOByGPNswlVIKHehjjceITaGS+Dua6TK01P1sVNiHk8WZQ
 X-Developer-Key: i=hexlabsecurity@proton.me; a=ed25519;
  pk=xw1AhCtQdvuoQc+bOQIYy9o8G++cp4/VniI2G/tc3G8=
 X-Endpoint-Received: by B4 Relay for hexlabsecurity@proton.me/default with auth_id=893
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-mt7615_stop_sched_scan() returns the error from its MCU command. As on
-mt7921 and mt7925, cfg80211 then keeps the scheduled scan request, and
-mac80211 keeps its pointer to the interface. mt76 never reports the
-stop itself. By inspection, the results are the same: a WARN_ON when
-the interface is closed, no new scheduled scan, and a later read of
-freed memory.
+When stopping a scheduled scan fails at interface close, cfg80211
+keeps the request and its req->dev, and mac80211 keeps
+local->sched_scan_sdata. Nothing clears them when the interface is
+then deleted while the wiphy stays. Later reads hit freed memory.
+Two were measured: a stop requested on another interface, and
+mac80211's RX path when a probe response arrives. Starting a
+scheduled scan needs CAP_NET_ADMIN. The series does not change which
+interface types may start one.
 
-Send the command and return 0 whatever it returns.
+Two ways in, both measured under KASAN (see 1/3's notes):
+  - an AP interface with a scheduled scan is closed and deleted, with
+    no fault on the device. Before ndo_stop, cfg80211 stops scheduled
+    scans only for stations and P2P clients. The stop at NETDEV_DOWN
+    comes after the interface has left the driver, and fails.
+  - a driver's stop op returns an error at close. mt76's stop ops do.
+    A series on the list makes them return 0 [1]. That series does not
+    change the AP case, which needs no driver fault.
 
-Fixes: 20305f981774 ("mt76: mt7615: introduce scheduled scan support")
-Signed-off-by: Bryam Vargas <hexlabsecurity@proton.me>
+  1/3  mac80211: end a scheduled scan when its interface is stopped
+  2/3  cfg80211: stop scheduled scans of every interface type on leave
+  3/3  cfg80211: remove a sched scan request whose stop fails at close
+
+1/3 alone closes both ways in for mac80211 drivers. 2/3 makes the stop
+happen while the interface is still in the driver. 3/3 is for a driver
+whose stop fails both at NETDEV_GOING_DOWN and at NETDEV_DOWN. By
+reading, I found no such driver in the tree. Such a driver would keep
+a request whose req->dev points to a freed netdev. With 1/3, no
+mac80211 driver reaches the removal in 3/3. Without 1/3, 3/3 still
+leaves mac80211's pointer behind.
+
+[1] https://lore.kernel.org/all/20261218-b4-disp-2d130fbf-v2-0-a7e077da80eb@proton.me/
+
 ---
-By inspection. Built with 1/2, not run: I have no software model of an
-MT7615 or MT7663 device.
+Bryam Vargas (3):
+      wifi: mac80211: end a scheduled scan when its interface is stopped
+      wifi: cfg80211: stop scheduled scans of every interface type on leave
+      wifi: cfg80211: remove a sched scan request whose stop fails at close
 
-mt7615_stop_sched_scan() has the same shape as mt7921's stop op. It
-calls the same helper, mt76_connac_mcu_sched_scan_enable(), and returns
-its error. The helper does not wait for an answer. mt76 does not report
-the stop later here either, so cfg80211 keeps the request and mac80211
-keeps its pointer to the interface, as in 1/2.
-
-The op is used only with the offload firmware, which only the MT7663
-has: without it, mt7615_check_offload_capability() removes the
-scheduled scan ops, and mt7615_stop_sched_scan() returns -EOPNOTSUPP.
-That return is kept, because no request can exist then.
-
-On mt7663u the command goes out with usb_bulk_msg(), as on mt7921u,
-so an unplugged device fails it the same way. 1/2's notes on a device
-that still works apply here too.
+ net/mac80211/iface.c | 15 +++++++++++++++
+ net/wireless/core.c  | 33 +++++++++++++++++++++++++--------
+ 2 files changed, 40 insertions(+), 8 deletions(-)
 ---
- drivers/net/wireless/mediatek/mt76/mt7615/main.c | 8 +++++---
- 1 file changed, 5 insertions(+), 3 deletions(-)
+base-commit: 93204efc930bd7e1d6c4ac323e77b7d1bd856023
+change-id: 20261218-b4-disp-7d662483-45b0a14ebe23
 
-diff --git a/drivers/net/wireless/mediatek/mt76/mt7615/main.c b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
-index f526e86021b2..e12fbaf0c2e6 100644
---- a/drivers/net/wireless/mediatek/mt76/mt7615/main.c
-+++ b/drivers/net/wireless/mediatek/mt76/mt7615/main.c
-@@ -1178,16 +1178,18 @@ mt7615_stop_sched_scan(struct ieee80211_hw *hw, struct ieee80211_vif *vif)
- {
- 	struct mt7615_dev *dev = mt7615_hw_dev(hw);
- 	struct mt76_phy *mphy = hw->priv;
--	int err;
- 
- 	if (!mt7615_firmware_offload(dev))
- 		return -EOPNOTSUPP;
- 
- 	mt7615_mutex_acquire(dev);
--	err = mt76_connac_mcu_sched_scan_enable(mphy, vif, false);
-+	mt76_connac_mcu_sched_scan_enable(mphy, vif, false);
- 	mt7615_mutex_release(dev);
- 
--	return err;
-+	/* The driver does not report the stop later, so an error here would
-+	 * leave the scan active for cfg80211 and mac80211.
-+	 */
-+	return 0;
- }
- 
- static int mt7615_remain_on_channel(struct ieee80211_hw *hw,
-
--- 
-2.56.1
+Best regards,
+--  
+Bryam Vargas <hexlabsecurity@proton.me>
 
