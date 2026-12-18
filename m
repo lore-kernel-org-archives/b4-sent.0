@@ -1,102 +1,91 @@
-From: Alexandre Hamamdjian <azkali.limited@gmail.com>
-Date: Fri, 18 Dec 2026 10:20:12 +0700
-Subject: [PATCH] arm64: dts: qcom: qcs8550-ayaneo-pocket-ds: add the lower
- panel 1.8V supply
+From: Tim Tang <tim_tang@lecomputing.com>
+Date: Fri, 18 Dec 2026 11:48:39 +0800
+Subject: [PATCH v2] GPIO: dwapb: Fix IRQ setup for ACPI devices with
+ several interrupts
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-pocketds-panel-1p8-v1-1-41a5f6e76983@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMTQqDMBBA4avIrDtgRvGnVykuNBl12hJDRktBv
- LuxXX6L93ZQjsIK92yHyB9RWXyCuWVg595PjOKSgXKqDJkGw2JfvDrF0Ht+owkNFmSprtrWjVR
- CCkPkUb6/6aP7W7fhyXa9TnAcJ7FlvSJ2AAAA
-X-Change-ID: 20261218-pocketds-panel-1p8-32c27699df24
-To: Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Teguh Sobirin <teguh@sobir.in>
-Cc: Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>, 
- linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org, 
- Alexandre Hamamdjian <azkali.limited@gmail.com>
+Message-Id: <20261218-gpio-v2-1-7cd28bddc197@lecomputing.com>
+X-B4-Tracking: v=1; b=H4sIABatJGsC/zWOyw6DIBBFf8WwLo1QENpV/6NxwWNQmlYMqGlj/
+ PeCprt7k3PPzIoSRA8J3aoVaZUgB1Qbqo0AIZxUrCGU28aqi1A1k7k5ENYyDZShU4UiLD75MOQ
+ dzdX0augAe1s8tKaZJxx3ow8YrkxrypjmRJblGMH5z3760R49zfoJZirbQvQ+TSF+998WUri/U
+ h7KhWCCmeNWEE6h4er+AhPe4zz5oTvnhNpt2343E0WE5AAAAA==
+X-Change-ID: 20261215-gpio-e94bb244b518
+To: Hoan Tran <hoan@os.amperecomputing.com>, 
+ Linus Walleij <linusw@kernel.org>, Bartosz Golaszewski <brgl@kernel.org>
+Cc: Lumin_Liu@lecomputing.com, braden_zhang@lecomputing.com, 
+ linux-gpio@vger.kernel.org, andriy.shevchenko@linux.intel.com, 
+ Tim Tang <tim_tang@lecomputing.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797564013; l=2181;
- i=azkali.limited@gmail.com; s=20260510; h=from:subject:message-id;
- bh=MLiij4m8StPkapzBBZankP2dnfkwaBGUPFRKgIlVKgk=;
- b=k+yuEqVuFh0k4+tPvBMg0UGhxUpB4Ks5drOsahQnU5tybev9z+gMh80Dfmr1M1Gtkcru5jQi/
- DfKJ+iYVXM8ChsQ2UTJwLlmNEqky1mQ/ajvS/b2GDZVvoRPJa1+VIpl
-X-Developer-Key: i=azkali.limited@gmail.com; a=ed25519;
- pk=I0Z0IdCdQJqNGX+FQUnXhrHg950u3cM6Xzz3YT6JOyQ=
-X-Endpoint-Received: by B4 Relay for azkali.limited@gmail.com/20260510 with auth_id=774
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797565718; l=2790;
+ i=tim_tang@lecomputing.com; s=20261218b; h=from:subject:message-id;
+ bh=IA9FoDarGkWgiMbptWB+Hlmq4QV63Z6pMQtFRCN417o=;
+ b=cryHh/D+sUCCZSUYMURhkEY/tUnFWlwaAYhdIg6VzUUBbJB4L1SYInwt6/gEGVTFgqktqcMOm
+ sPkZHA9PvkUAUJ5qExOAiTiq2D5DWOhDzFbio24lukwwP8SU9cTr9Do
+X-Developer-Key: i=tim_tang@lecomputing.com; a=ed25519;
+ pk=RqPrrNVWyACA2PHJDf3kDMf8EWDc99jxP9G48jvGaCA=
+X-Endpoint-Received: by B4 Relay for tim_tang@lecomputing.com/20261218b with auth_id=1919
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-GPIO 41 switches the 1.8V rail of the lower panel, and the TCA6408 does
-not answer on I2C when it is off. The bootloader can leave it off, so
-describe it and keep it always on.
+Since commit c1b291e96a6d ("gpio: dwapb: Unify ACPI enumeration checks
+in get_irq() and configure_irqs()"), every ACPI-enumerated DesignWare
+GPIO controller is assumed to have a single parental IRQ that may be
+shared with other devices. Only the first interrupt is requested, with
+IRQF_SHARED and dwapb_irq_handler_mfd(), and any other one is ignored.
 
-Fixes: b1d387319cdf ("arm64: dts: qcom: qcs8550: add basic devicetree for Ayaneo Pocket DS gaming console")
-Assisted-by: Claude:claude-fable-5-2
-Signed-off-by: Alexandre Hamamdjian <azkali.limited@gmail.com>
----
-Tested on the device, as a devicetree change on top of a 7.4 kernel.
----
- .../boot/dts/qcom/qcs8550-ayaneo-pocket-ds.dts     | 25 ++++++++++++++++++++++
- 1 file changed, 25 insertions(+)
+This does not hold for all platforms. The DW_apb_gpio IP can be
+configured with a dedicated interrupt output per Port A GPIO (see the
+GPIO_INTR_IO parameter in the databook), and the firmware then
+describes them as several Interrupt() resources in _CRS. The driver
+already collects all of them in dwapb_get_irq(), and the non-ACPI path
+installs a chained handler on each of them, but on ACPI the remaining
+ones are never requested. The GPIOs behind them can be configured as
+interrupt sources and gpiod_to_irq() succeeds, but their parental
+interrupts are never enabled, so the events are not delivered.
 
-diff --git a/arch/arm64/boot/dts/qcom/qcs8550-ayaneo-pocket-ds.dts b/arch/arm64/boot/dts/qcom/qcs8550-ayaneo-pocket-ds.dts
-index 72c81667c085..38ce39b34ef2 100644
---- a/arch/arm64/boot/dts/qcom/qcs8550-ayaneo-pocket-ds.dts
-+++ b/arch/arm64/boot/dts/qcom/qcs8550-ayaneo-pocket-ds.dts
-@@ -314,6 +314,22 @@ upd720201_vdd33_reg: upd720201-vdd33-regulator {
- 		pinctrl-names = "default";
- 	};
- 
-+	vreg_panel1_1p8: panel1-1p8-regulator {
-+		compatible = "regulator-fixed";
-+
-+		regulator-name = "panel1_1p8";
-+		regulator-min-microvolt = <1800000>;
-+		regulator-max-microvolt = <1800000>;
-+
-+		gpios = <&tlmm 41 GPIO_ACTIVE_HIGH>;
-+		enable-active-high;
-+		regulator-always-on;
-+		regulator-boot-on;
-+
-+		pinctrl-0 = <&panel1_1p8_en>;
-+		pinctrl-names = "default";
-+	};
-+
- 	vreg_panel1_iovcc: panel1-iovcc-regulator {
- 		compatible = "regulator-fixed";
- 
-@@ -323,6 +339,8 @@ vreg_panel1_iovcc: panel1-iovcc-regulator {
- 
- 		gpios = <&tca6408 0 GPIO_ACTIVE_HIGH>;
- 		enable-active-high;
-+
-+		vin-supply = <&vreg_panel1_1p8>;
- 	};
- 
- 	vdd_fan_5v0: vdd-fan-5v0-regulator {
-@@ -1555,6 +1573,13 @@ fan_int: fan-int-state {
- 		bias-pull-up;
- 	};
- 
-+	panel1_1p8_en: panel1-1p8-en-state {
-+		pins = "gpio41";
-+		function = "gpio";
-+		drive-strength = <2>;
-+		bias-disable;
-+	};
-+
- 	upd720201_avdd33: upd720201-avdd33-state {
- 		pins = "gpio10";
- 		function = "gpio";
+Handle the interrupt as shared only when a single one is provided,
+which is the case the existing comment describes. When there are
+several, they are dedicated to the GPIOs, so use them as the parental
+IRQs the same way as in the non-ACPI case. Platforms that provide a
+single interrupt are not affected.
+
+Fixes: c1b291e96a6d ("gpio: dwapb: Unify ACPI enumeration checks in get_irq() and configure_irqs()")
+Signed-off-by: Tim Tang <tim_tang@lecomputing.com>
+---
+Changes in v2:
+- Fix unclosed block comment in dwapb_configure_irqs() (v1 build breakage)
+- Add Fixes: tag for commit c1b291e96a6d
+
+- Link to v1: https://patch.msgid.link/20261218-gpio-v1-1-4f5d7152e65a@lecomputing.com
+---
+ drivers/gpio/gpio-dwapb.c | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/gpio/gpio-dwapb.c b/drivers/gpio/gpio-dwapb.c
+index 802088448953..009ec4e5fbf6 100644
+--- a/drivers/gpio/gpio-dwapb.c
++++ b/drivers/gpio/gpio-dwapb.c
+@@ -496,8 +496,13 @@ static void dwapb_configure_irqs(struct dwapb_gpio *gpio,
+ 	 * IRQ lane shared between several devices. In that case the parental
+ 	 * IRQ has to be handled in the shared way so to be properly delivered
+ 	 * to all the connected devices.
++	 *
++	 * The IP can also be configured with one interrupt per GPIO. Such
++	 * lanes are dedicated to the controller, so when more than one
++	 * parental IRQ is provided, handle them the same way as in the
++	 * non-ACPI case.
+ 	 */
+-	if (has_acpi_companion(gpio->dev)) {
++	if (has_acpi_companion(gpio->dev) && pirq->nr_irqs <= 1) {
+ 		girq->num_parents = 0;
+ 		girq->parents = NULL;
+ 		girq->parent_handler = NULL;
 
 ---
-base-commit: 7689e5ba871e9f586cf016f475187f3a31f645bd
-change-id: 20261218-pocketds-panel-1p8-32c27699df24
+base-commit: 0c2bc7e77f8a46125d6da37a048612fe7dd4be24
+change-id: 20261215-gpio-e94bb244b518
 
 Best regards,
 --  
-Alexandre Hamamdjian <azkali.limited@gmail.com>
+Tim Tang <tim_tang@lecomputing.com>
 
