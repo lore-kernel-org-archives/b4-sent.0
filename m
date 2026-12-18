@@ -1,10 +1,11 @@
 From: Jim Cromie <jim.cromie@gmail.com>
-Date: Fri, 18 Dec 2026 11:04:22 -0700
-Subject: [PATCH v4 1/7] jump_label: Hold text_mutex across static_key_batch
+Date: Fri, 18 Dec 2026 11:04:23 -0700
+Subject: [PATCH v4 2/7] x86/static_call: Add
+ arch_static_call_transform_queue() and apply()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-tracepoint-batch-v4-1-332f72c47853@gmail.com>
+Message-Id: <20261218-tracepoint-batch-v4-2-332f72c47853@gmail.com>
 References: <20261218-tracepoint-batch-v4-0-332f72c47853@gmail.com>
 In-Reply-To: <20261218-tracepoint-batch-v4-0-332f72c47853@gmail.com>
 To: Peter Zijlstra <peterz@infradead.org>, 
@@ -22,182 +23,238 @@ Cc: linux-kernel@vger.kernel.org, linux-trace-kernel@vger.kernel.org,
  linux-kselftest@vger.kernel.org, linux-riscv@lists.infradead.org, 
  Jim Cromie <jim.cromie@gmail.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797617063; l=5595;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797617063; l=8410;
  i=jim.cromie@gmail.com; s=20260203; h=from:subject:message-id;
- bh=o+ncVVffqG5ojIWhvgKnVxl4lOl+kEsKZIdOxHF07nQ=;
- b=uERMLk+SEglpdN5/l9mFYe22W9WWZKZ3ARIpc0VUFTQt3jHNixYy5tqMe0si2pJmMQuTLuZLh
- NkO5imdFaoWB9p1aoVm27cPdIb0OjjUaeINMGAyYjjh34740OpHA0zj
+ bh=JjGiTpCULJL5lT/zgyvEA1OUfS7zvg0W0T18ghQmv48=;
+ b=5gsSoXGg17oSHpg/C/2vqMS5o+JDLF7KXhMqx5R0aczz8f8UoRLG+8qHJphD9uI9LfyilqubD
+ 5WMoEbbyWdvChZVGZB2ioyf3Si2CTJlty2fT+YvqsQPGlpcbK3MqxMR
 X-Developer-Key: i=jim.cromie@gmail.com; a=ed25519;
  pk=C6E5ODlPQo7ZBynATXH9wg7K6HxP0pIXyf4s38Qw0XE=
 X-Endpoint-Received: by B4 Relay for jim.cromie@gmail.com/20260203 with auth_id=958
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-arch_jump_label_transform_queue() on x86 and riscv currently acquires
-and releases text_mutex per callsite while jump_label_mutex stays held
-across static_key_batch. That leaves x86's shared text_poke_array
-unprotected between queue() and apply() against concurrent text_poke
-batch users (such as static_call_batch).
+arch_static_call_transform() on x86 patches each trampoline and inline
+callsite through smp_text_poke_single(), sending a full set of
+cross-CPU text-poke IPIs for every individual site even within a
+single static_call_update().
 
-Acquire text_mutex under jump_label_mutex across static_key_batch and
-jump_label_batch_lock() when HAVE_JUMP_LABEL_BATCH is defined, and
-assert text_mutex held in x86 arch_jump_label_transform_queue()/apply()
-and riscv arch_jump_label_transform_queue() so text_poke_array remains
-exclusively owned for the duration of a batch.
+Expose queued static_call patching hooks mirroring jump_label on the
+shared text_poke_array:
 
-Suggested-by: Peter Zijlstra <peterz@infradead.org>
+1. Define HAVE_STATIC_CALL_BATCH in arch/x86/include/asm/static_call.h
+   (when CONFIG_HAVE_STATIC_CALL_INLINE is enabled) and declare
+   arch_static_call_transform_queue() and
+   arch_static_call_transform_apply() in include/linux/static_call.h.
+
+2. Add smp_text_poke_batch_queued() in arch/x86/kernel/alternative.c
+   to report whether an address is already staged in text_poke_array.
+
+3. Add a batch flag to __static_call_transform() that elides live-text
+   memcmp() no-ops unless already queued in text_poke_array, and queues
+   pokes into text_poke_array via smp_text_poke_batch_try_add().
+
+4. Implement arch_static_call_transform_queue() (using synchronous
+   transforms when SYSTEM_BOOTING) and
+   arch_static_call_transform_apply() via smp_text_poke_batch_finish(),
+   both asserting text_mutex held so text_poke_array remains serialized
+   across the batch.
+
 Signed-off-by: Jim Cromie <jim.cromie@gmail.com>
 ---
- arch/riscv/kernel/jump_label.c |  3 +--
- arch/x86/kernel/jump_label.c   | 19 ++++++++-----------
- kernel/jump_label.c            | 38 +++++++++++++++++++++++++++++++++-----
- 3 files changed, 42 insertions(+), 18 deletions(-)
+ arch/x86/include/asm/static_call.h   |  4 ++
+ arch/x86/include/asm/text-patching.h |  1 +
+ arch/x86/kernel/alternative.c        | 16 ++++++++
+ arch/x86/kernel/static_call.c        | 74 +++++++++++++++++++++++++++++++-----
+ include/linux/static_call.h          |  4 ++
+ 5 files changed, 90 insertions(+), 9 deletions(-)
 
-diff --git a/arch/riscv/kernel/jump_label.c b/arch/riscv/kernel/jump_label.c
-index b4c1a6a3fbd2..e985d55f9258 100644
---- a/arch/riscv/kernel/jump_label.c
-+++ b/arch/riscv/kernel/jump_label.c
-@@ -41,9 +41,8 @@ bool arch_jump_label_transform_queue(struct jump_entry *entry,
- 		patch_insn_write(addr, &insn, sizeof(insn));
- 		riscv_patch_in_stop_machine = 0;
- 	} else {
--		mutex_lock(&text_mutex);
-+		lockdep_assert_held(&text_mutex);
- 		patch_insn_write(addr, &insn, sizeof(insn));
--		mutex_unlock(&text_mutex);
- 	}
+diff --git a/arch/x86/include/asm/static_call.h b/arch/x86/include/asm/static_call.h
+index 4cd725a8fe91..6e363020395d 100644
+--- a/arch/x86/include/asm/static_call.h
++++ b/arch/x86/include/asm/static_call.h
+@@ -4,6 +4,10 @@
  
- 	return true;
-diff --git a/arch/x86/kernel/jump_label.c b/arch/x86/kernel/jump_label.c
-index 4a7daea5ce6e..89068499e292 100644
---- a/arch/x86/kernel/jump_label.c
-+++ b/arch/x86/kernel/jump_label.c
-@@ -120,31 +120,28 @@ void arch_jump_label_transform(struct jump_entry *entry,
- 	jump_label_transform(entry, type, 0);
- }
+ #include <asm/text-patching.h>
  
--bool arch_jump_label_transform_queue(struct jump_entry *entry,
--				     enum jump_label_type type)
-+bool __ref arch_jump_label_transform_queue(struct jump_entry *entry,
-+					   enum jump_label_type type)
- {
- 	struct jump_label_patch jlp;
--	bool queued;
-+
-+	lockdep_assert_held(&text_mutex);
- 
- 	if (system_state == SYSTEM_BOOTING) {
- 		/*
- 		 * Fallback to the non-batching mode.
- 		 */
--		arch_jump_label_transform(entry, type);
-+		__jump_label_transform(entry, type, 0);
- 		return true;
- 	}
- 
--	mutex_lock(&text_mutex);
- 	jlp = __jump_label_patch(entry, type);
--	queued = smp_text_poke_batch_try_add((void *)jump_entry_code(entry),
--					     jlp.code, jlp.size, NULL);
--	mutex_unlock(&text_mutex);
--	return queued;
-+	return smp_text_poke_batch_try_add((void *)jump_entry_code(entry),
-+					    jlp.code, jlp.size, NULL);
- }
- 
- void arch_jump_label_transform_apply(void)
- {
--	mutex_lock(&text_mutex);
-+	lockdep_assert_held(&text_mutex);
- 	smp_text_poke_batch_finish();
--	mutex_unlock(&text_mutex);
- }
-diff --git a/kernel/jump_label.c b/kernel/jump_label.c
-index 68f2002b810e..6cc63fa71c49 100644
---- a/kernel/jump_label.c
-+++ b/kernel/jump_label.c
-@@ -119,18 +119,40 @@ static void jump_label_queue_key(struct static_key *key, bool pokes_queued);
- 
- static struct task_struct *batch_owner;
- 
-+#ifdef HAVE_JUMP_LABEL_BATCH
-+static inline void jump_label_text_lock(void)
-+{
-+	mutex_lock(&text_mutex);
-+}
-+
-+static inline void jump_label_text_unlock(void)
-+{
-+	mutex_unlock(&text_mutex);
-+}
-+
-+static inline void jump_label_text_assert_held(void)
-+{
-+	lockdep_assert_held(&text_mutex);
-+}
-+#else
-+static inline void jump_label_text_lock(void) { }
-+static inline void jump_label_text_unlock(void) { }
-+static inline void jump_label_text_assert_held(void) { }
++#ifdef CONFIG_HAVE_STATIC_CALL_INLINE
++#define HAVE_STATIC_CALL_BATCH
 +#endif
 +
  /*
-- * static_key_batch_begin{,_cpuslocked}() hold jump_label_mutex (and
-- * cpus_read_lock() for the non-_cpuslocked variant) until the matching
-- * _end(), and record the owning task so static_key_{enable,disable,
-- * slow_inc,slow_dec}{,_cpuslocked}() calls from that task queue their
-- * text pokes instead of applying them. Pokes are applied, and newly
-+ * static_key_batch_begin{,_cpuslocked}() hold jump_label_mutex and
-+ * text_mutex (and cpus_read_lock() for the non-_cpuslocked variant) until
-+ * the matching _end(), and record the owning task so static_key_{enable,
-+ * disable,slow_inc,slow_dec}{,_cpuslocked}() calls from that task queue
-+ * their text pokes instead of applying them. Pokes are applied, and newly
-  * enabled keys publish 1, when _end() runs __jump_label_finish().
-  */
- void static_key_batch_begin_cpuslocked(void)
- {
- 	lockdep_assert_cpus_held();
- 	jump_label_lock();
-+	jump_label_text_lock();
- 	WRITE_ONCE(batch_owner, current);
+  * For CONFIG_HAVE_STATIC_CALL_INLINE, this is a temporary trampoline which
+  * uses the current value of the key->func pointer to do an indirect jump to
+diff --git a/arch/x86/include/asm/text-patching.h b/arch/x86/include/asm/text-patching.h
+index de43b5266867..bc88c22b64a6 100644
+--- a/arch/x86/include/asm/text-patching.h
++++ b/arch/x86/include/asm/text-patching.h
+@@ -41,6 +41,7 @@ extern void *text_poke_set(void *addr, int c, size_t len);
+ extern int smp_text_poke_int3_handler(struct pt_regs *regs);
+ extern void smp_text_poke_single(void *addr, const void *opcode, size_t len, const void *emulate);
+ 
++bool smp_text_poke_batch_queued(void *addr);
+ bool smp_text_poke_batch_try_add(void *addr, const void *opcode, size_t len, const void *emulate);
+ extern void smp_text_poke_batch_add(void *addr, const void *opcode, size_t len, const void *emulate);
+ extern void smp_text_poke_batch_finish(void);
+diff --git a/arch/x86/kernel/alternative.c b/arch/x86/kernel/alternative.c
+index 37bda9cadb69..a6deffd63480 100644
+--- a/arch/x86/kernel/alternative.c
++++ b/arch/x86/kernel/alternative.c
+@@ -3075,6 +3075,22 @@ static bool text_poke_find_slot(void *addr, int *pos)
+ 	return true;
  }
  
-@@ -144,10 +166,12 @@ void static_key_batch_end_cpuslocked(void)
- {
- 	lockdep_assert_cpus_held();
- 	lockdep_assert_held(&jump_label_mutex);
-+	jump_label_text_assert_held();
- 	WARN_ON_ONCE(READ_ONCE(batch_owner) != current);
++/**
++ * smp_text_poke_batch_queued() -- check whether @addr is staged in batch
++ * @addr:	address to check
++ *
++ * The caller must hold @text_mutex.
++ *
++ * Return: true if @addr is already queued in @text_poke_array.
++ */
++bool smp_text_poke_batch_queued(void *addr)
++{
++	int pos;
++
++	lockdep_assert_held(&text_mutex);
++	return !text_poke_find_slot(addr, &pos);
++}
++
+ /**
+  * smp_text_poke_batch_try_add() -- queue a batched live-kernel text poke
+  * @addr:	address to patch
+diff --git a/arch/x86/kernel/static_call.c b/arch/x86/kernel/static_call.c
+index bab9406e6d6a..f47882329fe1 100644
+--- a/arch/x86/kernel/static_call.c
++++ b/arch/x86/kernel/static_call.c
+@@ -72,8 +72,8 @@ asm (".global __static_call_return\n\t"
+      "ret; int3\n\t"
+      ".size __static_call_return, . - __static_call_return \n\t");
  
- 	__jump_label_finish();
- 	WRITE_ONCE(batch_owner, NULL);
-+	jump_label_text_unlock();
- 	jump_label_unlock();
- }
- 
-@@ -161,20 +185,24 @@ static void jump_label_batch_lock(void)
+-static void __ref __static_call_transform(void *insn, enum insn_type type,
+-					  void *func, bool modinit)
++static bool __ref __static_call_transform(void *insn, enum insn_type type,
++					  void *func, bool modinit, bool batch)
  {
- 	if (READ_ONCE(batch_owner) == current) {
- 		lockdep_assert_held(&jump_label_mutex);
-+		jump_label_text_assert_held();
- 		return;
+ 	const void *emulate = NULL;
+ 	int size = CALL_INSN_SIZE;
+@@ -133,13 +133,20 @@ static void __ref __static_call_transform(void *insn, enum insn_type type,
+ 		break;
  	}
  
- 	jump_label_lock();
-+	jump_label_text_lock();
+-	if (memcmp(insn, code, size) == 0)
+-		return;
++	if ((!batch || !smp_text_poke_batch_queued(insn)) &&
++	    memcmp(insn, code, size) == 0)
++		return true;
+ 
+-	if (system_state == SYSTEM_BOOTING || modinit)
+-		return text_poke_early(insn, code, size);
++	if (system_state == SYSTEM_BOOTING || modinit) {
++		text_poke_early(insn, code, size);
++		return true;
++	}
++
++	if (batch)
++		return smp_text_poke_batch_try_add(insn, code, size, emulate);
+ 
+ 	smp_text_poke_single(insn, code, size, emulate);
++	return true;
  }
  
- static void jump_label_batch_unlock(void)
- {
- 	if (READ_ONCE(batch_owner) == current) {
- 		lockdep_assert_held(&jump_label_mutex);
-+		jump_label_text_assert_held();
- 		return;
+ static void __static_call_validate(u8 *insn, bool tail, bool tramp)
+@@ -196,18 +203,67 @@ void arch_static_call_transform(void *site, void *tramp, void *func, bool tail)
+ 
+ 	if (tramp && !site) {
+ 		__static_call_validate(tramp, true, true);
+-		__static_call_transform(tramp, __sc_insn(!func, true), func, false);
++		__static_call_transform(tramp, __sc_insn(!func, true), func, false, false);
  	}
  
- 	__jump_label_finish();
-+	jump_label_text_unlock();
- 	jump_label_unlock();
+ 	if (IS_ENABLED(CONFIG_HAVE_STATIC_CALL_INLINE) && site) {
+ 		__static_call_validate(site, tail, false);
+-		__static_call_transform(site, __sc_insn(!func, tail), func, false);
++		__static_call_transform(site, __sc_insn(!func, tail), func, false, false);
+ 	}
+ 
+ 	mutex_unlock(&text_mutex);
  }
+ EXPORT_SYMBOL_GPL(arch_static_call_transform);
+ 
++#ifdef HAVE_STATIC_CALL_BATCH
++/**
++ * arch_static_call_transform_queue() - queue a static_call text patch
++ * @site:	inline callsite address (or NULL for trampoline-only)
++ * @tramp:	trampoline address (or NULL)
++ * @func:	target function (or NULL for NOP/RET)
++ * @tail:	true for tail-call sites
++ *
++ * Stages the patch into @text_poke_array without flushing. Callers must hold
++ * @text_mutex across queue and apply calls.
++ *
++ * Return: true if queued (or handled synchronously during SYSTEM_BOOTING),
++ * false if @text_poke_array is full or an address is already queued.
++ */
++bool arch_static_call_transform_queue(void *site, void *tramp, void *func, bool tail)
++{
++	bool batch = system_state != SYSTEM_BOOTING;
++	bool queued = true;
++
++	lockdep_assert_held(&text_mutex);
++
++	if (tramp && !site) {
++		__static_call_validate(tramp, true, true);
++		queued = __static_call_transform(tramp, __sc_insn(!func, true),
++						 func, false, batch);
++	}
++
++	if (queued && IS_ENABLED(CONFIG_HAVE_STATIC_CALL_INLINE) && site) {
++		__static_call_validate(site, tail, false);
++		queued = __static_call_transform(site, __sc_insn(!func, tail),
++						 func, false, batch);
++	}
++
++	return queued;
++}
++
++/**
++ * arch_static_call_transform_apply() - apply queued static_call patches
++ *
++ * Flushes @text_poke_array via smp_text_poke_batch_finish(). Callers must
++ * hold @text_mutex.
++ */
++void arch_static_call_transform_apply(void)
++{
++	lockdep_assert_held(&text_mutex);
++	smp_text_poke_batch_finish();
++}
++#endif /* HAVE_STATIC_CALL_BATCH */
++
+ noinstr void __static_call_update_early(void *tramp, void *func)
+ {
+ 	BUG_ON(system_state != SYSTEM_BOOTING);
+@@ -250,7 +306,7 @@ bool __static_call_fixup(void *tramp, u8 op, void *dest)
+ 
+ 	mutex_lock(&text_mutex);
+ 	if (op == RET_INSN_OPCODE || dest == &__x86_return_thunk)
+-		__static_call_transform(tramp, RET, NULL, true);
++		__static_call_transform(tramp, RET, NULL, true, false);
+ 	mutex_unlock(&text_mutex);
+ 
+ 	return true;
+diff --git a/include/linux/static_call.h b/include/linux/static_call.h
+index 78a77a4ae0ea..2f8a83825e62 100644
+--- a/include/linux/static_call.h
++++ b/include/linux/static_call.h
+@@ -179,6 +179,10 @@ struct static_call_tramp_key {
+ };
+ 
+ extern void __static_call_update(struct static_call_key *key, void *tramp, void *func);
++#ifdef HAVE_STATIC_CALL_BATCH
++bool arch_static_call_transform_queue(void *site, void *tramp, void *func, bool tail);
++void arch_static_call_transform_apply(void);
++#endif
+ extern int static_call_mod_init(struct module *mod);
+ extern int static_call_text_reserved(void *start, void *end);
  
 
 -- 
