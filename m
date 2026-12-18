@@ -1,10 +1,10 @@
 From: Ao Xu <ao.xu@amlogic.com>
-Date: Fri, 18 Dec 2026 08:09:56 +0000
-Subject: [PATCH 3/5] drm/meson: Add RDMA register buffer management
+Date: Fri, 18 Dec 2026 08:09:57 +0000
+Subject: [PATCH 4/5] drm/meson: Add RDMA channel hardware configuration
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-meson-rdma-v1-3-274311e2dcf7@amlogic.com>
+Message-Id: <20261218-meson-rdma-v1-4-274311e2dcf7@amlogic.com>
 References: <20261218-meson-rdma-v1-0-274311e2dcf7@amlogic.com>
 In-Reply-To: <20261218-meson-rdma-v1-0-274311e2dcf7@amlogic.com>
 To: Neil Armstrong <neil.armstrong@linaro.org>, 
@@ -19,177 +19,313 @@ Cc: dri-devel@lists.freedesktop.org, linux-amlogic@lists.infradead.org,
  devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
  Ao Xu <ao.xu@amlogic.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797581396; l=4900;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797581396; l=8129;
  i=ao.xu@amlogic.com; s=20261218; h=from:subject:message-id;
- bh=d7573jUN2a0L73IkSRT+As6WWT1gCCvVcfxoLYbhtdE=;
- b=o1opwODYxn733PfPJdWmc1w+BeVsjPbV94EIjQV86vMS8Xxs6iKBh7W9apQbx10L+Caq69/j4
- vKpSRkRj2JqC/7PIItQTgyth0nYiedJPPZxkuyrcwJcpT/OGp0Fk9QL
+ bh=oLD8LSScrPBL86rYetlxJ/KnTo7Ii10iy/FYEkJ3DYc=;
+ b=bj+0LaaIo/DpcOgikkXh2MPgT3u36swrG3VMUuovDt5Vf8LAi0747ng+2ZsiM65/lZFUANQMz
+ WVH48QA9ukVDQK5O8rPrFTlFzEdUhjFbSmQPLd6Tu8dJP9tk+bIrMxn
 X-Developer-Key: i=ao.xu@amlogic.com; a=ed25519;
  pk=duGfCOpxaKU6Z7ie8DKxuMHm87VSiFTXpNSxnh6xZbQ=
 X-Endpoint-Received: by B4 Relay for ao.xu@amlogic.com/20261218 with auth_id=1920
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add double-buffered DMA memory management for RDMA channels.
+Add hardware configuration support for individual RDMA channels.
 
-Each channel maintains two DMA coherent buffers to prepare register
-write commands while the other buffer is being consumed by the hardware.
+Describe the hardware register layout using channel group configurations
+to handle different trigger, read/write and address type register layouts.
 
-Use an xarray to maintain a register-to-buffer-entry mapping, allowing
-existing register values to be updated without appending duplicate
-entries.
-
-Provide APIs for appending, updating and reading cached register values,
-as well as updating individual register bits.
+Configure the trigger source, transfer direction and address type for
+each channel. Program the DMA buffer address registers and provide APIs
+to configure and stop RDMA channel execution.
 
 Signed-off-by: Ao Xu <ao.xu@amlogic.com>
 ---
- drivers/gpu/drm/meson/meson_rdma.c | 110 +++++++++++++++++++++++++++++++++++++
- drivers/gpu/drm/meson/meson_rdma.h |   6 ++
- 2 files changed, 116 insertions(+)
+ drivers/gpu/drm/meson/meson_rdma.c | 239 +++++++++++++++++++++++++++++++++++++
+ drivers/gpu/drm/meson/meson_rdma.h |   3 +
+ 2 files changed, 242 insertions(+)
 
 diff --git a/drivers/gpu/drm/meson/meson_rdma.c b/drivers/gpu/drm/meson/meson_rdma.c
-index 853df0aea9f6..1227ea4dc7ef 100644
+index 1227ea4dc7ef..915971659333 100644
 --- a/drivers/gpu/drm/meson/meson_rdma.c
 +++ b/drivers/gpu/drm/meson/meson_rdma.c
-@@ -73,6 +73,116 @@ struct meson_rdma_dev {
+@@ -72,8 +72,72 @@ struct meson_rdma_dev {
+ 
  	struct meson_rdma_channel *channels[MAX_RDMA_CHANNELS];
  	DECLARE_BITMAP(channel_bitmap, MAX_RDMA_CHANNELS);
++
++	const struct meson_rdma_channel_group *groups;
++	u32 num_groups;
  };
+ 
++struct meson_rdma_channel_group {
++	u32 reg;
 +
-+static void meson_rdma_buf_reset(struct meson_rdma_buf *buf)
++	u8 first_chan;
++	u8 num_chan;
++	u8 trig_shift;
++	u8 trig_width;
++	u8 trig_stride;
++
++	u8 rw_shift;
++	u8 rw_stride;
++
++	u8 addr_shift;
++	u8 addr_stride;
++};
++
++static const struct meson_rdma_channel_group rdma_groups[] = {
++	/* channel 1-3 */
++	{
++		.reg = RDMA_ACCESS_AUTO,
++		.first_chan = 1,
++		.num_chan = 3,
++
++		.trig_shift = 8,
++		.trig_width = 8,
++		.trig_stride = 8,
++
++		.rw_shift = 5,
++		.rw_stride = 1,
++
++		.addr_shift = 1,
++		.addr_stride = 1,
++	},
++
++	/* channel 4-7 */
++	{
++		.reg = RDMA_ACCESS_AUTO2,
++		.first_chan = 4,
++		.num_chan = 4,
++
++		.rw_shift = 4,
++		.rw_stride = 1,
++
++		.addr_shift = 0,
++		.addr_stride = 1,
++	},
++
++	/* channel 4-7 */
++	{
++		.reg = RDMA_ACCESS_AUTO3,
++		.first_chan = 4,
++		.num_chan = 4,
++
++		.trig_shift = 0,
++		.trig_width = 8,
++		.trig_stride = 8,
++	},
++};
++
++static void meson_rdma_channel_stop_locked(struct meson_rdma_channel *ch);
++
+ static void meson_rdma_buf_reset(struct meson_rdma_buf *buf)
+ {
+ 	buf->write_ptr = 0;
+@@ -347,6 +411,9 @@ int meson_rdma_manager_init(struct meson_drm *priv)
+ 		return ret;
+ 	rdma_dev->irq = ret;
+ 
++	rdma_dev->groups = rdma_groups;
++	rdma_dev->num_groups = ARRAY_SIZE(rdma_groups);
++
+ 	writel_relaxed(RDMA_CTRL_SW_RESET,
+ 		       priv->io_base + _REG(RDMA_CTRL));
+ 	writel_relaxed(RDMA_DEFAULT_CONFIG |
+@@ -379,8 +446,180 @@ void meson_rdma_manager_remove(struct meson_drm *priv)
+ 	priv->rdma_dev = NULL;
+ }
+ 
++static const struct meson_rdma_channel_group *
++meson_rdma_find_group(struct meson_rdma_dev *rdma, struct meson_rdma_channel *ch,
++		bool need_trig, bool need_rw, bool need_addr)
 +{
-+	buf->write_ptr = 0;
-+	xa_destroy(&buf->reg_map);
-+	xa_init(&buf->reg_map);
++	int i;
++
++	for (i = 0; i < rdma->num_groups; i++) {
++		const struct meson_rdma_channel_group *g = &rdma->groups[i];
++
++		if (ch->id < g->first_chan ||
++		    ch->id >= g->first_chan + g->num_chan)
++			continue;
++
++		if (need_trig && !g->trig_width)
++			continue;
++
++		if (need_rw && !g->rw_stride)
++			continue;
++
++		if (need_addr && !g->addr_stride)
++			continue;
++
++		return g;
++	}
++
++	return NULL;
 +}
 +
-+static struct meson_rdma_buf *meson_rdma_pending(struct meson_rdma_channel *chan)
++static void meson_rdma_set_trigger(struct meson_rdma_dev *rdma,
++			     struct meson_rdma_channel *ch, u32 trig)
 +{
-+	return &chan->buf[chan->pending];
++	const struct meson_rdma_channel_group *g;
++	u32 idx, shift, mask, val;
++
++	g = meson_rdma_find_group(rdma, ch, true, false, false);
++	if (!g)
++		return;
++
++	idx = ch->id - g->first_chan;
++
++	shift = g->trig_shift + idx * g->trig_stride;
++	mask = GENMASK(shift + g->trig_width - 1, shift);
++
++	val = readl(rdma->base + _REG(g->reg));
++	val &= ~mask;
++	val |= (trig << shift) & mask;
++
++	writel(val, rdma->base + _REG(g->reg));
 +}
 +
-+int meson_rdma_start(struct meson_rdma_channel *ch)
++static void meson_rdma_set_rw(struct meson_rdma_dev *rdma,
++			struct meson_rdma_channel *ch, bool write)
 +{
++	const struct meson_rdma_channel_group *g;
++	u32 idx, shift, mask, val;
++
++	g = meson_rdma_find_group(rdma, ch, false, true, false);
++	if (!g)
++		return;
++
++	idx = ch->id - g->first_chan;
++
++	shift = g->rw_shift + idx * g->rw_stride;
++	mask = BIT(shift);
++
++	val = readl(rdma->base + _REG(g->reg));
++	val &= ~mask;
++
++	if (write)
++		val |= mask;
++
++	writel_relaxed(val, rdma->base + _REG(g->reg));
++}
++
++static void meson_rdma_set_addr_type(struct meson_rdma_dev *rdma,
++			       struct meson_rdma_channel *ch, bool type)
++{
++	const struct meson_rdma_channel_group *g;
++	u32 idx, shift, mask, val;
++
++	g = meson_rdma_find_group(rdma, ch, false, false, true);
++	if (!g)
++		return;
++
++	idx = ch->id - g->first_chan;
++
++	shift = g->addr_shift + idx * g->addr_stride;
++	mask = BIT(shift);
++
++	val = readl(rdma->base + _REG(g->reg));
++	val &= ~mask;
++	val |= (type ? mask : 0);
++
++	writel_relaxed(val, rdma->base + _REG(g->reg));
++}
++
++static void meson_rdma_set_addr_reg(struct meson_rdma_dev *rdma,
++			       struct meson_rdma_channel *ch, struct meson_rdma_buf *buf)
++{
++	dma_addr_t start_addr, end_addr;
++
++	start_addr = buf->dma_addr;
++	end_addr = buf->dma_addr + buf->write_ptr * RDMA_DESC_SIZE - 1;
++
++	WARN_ON_ONCE(upper_32_bits(start_addr));
++	WARN_ON_ONCE(upper_32_bits(end_addr));
++
++	writel_relaxed(lower_32_bits(start_addr), rdma->base +
++		       _REG(RDMA_AHB_START_ADDR_MAN + ch->id * 2));
++	writel_relaxed(lower_32_bits(end_addr), rdma->base +
++		       _REG(RDMA_AHB_END_ADDR_MAN + ch->id * 2));
++}
++
++int meson_rdma_channel_config(struct meson_rdma_channel *ch,
++			      enum meson_rdma_trigger_type trig,
++			      bool write, bool addr_type)
++{
++	struct meson_rdma_dev *rdma_dev = ch->rdma_dev;
++	struct meson_rdma_buf *buf;
++	unsigned long flags, reg_flags;
++	int ret = 0;
++
++	spin_lock_irqsave(&ch->lock, flags);
++	if (ch->state != RDMA_PENDING) {
++		ret = -EBUSY;
++		goto unlock;
++	}
++
++	buf = &ch->buf[ch->pending];
++	if (!buf->write_ptr) {
++		ret = -EINVAL;
++		goto unlock;
++	}
++
++	/* Make coherent DMA descriptor stores visible before arming RDMA. */
++	dma_wmb();
++
++	spin_lock_irqsave(&rdma_dev->reg_lock, reg_flags);
++	meson_rdma_set_trigger(rdma_dev, ch, RDMA_ACCESS_TRIGGER_STOP);
++	meson_rdma_set_rw(rdma_dev, ch, write);
++	meson_rdma_set_addr_type(rdma_dev, ch, addr_type);
++	meson_rdma_set_addr_reg(rdma_dev, ch, buf);
++
++	/* Publish buffer ownership and state before hardware can complete. */
++	swap(ch->active, ch->pending);
++	ch->state = RDMA_RUNNING;
++	meson_rdma_set_trigger(rdma_dev, ch, trig);
++	spin_unlock_irqrestore(&rdma_dev->reg_lock, reg_flags);
++
++unlock:
++	spin_unlock_irqrestore(&ch->lock, flags);
++	return ret;
++}
++
++static void meson_rdma_channel_stop_locked(struct meson_rdma_channel *ch)
++{
++	struct meson_rdma_dev *rdma_dev = ch->rdma_dev;
++	unsigned long flags;
++
++	spin_lock_irqsave(&rdma_dev->reg_lock, flags);
++	meson_rdma_set_trigger(rdma_dev, ch, RDMA_ACCESS_TRIGGER_STOP);
++	writel_bits_relaxed(BIT(24 + ch->id), BIT(24 + ch->id),
++			    rdma_dev->base + _REG(RDMA_CTRL));
++	spin_unlock_irqrestore(&rdma_dev->reg_lock, flags);
++}
++
+ void meson_rdma_channel_stop(struct meson_rdma_channel *ch)
+ {
 +	unsigned long flags;
 +
 +	spin_lock_irqsave(&ch->lock, flags);
-+	if (ch->state != RDMA_IDLE) {
-+		spin_unlock_irqrestore(&ch->lock, flags);
-+		return -EBUSY;
-+	}
-+
-+	meson_rdma_buf_reset(&ch->buf[ch->pending]);
-+	ch->state = RDMA_PENDING;
++	meson_rdma_channel_stop_locked(ch);
++	ch->state = RDMA_IDLE;
 +	spin_unlock_irqrestore(&ch->lock, flags);
-+
-+	return 0;
-+}
-+
-+int meson_rdma_append_register(struct meson_rdma_channel *ch, u32 reg, u32 val)
-+{
-+	struct meson_rdma_buf *buf;
-+	struct rdma_entry *entry;
-+	unsigned long index;
-+	void *xa_entry;
-+
-+	buf = meson_rdma_pending(ch);
-+	if (buf->write_ptr >= buf->max_entries)
-+		return -ENOMEM;
-+	index = buf->write_ptr++;
-+
-+	entry = &buf->entry[index];
-+	entry->reg = reg;
-+	entry->val = val;
-+
-+	xa_entry = xa_store(&buf->reg_map, reg, xa_mk_value(index), GFP_ATOMIC);
-+	if (xa_is_err(xa_entry)) {
-+		memset(entry, 0, sizeof(*entry));
-+		buf->write_ptr--;
-+		return xa_err(xa_entry);
-+	}
-+
-+	return 0;
-+}
-+
-+int meson_rdma_write_register(struct meson_rdma_channel *ch, u32 reg, u32 val)
-+{
-+	struct meson_rdma_buf *buf;
-+	struct rdma_entry *entry;
-+	unsigned long index;
-+	void *xa_entry;
-+
-+	buf = meson_rdma_pending(ch);
-+	xa_entry = xa_load(&buf->reg_map, reg);
-+	if (xa_entry) {
-+		index = xa_to_value(xa_entry);
-+		entry = &buf->entry[index];
-+		entry->val = val;
-+		return 0;
-+	}
-+
-+	return meson_rdma_append_register(ch, reg, val);
-+}
-+
-+u32 meson_rdma_cached_read(struct meson_rdma_channel *ch, u32 reg)
-+{
-+	struct meson_rdma_buf *buf;
-+	struct rdma_entry *entry;
-+	unsigned long index;
-+	void *xa_entry;
-+	struct meson_rdma_dev *rdma_dev;
-+
-+	buf = meson_rdma_pending(ch);
-+	rdma_dev = ch->rdma_dev;
-+
-+	xa_entry = xa_load(&buf->reg_map, reg);
-+	if (xa_entry) {
-+		index = xa_to_value(xa_entry);
-+		entry = &buf->entry[index];
-+		return entry->val;
-+	}
-+
-+	return readl(rdma_dev->base + _REG(reg));
-+}
-+
-+int meson_rdma_write_register_bits(struct meson_rdma_channel *ch, u32 mask, u32 val, u32 reg)
-+{
-+	u32 old;
-+	u32 new;
-+
-+	old = meson_rdma_cached_read(ch, reg);
-+	new = (old & ~mask) | (val & mask);
-+
-+	if (new == old)
-+		return 0;
-+
-+	return meson_rdma_write_register(ch, reg, new);
-+}
-+
- /*
-  * Channel allocation only happens during driver
-  * initialization and is not expected to be called
+ }
+ 
+ int meson_rdma_init(struct meson_drm *priv)
 diff --git a/drivers/gpu/drm/meson/meson_rdma.h b/drivers/gpu/drm/meson/meson_rdma.h
-index ffcf720ac718..29ae089bde5c 100644
+index 29ae089bde5c..6e181baf6d91 100644
 --- a/drivers/gpu/drm/meson/meson_rdma.h
 +++ b/drivers/gpu/drm/meson/meson_rdma.h
-@@ -32,6 +32,7 @@ void meson_rdma_stop(struct meson_drm *priv);
- void meson_rdma_writel_sync(struct meson_drm *priv, uint32_t val, uint32_t reg);
+@@ -33,6 +33,9 @@ void meson_rdma_writel_sync(struct meson_drm *priv, uint32_t val, uint32_t reg);
  void meson_rdma_flush(struct meson_drm *priv);
  
-+int meson_rdma_start(struct meson_rdma_channel *ch);
+ int meson_rdma_start(struct meson_rdma_channel *ch);
++int meson_rdma_channel_config(struct meson_rdma_channel *ch,
++			      enum meson_rdma_trigger_type trig,
++			      bool write, bool addr_type);
  void meson_rdma_channel_stop(struct meson_rdma_channel *ch);
  
  void meson_rdma_channel_set_callback(struct meson_rdma_channel *ch,
-@@ -41,4 +42,9 @@ void meson_rdma_channel_unregister(struct meson_rdma_channel *ch);
- int meson_rdma_manager_init(struct meson_drm *priv);
- void meson_rdma_manager_remove(struct meson_drm *priv);
- 
-+int meson_rdma_append_register(struct meson_rdma_channel *ch, u32 reg, u32 val);
-+int meson_rdma_write_register(struct meson_rdma_channel *ch, u32 reg, u32 val);
-+u32 meson_rdma_cached_read(struct meson_rdma_channel *ch, u32 reg);
-+int meson_rdma_write_register_bits(struct meson_rdma_channel *ch, u32 mask, u32 val, u32 reg);
-+
- #endif /* __MESON_RDMA_H */
 
 -- 
 2.53.0
