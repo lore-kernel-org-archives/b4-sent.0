@@ -1,118 +1,220 @@
-From: Samuel Herdman <lk.gzpc0@passmail.com>
-Date: Fri, 18 Dec 2026 22:54:16 +1100
-Subject: [PATCH BlueZ 3/3] device: Skip client features on broken devices
+From: Jiang Tianyou <jiangtianyou189@gmail.com>
+Date: Fri, 18 Dec 2026 12:35:36 +0000
+Subject: [PATCH v3] PCI: dwc: Do not treat all-ones read as enabled iATU
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-client-features-v1-v1-3-0d4348f4151c@passmail.com>
-References: <20261218-client-features-v1-v1-0-0d4348f4151c@passmail.com>
-In-Reply-To: <20261218-client-features-v1-v1-0-0d4348f4151c@passmail.com>
-To: linux-bluetooth@vger.kernel.org
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797594873; l=3237;
- i=lk.gzpc0@passmail.com; s=linux-kernel-email; h=from:subject:message-id;
- bh=SB2xuOy1YF4Yyu2nyq6zQLdYEGQw/Pk5Bzvd4H4R5Qk=;
- b=zI0ZnV99Vi1VLjj8t1ushjVm2C+eI2eAKM2csY8VA0EksmJXTUz2N6oYifnEV2kaEdJk7gpBt
- Kw67VU9ZQgsD4dINEa4gziCVItHMYBhrBnAALSll/EdgkfaCXNQBKj/
-X-Developer-Key: i=lk.gzpc0@passmail.com; a=ed25519;
- pk=tqivbAq+N5SMZTlmU8VfcD5yzezM4r5J8zXeFSl+KIE=
-X-Endpoint-Received: by B4 Relay for lk.gzpc0@passmail.com/linux-kernel-email with auth_id=1519
+Message-Id: <20261218-pci-dwc-iatu-all-ones-v3-1-25fb839144da@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4WNQQ6CMBBFr0Jm7Rg6RoiuvAdhMXQKTAKUtIgaw
+ t2tXMDle8l/f4PogroI92yD4FaN6qcEl1MGtuepc6iSGCinwpApcbaK8rKovDyRhwH95CLe2HJ
+ ZNGKoJUjbObhW30e3qhP3GhcfPsfNSj/7r7gSGmQxrb1KYySXRzeyDmfrR6j3ff8Cx6BwlroAA
+ AA=
+X-Change-ID: 20261217-pci-dwc-iatu-all-ones-9aca76bd12f2
+To: jingoohan1@gmail.com, lpieralisi@kernel.org, kwilczynski@kernel.org, 
+ bhelgaas@google.com, mani@kernel.org
+Cc: linux-kernel@vger.kernel.org, krishna.chundru@oss.qualcomm.com, 
+ robh@kernel.org, rathodpriyank@google.com, linux-pci@vger.kernel.org
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797597335; l=6916;
+ i=jiangtianyou189@gmail.com; s=default; h=from:subject:message-id;
+ bh=ITPHLMyzybl3+UR9xa+XBNNskDAi+g550DiZt2Xbt+4=;
+ b=36rdevaH4bYIXA5LYS3tUBrvvH8vZ5hqn7VB6U4X4mVKEudIp+UIXivfVKFV5LgqAR6cLWaE0
+ Nfit8p55racCj3BUO2p+fjXtw/xCsodQ/WMU6JB6d6nNH4Q91QLeZhU
+X-Developer-Key: i=jiangtianyou189@gmail.com; a=ed25519;
+ pk=4uLehdKTyYvyZDq7e33C2k5cY7Jo95krjI//yU5NOKo=
+X-Endpoint-Received: by B4 Relay for jiangtianyou189@gmail.com/default with auth_id=1914
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Some audio devices open an ATT channel over BR/EDR when they reconnect
-and stop responding once Client Supported Features is written on it. No
-Write Response is sent, AVDTP Discover times out and the link is lost
-to the supervision timeout, so there is no audio:
+dw_pcie_prog_outbound_atu(), dw_pcie_prog_inbound_atu(), and
+dw_pcie_prog_ep_inbound_atu() all poll ATU_REGION_CTRL2 and return success
+as soon as (val & ATU_ENABLE) is non-zero.
 
-  < ACL Data TX: Handle 50 flags 0x00 dlen 8
-        Channel: 67 len 4 [PSM 31 mode Basic (0x00)] {chan 2}
-        ATT: Write Request (0x12) len 3
-          Handle: 0x0017
-            Data[1]: 05
-  < ACL Data TX: Handle 50 flags 0x00 dlen 6
-        Channel: 66 len 2 [PSM 25 mode Basic (0x00)] {chan 1}
-        AVDTP: Discover (0x01) Command (0x00) type 0x00 label 15 nosp 0
-  = bluetoothd: cancel_request() Discover: Connection timed out (110)
-  > HCI Event: Disconnect Complete (0x05) plen 4
-          Reason: Connection Timeout (0x08)
+If the DBI or iATU register space is inaccessible (for example when the
+controller clock/power is gated or an aborted read returns 0xffffffff),
+U32_MAX has BIT(31) set, so (val & ATU_ENABLE) evaluates to true and
+callers proceed with accesses through an unconfigured ATU. Without this
+check, downstream config accesses may not fail immediately and instead
+stall until a controller completion timeout occurs (microseconds to
+milliseconds depending on the controller).
 
-This happens with the Sony ULT FIELD 1 and, as reported in the first
-link, the Marshall Motif II A.N.C.
+Factor out a shared dw_pcie_wait_atu_enable() helper for the outbound and
+inbound polling loops, detect an all-ones readback, and fail with -EIO
+using ratelimited error logging so callers such as
+dw_pcie_other_conf_map_bus() do not flood the log on repeated config
+cycles.
 
-Skip the write for these devices when connected over BR/EDR.
-
-Link: https://github.com/bluez/bluez/issues/2800
-Link: https://github.com/bluez/bluez/issues/1092
-Fixes: 55b0d66add69 ("shared/gatt-client: Write Client Features")
-Assisted-by: Claude:claude-opus-5-5
+Fixes: e9be4d78618a ("PCI: dwc: designware: Test PCIE_ATU_ENABLE bit specifically")
+Signed-off-by: Jiang Tianyou <jiangtianyou189@gmail.com>
+Reviewed-by: Priyank Rathod <rathodpriyank@google.com>
 ---
- src/device.c | 45 +++++++++++++++++++++++++++++++++++++++++++++
- 1 file changed, 45 insertions(+)
+Changes in v3:
+- Clarify in the commit message that unconfigured ATU config accesses
+  stall until the controller completion timeout (us to ms).
+- Keep dev_err_ratelimited(): some DWC glue drivers (e.g. pci-exynos)
+  implement link_up() via vendor ELBI registers rather than DBI, and as
+  dw_pcie_other_conf_map_bus() notes, the dw_pcie_link_up() check is
+  racy by definition. Since an all-ones readback returns -EIO
+  immediately without the 45 ms retry delay, ratelimiting avoids log
+  floods on repeated accesses while behaving identically on a single error.
+- Add Reviewed-by from Priyank Rathod (code unchanged from v2).
+- Link to v2: https://lore.kernel.org/r/20261217-pci-dwc-iatu-all-ones-v2-1-ad1fc5db1d0d@gmail.com
 
-diff --git a/src/device.c b/src/device.c
-index 2d385ed04..be3553226 100644
---- a/src/device.c
-+++ b/src/device.c
-@@ -6501,6 +6501,46 @@ static void gatt_debug(const char *str, void *user_data)
- 	DBG_IDX(0xffff, "%s", str);
+Changes in v2:
+- Factor out a shared dw_pcie_wait_atu_enable() helper to cover
+  dw_pcie_prog_inbound_atu() and dw_pcie_prog_ep_inbound_atu() as well.
+- Use dev_err_ratelimited() for the all-ones readback error.
+- Add Fixes: tag.
+- Link to v1: https://lore.kernel.org/r/CANiBRxftkXbQUJaWbf2FA17rcFCAGX46ckiPqp_HKoNh+=wKBg@mail.gmail.com
+---
+ drivers/pci/controller/dwc/pcie-designware.c | 84 ++++++++++++----------------
+ 1 file changed, 35 insertions(+), 49 deletions(-)
+
+diff --git a/drivers/pci/controller/dwc/pcie-designware.c b/drivers/pci/controller/dwc/pcie-designware.c
+index 12f102f..5735723 100644
+--- a/drivers/pci/controller/dwc/pcie-designware.c
++++ b/drivers/pci/controller/dwc/pcie-designware.c
+@@ -15,6 +15,7 @@
+ #include <linux/dma/edma.h>
+ #include <linux/gpio/consumer.h>
+ #include <linux/ioport.h>
++#include <linux/limits.h>
+ #include <linux/of.h>
+ #include <linux/of_address.h>
+ #include <linux/pcie-dwc.h>
+@@ -530,12 +531,41 @@ static inline u32 dw_pcie_enable_ecrc(u32 val)
+ 	return val | ATU_TD;
  }
  
-+/* Devices that stop responding, until the link is lost, when Client Supported
-+ * Features is written over BR/EDR.
-+ */
-+static const struct {
-+	uint16_t source;
-+	uint16_t vendor;
-+	uint16_t product;
-+	const char *name;
-+} no_client_features[] = {
-+	/* Sony ULT FIELD 1, PnP ID from SDP */
-+	{ 0x0001, 0x054c, 0x0f20 },
-+	/* Sony ULT FIELD 1, PnP ID from Device Information Service which is not
-+	 * specific to it so match the name as well.
-+	 */
-+	{ 0x0002, 0x1915, 0xeeee, "ULT FIELD 1" },
-+	/* Marshall Motif II A.N.C. */
-+	{ 0x0001, 0x0094, 0x0004 },
-+};
-+
-+static bool device_skip_client_features(struct btd_device *device)
++static int dw_pcie_wait_atu_enable(struct dw_pcie *pci, u32 dir, int index)
 +{
-+	size_t i;
++	bool is_ob = dir == ATU_REGION_DIR_OB;
++	u32 retries, val;
 +
-+	if (bt_att_get_link_type(device->att) != BT_ATT_BREDR)
-+		return false;
++	/*
++	 * Make sure ATU enable takes effect before any subsequent config
++	 * and I/O accesses.
++	 */
++	for (retries = 0; retries < LINK_WAIT_MAX_IATU_RETRIES; retries++) {
++		val = dw_pcie_readl_atu(pci, dir, index, ATU_REGION_CTRL2);
++		if (val == U32_MAX) {
++			dev_err_ratelimited(pci->dev,
++					    "Failed to read %s iATU control\n",
++					    is_ob ? "outbound" : "inbound");
++			return -EIO;
++		}
++		if (val & ATU_ENABLE)
++			return 0;
 +
-+	for (i = 0; i < G_N_ELEMENTS(no_client_features); i++) {
-+		if (device->vendor_src != no_client_features[i].source ||
-+			device->vendor != no_client_features[i].vendor ||
-+			device->product != no_client_features[i].product)
-+			continue;
-+
-+		if (!no_client_features[i].name ||
-+			strstr(device->name, no_client_features[i].name))
-+			return true;
++		mdelay(LINK_WAIT_IATU);
 +	}
 +
-+	return false;
++	dev_err(pci->dev, "%s iATU is not being enabled\n",
++		is_ob ? "Outbound" : "Inbound");
++
++	return -ETIMEDOUT;
 +}
 +
- static void gatt_client_init(struct btd_device *device)
+ int dw_pcie_prog_outbound_atu(struct dw_pcie *pci,
+ 			      const struct dw_pcie_ob_atu_cfg *atu)
  {
- 	uint8_t features;
-@@ -6536,6 +6576,11 @@ static void gatt_client_init(struct btd_device *device)
+ 	u64 parent_bus_addr = atu->parent_bus_addr;
+-	u32 retries, val;
+ 	u64 limit_addr;
++	u32 val;
  
- 	bt_gatt_client_set_debug(device->client, gatt_debug, NULL, NULL);
+ 	if (atu->index >= pci->num_ob_windows)
+ 		return -ENOSPC;
+@@ -581,21 +611,7 @@ int dw_pcie_prog_outbound_atu(struct dw_pcie *pci,
+ 		val |= ATU_DMA_BYPASS;
+ 	dw_pcie_writel_atu_ob(pci, atu->index, ATU_REGION_CTRL2, val);
  
-+	if (device_skip_client_features(device)) {
-+		DBG("Skipping Client Supported Features");
-+		bt_gatt_client_skip_features(device->client);
-+	}
-+
- 	/*
- 	 * If we have cache, notify existing service about the new connection
- 	 * so they can react to notifications while discovering services
+-	/*
+-	 * Make sure ATU enable takes effect before any subsequent config
+-	 * and I/O accesses.
+-	 */
+-	for (retries = 0; retries < LINK_WAIT_MAX_IATU_RETRIES; retries++) {
+-		val = dw_pcie_readl_atu_ob(pci, atu->index, ATU_REGION_CTRL2);
+-		if (val & ATU_ENABLE)
+-			return 0;
+-
+-		mdelay(LINK_WAIT_IATU);
+-	}
+-
+-	dev_err(pci->dev, "Outbound iATU is not being enabled\n");
+-
+-	return -ETIMEDOUT;
++	return dw_pcie_wait_atu_enable(pci, ATU_REGION_DIR_OB, atu->index);
+ }
+ 
+ static inline u32 dw_pcie_readl_atu_ib(struct dw_pcie *pci, u32 index, u32 reg)
+@@ -613,7 +629,7 @@ int dw_pcie_prog_inbound_atu(struct dw_pcie *pci, int index, int type,
+ 			     u64 parent_bus_addr, u64 pci_addr, u64 size)
+ {
+ 	u64 limit_addr = pci_addr + size - 1;
+-	u32 retries, val;
++	u32 val;
+ 
+ 	if (index >= pci->num_ib_windows)
+ 		return -ENOSPC;
+@@ -647,28 +663,12 @@ int dw_pcie_prog_inbound_atu(struct dw_pcie *pci, int index, int type,
+ 	dw_pcie_writel_atu_ib(pci, index, ATU_REGION_CTRL1, val);
+ 	dw_pcie_writel_atu_ib(pci, index, ATU_REGION_CTRL2, ATU_ENABLE);
+ 
+-	/*
+-	 * Make sure ATU enable takes effect before any subsequent config
+-	 * and I/O accesses.
+-	 */
+-	for (retries = 0; retries < LINK_WAIT_MAX_IATU_RETRIES; retries++) {
+-		val = dw_pcie_readl_atu_ib(pci, index, ATU_REGION_CTRL2);
+-		if (val & ATU_ENABLE)
+-			return 0;
+-
+-		mdelay(LINK_WAIT_IATU);
+-	}
+-
+-	dev_err(pci->dev, "Inbound iATU is not being enabled\n");
+-
+-	return -ETIMEDOUT;
++	return dw_pcie_wait_atu_enable(pci, ATU_REGION_DIR_IB, index);
+ }
+ 
+ int dw_pcie_prog_ep_inbound_atu(struct dw_pcie *pci, u8 func_no, int index,
+ 				int type, u64 parent_bus_addr, u8 bar, size_t size)
+ {
+-	u32 retries, val;
+-
+ 	if (!IS_ALIGNED(parent_bus_addr, pci->region_align) ||
+ 	    !IS_ALIGNED(parent_bus_addr, size))
+ 		return -EINVAL;
+@@ -684,21 +684,7 @@ int dw_pcie_prog_ep_inbound_atu(struct dw_pcie *pci, u8 func_no, int index,
+ 			      ATU_ENABLE | ATU_FUNC_NUM_MATCH_EN |
+ 			      ATU_BAR_MODE_ENABLE | (bar << 8));
+ 
+-	/*
+-	 * Make sure ATU enable takes effect before any subsequent config
+-	 * and I/O accesses.
+-	 */
+-	for (retries = 0; retries < LINK_WAIT_MAX_IATU_RETRIES; retries++) {
+-		val = dw_pcie_readl_atu_ib(pci, index, ATU_REGION_CTRL2);
+-		if (val & ATU_ENABLE)
+-			return 0;
+-
+-		mdelay(LINK_WAIT_IATU);
+-	}
+-
+-	dev_err(pci->dev, "Inbound iATU is not being enabled\n");
+-
+-	return -ETIMEDOUT;
++	return dw_pcie_wait_atu_enable(pci, ATU_REGION_DIR_IB, index);
+ }
+ 
+ void dw_pcie_disable_atu(struct dw_pcie *pci, u32 dir, int index)
 
--- 
-2.54.0
+---
+base-commit: 63d15e87560da6705417879843fda784582891ab
+change-id: 20261217-pci-dwc-iatu-all-ones-9aca76bd12f2
+
+Best regards,
+--  
+Jiang Tianyou <jiangtianyou189@gmail.com>
 
