@@ -1,11 +1,11 @@
 From: Xiubo Li <xiubo.li@clyso.com>
-Date: Sat, 19 Dec 2026 08:53:57 +0100
-Subject: [PATCH 2/4] ceph: don't pass a NULL wbc to
- folio_redirty_for_writepage()
+Date: Sat, 19 Dec 2026 08:53:58 +0100
+Subject: [PATCH 3/4] ceph: don't dirty the pages of an AIO direct read in
+ the messenger worker
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-ceph-writeback-fixes-v1-2-8acecdbadf26@clyso.com>
+Message-Id: <20261219-ceph-writeback-fixes-v1-3-8acecdbadf26@clyso.com>
 References: <20261219-ceph-writeback-fixes-v1-0-8acecdbadf26@clyso.com>
 In-Reply-To: <20261219-ceph-writeback-fixes-v1-0-8acecdbadf26@clyso.com>
 To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
@@ -13,141 +13,229 @@ To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>,
 Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Xiubo Li <xiubo.li@clyso.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797666847; l=5415;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797666847; l=7842;
  i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
- bh=JaVSuWPwATvSt2mO+5cvPcXECS61dn6yB4dziLmgeVM=;
- b=zW5GIBEuy9BUP14J604H78gJ8Dqlgj8dXgCRji6NzbhDsKCpXnpky9o+Bz3ki2A9/blGKtjUb
- rOxQdlz3979CusCYzNa2bEXEKrda5Vxe5wZM2zqpjwMG/9dVN9lSkon
+ bh=1i/YXbd7+fYoKJAKDAgYBOhAkldFh5cLnRrD26aKqOs=;
+ b=gW8D5mepGVMibFO1W2OZQ/9f7BQnDhFhnntj9smiQNeekZNuanFpcRopXl7yJOB4+IAqz/Hl4
+ 7/FPDVnQTaSAZYET16tkndo3eENM73Rrt+KOdAZoCOXY0AJ09EpZ5e0
 X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
  pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
 X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ceph_find_incompatible() writes a folio dirty in an older snap context
-with write_folio_nounlock(folio, NULL).  If allocating the OSD request
-fails, or encrypting the folio into a bounce page does, the folio is
-redirtied with folio_redirty_for_writepage(wbc, folio), which adds to
-wbc->pages_skipped: a NULL pointer dereference in write_begin or
-page_mkwrite, with the folio locked.  Only the error path after the
-request had been sent used a local writeback_control instead, and that
-one was not initialised.
+The completion of an AIO O_DIRECT read runs in the messenger worker of
+the OSD connection that got the reply, and dirties the pages read into
+with folio_mark_dirty_lock().  When the buffer is a shared mapping of a
+file, that takes the lock of a page cache folio, which writeback of
+that file holds until the reply of its own OSD request: ceph keeps the
+folios of a ->writepages() request locked until writepages_finish().
+If that reply comes over the same connection, the worker waits for the
+folio lock and never reads the reply that would release it: the
+connection, and every request on it, hangs.
 
-ceph_find_incompatible() is the only caller left, so drop the wbc
-argument and use a zeroed local writeback_control for the whole
-function.  The error then reaches page_mkwrite(), which fails
-an -ENOMEM with VM_FAULT_OOM now, not SIGBUS, so that the fault is
-retried after the OOM handling, as with vmf_error() elsewhere.
+Dirty such folios in a work instead, on a workqueue of its own, as it
+may wait for writeback: on the inode workqueue many of them could hold
+up the inode works of the whole mount, cap revokes included.  The
+requests of one AIO request that complete meanwhile are queued on it;
+the work is queued only by the one that finds the queue empty, so it is
+not pending any more when the last request frees the AIO request.
+Buffers in anonymous memory, the usual case, are still dirtied in the
+worker.
 
-Tested on a vstart cluster (testing on a KASAN kernel, this patch on
-KASAN and release kernels), with a test-only hook that fails the
-request allocation once and one that keeps the new cap snap from
-queuing the writeback of its dirty folio: dirty a folio, take a
-snapshot, pwrite() into the same folio:
+Tested on a vstart cluster with one OSD (testing on a KASAN kernel,
+this patch on KASAN and release kernels): the file mapped is in a data
+pool of its own.  Pause the OSDs, submit an AIO
+O_DIRECT read of another file into the mapping, make the PGs of that
+pool inactive (size and min_size 2), start writeback of the mapped
+file, unpause: the read is answered, the write waits at the OSD.
 
-  testing          KASAN null-ptr-deref in folio_redirty_for_writepage(),
-                   the writer killed with SIGSEGV
-  with this patch  pwrite() fails with -ENOMEM, the retry succeeds, the
-                   snapshot and the head hold what was written into each
+  testing          the messenger worker waited in folio_mark_dirty_lock()
+                   for good; an O_DIRECT read of a third file got no
+                   reply in 20s; the AIO read was not done 30s after
+                   the pool came back
+  with this patch  the work waited for the folio lock; the O_DIRECT
+                   read returned 4096 bytes; once the pool came back,
+                   the AIO read completed and its data was written back
 
-Fixes: 3459bd0c55ed ("ceph: redirty the page for writepage on failure")
-Fixes: d55207717ded ("ceph: add encryption support to writepage and writepages")
+Fixes: 85784f939598 ("ceph: only dirty ITER_IOVEC pages for direct read")
 Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
 ---
- fs/ceph/addr.c | 21 +++++++++------------
- 1 file changed, 9 insertions(+), 12 deletions(-)
+ fs/ceph/file.c  | 84 ++++++++++++++++++++++++++++++++++++++++++++++++++++-----
+ fs/ceph/super.c |  7 +++++
+ fs/ceph/super.h |  2 ++
+ 3 files changed, 87 insertions(+), 6 deletions(-)
 
-diff --git a/fs/ceph/addr.c b/fs/ceph/addr.c
-index 66aeb41d0a73..b1786c9c1a7f 100644
---- a/fs/ceph/addr.c
-+++ b/fs/ceph/addr.c
-@@ -1054,8 +1054,7 @@ static u64 get_writepages_data_length(struct inode *inode,
-  * If we get a write error, mark the mapping for error, but still adjust the
-  * dirty page accounting (i.e., folio is no longer dirty).
-  */
--static int write_folio_nounlock(struct folio *folio,
--		struct writeback_control *wbc)
-+static int write_folio_nounlock(struct folio *folio)
+diff --git a/fs/ceph/file.c b/fs/ceph/file.c
+index b3e6da844762..ad12c203f5b6 100644
+--- a/fs/ceph/file.c
++++ b/fs/ceph/file.c
+@@ -1309,6 +1309,10 @@ struct ceph_aio_request {
+ 	atomic_t pending_reqs;
+ 	struct timespec64 mtime;
+ 	struct ceph_cap_flush *prealloc_cf;
++	/* completed requests whose pages are dirtied in dirty_work */
++	spinlock_t dirty_lock;
++	struct list_head dirty_reqs;
++	struct work_struct dirty_work;
+ };
+ 
+ struct ceph_aio_work {
+@@ -1364,6 +1368,62 @@ static void ceph_aio_complete(struct inode *inode,
+ 	kfree(aio_req);
+ }
+ 
++/*
++ * Dirtying a page cache folio takes its lock, which writeback holds
++ * until it has the reply of its OSD request.  That reply may have to be
++ * read by the messenger worker that runs the completion of this read,
++ * so the folios are dirtied in a work then.
++ */
++static bool ceph_aio_dirty_may_block(struct ceph_aio_request *aio_req,
++				     struct ceph_osd_data *osd_data)
++{
++	int i;
++
++	if (!aio_req->should_dirty)
++		return false;
++	for (i = 0; i < osd_data->num_bvecs; i++) {
++		struct folio *folio = bvec_folio(&osd_data->bvec_pos.bvecs[i]);
++
++		if (!folio_test_anon(folio))
++			return true;
++	}
++	return false;
++}
++
++static void ceph_aio_finish_req(struct ceph_osd_request *req)
++{
++	struct ceph_aio_request *aio_req = req->r_priv;
++	struct ceph_osd_data *osd_data = osd_req_op_extent_osd_data(req, 0);
++	struct inode *inode = req->r_inode;
++
++	put_bvecs(osd_data->bvec_pos.bvecs, osd_data->num_bvecs,
++		  aio_req->should_dirty, aio_req->pinned);
++	ceph_osdc_put_request(req);
++	ceph_aio_complete(inode, aio_req);
++}
++
++static void ceph_aio_dirty_work(struct work_struct *work)
++{
++	struct ceph_aio_request *aio_req =
++		container_of(work, struct ceph_aio_request, dirty_work);
++	struct ceph_osd_request *req, *tmp;
++	LIST_HEAD(reqs);
++
++	spin_lock(&aio_req->dirty_lock);
++	list_splice_init(&aio_req->dirty_reqs, &reqs);
++	spin_unlock(&aio_req->dirty_lock);
++
++	/*
++	 * The last request frees aio_req: it is not touched after the
++	 * loop.  The work is queued only by the request that finds the
++	 * list empty, so it is not pending again by then.
++	 */
++	list_for_each_entry_safe(req, tmp, &reqs, r_private_item) {
++		list_del_init(&req->r_private_item);
++		ceph_aio_finish_req(req);
++	}
++}
++
+ static void ceph_aio_complete_req(struct ceph_osd_request *req)
  {
- 	struct page *page;
- 	struct inode *inode = folio->mapping->host;
-@@ -1074,6 +1073,8 @@ static int write_folio_nounlock(struct folio *folio,
- 	bool caching = ceph_is_cache_enabled(inode);
- 	struct page *bounce_page = NULL;
- 	u32 alloc_hint_flags = READ_ONCE(fsc->mount_options->alloc_hint_flags);
-+	/* the caller has no wbc, which a redirty needs */
-+	struct writeback_control wbc = {};
- 
- 	doutc(cl, "%llx.%llx folio %p idx %lu\n", ceph_vinop(inode), folio,
- 	      folio->index);
-@@ -1095,7 +1096,7 @@ static int write_folio_nounlock(struct folio *folio,
- 		/* we should only noop if called by kswapd */
- 		WARN_ON(!(current->flags & PF_MEMALLOC));
- 		ceph_put_snap_context(oldest);
--		folio_redirty_for_writepage(wbc, folio);
-+		folio_redirty_for_writepage(&wbc, folio);
- 		return 0;
+ 	int rc = req->r_result;
+@@ -1446,15 +1506,23 @@ static void ceph_aio_complete_req(struct ceph_osd_request *req)
+ 		}
  	}
- 	ceph_put_snap_context(oldest);
-@@ -1142,7 +1143,7 @@ static int write_folio_nounlock(struct folio *folio,
- 				    ceph_wbc.truncate_seq,
- 				    ceph_wbc.truncate_size, true);
- 	if (IS_ERR(req)) {
--		folio_redirty_for_writepage(wbc, folio);
-+		folio_redirty_for_writepage(&wbc, folio);
- 		if (atomic_long_dec_return(&fsc->writeback_count) <
- 				CONGESTION_OFF_THRESH(fsc->mount_options->congestion_kb))
- 			fsc->write_congested = false;
-@@ -1165,7 +1166,7 @@ static int write_folio_nounlock(struct folio *folio,
- 						    CEPH_FSCRYPT_BLOCK_SIZE, 0,
- 						    GFP_NOFS);
- 		if (IS_ERR(bounce_page)) {
--			folio_redirty_for_writepage(wbc, folio);
-+			folio_redirty_for_writepage(&wbc, folio);
- 			folio_end_writeback(folio);
- 			ceph_osdc_put_request(req);
- 			if (atomic_long_dec_return(&fsc->writeback_count) <
-@@ -1200,14 +1201,11 @@ static int write_folio_nounlock(struct folio *folio,
- 		err = len;
  
- 	if (err < 0) {
--		struct writeback_control tmp_wbc;
--		if (!wbc)
--			wbc = &tmp_wbc;
- 		if (err == -ERESTARTSYS) {
- 			/* killed by SIGKILL */
- 			doutc(cl, "%llx.%llx interrupted page %p\n",
- 			      ceph_vinop(inode), folio);
--			folio_redirty_for_writepage(wbc, folio);
-+			folio_redirty_for_writepage(&wbc, folio);
- 			folio_end_writeback(folio);
- 			if (atomic_long_dec_return(&fsc->writeback_count) <
- 					CONGESTION_OFF_THRESH(fsc->mount_options->congestion_kb))
-@@ -1219,7 +1217,6 @@ static int write_folio_nounlock(struct folio *folio,
- 		doutc(cl, "%llx.%llx setting mapping error %d %p\n",
- 		      ceph_vinop(inode), err, folio);
- 		mapping_set_error(&inode->i_data, err);
--		wbc->pages_skipped++;
- 	} else {
- 		doutc(cl, "%llx.%llx cleaned page %p\n",
- 		      ceph_vinop(inode), folio);
-@@ -2321,7 +2318,7 @@ ceph_find_incompatible(struct folio *folio)
- 		doutc(cl, " %llx.%llx folio %p snapc %p not current, but oldest\n",
- 		      ceph_vinop(inode), folio, snapc);
- 		if (folio_clear_dirty_for_io(folio)) {
--			int r = write_folio_nounlock(folio, NULL);
-+			int r = write_folio_nounlock(folio);
- 			if (r < 0)
- 				return ERR_PTR(r);
- 		}
-@@ -2987,7 +2984,7 @@ static vm_fault_t ceph_page_mkwrite(struct vm_fault *vmf)
- 		folio_unlock(folio);
+-	put_bvecs(osd_data->bvec_pos.bvecs, osd_data->num_bvecs,
+-		  aio_req->should_dirty, aio_req->pinned);
+-	ceph_osdc_put_request(req);
+-
+ 	if (rc < 0)
+ 		cmpxchg(&aio_req->error, 0, rc);
  
- 		if (IS_ERR(snapc)) {
--			ret = VM_FAULT_SIGBUS;
-+			ret = vmf_error(PTR_ERR(snapc));
- 			break;
- 		}
+-	ceph_aio_complete(inode, aio_req);
+-	return;
++	if (ceph_aio_dirty_may_block(aio_req, osd_data)) {
++		bool first;
++
++		spin_lock(&aio_req->dirty_lock);
++		first = list_empty(&aio_req->dirty_reqs);
++		list_add_tail(&req->r_private_item, &aio_req->dirty_reqs);
++		spin_unlock(&aio_req->dirty_lock);
++		if (first)
++			queue_work(ceph_inode_to_fs_client(inode)->aio_dirty_wq,
++				   &aio_req->dirty_work);
++		return;
++	}
++
++	ceph_aio_finish_req(req);
+ }
  
+ static void ceph_aio_retry_work(struct work_struct *work)
+@@ -1641,6 +1709,10 @@ ceph_direct_read_write(struct kiocb *iocb, struct iov_iter *iter,
+ 				aio_req->should_dirty = should_dirty;
+ 				aio_req->pinned = pinned;
+ 				INIT_LIST_HEAD(&aio_req->osd_reqs);
++				spin_lock_init(&aio_req->dirty_lock);
++				INIT_LIST_HEAD(&aio_req->dirty_reqs);
++				INIT_WORK(&aio_req->dirty_work,
++					  ceph_aio_dirty_work);
+ 				if (write) {
+ 					aio_req->mtime = mtime;
+ 					swap(aio_req->prealloc_cf, *pcf);
+diff --git a/fs/ceph/super.c b/fs/ceph/super.c
+index 1d6400b5fb30..c4b916f294cf 100644
+--- a/fs/ceph/super.c
++++ b/fs/ceph/super.c
+@@ -930,6 +930,9 @@ static struct ceph_fs_client *create_fs_client(struct ceph_mount_options *fsopt,
+ 	fsc->cap_wq = alloc_workqueue("ceph-cap", WQ_PERCPU, 1);
+ 	if (!fsc->cap_wq)
+ 		goto fail_inode_wq;
++	fsc->aio_dirty_wq = alloc_workqueue("ceph-aio-dirty", WQ_UNBOUND, 0);
++	if (!fsc->aio_dirty_wq)
++		goto fail_cap_wq;
+ 
+ 	hash_init(fsc->async_unlink_conflict);
+ 	spin_lock_init(&fsc->async_unlink_conflict_lock);
+@@ -940,6 +943,8 @@ static struct ceph_fs_client *create_fs_client(struct ceph_mount_options *fsopt,
+ 
+ 	return fsc;
+ 
++fail_cap_wq:
++	destroy_workqueue(fsc->cap_wq);
+ fail_inode_wq:
+ 	destroy_workqueue(fsc->inode_wq);
+ fail_client:
+@@ -956,6 +961,7 @@ static void flush_fs_workqueues(struct ceph_fs_client *fsc)
+ {
+ 	flush_workqueue(fsc->inode_wq);
+ 	flush_workqueue(fsc->cap_wq);
++	flush_workqueue(fsc->aio_dirty_wq);
+ }
+ 
+ static void destroy_fs_client(struct ceph_fs_client *fsc)
+@@ -969,6 +975,7 @@ static void destroy_fs_client(struct ceph_fs_client *fsc)
+ 	ceph_mdsc_destroy(fsc);
+ 	destroy_workqueue(fsc->inode_wq);
+ 	destroy_workqueue(fsc->cap_wq);
++	destroy_workqueue(fsc->aio_dirty_wq);
+ 
+ 	destroy_mount_options(fsc->mount_options);
+ 
+diff --git a/fs/ceph/super.h b/fs/ceph/super.h
+index ea6f0af6c86b..a033cb7bd15f 100644
+--- a/fs/ceph/super.h
++++ b/fs/ceph/super.h
+@@ -170,6 +170,8 @@ struct ceph_fs_client {
+ 	bool write_congested;
+ 
+ 	struct workqueue_struct *inode_wq;
++	/* dirties the pages of AIO direct reads: may wait for writeback */
++	struct workqueue_struct *aio_dirty_wq;
+ 	struct workqueue_struct *cap_wq;
+ 
+ 	DECLARE_HASHTABLE(async_unlink_conflict, CEPH_ASYNC_CREATE_CONFLICT_BITS);
 
 -- 
 2.53.0
