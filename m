@@ -1,107 +1,85 @@
-From: =?utf-8?q?Krzysztof_Soko=C5=82owski?= <krzysiek.sokolowski@gmail.com>
-Date: Sat, 19 Dec 2026 18:49:32 +0100
-Subject: [PATCH] wifi: rtl8xxxu: keep group keys in the default key slots
+From: Demeter Barna <me@fromdisposition.org>
+Date: Sat, 19 Dec 2026 17:55:32 +0000
+Subject: [PATCH] drm/panel: visionox-vtdr6130: Keep the panel in reset from
+ probe
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261219-rtw-next-v1-1-c75dccbba78f@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMywqAIBCF4VeJWSc0GkG9SrRQm2paWKhdIHr3r
- JYf/OdcEMgzBWiyCzztHHhxCZhnYCftRhLcJ4MsZIUSa+HjIRydURjUVmFZGF0rSPnqaeDzu2q
- 732EzM9n47uG+H6UR/ZhsAAAA
-X-Change-ID: 20261219-rtw-next-b1ac3140ba93
-To: Ping-Ke Shih <pkshih@realtek.com>, 
- Jes Sorensen <Jes.Sorensen@gmail.com>
-Cc: linux-wireless@vger.kernel.org, 
- =?utf-8?q?Krzysztof_Soko=C5=82owski?= <krzysiek.sokolowski@gmail.com>
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261219-vtdr6130-reset-at-probe-v1-1-38c064119a93@fromdisposition.org>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMPQ7CMAxA4atUnrEUO6L8XAUxJKkBM7SVHSqkq
+ ncnwPgN763gYioO524Fk0Vdp7GBdh2URxrvgjo0AwfuiemESx2spxjQxKViqjjblAUzl0M6hhh
+ pz9Dq2eSm79/5cv3bX/kppX53sG0fwaJrkHsAAAA=
+X-Change-ID: 20261219-vtdr6130-reset-at-probe-b2c7a8033152
+To: Neil Armstrong <neil.armstrong@linaro.org>, 
+ Jessica Zhang <jesszhan0024@gmail.com>
+Cc: Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
+ Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
+ Roman Linev <admin@mswin.me>, 
+ Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>, 
+ linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org, 
+ Demeter Barna <me@fromdisposition.org>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797702573; l=3385;
- i=krzysiek.sokolowski@gmail.com; s=20261028; h=from:subject:message-id;
- bh=c6JbZOf94chEaCMSR/bkJQmvwfCYAy1MHu1AYap3pKw=;
- b=EUr/dGxOKp3TxQ1KIdu2HF5452vIm3+cwF/731+XMfyg2i1rRtLRXuRTX35UMJJ0uzbIBCEgh
- Sy0sFtYWVO0A7RKhRqBMF3rN71DVONWnWWEOtEnGqdc43eFwBD5k5oj
-X-Developer-Key: i=krzysiek.sokolowski@gmail.com; a=ed25519;
- pk=qeeCHf+lXP5Q+6LakjbiVVxxcDVYb7Op1WMfhoaK2T0=
-X-Endpoint-Received: by B4 Relay for krzysiek.sokolowski@gmail.com/20261028 with auth_id=1343
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797702934; l=2303;
+ i=me@fromdisposition.org; s=20261012; h=from:subject:message-id;
+ bh=x+1PP6so4KNOEMhAbnQJUBPOyevOCEgum2qh0/ge708=;
+ b=aIzDqtPi3V2wS4yRaRCFaGD7E3R4YG2s20DESMhHNhg9QAqYQL0SLXl6dzkfpWH5jmfz1S3gg
+ 0YEuhewWB+2APugCDHlvgK8SD5jAmqnqnuMnbt+VCNQt8w+DYK1q231
+X-Developer-Key: i=me@fromdisposition.org; a=ed25519;
+ pk=S0QFlGq1BQEaAtPPdAH8YKEOXMeRuSkTgctXuvtU+1Y=
+X-Endpoint-Received: by B4 Relay for me@fromdisposition.org/20261012 with auth_id=1163
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-rtl8xxxu_set_key() puts every key into the first free security CAM
-entry. REG_SECURITY_CFG still sets SEC_CFG_RXBC_USE_DEFKEY,
-so the chip decrypts broadcast and multicast frames with the default
-key in the entry that matches the key index.
+The driver requests the reset GPIO deasserted, so a panel that the
+bootloader left on keeps running until the first prepare. Prepare then
+resets the running panel and starts sending the init sequence about
+10 ms later. After a reset while awake the panel ignores commands for
+about 100 ms, so Set Tear On and Exit Sleep Mode get lost. The panel
+stays asleep, sends no TE, and the screen stays black until it is
+turned off and on again.
 
-In station mode the group key (index 1) usually arrives first and lands
-in entry 0, and the pairwise key then takes entry 1. Group-addressed
-frames are decrypted with the pairwise key and dropped. Unicast still
-works, but the station never sees broadcast ARP requests, so other
-hosts can reach it only through a static ARP entry.
+Request the reset GPIO asserted instead, as most panel drivers do. The
+panel then stays in reset from probe until the first prepare, which
+took 175-305 ms in testing, so it is ready when the init sequence
+comes. Later resets come after unprepare(), which puts the panel to
+sleep first, so they are not affected.
 
-In station mode, store group keys in the entry of their key index, as
-the driver did before commit b837f78fbffa, and allocate the other keys
-from entry 4 upwards so they cannot take a default key entry. If the
-entry is already in use, return -EOPNOTSUPP so mac80211 handles that key
-in software.
+The same fix was made for the Sony ACX565AKM panel in commit
+7c4bada12d32 ("drm/panel: sony-acx565akm: Fix race condition in probe").
 
-Tested with an RTL8192EU (0bda:818b) in station mode on WPA2-PSK/CCMP:
-the key debug output showed the group key in entry 0 and the pairwise
-key in entry 1, and the station answered no broadcast ARP request.
-With this change it answers them; reloading the unpatched module brings
-the failure back.
-
-Fixes: b837f78fbffa ("wifi: rtl8xxxu: add hw crypto support for AP mode")
-Signed-off-by: Krzysztof Sokołowski <krzysiek.sokolowski@gmail.com>
+Fixes: 2349183d32d8 ("drm/panel: add visionox vtdr6130 DSI panel driver")
+Signed-off-by: Demeter Barna <me@fromdisposition.org>
 ---
- drivers/net/wireless/realtek/rtl8xxxu/core.c     | 12 +++++++++---
- drivers/net/wireless/realtek/rtl8xxxu/rtl8xxxu.h |  1 +
- 2 files changed, 10 insertions(+), 3 deletions(-)
+Tested on the Razer Edge 5G: without this change the screen stays black
+until it is turned off and on again, with it the picture comes up at
+once. Other boards with this panel were not tested.
 
-diff --git a/drivers/net/wireless/realtek/rtl8xxxu/core.c b/drivers/net/wireless/realtek/rtl8xxxu/core.c
-index b332d281..819f81f0 100644
---- a/drivers/net/wireless/realtek/rtl8xxxu/core.c
-+++ b/drivers/net/wireless/realtek/rtl8xxxu/core.c
-@@ -7181,7 +7181,8 @@ static int rtl8xxxu_get_free_sec_cam(struct ieee80211_hw *hw)
- {
- 	struct rtl8xxxu_priv *priv = hw->priv;
+It became visible after commit da435413e636 ("clk: qcom:
+
+dispcc-sm8250: Don't park mdp_clk_src at registration") in linux-next.
+---
+ drivers/gpu/drm/panel/panel-visionox-vtdr6130.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/gpu/drm/panel/panel-visionox-vtdr6130.c b/drivers/gpu/drm/panel/panel-visionox-vtdr6130.c
+index d0db128cd..5732ab564 100644
+--- a/drivers/gpu/drm/panel/panel-visionox-vtdr6130.c
++++ b/drivers/gpu/drm/panel/panel-visionox-vtdr6130.c
+@@ -429,7 +429,7 @@ static int visionox_vtdr6130_probe(struct mipi_dsi_device *dsi)
+ 	if (ret < 0)
+ 		return ret;
  
--	return find_first_zero_bit(priv->cam_map, priv->fops->max_sec_cam_num);
-+	return find_next_zero_bit(priv->cam_map, priv->fops->max_sec_cam_num,
-+				  RTL8XXXU_NUM_DEFAULT_KEYS);
- }
- 
- static int rtl8xxxu_set_key(struct ieee80211_hw *hw, enum set_key_cmd cmd,
-@@ -7239,8 +7240,13 @@ static int rtl8xxxu_set_key(struct ieee80211_hw *hw, enum set_key_cmd cmd,
- 	switch (cmd) {
- 	case SET_KEY:
- 
--		retval = rtl8xxxu_get_free_sec_cam(hw);
--		if (retval < 0)
-+		if (vif->type == NL80211_IFTYPE_STATION &&
-+		    !(key->flags & IEEE80211_KEY_FLAG_PAIRWISE))
-+			retval = key->keyidx;
-+		else
-+			retval = rtl8xxxu_get_free_sec_cam(hw);
-+		if (retval >= priv->fops->max_sec_cam_num ||
-+		    test_bit(retval, priv->cam_map))
- 			return -EOPNOTSUPP;
- 
- 		key->hw_key_idx = retval;
-diff --git a/drivers/net/wireless/realtek/rtl8xxxu/rtl8xxxu.h b/drivers/net/wireless/realtek/rtl8xxxu/rtl8xxxu.h
-index 293cd5df..0ef3cfc5 100644
---- a/drivers/net/wireless/realtek/rtl8xxxu/rtl8xxxu.h
-+++ b/drivers/net/wireless/realtek/rtl8xxxu/rtl8xxxu.h
-@@ -1789,6 +1789,7 @@ struct rtl8xxxu_cfo_tracking {
- #define RTL8XXXU_BC_MC_MACID	0
- #define RTL8XXXU_BC_MC_MACID1	1
- #define RTL8XXXU_MAX_SEC_CAM_NUM	64
-+#define RTL8XXXU_NUM_DEFAULT_KEYS	4
- 
- struct rtl8xxxu_hw_feature {
- 	u8 max_bw;
+-	ctx->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_LOW);
++	ctx->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_HIGH);
+ 	if (IS_ERR(ctx->reset_gpio))
+ 		return dev_err_probe(dev, PTR_ERR(ctx->reset_gpio),
+ 				     "Failed to get reset-gpios\n");
 
 ---
-base-commit: efc24ec80017ce5a8566aedcf2bb67d2b5d8c4ea
-change-id: 20261219-rtw-next-b1ac3140ba93
+base-commit: 1c7085b7b1c1af7a491a7c8275f02acb853e4045
+change-id: 20261219-vtdr6130-reset-at-probe-b2c7a8033152
 
 Best regards,
 --  
-Krzysztof Sokołowski <krzysiek.sokolowski@gmail.com>
+Demeter Barna <me@fromdisposition.org>
 
