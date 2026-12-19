@@ -1,15 +1,13 @@
 From: Alexandre Hamamdjian <azkali.limited@gmail.com>
-Subject: [PATCH 0/2] usb: misc: onboard_usb_dev: Add the NVIDIA SHIELD
- Portable controller
-Date: Sat, 19 Dec 2026 17:45:25 +0700
-Message-Id: <20261219-shield-portable-controller-v1-0-3cd2ef619009@gmail.com>
+Date: Sat, 19 Dec 2026 17:45:26 +0700
+Subject: [PATCH 1/2] dt-bindings: usb: Add the NVIDIA SHIELD Portable
+ controller
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yXMwQrCMAwA0F8JOa9gi4jtr4iHposuUtqRVBHG/
- l3U47u8DY1V2DDBhsovMekNE/gJsCy53dnJjAkwHMLJBx+dLcJ1dmvXkamyK70N7bWyunykWKh
- EOnvCCXBVvsn7l1+uf9uTHlzGd8R9/wDPApVBfgAAAA==
-X-Change-ID: 20261219-shield-portable-controller-a4b9cbc9b81b
+Message-Id: <20261219-shield-portable-controller-v1-1-3cd2ef619009@gmail.com>
+References: <20261219-shield-portable-controller-v1-0-3cd2ef619009@gmail.com>
+In-Reply-To: <20261219-shield-portable-controller-v1-0-3cd2ef619009@gmail.com>
 To: Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
  Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
  Conor Dooley <conor+dt@kernel.org>, 
@@ -18,49 +16,81 @@ To: Greg Kroah-Hartman <gregkh@linuxfoundation.org>,
 Cc: linux-tegra@vger.kernel.org, linux-usb@vger.kernel.org, 
  devicetree@vger.kernel.org, linux-kernel@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797677125; l=1504;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797677125; l=1844;
  i=azkali.limited@gmail.com; s=20261218; h=from:subject:message-id;
- bh=WczOK/gatHs/VN2N453dhF0oQ48LJYxvQqeCCO8SBRs=;
- b=Ibku+RF06tNh0kz1bJCz0xHj2YrxWbX9st4Ks8MT6Uv00IBSFGaMpleoqPzvaYZ/tYcYaSNyV
- B86hMi8P9YED4A0Xuw6dm/NOzqSL8xhabZopOW3tW1IgJlQHedQkeVk
+ bh=o+zRMDnspkPGr6Zt4s4N7clUQ/28sO8Ynao2o5CNIrA=;
+ b=rcw5Nmp5a6Y+tXModpF/+Bc4zYRzx+KCwgQgPkdYy33VcATPt+4xP7NKatSp+eEmUfcrHpY+M
+ VQdb4YL4DZ3BAQ7dgkGk71wo99Ax6RYlGJ0Qneb5AiOwZ62bc1/jHax
 X-Developer-Key: i=azkali.limited@gmail.com; a=ed25519;
  pk=76CMjtryjo7+vXWLhDyPiyjTZndpMKhUlX2ATuW10t4=
 X-Endpoint-Received: by B4 Relay for azkali.limited@gmail.com/20261218 with auth_id=1925
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The gamepad of the NVIDIA SHIELD Portable (Tegra114, roth) is a
-microcontroller on a USB host port of the SoC, with its reset line on a
-GPIO. It locked up here once and then failed to enumerate on every boot
-until the reset line was pulsed by hand, since nothing drives that line
-on mainline.
+The buttons and sticks of the NVIDIA SHIELD Portable are read by a
+microcontroller that sits on a USB host port of the SoC and has its
+reset line on a GPIO. Describe it so the reset can be handled.
 
-Patch 1 adds a binding for it, patch 2 adds it to onboard_usb_dev so it
-gets a reset pulse on every boot. The roth device tree with the node will
-follow through the Tegra tree.
-
-Tested on the SHIELD Portable on top of v7.4-rc7: the controller
-enumerates at boot, and rebinding the onboard_usb_dev platform device
-resets it and brings it back. On linux-next the series is build tested
-only.
-
-I wrote the driver change. The binding was written by the Claude AI
-assistant, which also drafted the commit messages and ran the builds and
-the tests on the device; I reviewed all of it.
-
+Signed-off-by: Alexandre Hamamdjian <azkali.limited@gmail.com>
 ---
-Alexandre Hamamdjian (2):
-      dt-bindings: usb: Add the NVIDIA SHIELD Portable controller
-      usb: misc: onboard_usb_dev: Add the NVIDIA SHIELD Portable controller
-
  .../usb/nvidia,shield-portable-controller.yaml     | 49 ++++++++++++++++++++++
- drivers/usb/misc/onboard_usb_dev.c                 |  2 +
- drivers/usb/misc/onboard_usb_dev.h                 |  7 ++++
- 3 files changed, 58 insertions(+)
----
-base-commit: 4ec6bc80cce1534fe02ad10f031a47952b7affa7
-change-id: 20261219-shield-portable-controller-a4b9cbc9b81b
+ 1 file changed, 49 insertions(+)
 
-Best regards,
---  
-Alexandre Hamamdjian <azkali.limited@gmail.com>
+diff --git a/Documentation/devicetree/bindings/usb/nvidia,shield-portable-controller.yaml b/Documentation/devicetree/bindings/usb/nvidia,shield-portable-controller.yaml
+new file mode 100644
+index 000000000000..f6f9532022dd
+--- /dev/null
++++ b/Documentation/devicetree/bindings/usb/nvidia,shield-portable-controller.yaml
+@@ -0,0 +1,49 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/usb/nvidia,shield-portable-controller.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: NVIDIA SHIELD Portable built-in controller
++
++maintainers:
++  - Alexandre Hamamdjian <azkali.limited@gmail.com>
++
++description:
++  The buttons and sticks of the NVIDIA SHIELD Portable are read by a
++  microcontroller wired to one of the USB host ports of the SoC. Its reset
++  line is driven by a GPIO.
++
++allOf:
++  - $ref: usb-device.yaml#
++
++properties:
++  compatible:
++    const: usb955,7203
++
++  reg: true
++
++  reset-gpios:
++    maxItems: 1
++
++required:
++  - compatible
++  - reg
++  - reset-gpios
++
++additionalProperties: false
++
++examples:
++  - |
++    #include <dt-bindings/gpio/gpio.h>
++
++    usb {
++        #address-cells = <1>;
++        #size-cells = <0>;
++
++        gamepad@1 {
++            compatible = "usb955,7203";
++            reg = <1>;
++            reset-gpios = <&gpio 60 GPIO_ACTIVE_LOW>;
++        };
++    };
+
+-- 
+2.56.1
 
