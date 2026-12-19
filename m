@@ -1,162 +1,87 @@
-From: Gleb Pesin <dormancygrace@gmail.com>
-Date: Sat, 19 Dec 2026 12:05:17 +0000
-Subject: [PATCH net v2 8/8] net: ethernet: mtk_eth_soc: gate TX on per-MAC
- DMA ownership
+From: John Earle <John.Earle@Blackchamber.io>
+Date: Sat, 19 Dec 2026 07:15:56 -0500
+Subject: [PATCH bpf-next v2] libbpf: Reject non-split BTF and split base
+ BTF in btf__relocate()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-mtk-eth-resource-fixes-v2-8-0723d5df86db@gmail.com>
-References: <20261219-mtk-eth-resource-fixes-v2-0-0723d5df86db@gmail.com>
-In-Reply-To: <20261219-mtk-eth-resource-fixes-v2-0-0723d5df86db@gmail.com>
-To: Felix Fietkau <nbd@nbd.name>, Lorenzo Bianconi <lorenzo@kernel.org>, 
- Andrew Lunn <andrew+netdev@lunn.ch>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Matthias Brugger <matthias.bgg@gmail.com>, 
- AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
- Russell King <linux@armlinux.org.uk>, Alexei Starovoitov <ast@kernel.org>, 
- Daniel Borkmann <daniel@iogearbox.net>, 
- Jesper Dangaard Brouer <hawk@kernel.org>, 
- John Fastabend <john.fastabend@gmail.com>, 
- Stanislav Fomichev <sdf@fomichev.me>, Sean Wang <sean.wang@mediatek.com>
-Cc: Frank Wunderlich <frank-w@public-files.de>, 
- =?utf-8?q?Ar=C4=B1n=C3=A7_=C3=9CNAL?= <arinc.unal@arinc9.com>, 
- netdev@vger.kernel.org, linux-kernel@vger.kernel.org, 
- linux-arm-kernel@lists.infradead.org, linux-mediatek@lists.infradead.org, 
- John Crispin <john@phrozen.org>, Michael Lee <igvtee@gmail.com>, 
- Stefan Roese <sr@denx.de>, bpf@vger.kernel.org, 
- Piotr Kubik <piotr@kubik.pl>, Gleb Pesin <dormancygrace@gmail.com>
+Message-Id: <20261219-btf-relocate-split-base-v2-1-f430192729df@Blackchamber.io>
+X-B4-Tracking: v=1; b=H4sIAHt1JmsC/4WPyw6CMBBFf4XM2lHa8HRl/A3Doi2DVKGQthIM4
+ d+lGNcu78yZkzsLOLKaHJyjBSxN2unBbIEfIlCtMHdCXW8ZeMwzxlmK0jdoqRuU8IRu7LRHKRx
+ hUTQ8z8siTUoJ2/VoqdHzbr6BHBs0NHuovhv3kg9SPogDuwukFUa1YfSjT71wnmwgWu38YN97z
+ Yntzr+NJoYxpnWecJGwTMX8cu2Eem5v9ZLsUQ9Qrev6AYvkW9ECAQAA
+X-Change-ID: 20261215-btf-relocate-split-base-88f27798549b
+To: Andrii Nakryiko <andrii@kernel.org>, 
+ Eduard Zingerman <eddyz87@gmail.com>, 
+ Ihor Solodrai <ihor.solodrai@linux.dev>, 
+ Alexei Starovoitov <ast@kernel.org>, Daniel Borkmann <daniel@iogearbox.net>, 
+ Kumar Kartikeya Dwivedi <memxor@gmail.com>, 
+ Martin KaFai Lau <martin.lau@linux.dev>, Song Liu <song@kernel.org>, 
+ Yonghong Song <yonghong.song@linux.dev>, Jiri Olsa <jolsa@kernel.org>, 
+ Emil Tsalapatis <emil@etsalapatis.com>
+Cc: Alan Maguire <alan.maguire@oracle.com>, bpf@vger.kernel.org, 
+ John Earle <John.Earle@Blackchamber.io>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797681915; l=4363;
- i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
- bh=ut8Ts17XaHY2m2Z+qOnh24l5692+vFG8Uwc+x/+GbWA=;
- b=bYs6EB3r9jtEzbCI+PZ1FMUK4EhEfuhnjzQ7MX8aHeVNOZtfxAz1nR8mWnC7Fjy1gzD2c80gz
- BA9tF0dwS4uBiICVhsrLxrbbsVNN0zHOTe+6JI2FduRnZA0GNHX4gLQ
-X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
- pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
-X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797682555; l=1998;
+ i=John.Earle@Blackchamber.io; s=20261216; h=from:subject:message-id;
+ bh=LObZkE0PmYdZZg1FzGewkWBpvKZaV6JFedeisjeR1ss=;
+ b=QXTQo0Ol3cwTsJm7TAKTmuXP2JXF6ctM9WzrOPO5wHQIQs9hEKU8Kil+gNieA8HfogWxbHNih
+ wZPfCe/pOBgBeOQ+bpje8NUH+0BFcTXWMtaQ+FGCHiHS3qIFYFc2QCC
+X-Developer-Key: i=John.Earle@Blackchamber.io; a=ed25519;
+ pk=8/3O4pRk65ivk41y2BSa1u9/x8MvMcsIZaktS2alN9c=
+X-Endpoint-Received: by B4 Relay for John.Earle@Blackchamber.io/20261216 with auth_id=1894
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A reset can stop one MAC while another still owns the shared DMA
-rings. If the stopped MAC fails to reopen, mtk_poll_tx() can wake
-its queue from a completion on the other MAC. The core closes the
-failed MAC shortly afterwards, but TX and XDP redirect can run
-before that close. The failed MAC must not submit through its
-former ring ownership.
+btf_relocate() assumes that btf is split BTF and that neither its
+distilled base nor the new base is itself split BTF, but checks none of
+this:
 
-Set and clear dma_user under the page lock used by both TX paths.
-Check ownership after taking that lock, before touching TX ring
-descriptors. Wake only queues belonging to MACs that still own
-DMA, under the same lock. This also keeps a stopped sibling from
-making mtk_queue_stopped() report a full active ring.
+- For non-split BTF, btf__base_btf(btf) is NULL and btf__type_cnt()
+  dereferences it.
+- For split base BTF, name offsets run past the base's own string
+  section, so base_name_cnt[] and str_map[], which are sized by that
+  section, are indexed out of bounds.
 
-An AI code review agent identified the half-open TX risk.
-OpenAI Codex (GPT-6) assisted with the implementation and tests.
-A KUnit test exercised both TX entry points with and without
-ownership, using a synthetic empty DMA ring to avoid MMIO. QEMU
-ran the test with lockdep. Kernel selftests did not cover this
-driver path. The board test used an MT7620 WE826-T2 RAM kernel
-with a single MAC; multi-MAC NETSYS v2/v3 hardware was unavailable.
+Return -EINVAL in these cases. kbuild distills module BTF only against
+vmlinux BTF, so the kernel is not affected.
 
-Fixes: 656e705243fd ("net-next: mediatek: add support for MT7623 ethernet")
-Signed-off-by: Gleb Pesin <dormancygrace@gmail.com>
+Fixes: 19e00c897d50 ("libbpf: Split BTF relocation")
+Suggested-by: Alexei Starovoitov <ast@kernel.org>
+Signed-off-by: John Earle <John.Earle@Blackchamber.io>
 ---
- drivers/net/ethernet/mediatek/mtk_eth_soc.c | 31 +++++++++++++++++++----------
- 1 file changed, 20 insertions(+), 11 deletions(-)
+Changes in v2:
+- Fold patches 1 and 2, and also reject a split distilled base (Alexei)
+- Drop the comment and the selftest patch (Alexei)
+- Retarget to bpf-next
+- Link to v1: https://patch.msgid.link/20261215-btf-relocate-split-base-v1-0-5d742a416c02@Blackchamber.io
+---
+ tools/lib/bpf/btf_relocate.c | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.c b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-index 2dd3a3eb205c..5c01c8bf796b 100644
---- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-+++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-@@ -1755,7 +1755,7 @@ static int mtk_queue_stopped(struct mtk_eth *eth)
- 	int i;
+diff --git a/tools/lib/bpf/btf_relocate.c b/tools/lib/bpf/btf_relocate.c
+index e55dd75f6..5ccff929d 100644
+--- a/tools/lib/bpf/btf_relocate.c
++++ b/tools/lib/bpf/btf_relocate.c
+@@ -452,8 +452,12 @@ int btf_relocate(struct btf *btf, const struct btf *base_btf, __u32 **id_map,
+ 	__u32 id, i;
  
- 	for (i = 0; i < MTK_MAX_DEVS; i++) {
--		if (!eth->netdev[i])
-+		if (!eth->netdev[i] || !eth->mac[i]->dma_user)
- 			continue;
- 		if (netif_queue_stopped(eth->netdev[i]))
- 			return 1;
-@@ -1769,7 +1769,7 @@ static void mtk_wake_queue(struct mtk_eth *eth)
- 	int i;
- 
- 	for (i = 0; i < MTK_MAX_DEVS; i++) {
--		if (!eth->netdev[i])
-+		if (!eth->netdev[i] || !eth->mac[i]->dma_user)
- 			continue;
- 		netif_tx_wake_all_queues(eth->netdev[i]);
- 	}
-@@ -1797,7 +1797,8 @@ static netdev_tx_t mtk_start_xmit(struct sk_buff *skb, struct net_device *dev)
- 	 */
- 	spin_lock(&eth->page_lock);
- 
--	if (unlikely(test_bit(MTK_RESETTING, &eth->state)))
-+	if (unlikely(!mac->dma_user ||
-+		     test_bit(MTK_RESETTING, &eth->state)))
- 		goto drop;
- 
- 	tx_num = mtk_cal_txd_req(eth, skb);
-@@ -2008,14 +2009,15 @@ static int mtk_xdp_submit_frame(struct mtk_eth *eth, struct xdp_frame *xdpf,
- 	struct mtk_tx_dma *htxd, *txd;
- 	void *data = xdpf->data;
- 
--	if (unlikely(test_bit(MTK_RESETTING, &eth->state)))
--		return -EBUSY;
--
- 	nr_frags = unlikely(xdp_frame_has_frags(xdpf)) ? sinfo->nr_frags : 0;
--	if (unlikely(atomic_read(&ring->free_count) <= 1 + nr_frags))
--		return -EBUSY;
- 
- 	spin_lock(&eth->page_lock);
-+	if (unlikely(!mac->dma_user ||
-+		     test_bit(MTK_RESETTING, &eth->state) ||
-+		     atomic_read(&ring->free_count) <= 1 + nr_frags)) {
-+		spin_unlock(&eth->page_lock);
-+		return -EBUSY;
+ 	r.dist_base_btf = btf__base_btf(btf);
+-	if (!base_btf || r.dist_base_btf == base_btf)
++	if (!base_btf || !r.dist_base_btf || r.dist_base_btf == base_btf)
+ 		return -EINVAL;
++	if (btf__base_btf(base_btf) || btf__base_btf(r.dist_base_btf)) {
++		pr_warn("base BTF for relocation must not be split BTF\n");
++		return -EINVAL;
 +	}
  
- 	txd = ring->next_free;
- 	if (txd == ring->last_free) {
-@@ -2579,9 +2581,11 @@ static int mtk_poll_tx(struct mtk_eth *eth, int budget)
- 			  &dim_sample);
- 	net_dim(&eth->tx_dim, &dim_sample);
- 
-+	spin_lock(&eth->page_lock);
- 	if (mtk_queue_stopped(eth) &&
--	    (atomic_read(&ring->free_count) > ring->thresh))
-+	    atomic_read(&ring->free_count) > ring->thresh)
- 		mtk_wake_queue(eth);
-+	spin_unlock(&eth->page_lock);
- 
- 	return state.total;
- }
-@@ -3699,7 +3703,9 @@ static int mtk_open(struct net_device *dev)
- 		refcount_inc(&eth->dma_refcnt);
- 	}
- 
-+	spin_lock_bh(&eth->page_lock);
- 	mac->dma_user = true;
-+	spin_unlock_bh(&eth->page_lock);
- 	phylink_start(mac->phylink);
- 	netif_tx_start_all_queues(dev);
- 
-@@ -3753,10 +3759,13 @@ static int mtk_stop(struct net_device *dev)
- 	/* Recovery can close a MAC after a failed reopen. Removal
- 	 * can also stop a MAC that is already down.
- 	 */
--	if (!mac->dma_user)
-+	spin_lock_bh(&eth->page_lock);
-+	if (!mac->dma_user) {
-+		spin_unlock_bh(&eth->page_lock);
- 		return 0;
--
-+	}
- 	mac->dma_user = false;
-+	spin_unlock_bh(&eth->page_lock);
- 	phylink_stop(mac->phylink);
- 
- 	netif_tx_disable(dev);
+ 	r.nr_dist_base_types = btf__type_cnt(r.dist_base_btf);
+ 	r.nr_base_types = btf__type_cnt(base_btf);
 
--- 
-2.53.0
+---
+base-commit: a51416fc1eb0794444310c4573740dd2cae3a7cb
+change-id: 20261215-btf-relocate-split-base-88f27798549b
+
+Best regards,
+--  
+John Earle <John.Earle@Blackchamber.io>
 
