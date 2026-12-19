@@ -1,11 +1,11 @@
 From: Fil Dunsky <filipp.dunsky@gmail.com>
-Date: Sat, 19 Dec 2026 17:39:07 +0300
-Subject: [PATCH v16 4/7] mtd: rawnand: stop software ECC on raw read
- failure
+Date: Sat, 19 Dec 2026 17:39:08 +0300
+Subject: [PATCH v16 5/7] dt-bindings: mtd: Describe the Cortina CS7542
+ flash controller
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-b4-cs7542-nand-v16-4-76c5fac6bae5@gmail.com>
+Message-Id: <20261219-b4-cs7542-nand-v16-5-76c5fac6bae5@gmail.com>
 References: <20261219-b4-cs7542-nand-v16-0-76c5fac6bae5@gmail.com>
 In-Reply-To: <20261219-b4-cs7542-nand-v16-0-76c5fac6bae5@gmail.com>
 To: Miquel Raynal <miquel.raynal@bootlin.com>, 
@@ -18,88 +18,383 @@ To: Miquel Raynal <miquel.raynal@bootlin.com>,
 Cc: linux-mtd@lists.infradead.org, linux-kernel@vger.kernel.org, 
  devicetree@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797691144; l=2614;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797691144; l=9957;
  i=filipp.dunsky@gmail.com; s=20260930; h=from:subject:message-id;
- bh=txlMmhdZZkJ2BDYFr12APGCG38cTTbyJ9kxMhfLXAAU=;
- b=PRFXMI64cGA9w0HkppzlFd/+Sn+7dS7erbX3AlzG00NJT9FmFqB6tpIltitAbv3UHGPRJz1VQ
- RhdLzlXbh5oDhJMCeTBelrUlUiIH9PIFpnL6wmisG++qOBdbTng1D0c
+ bh=Be2Pu5Mq0puKvvxoMaYXsS3FISroOFLOY0skECMlJzg=;
+ b=/EJNrAcbkwpP35HMTxdgcsTyusl5AFNwhQZtMogUwY8XTcZew+Qc3wzyXE2MmboRC8CBDlCVC
+ j/bcSl/rJFKAjy+xeHyz2pupHDkfyyYC9/3gwFcYvm6uDcUtIbtFypI
 X-Developer-Key: i=filipp.dunsky@gmail.com; a=ed25519;
  pk=JAYP8e2rJ54DHOmhNtXud8rl1igAaAXoOHxtJmVXI1g=
 X-Endpoint-Received: by B4 Relay for filipp.dunsky@gmail.com/20260930 with auth_id=1085
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A failed raw transfer can leave part of the data or spare area
-unchanged. Propagate its error before calculating ECC or updating
-the correction statistics. If the read failed during a retry,
-restore the default threshold before deselecting the target.
-Keep the first error if that cleanup also fails.
+Describe the register bank, flash data aperture, clock, interrupt and
+reset shared by the NAND, parallel NOR and serial flash interfaces.
+The NAND interface has two chip selects and can use the receive and
+transmit sides of SSP DMA queue 5.
 
-Fixes: 90424de8d064 ("[MTD] [NAND] Use ecc.read/write_page_raw consequently")
+Map parallel NOR chip selects through the common aperture. The
+controller selects the NOR chip and bank before access. Define ranges
+through both the NOR and memory-controller nodes so the NOR reg
+property translates to a CPU address. NAND and serial flash child reg
+properties identify chip selects and do not need MMIO ranges.
+
+The two serial chip selects support SPI NOR and SPI NAND. Use
+the respective schemas for device-specific properties. Describe
+the native ready/busy input and the on-host ECC algorithms.
+
+The example shows the parallel NOR window used in direct-access mode.
+
+Codex assisted with drafting this binding and its validation cases.
+
+Link: https://lore.kernel.org/all/sashiko-outbox-265138@kernel.org/
 Signed-off-by: Fil Dunsky <filipp.dunsky@gmail.com>
 ---
- drivers/mtd/nand/raw/nand_base.c | 21 +++++++++++++++------
- 1 file changed, 15 insertions(+), 6 deletions(-)
+ .../bindings/mtd/cortina,cs7542-flash.yaml         | 336 +++++++++++++++++++++
+ 1 file changed, 336 insertions(+)
 
-diff --git a/drivers/mtd/nand/raw/nand_base.c b/drivers/mtd/nand/raw/nand_base.c
-index c7f866fd934ce..9209a05379795 100644
---- a/drivers/mtd/nand/raw/nand_base.c
-+++ b/drivers/mtd/nand/raw/nand_base.c
-@@ -2953,7 +2953,9 @@ static int nand_read_page_swecc(struct nand_chip *chip, uint8_t *buf,
- 	uint8_t *ecc_code = chip->ecc.code_buf;
- 	unsigned int max_bitflips = 0;
- 
--	chip->ecc.read_page_raw(chip, buf, 1, page);
-+	ret = chip->ecc.read_page_raw(chip, buf, 1, page);
-+	if (ret < 0)
-+		return ret;
- 
- 	for (i = 0; eccsteps; eccsteps--, i += eccbytes, p += eccsize)
- 		chip->ecc.calculate(chip, p, &ecc_calc[i]);
-@@ -3551,11 +3553,10 @@ static int nand_do_read_ops(struct nand_chip *chip, loff_t from,
- 
- 			if (mtd->ecc_stats.failed - ecc_stats.failed) {
- 				if (retry_mode + 1 < chip->read_retries) {
--					retry_mode++;
--					ret = nand_setup_read_retry(chip,
--							retry_mode);
-+					ret = nand_setup_read_retry(chip, retry_mode + 1);
- 					if (ret < 0)
- 						break;
-+					retry_mode++;
- 
- 					/* Reset ecc_stats; retry */
- 					mtd->ecc_stats = ecc_stats;
-@@ -3582,9 +3583,9 @@ static int nand_do_read_ops(struct nand_chip *chip, loff_t from,
- 		/* Reset to retry mode 0 */
- 		if (retry_mode) {
- 			ret = nand_setup_read_retry(chip, 0);
-+			retry_mode = 0;
- 			if (ret < 0)
- 				break;
--			retry_mode = 0;
- 		}
- 
- 		if (!readlen)
-@@ -3603,10 +3604,18 @@ static int nand_do_read_ops(struct nand_chip *chip, loff_t from,
- 			nand_select_target(chip, chipnr);
- 		}
- 	}
+diff --git a/Documentation/devicetree/bindings/mtd/cortina,cs7542-flash.yaml b/Documentation/devicetree/bindings/mtd/cortina,cs7542-flash.yaml
+new file mode 100644
+index 0000000000000..1b8e383290e9d
+--- /dev/null
++++ b/Documentation/devicetree/bindings/mtd/cortina,cs7542-flash.yaml
+@@ -0,0 +1,336 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/mtd/cortina,cs7542-flash.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
 +
-+	/* Preserve the read error if restoring the default threshold fails. */
-+	if (retry_mode && nand_setup_read_retry(chip, 0) < 0)
-+		pr_warn_ratelimited("failed to restore NAND read retry mode\n");
++title: Cortina Systems CS7542 flash controller
 +
- 	nand_deselect_target(chip);
- 
--	if (WARN_ON_ONCE(chip->cont_read.ongoing))
-+	if (chip->cont_read.ongoing) {
-+		/* A transfer error can end the loop before the last page. */
-+		WARN_ON_ONCE(ret >= 0);
- 		chip->cont_read.ongoing = false;
-+	}
- 
- 	ops->retlen = ops->len - (size_t) readlen;
- 	if (oob)
++maintainers:
++  - Fil Dunsky <filipp.dunsky@gmail.com>
++
++description:
++  The CS7542 flash controller on the AXI peripheral bus has register space,
++  a banked data aperture, an interrupt and a reset shared by the NAND,
++  parallel NOR and serial flash interfaces. The controller registers select
++  the bank exposed in the aperture. The NAND interface has two chip selects
++  and supports 8-bit and 16-bit devices, programmed I/O, hardware Hamming
++  ECC with 256-byte or 512-byte steps, and hardware BCH ECC. The parallel
++  NOR interface selects one of two chip enables and extends the address
++  through a register. The serial flash interface uses its own opcode,
++  address and chip-enable fields. The interfaces share the flash type
++  selector and must serialize operations that use the shared resources.
++
++$defs:
++  nand:
++    type: object
++    $ref: raw-nand-chip.yaml#
++    unevaluatedProperties: false
++
++    properties:
++      reg:
++        maxItems: 1
++
++      nand-rb:
++        description: The single native ready/busy input is wired to the NAND.
++        items:
++          - const: 0
++
++    if:
++      anyOf:
++        - required: [nand-ecc-engine]
++        - properties:
++            nand-ecc-mode:
++              enum: [hw, hw_syndrome]
++      not:
++        anyOf:
++          - required: [nand-use-soft-ecc-engine]
++          - required: [nand-no-ecc-engine]
++    then:
++      properties:
++        nand-ecc-algo:
++          enum: [hamming, bch]
++      if:
++        properties:
++          nand-ecc-algo:
++            const: hamming
++        required: [nand-ecc-algo]
++      then:
++        properties:
++          nand-ecc-step-size:
++            enum: [256, 512]
++          nand-ecc-strength:
++            const: 1
++
++  nor:
++    type: object
++    $ref: mtd-physmap.yaml#
++
++    properties:
++      compatible:
++        contains:
++          enum: [cfi-flash, jedec-flash]
++
++      bank-width:
++        enum: [1, 2]
++
++    required:
++      - bank-width
++
++properties:
++  $nodename:
++    pattern: "^memory-controller@[0-9a-f]+$"
++
++  compatible:
++    const: cortina,cs7542-flash
++
++  reg:
++    items:
++      - description: Flash controller registers
++      - description: Banked flash data aperture
++
++  reg-names:
++    items:
++      - const: regs
++      - const: data
++
++  clocks:
++    maxItems: 1
++    description: AXI bus clock
++
++  interrupts:
++    maxItems: 1
++    description: Flash controller interrupt
++
++  resets:
++    maxItems: 1
++    description: Reset shared by the NAND, parallel NOR and serial flash
++      interfaces in the flash controller
++
++  '#address-cells':
++    const: 1
++
++  '#size-cells':
++    const: 1
++
++  ranges:
++    description: Map offset zero in the controller to its CPU-visible data aperture.
++    oneOf:
++      - items:
++          - items:
++              - const: 0
++              - description: CPU address of the data aperture
++              - minimum: 1
++                maximum: 0x08000000
++      - items:
++          - items:
++              - const: 0
++              - const: 0
++              - description: Low cell of the CPU address of the data aperture
++              - minimum: 1
++                maximum: 0x08000000
++
++  nand-controller:
++    type: object
++    $ref: /schemas/mtd/nand-controller.yaml#
++    unevaluatedProperties: false
++
++    properties:
++      cs-gpios: false
++
++      dmas:
++        items:
++          - description: Receive channel of SSP DMA queue 5
++          - description: Transmit channel of SSP DMA queue 5
++
++      dma-names:
++        items:
++          - const: rx
++          - const: tx
++
++      nand@0:
++        $ref: "#/$defs/nand"
++        properties:
++          reg:
++            const: 0
++
++      nand@1:
++        $ref: "#/$defs/nand"
++        properties:
++          reg:
++            const: 1
++
++    patternProperties:
++      "^nand@[2-9a-f]$": false
++
++    dependencies:
++      dmas: [dma-names]
++      dma-names: [dmas]
++
++  nor-controller@0:
++    type: object
++    description: |
++      Parallel NOR interface on the shared flash data aperture. Each range
++      maps a chip select and byte offset to the aperture in the parent
++      controller. The mapping assumes that the corresponding chip select
++      and bank have been selected in the flash controller.
++    additionalProperties: false
++
++    properties:
++      '#address-cells':
++        const: 2
++        description: Chip select followed by byte offset within that chip.
++
++      '#size-cells':
++        const: 1
++
++      ranges:
++        minItems: 1
++        maxItems: 2
++        items:
++          items:
++            - enum: [0, 1]
++            - const: 0
++            - const: 0
++            - minimum: 1
++              maximum: 0x08000000
++
++      "flash@0,0":
++        $ref: "#/$defs/nor"
++        unevaluatedProperties: false
++        properties:
++          reg:
++            items:
++              - items:
++                  - const: 0
++                  - const: 0
++                  - minimum: 1
++                    maximum: 0x08000000
++
++      "flash@1,0":
++        $ref: "#/$defs/nor"
++        unevaluatedProperties: false
++        properties:
++          reg:
++            items:
++              - items:
++                  - const: 1
++                  - const: 0
++                  - minimum: 1
++                    maximum: 0x08000000
++
++    allOf:
++      - if:
++          required: ["flash@0,0"]
++        then:
++          properties:
++            ranges:
++              contains:
++                items:
++                  - const: 0
++                  - const: 0
++                  - const: 0
++                  - minimum: 1
++      - if:
++          required: ["flash@1,0"]
++        then:
++          properties:
++            ranges:
++              contains:
++                items:
++                  - const: 1
++                  - const: 0
++                  - const: 0
++                  - minimum: 1
++
++    required:
++      - '#address-cells'
++      - '#size-cells'
++      - ranges
++
++  spi:
++    type: object
++    description: Dedicated serial flash command and data interface.
++    $ref: /schemas/spi/spi-controller.yaml#
++    additionalProperties: false
++
++    properties:
++      '#address-cells':
++        const: 1
++
++      '#size-cells':
++        const: 0
++
++      flash@0:
++        type: object
++        oneOf:
++          - $ref: jedec,spi-nor.yaml#
++          - $ref: spi-nand.yaml#
++        properties:
++          reg:
++            const: 0
++        additionalProperties: true
++
++      flash@1:
++        type: object
++        oneOf:
++          - $ref: jedec,spi-nor.yaml#
++          - $ref: spi-nand.yaml#
++        properties:
++          reg:
++            const: 1
++        additionalProperties: true
++
++    required:
++      - '#address-cells'
++      - '#size-cells'
++
++required:
++  - compatible
++  - reg
++  - reg-names
++  - clocks
++  - interrupts
++
++anyOf:
++  - required: [nand-controller]
++  - required: [nor-controller@0]
++  - required: [spi]
++
++if:
++  required: [nor-controller@0]
++then:
++  required:
++    - '#address-cells'
++    - '#size-cells'
++    - ranges
++
++additionalProperties: false
++
++examples:
++  - |
++    #include <dt-bindings/interrupt-controller/arm-gic.h>
++
++    memory-controller@f0050000 {
++        compatible = "cortina,cs7542-flash";
++        reg = <0xf0050000 0x300>, <0xe0000000 0x08000000>;
++        reg-names = "regs", "data";
++        ranges = <0x00000000 0xe0000000 0x08000000>;
++        clocks = <&axi_clk>;
++        interrupts = <GIC_SPI 18 IRQ_TYPE_LEVEL_HIGH>;
++
++        #address-cells = <1>;
++        #size-cells = <1>;
++
++        nor-controller@0 {
++            ranges = <0 0x00000000 0x00000000 0x08000000>;
++            #address-cells = <2>;
++            #size-cells = <1>;
++
++            flash@0,0 {
++                compatible = "cfi-flash";
++                reg = <0 0x00000000 0x08000000>;
++                bank-width = <2>;
++            };
++        };
++    };
 
 -- 
 2.53.0
