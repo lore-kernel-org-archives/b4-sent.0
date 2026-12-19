@@ -1,11 +1,11 @@
 From: Gleb Pesin <dormancygrace@gmail.com>
-Date: Sat, 19 Dec 2026 12:05:15 +0000
-Subject: [PATCH net v2 6/8] net: ethernet: mtk_eth_soc: update XDP without
- reopening the MAC
+Date: Sat, 19 Dec 2026 12:05:16 +0000
+Subject: [PATCH net v2 7/8] net: ethernet: mtk_eth_soc: keep XDP programs
+ per MAC
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-mtk-eth-resource-fixes-v2-6-0723d5df86db@gmail.com>
+Message-Id: <20261219-mtk-eth-resource-fixes-v2-7-0723d5df86db@gmail.com>
 References: <20261219-mtk-eth-resource-fixes-v2-0-0723d5df86db@gmail.com>
 In-Reply-To: <20261219-mtk-eth-resource-fixes-v2-0-0723d5df86db@gmail.com>
 To: Felix Fietkau <nbd@nbd.name>, Lorenzo Bianconi <lorenzo@kernel.org>, 
@@ -27,106 +27,121 @@ Cc: Frank Wunderlich <frank-w@public-files.de>,
  Stefan Roese <sr@denx.de>, bpf@vger.kernel.org, 
  Piotr Kubik <piotr@kubik.pl>, Gleb Pesin <dormancygrace@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797681915; l=3360;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797681915; l=4007;
  i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
- bh=NZt/TKBGRGUFpLQOwGASugt0TPQ67rXGJzSBvHghnKc=;
- b=P9jAxPBiV64EnNhSLWhDYwB4XZIZaKEomcNwqqJShS0z+9PhkLgVwWOGTS82l6e97woXzOYWw
- Xo6BKSdw2CiB5BFjo93QpSb4tICPwLAxvKxHAWPTX7iQs2nQvKbe6wo
+ bh=/dCjqktKYDEX939ITopx2a40ugRt1/oqLVAapkwJUsI=;
+ b=9t/rm/VCIggevNQaTcRkWs1hLRUKxVZFGmmEmlLhi0GQGSRm+ezSz+BKZVhj6moVGXxI7fBKp
+ QzksEYQgrHgAE+GoEtwCGehaTFc40oJtCSBuaCTYFw1ikM6LqDKnvx2
 X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
  pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
 X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The page pool is shared by the MACs. mtk_xdp_setup() stops and
-reopens one MAC when enabling or disabling XDP because the pool
-DMA direction depends on the presence of a program. If reopen
-fails, IFF_UP remains set while that MAC has no DMA ownership.
-A sibling MAC can keep the shared ring alive and wake that
-port's TX queue. If the last MAC later closes, XDP redirect
-may still reach an already freed ring.
+Native XDP is attached to each net_device, but mtk_eth_soc
+stores one program pointer on the shared frame engine.
+Attaching to one MAC changes what runs on the other. The
+netdev core tracks a separate program and BPF link for each
+device, so the pointer also needs per-MAC ownership.
 
-Create page pools with bidirectional DMA mapping from the start
-on NETSYS v2/v3. Program changes can then use RCU replacement
-without stopping either MAC. Reject native XDP on devices
-without a page pool. Detach succeeds even if the device has
-subsequently changed MTU or HWLRO state.
+Move the RCU program pointer into struct mtk_mac and use the
+RX source MAC to select it. NETSYS v1 has no page pool and
+cannot attach native XDP; remove the unrelated program
+check from its DSA setup.
 
-An AI code review agent reported the half-open state. OpenAI
-Codex (GPT-6) confirmed it with a failing-reopen stub and
-IFF_UP still set. A QEMU test with real BPF links attached,
-updated and detached programs while two synthetic MACs were
-up. After this change no stop or reopen occurred. The test
-used fake MAC hardware, and kernel selftests did not cover
-this driver. No NETSYS v2/v3 hardware was available. Using
-bidirectional DMA for ordinary RX traffic needs hardware
-performance testing.
+An AI code review agent flagged the XDP reopen path. OpenAI
+Codex (GPT-6) found this shared-program error while testing
+the fix. In QEMU, real BPF links on two synthetic MACs showed
+the same program ID on both with the old driver. With the
+change, replacing and detaching one program left the other
+port's ID unchanged. The test used fake hardware, and kernel
+selftests did not cover this driver. No NETSYS v2/v3 hardware
+was available.
 
 Fixes: 7c26c20da5d4 ("net: ethernet: mtk_eth_soc: add basic XDP support")
 Signed-off-by: Gleb Pesin <dormancygrace@gmail.com>
 ---
- drivers/net/ethernet/mediatek/mtk_eth_soc.c | 27 +++++----------------------
- 1 file changed, 5 insertions(+), 22 deletions(-)
+ drivers/net/ethernet/mediatek/mtk_eth_soc.c | 10 +++++-----
+ drivers/net/ethernet/mediatek/mtk_eth_soc.h |  4 ++--
+ 2 files changed, 7 insertions(+), 7 deletions(-)
 
 diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.c b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-index 5c3b3f0d776a..fc8ac7c73cbc 100644
+index fc8ac7c73cbc..2dd3a3eb205c 100644
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-@@ -1900,14 +1900,14 @@ static struct page_pool *mtk_create_page_pool(struct mtk_eth *eth,
- 		.pool_size = size,
- 		.nid = NUMA_NO_NODE,
- 		.dev = eth->dma_dev,
-+		/* A sibling MAC can enable XDP_TX while this pool is live. */
-+		.dma_dir = DMA_BIDIRECTIONAL,
- 		.offset = MTK_PP_HEADROOM,
- 		.max_len = MTK_PP_MAX_BUF_SIZE,
- 	};
- 	struct page_pool *pp;
- 	int err;
+@@ -2146,7 +2146,7 @@ static u32 mtk_xdp_run(struct mtk_eth *eth, struct mtk_rx_ring *ring,
  
--	pp_params.dma_dir = rcu_access_pointer(eth->prog) ? DMA_BIDIRECTIONAL
--							  : DMA_FROM_DEVICE;
- 	pp = page_pool_create(&pp_params);
- 	if (IS_ERR(pp))
- 		return pp;
-@@ -3796,35 +3796,18 @@ static int mtk_xdp_setup(struct net_device *dev, struct bpf_prog *prog,
- 	struct mtk_mac *mac = netdev_priv(dev);
- 	struct mtk_eth *eth = mac->hw;
- 	struct bpf_prog *old_prog;
--	bool need_update;
+ 	rcu_read_lock();
  
--	if (eth->hwlro) {
--		NL_SET_ERR_MSG_MOD(extack, "XDP not supported with HWLRO");
-+	if (prog && (eth->hwlro || !mtk_page_pool_enabled(eth))) {
-+		NL_SET_ERR_MSG_MOD(extack, "XDP unavailable on this device");
+-	prog = rcu_dereference(eth->prog);
++	prog = rcu_dereference(mac->prog);
+ 	if (!prog)
+ 		goto out;
+ 
+@@ -3637,7 +3637,7 @@ static int mtk_open(struct net_device *dev)
+ 	ppe_num = eth->soc->ppe_num;
+ 
+ 	if (!mtk_is_netsys_v2_or_greater(eth) &&
+-	    mtk_uses_dsa(dev) && !eth->prog) {
++	    mtk_uses_dsa(dev)) {
+ 		err = mtk_dsa_metadata_init(eth);
+ 		if (err)
+ 			return err;
+@@ -3706,7 +3706,7 @@ static int mtk_open(struct net_device *dev)
+ 	if (mtk_is_netsys_v2_or_greater(eth))
+ 		return 0;
+ 
+-	if (!mtk_uses_dsa(dev) || eth->prog) {
++	if (!mtk_uses_dsa(dev)) {
+ 		/* Hardware DSA untagging and VLAN RX offloading need to be
+ 		 * disabled if at least one MAC does not use DSA.
+ 		 */
+@@ -3807,7 +3807,7 @@ static int mtk_xdp_setup(struct net_device *dev, struct bpf_prog *prog,
  		return -EOPNOTSUPP;
  	}
  
--	if (dev->mtu > MTK_PP_MAX_BUF_SIZE) {
-+	if (prog && dev->mtu > MTK_PP_MAX_BUF_SIZE) {
- 		NL_SET_ERR_MSG_MOD(extack, "MTU too large for XDP");
- 		return -EOPNOTSUPP;
- 	}
- 
--	need_update = !!eth->prog != !!prog;
--	if (netif_running(dev) && need_update)
--		mtk_stop(dev);
--
- 	old_prog = rcu_replace_pointer(eth->prog, prog, lockdep_rtnl_is_held());
--
--	if (netif_running(dev) && need_update) {
--		int err;
--
--		err = mtk_open(dev);
--		if (err) {
--			rcu_assign_pointer(eth->prog, old_prog);
--
--			return err;
--		}
--	}
--
+-	old_prog = rcu_replace_pointer(eth->prog, prog, lockdep_rtnl_is_held());
++	old_prog = rcu_replace_pointer(mac->prog, prog, lockdep_rtnl_is_held());
  	if (old_prog)
  		bpf_prog_put(old_prog);
  
+@@ -4365,7 +4365,7 @@ static int mtk_change_mtu(struct net_device *dev, int new_mtu)
+ 	struct mtk_eth *eth = mac->hw;
+ 	int max_mtu, i;
+ 
+-	if (rcu_access_pointer(eth->prog) &&
++	if (rcu_access_pointer(mac->prog) &&
+ 	    length > MTK_PP_MAX_BUF_SIZE) {
+ 		netdev_err(dev, "Invalid MTU for XDP mode\n");
+ 		return -EINVAL;
+diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.h b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
+index 2778bceeb577..db6fb55bf8cc 100644
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.h
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
+@@ -1347,8 +1347,6 @@ struct mtk_eth {
+ 	struct mtk_ppe			*ppe[3];
+ 	struct rhashtable		flow_table;
+ 
+-	struct bpf_prog			__rcu *prog;
+-
+ 	struct {
+ 		struct delayed_work monitor_work;
+ 		u32 wdidx;
+@@ -1365,6 +1363,7 @@ struct mtk_eth {
+  * @dma_user:		This MAC holds a reference to the shared DMA engine
+  * @of_node:		Our devicetree node
+  * @hw:			Backpointer to our main datastruture
++ * @prog:		XDP program attached to this MAC
+  * @hw_stats:		Packet statistics counter
+  */
+ struct mtk_mac {
+@@ -1374,6 +1373,7 @@ struct mtk_mac {
+ 	bool				dma_user;
+ 	int				speed;
+ 	struct device_node		*of_node;
++	struct bpf_prog			__rcu *prog;
+ 	struct phylink			*phylink;
+ 	struct phylink_config		phylink_config;
+ 	struct mtk_eth			*hw;
 
 -- 
 2.53.0
