@@ -1,124 +1,76 @@
-From: Suyuan Wang <shyckless@gmail.com>
-Date: Sat, 19 Dec 2026 11:08:08 +0000
-Subject: [PATCH v4] pwm: Don't read the chip after dropping the reference
- in __pwm_put()
+From: Alexandre Hamamdjian <azkali.limited@gmail.com>
+Date: Sat, 19 Dec 2026 18:58:45 +0700
+Subject: [PATCH] gpu: host1x: mipi: Release the clock on power down
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-pwm-v4-1-b4b691da5f67@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAJdlJmsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyTHQUlJIzE
- vPSU3UzU4B8JSMDIzNDI0NL3YLyXN1U40Sz1CTLREtTkyQloMqCotS0zAqwKdGxEH5xaVJWanI
- JSKtSbS0ASh1kiWcAAAA=
-X-Change-ID: 20261219-pwm-e3a6eb9a954b
-To: ukleinek@kernel.org, m.wilczynski@samsung.com
-Cc: linux-kernel@vger.kernel.org, linux-pwm@vger.kernel.org
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797678487; l=3858;
- i=shyckless@gmail.com; s=default; h=from:subject:message-id;
- bh=I+GerU21ksTKGbbdAvkI+VvSgGIuimmnFHopdaR7Zi4=;
- b=UoRtj2O83XtpmynAhdnWWaavjpub8IVCRuqgdGBnOKVhMk+p0k1k7NClNXGBKbFt3wNJW0F1D
- soYr8icEcRqDnPWkevieeSAuLZuhfkP5nTalTrBdmIVSJ7jvtWiXi0N
-X-Developer-Key: i=shyckless@gmail.com; a=ed25519;
- pk=pMtccVGiWES3bV+7YBFuBclkvq2n2HBHQ5azaBrK2lY=
-X-Endpoint-Received: by B4 Relay for shyckless@gmail.com/default with auth_id=1498
+Message-Id: <20261219-tegra-mipi-clk-leak-v1-1-92b329c6a8c2@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yXMQQrCMBAF0KsMf92BTNBAcxVxkaZjHVtrSaoIp
+ XcXdfk2b0PVYloRaUPRl1V7zIgkDSFf0zwoW49I8M4H8dLyqkNJfLfFOE8jT5pGdqE9BHcMknp
+ BQ1iKXuz9W0/nv+uzu2levxX2/QMLkvABdwAAAA==
+X-Change-ID: 20261219-tegra-mipi-clk-leak-069460561ad1
+To: Thierry Reding <thierry.reding@kernel.org>, 
+ Mikko Perttunen <mperttunen@nvidia.com>, David Airlie <airlied@gmail.com>, 
+ Simona Vetter <simona@ffwll.ch>, Jonathan Hunter <jonathanh@nvidia.com>
+Cc: Svyatoslav Ryhel <clamor95@gmail.com>, 
+ Thierry Reding <treding@nvidia.com>, dri-devel@lists.freedesktop.org, 
+ linux-tegra@vger.kernel.org, 
+ Alexandre Hamamdjian <azkali.limited@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797681524; l=1731;
+ i=azkali.limited@gmail.com; s=20261218; h=from:subject:message-id;
+ bh=MJLJWDqyrfHLBtqKcLfNwrjc/L6SKJr6qSssHiICxwc=;
+ b=Wpo1Np+Tp7ace9v8OnhMAMc+LnwBoau1n/FSGrkgz19+TiWialk1kh/w97i30uSjDi7uLHI7e
+ Ldf8Ja2OcN8AFEuy8rsnoEiZc2XnlrjQwpYFf8vWhfoOW0Z5gsWyfbk
+X-Developer-Key: i=azkali.limited@gmail.com; a=ed25519;
+ pk=76CMjtryjo7+vXWLhDyPiyjTZndpMKhUlX2ATuW10t4=
+X-Endpoint-Received: by B4 Relay for azkali.limited@gmail.com/20261218 with auth_id=1925
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Suyuan Wang <stevewong@hust.edu.cn>
+tegra114_mipi_power_down() enables the calibration clock to write the
+pad registers and never disables it again. Every power down leaks one
+enable and the clock stays on for good.
 
-__pwm_put() drops the chip reference the consumer took and then reads the
-chip to drop the module reference:
-
-	put_device(&chip->dev);
-	module_put(chip->owner);
-
-If that put_device() drops the last reference, the chip is freed and
-module_put() reads freed memory.
-
-Usually it is not the last reference. An open /dev/pwmchipX keeps the
-chip device alive, and a consumer that is linked to the provider with a
-managed device link is unbound before the provider puts the chip.
-
-It can be the last one when the provider's probe fails after
-devm_pwmchip_add(). A consumer can get the PWM while the provider is
-still probing, for example through a pwm_lookup table; the device link
-is then created in the consumer-probe state. When the provider's probe
-fails, devres removes the chip and drops the provider's reference, but
-the device link only becomes dormant and the consumer stays bound. When
-the consumer is unbound later, its pwm_put() drops the last reference.
-
-With a test driver that forces this order, KASAN reports:
-
-  BUG: KASAN: slab-use-after-free in __pwm_put+0x21c/0x260
-  Read of size 8 at addr ff11000004b85530 by task swapper/0/1
-   __pwm_put+0x21c/0x260
-   devm_pwm_release+0x23/0x40
-
-Read chip->owner before put_device() and drop the module reference
-afterwards. The module reference has to be dropped last: Rust PWM
-drivers set chip->dev.release to a callback in the provider module, so
-the module must stay loaded until put_device() has returned.
-
-Found with a static analysis tool and checked by hand.
-
-Fixes: 4c56b1434b81 ("pwm: Add a struct device to struct pwm_chip")
-Cc: stable@vger.kernel.org
-Co-developed-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
-Signed-off-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
-Signed-off-by: Suyuan Wang <stevewong@hust.edu.cn>
+Fixes: 15372d4be7f0 ("gpu: host1x: mipi: Power down regulators when unused")
+Signed-off-by: Alexandre Hamamdjian <azkali.limited@gmail.com>
 ---
-Changes in v4:
-- Go back to the v1 code: read chip->owner into a local before
-  put_device() and call module_put() after it. v2 and v3 called
-  module_put() first, assuming that the chip is always released by
-  pwmchip_release() in the PWM core. That is not true for Rust drivers:
-  rust/kernel/pwm.rs sets chip->dev.release to a callback in the
-  provider module, so the module could go away before the release
-  callback runs (pointed out by the Sashiko review of v3).
-- On Uwe's question on v1 whether the compiler can move the read of
-  chip->owner after put_device(): it can't, as put_device() is an
-  out-of-line call that may free the chip.
-- Change the subject to match.
+Found on the NVIDIA SHIELD Portable (Tegra114) by watching the enable
+count of the mipi-cal clock in clk_summary: it went up by one on every
+panel power down. With this change it is back to 0 after boot and after
+each panel off/on cycle, and the panel still comes back.
 
-Changes in v3:
-- Rewrite the commit message to describe the failed provider probe
-  case and add the KASAN report. No code change.
+Nobody noticed so far as mipi-cal sits under clk_m on Tegra114. A
+separate patch for the clock driver moves it under PLL_P_OUT3, which then
+stays on because of this leak.
 
-Changes in v2:
-- Call module_put() before put_device() instead of reading chip->owner
-  into a local first (Uwe).
+Tested on top of v7.4-rc7, build tested on linux-next.
 
-Tested again in QEMU (x86_64, KASAN) with the same test driver that
-adds the chip, lets a consumer get the PWM through a pwm_lookup table,
-and then fails the provider probe. With v4 there is no report.
-
-v3: https://lore.kernel.org/linux-pwm/20261217-pwm-v3-1-7b0fd5aed642@gmail.com/
-v2: https://lore.kernel.org/linux-pwm/20261119-pwm-v2-1-fe761df4f272@gmail.com/
-v1: https://lore.kernel.org/linux-pwm/20261119-pwm-v1-1-adeff0cc366a@gmail.com/
+I wrote the change. The Claude AI assistant spotted the growing enable
+count while testing, drafted this commit message and ran the builds and
+the tests on the device.
 ---
- drivers/pwm/core.c | 3 ++-
- 1 file changed, 2 insertions(+), 1 deletion(-)
+ drivers/gpu/host1x/tegra114-mipi.c | 2 ++
+ 1 file changed, 2 insertions(+)
 
-diff --git a/drivers/pwm/core.c b/drivers/pwm/core.c
-index 4c6d716e5fde..8988a7dbe5b1 100644
---- a/drivers/pwm/core.c
-+++ b/drivers/pwm/core.c
-@@ -2020,6 +2020,7 @@ EXPORT_SYMBOL_GPL(pwm_get);
- static void __pwm_put(struct pwm_device *pwm)
- {
- 	struct pwm_chip *chip = pwm->chip;
-+	struct module *owner = chip->owner;
+diff --git a/drivers/gpu/host1x/tegra114-mipi.c b/drivers/gpu/host1x/tegra114-mipi.c
+index 49ed05d1a623..06130d453b9e 100644
+--- a/drivers/gpu/host1x/tegra114-mipi.c
++++ b/drivers/gpu/host1x/tegra114-mipi.c
+@@ -197,6 +197,8 @@ static int tegra114_mipi_power_down(struct tegra_mipi *mipi)
+ 	value |= MIPI_CAL_BIAS_PAD_PDVCLAMP;
+ 	tegra_mipi_writel(mipi, value, MIPI_CAL_BIAS_PAD_CFG0);
  
- 	/*
- 	 * Trigger a warning if a consumer called pwm_put() twice.
-@@ -2038,7 +2039,7 @@ static void __pwm_put(struct pwm_device *pwm)
- 
- 	put_device(&chip->dev);
- 
--	module_put(chip->owner);
-+	module_put(owner);
++	clk_disable(mipi->clk);
++
+ 	return 0;
  }
  
- /**
 
+---
+base-commit: 4ec6bc80cce1534fe02ad10f031a47952b7affa7
+change-id: 20261219-tegra-mipi-clk-leak-069460561ad1
 
+Best regards,
+--  
+Alexandre Hamamdjian <azkali.limited@gmail.com>
 
