@@ -1,52 +1,69 @@
 From: Mayank Raut <msingh2127@gmail.com>
-Date: Sat, 19 Dec 2026 10:59:10 +0000
-Subject: [PATCH 2/2] reset: amlogic: Add SC2 reset controller
+Subject: [PATCH 0/2] clk: meson: Add Amlogic SC2 support
+Date: Sat, 19 Dec 2026 11:02:04 +0000
+Message-Id: <20261219-sc2-clk-v1-0-89127d2e7feb@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-sc2-reset-v1-2-74419932c585@gmail.com>
-References: <20261219-sc2-reset-v1-0-74419932c585@gmail.com>
-In-Reply-To: <20261219-sc2-reset-v1-0-74419932c585@gmail.com>
-To: Philipp Zabel <p.zabel@pengutronix.de>, Rob Herring <robh@kernel.org>, 
+X-B4-Tracking: v=1; b=H4sIACxkJmsC/y2MQQrCMBBFr1Jm7YCJJUGvIi6S6cSOSpRMlULp3
+ U2qy/d5/y2gXIQVTt0ChT+i8swVzK4DGkO+MspQGezeOmPNEZUs0uOOdCDjhuScTx6q/SqcZN5
+ K58uP9R1vTFO7NyMGZYwlZBrb1EKxx8zzhP+6h3X9AkoKiqCSAAAA
+X-Change-ID: 20261219-sc2-clk-c3c16df667f7
+To: Neil Armstrong <neil.armstrong@linaro.org>, 
+ Jerome Brunet <jbrunet@baylibre.com>, Stephen Boyd <sboyd@kernel.org>, 
+ Brian Masney <bmasney+clk@redhat.com>, Rob Herring <robh@kernel.org>, 
  Krzysztof Kozlowski <krzk+dt@kernel.org>, 
  Conor Dooley <conor+dt@kernel.org>
-Cc: Neil Armstrong <neil.armstrong@linaro.org>, 
- Kevin Hilman <khilman@baylibre.com>, Jerome Brunet <jbrunet@baylibre.com>, 
+Cc: Kevin Hilman <khilman@baylibre.com>, 
  Martin Blumenstingl <martin.blumenstingl@googlemail.com>, 
- devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- linux-amlogic@lists.infradead.org, linux-kernel@vger.kernel.org
+ Yu Tu <yu.tu@amlogic.com>, linux-amlogic@lists.infradead.org, 
+ linux-clk@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797677955; l=998;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797678126; l=1478;
  i=msingh2127@gmail.com; s=20261216; h=from:subject:message-id;
- bh=R3TXDkbVHF5BfVNBaBZS0aXxuP/txnayo9lX5jq29Vs=;
- b=9jywfUpanIlmKbuxen1laklNzrFpc1q8dEBnR86zDAPCHDm4T2OBnXSJ0XP1OBWBqg/153hz9
- kygEWQLqCLHCR+7qh34H7m0kaYtwbpMNSuA5jNxGYxW6FKhC6jfTSzl
+ bh=qDgUqLZY63hRiMpBXr86Z/oxTveOFFjsTi/E48sxVl4=;
+ b=AM1mKR8IQJmDoa0s8SaNiaJZRM8N2llSTekEDLnpKqQ2x/6SNJCFX1GK6EnrABXNt1pWOGOSE
+ sWN3ZzVb+jkC5EC5ywnkoN8rv14YRm8OtNOneyxcCm5waV6ltDY+htp
 X-Developer-Key: i=msingh2127@gmail.com; a=ed25519;
  pk=ovdfAebwOSneWpC4XMCc7d3WfD6+yQ/WxX4HXjHzoWc=
 X-Endpoint-Received: by B4 Relay for msingh2127@gmail.com/20261216 with auth_id=1898
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The Amlogic SC2 (S905X4) reset controller has the S4 register layout.
-Match it with the S4 parameters.
+The Amlogic SC2 (S905X4) shares the S4 clock register layout, but the
+Amlogic 5.4 vendor register map for SC2 lacks CLKCTRL_DEMOD_CLK_CTRL
+(0x200). Both the demodulator core and the external ADC clock use
+this register on S4.
 
-Signed-off-by: Mayank Raut <msingh2127@gmail.com>
+Reuse the S4 PLL provider and clock IDs. A separate SC2 peripheral
+clock table omits both clock paths and the demodulator bus gate while
+preserving the IDs of the remaining clocks.
+
+These two patches apply independently of the other SC2 series.
+
+Testing: Booted next-20261217 with the combined SC2 and thermal patches
+on a Jio JMSC200A (S905X4) into Debian 13.
+eMMC ran at 50 MHz and SDIO enumerated in SDR104 mode. The clock
+list contained neither demodulator nor ADC external clocks.
+
+Tool use: Claude (Anthropic) and GPT (OpenAI) assisted with porting,
+builds, hardware tests and drafting these notes.
+
 ---
- drivers/reset/amlogic/reset-meson.c | 1 +
- 1 file changed, 1 insertion(+)
+Mayank Raut (2):
+      dt-bindings: clock: amlogic: Add SC2 PLL and peripherals clock controllers
+      clk: meson: s4: Add SC2 support
 
-diff --git a/drivers/reset/amlogic/reset-meson.c b/drivers/reset/amlogic/reset-meson.c
-index c303e8590dd6..1243aca35b95 100644
---- a/drivers/reset/amlogic/reset-meson.c
-+++ b/drivers/reset/amlogic/reset-meson.c
-@@ -55,6 +55,7 @@ static const struct of_device_id meson_reset_dt_ids[] = {
- 	 { .compatible = "amlogic,meson-axg-reset",  .data = &meson8b_param},
- 	 { .compatible = "amlogic,meson-a1-reset",   .data = &meson_a1_param},
- 	 { .compatible = "amlogic,meson-s4-reset",   .data = &meson_s4_param},
-+	 { .compatible = "amlogic,meson-sc2-reset",  .data = &meson_s4_param},
- 	 { .compatible = "amlogic,c3-reset",   .data = &meson_s4_param},
- 	 { .compatible = "amlogic,t7-reset",   .data = &t7_param},
- 	 { /* sentinel */ },
+ .../clock/amlogic,s4-peripherals-clkc.yaml         |   4 +-
+ .../bindings/clock/amlogic,s4-pll-clkc.yaml        |   4 +-
+ drivers/clk/meson/s4-peripherals.c                 | 243 +++++++++++++++++++++
+ drivers/clk/meson/s4-pll.c                         |   4 +
+ 4 files changed, 253 insertions(+), 2 deletions(-)
+---
+base-commit: 4ec6bc80cce1534fe02ad10f031a47952b7affa7
+change-id: 20261219-sc2-clk-c3c16df667f7
 
--- 
-2.43.0
+Best regards,
+--  
+Mayank Raut <msingh2127@gmail.com>
 
