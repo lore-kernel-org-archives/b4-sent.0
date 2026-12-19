@@ -1,90 +1,101 @@
-From: Peder Bergan <peder.bergan@gmail.com>
-Date: Sat, 19 Dec 2026 10:08:54 +0100
-Subject: [PATCH] rust: str: optimize ASCII writes in RawFormatter
+From: Alexandre Hamamdjian <azkali.limited@gmail.com>
+Date: Sat, 19 Dec 2026 16:19:24 +0700
+Subject: [PATCH] drm/tegra: Initialize the polling helper after the outputs
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-perf-bstr-runs-v1-1-cb7ba2f25041@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAKVJJmsC/y3MwQ6CMAzG8VchPdvohhj1VYiHtRaZh0naYUgI7
- +6mHn9Nv/8KJhrF4NqsoPKOFl+pwO0a4DGkh2C8F4M/+JPz7oKT6IBkWVHnZNhyy9Qdz4E6D2U
- 0qQxx+Qb7288201M410r9oGCCpCHxWE+V+3/PMiZZMmzbB+kV5i2YAAAA
-X-Change-ID: 20261219-perf-bstr-runs-3c3cb548ab52
-To: Miguel Ojeda <ojeda@kernel.org>
-Cc: Boqun Feng <boqun@kernel.org>, Gary Guo <gary@garyguo.net>, 
- =?utf-8?q?Bj=C3=B6rn_Roy_Baron?= <bjorn3_gh@protonmail.com>, 
- Benno Lossin <lossin@kernel.org>, Andreas Hindborg <a.hindborg@kernel.org>, 
- Alice Ryhl <aliceryhl@google.com>, Trevor Gross <tmgross@umich.edu>, 
- Danilo Krummrich <dakr@kernel.org>, 
- Daniel Almeida <daniel.almeida@collabora.com>, 
- Tamir Duberstein <tamird@kernel.org>, 
- Alexandre Courbot <acourbot@nvidia.com>, 
- =?utf-8?q?Onur_=C3=96zkan?= <work@onurozkan.dev>, 
- rust-for-linux@vger.kernel.org
+Message-Id: <20261219-tegra-drm-hpd-poll-order-v1-1-2bfb19a8fcf9@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yXMwQqDMAwA0F8pORtYexDtr4wdTBM14mxJdQzEf
+ x/bju/yTqhiKhWiO8HkpVXzBtH5xkGah20SVIboINxC64PvcZfJBmR74lwYS15XzMZiSNR2RD5
+ 1PAo0DorJqO9ffX/8XQ9aJO3fD67rA+waoPR8AAAA
+X-Change-ID: 20261219-tegra-drm-hpd-poll-order-bb68bb1c8dfe
+To: Thierry Reding <thierry.reding@kernel.org>, 
+ Mikko Perttunen <mperttunen@nvidia.com>, 
+ Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
+ Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
+ Jonathan Hunter <jonathanh@nvidia.com>
+Cc: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>, 
+ dri-devel@lists.freedesktop.org, linux-tegra@vger.kernel.org, 
+ Alexandre Hamamdjian <azkali.limited@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797671340; l=2242;
- i=peder.bergan@gmail.com; s=kernel-contributions; h=from:subject:message-id;
- bh=VFvqFeEMRBvXFTnih+w6f/bE3VBaOx2zJwCMrIUkwYc=;
- b=NcMClZT4JH3fvCFsPWST8rSm7hmgoKDwx5P9xZOZuLvJ8b1yqAKcItk59Tq6AvWSyoFmySdaQ
- VDzdcORyswdDGAN8IO2rtGFbPn/VWtLV1TTg/6B8WKYant+f48qUNAi
-X-Developer-Key: i=peder.bergan@gmail.com; a=ed25519;
- pk=39790pn1YZCulHBoUG1uiQI1Hm01EvhBEa2zVrS/yN0=
-X-Endpoint-Received: by B4 Relay for peder.bergan@gmail.com/kernel-contributions with auth_id=1395
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797671964; l=2499;
+ i=azkali.limited@gmail.com; s=20261218; h=from:subject:message-id;
+ bh=XLcib+vzv1a/McD4wLa7BGOu0i45KgnoP4T2Csa4AbY=;
+ b=bOS9LWnBAZ82LN5NBozlmZeIxI00s7p7YowNqba0m2himtcY3QHwwwvFBEeGcIh/dr00ZHSsm
+ UiCAnSSsKDoCDw+Xc2d6Bh0nOB1dxT605ti5yVVtuSTeLzhIVm89ai7
+X-Developer-Key: i=azkali.limited@gmail.com; a=ed25519;
+ pk=76CMjtryjo7+vXWLhDyPiyjTZndpMKhUlX2ATuW10t4=
+X-Endpoint-Received: by B4 Relay for azkali.limited@gmail.com/20261218 with auth_id=1925
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-BStr writes printable bytes one character at a time. On x86-64 with
-rustc 1.100.1 the default write_char implementation calls memcpy even
-for an ASCII byte.
+drm_kms_helper_poll_init() enables hotplug detection on the connectors
+it finds, but the outputs only register theirs in host1x_device_init(),
+which runs after it. Since commit 8e9c475060bf ("drm/bridge:
+display-connector: don't autoenable HPD IRQ") the HPD interrupt is
+requested disabled, so it is never enabled and a cable is never
+detected.
 
-Encode ASCII separately and bound the copy by the remaining capacity
-and the input length. This lets the compiler emit a single byte store
-when space is available. Keep counting the full encoded length even
-when the output buffer is full.
+The order dates from commit a7303f773571 ("drm/tegra: Do not use
+->load() and ->unload() callbacks"). Initialize the polling helper once
+the outputs are there, and stop it before they go away on the error
+path.
 
-In an x86-64 KVM guest, formatting the BStr names binder, hwbinder
-and vndbinder into RawFormatter took 26-29% less time. Formatting a
-representative Binder transaction log line took 4-7% less time.
-
-Signed-off-by: Peder Bergan <peder.bergan@gmail.com>
+Signed-off-by: Alexandre Hamamdjian <azkali.limited@gmail.com>
 ---
-OpenAI Codex assisted with coding and testing.
----
- rust/kernel/str.rs | 11 ++++++++++-
- 1 file changed, 10 insertions(+), 1 deletion(-)
+Tested on the NVIDIA SHIELD Portable (Tegra114) on top of v7.4-rc7: the
+HPD interrupt now fires on plug and unplug and the HDMI connector status
+follows without a forced detect. On linux-next it is build tested only.
 
-diff --git a/rust/kernel/str.rs b/rust/kernel/str.rs
-index 6222faacf9d81d..195b24bce87966 100644
---- a/rust/kernel/str.rs
-+++ b/rust/kernel/str.rs
-@@ -615,13 +615,22 @@ pub fn bytes_written(&self) -> usize {
- }
+I wrote the change. The Claude AI assistant tracked the cause down to the
+init order, drafted this commit message and ran the builds and the tests
+on the device.
+---
+ drivers/gpu/drm/tegra/drm.c | 7 ++++---
+ 1 file changed, 4 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/gpu/drm/tegra/drm.c b/drivers/gpu/drm/tegra/drm.c
+index 9fdb9e70eb0a..edb4197804e9 100644
+--- a/drivers/gpu/drm/tegra/drm.c
++++ b/drivers/gpu/drm/tegra/drm.c
+@@ -1184,12 +1184,12 @@ static int host1x_drm_probe(struct host1x_device *dev)
+ 	drm->mode_config.funcs = &tegra_drm_mode_config_funcs;
+ 	drm->mode_config.helper_private = &tegra_drm_mode_config_helpers;
  
- impl fmt::Write for RawFormatter {
-+    // Keep the ASCII write separate so the compiler can replace a one-byte copy with a store.
-+    fn write_char(&mut self, c: char) -> fmt::Result {
-+        if c.is_ascii() {
-+            self.write_str(c.encode_utf8(&mut [0; 1]))
-+        } else {
-+            self.write_str(c.encode_utf8(&mut [0; 4]))
-+        }
-+    }
+-	drm_kms_helper_poll_init(drm);
+-
+ 	err = host1x_device_init(dev);
+ 	if (err < 0)
+ 		goto poll;
+ 
++	drm_kms_helper_poll_init(drm);
 +
-     fn write_str(&mut self, s: &str) -> fmt::Result {
-         // `pos` value after writing `len` bytes. This does not have to be bounded by `end`, but we
-         // don't want it to wrap around to 0.
-         let pos_new = self.pos.saturating_add(s.len());
+ 	/*
+ 	 * Now that all display controller have been initialized, the maximum
+ 	 * supported resolution is known and the bitmask for horizontal and
+@@ -1282,6 +1282,8 @@ static int host1x_drm_probe(struct host1x_device *dev)
+ 	if (tegra->hub)
+ 		tegra_display_hub_cleanup(tegra->hub);
+ device:
++	drm_kms_helper_poll_fini(drm);
++
+ 	if (tegra->domain) {
+ 		mutex_destroy(&tegra->mm_lock);
+ 		drm_mm_takedown(&tegra->mm);
+@@ -1291,7 +1293,6 @@ static int host1x_drm_probe(struct host1x_device *dev)
  
-         // Amount that we can copy. `saturating_sub` ensures we get 0 if `pos` goes past `end`.
--        let len_to_copy = core::cmp::min(pos_new, self.end).saturating_sub(self.pos);
-+        let len_to_copy = s.len().min(self.end.saturating_sub(self.pos));
- 
-         if len_to_copy > 0 {
-             // SAFETY: If `len_to_copy` is non-zero, then we know `pos` has not gone past `end`
+ 	host1x_device_exit(dev);
+ poll:
+-	drm_kms_helper_poll_fini(drm);
+ 	drm_mode_config_cleanup(drm);
+ domain:
+ 	if (tegra->domain)
 
 ---
-base-commit: 2938a4ce7d8908f00be484056e9783614de26fc1
-change-id: 20261219-perf-bstr-runs-3c3cb548ab52
+base-commit: 4ec6bc80cce1534fe02ad10f031a47952b7affa7
+change-id: 20261219-tegra-drm-hpd-poll-order-bb68bb1c8dfe
 
 Best regards,
 --  
-Peder Bergan <peder.bergan@gmail.com>
+Alexandre Hamamdjian <azkali.limited@gmail.com>
 
