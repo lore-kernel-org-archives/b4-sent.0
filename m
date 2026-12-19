@@ -1,10 +1,10 @@
 From: Petr Hodina <petr.hodina@protonmail.com>
-Date: Sat, 19 Dec 2026 10:59:22 +0100
-Subject: [PATCH v3 04/19] test: expo: Test menu wrap-around
+Date: Sat, 19 Dec 2026 10:59:23 +0100
+Subject: [PATCH v3 05/19] video: Add video_rgb_to_colour()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-b4-expo-colours-v3-4-c48543035f45@protonmail.com>
+Message-Id: <20261219-b4-expo-colours-v3-5-c48543035f45@protonmail.com>
 References: <20261219-b4-expo-colours-v3-0-c48543035f45@protonmail.com>
 In-Reply-To: <20261219-b4-expo-colours-v3-0-c48543035f45@protonmail.com>
 To: u-boot@lists.u-boot-project.org
@@ -15,106 +15,120 @@ Cc: Tom Rini <trini@konsulko.com>,
  Petr Pavlata <petr@acrux.cz>, David Heidelberg <david@ixit.cz>, 
  Petr Hodina <petr.hodina@protonmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797674365; l=3491;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797674365; l=3530;
  i=petr.hodina@protonmail.com; s=20260107; h=from:subject:message-id;
- bh=UFnmjQ5XFNwskcIkaODo7XYqg8xWzmq57cU94ng/7/E=;
- b=Ug/dOwC/A77GoKDu+4t2zm0l7Dc1Y+hDMATMu+FYbESH0m3MAvDY0WbPjIQcpychNp9igy1Zh
- +aNU1+CXlu7C/9HtJpxotPDHTBuOGTQzMetRjaYrYz8fTQ5Yd85lgyy
+ bh=3dTa1jyjZuFrOlvykWEXZQaKjIkGngi1jquuVGqB0GU=;
+ b=CxqL8WAt3pgyxo8beL99Swgs0tshOsLfgr+vXYIpOrPDJeas/WyERLYLgHl9zS8uYUFr7WSGi
+ oHucpUnTz45ApLNwroizYuMVczQ6fnYv+oOmaRyHwl3WvuT0N5sKo7e
 X-Developer-Key: i=petr.hodina@protonmail.com; a=ed25519;
  pk=3QaVc6AaAu1IsyyH86+LIOOFhD7kCws8Xhe+wwyE7Bg=
 X-Endpoint-Received: by B4 Relay for petr.hodina@protonmail.com/20260107 with auth_id=594
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add expo_menu_wrap() to check that the highlight stops at the ends by
-default and that with wrapping enabled skips the section headers.
+video_index_to_colour() can only produce the sixteen console colours.
+Split its pixel format conversion out into video_rgb_to_colour() so that
+code which wants an arbitrary colour can get a value matching the
+framebuffer format. The colour is passed as 0xRRGGBB, which avoids narrow
+arguments and is the form expo uses.
 
-Check it's also skipping the section header and that scene_menu_set_wrap()
-returns -ENOENT for an object which is not a menu.
+Make video_index_to_colour() call it.
+
+For an unknown pixel format only black and white are supported.
 
 Signed-off-by: Petr Hodina <petr.hodina@protonmail.com>
 ---
- test/boot/expo.c | 71 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++
- 1 file changed, 71 insertions(+)
+ drivers/video/video-uclass.c | 32 ++++++++++++++++++--------------
+ include/video.h              | 10 ++++++++++
+ 2 files changed, 28 insertions(+), 14 deletions(-)
 
-diff --git a/test/boot/expo.c b/test/boot/expo.c
-index 4768cb96ecd..db79081a84e 100644
---- a/test/boot/expo.c
-+++ b/test/boot/expo.c
-@@ -955,3 +955,74 @@ static int expo_menu_header(struct unit_test_state *uts)
- 	return 0;
+diff --git a/drivers/video/video-uclass.c b/drivers/video/video-uclass.c
+index 22183d00d97..9eb8e3dcc59 100644
+--- a/drivers/video/video-uclass.c
++++ b/drivers/video/video-uclass.c
+@@ -333,31 +333,29 @@ static const struct vid_rgb colours[VID_COLOUR_COUNT] = {
+ 	{ 0x40, 0x40, 0x40 },  /* dark gray */
+ };
+ 
+-u32 video_index_to_colour(struct video_priv *priv, enum colour_idx idx)
++u32 video_rgb_to_colour(struct video_priv *priv, u32 rgb)
+ {
++	const uint r = (rgb >> 16) & 0xff;
++	const uint g = (rgb >> 8) & 0xff;
++	const uint b = rgb & 0xff;
++
+ 	switch (priv->bpix) {
+ 	case VIDEO_BPP16:
+ 		if (CONFIG_IS_ENABLED(VIDEO_BPP16)) {
+-			return ((colours[idx].r >> 3) << 11) |
+-			       ((colours[idx].g >> 2) <<  5) |
+-			       ((colours[idx].b >> 3) <<  0);
++			return ((r >> 3) << 11) |
++			       ((g >> 2) <<  5) |
++			       ((b >> 3) <<  0);
+ 		}
+ 		break;
+ 	case VIDEO_BPP32:
+ 		if (CONFIG_IS_ENABLED(VIDEO_BPP32)) {
+ 			switch (priv->format) {
+ 			case VIDEO_X2R10G10B10:
+-				return (colours[idx].r << 22) |
+-				       (colours[idx].g << 12) |
+-				       (colours[idx].b <<  2);
++				return (r << 22) | (g << 12) | (b <<  2);
+ 			case VIDEO_RGBA8888:
+-				return (colours[idx].r << 24) |
+-				       (colours[idx].g << 16) |
+-				       (colours[idx].b << 8) | 0xff;
++				return (r << 24) | (g << 16) | (b << 8) | 0xff;
+ 			default:
+-				return (colours[idx].r << 16) |
+-				       (colours[idx].g <<  8) |
+-				       (colours[idx].b <<  0);
++				return (r << 16) | (g <<  8) | (b <<  0);
+ 			}
+ 		}
+ 		break;
+@@ -369,12 +367,18 @@ u32 video_index_to_colour(struct video_priv *priv, enum colour_idx idx)
+ 	 * For unknown bit arrangements just support
+ 	 * black and white.
+ 	 */
+-	if (idx)
++	if (rgb)
+ 		return 0xffffff; /* white */
+ 
+ 	return 0x000000; /* black */
  }
- BOOTSTD_TEST(expo_menu_header, UTF_DM | UTF_SCAN_FDT);
-+
-+/* Test wrapping around the ends of a menu with up/down keys */
-+static int expo_menu_wrap(struct unit_test_state *uts)
+ 
++u32 video_index_to_colour(struct video_priv *priv, enum colour_idx idx)
 +{
-+	struct scene_obj_menu *menu;
-+	struct expo_action act;
-+	struct scene *scn;
-+	struct expo *exp;
-+	ulong start_mem;
-+
-+	start_mem = ut_check_free();
-+
-+	ut_assertok(expo_new(EXPO_NAME, NULL, &exp));
-+	ut_assert(scene_new(exp, SCENE_NAME1, SCENE1, &scn) > 0);
-+	ut_assert(scene_menu(scn, "main", OBJ_MENU, &menu) > 0);
-+
-+	/* header, item, header, item */
-+	ut_assert(scene_txt_str(scn, "h1", ITEM1_LABEL, STR_ITEM1_LABEL, "A",
-+				NULL) > 0);
-+	ut_assert(scene_menuitem(scn, OBJ_MENU, "hdr1", ITEM1, 0, ITEM1_LABEL,
-+				 0, 0, SCENEMIF_HEADER, NULL) > 0);
-+	ut_assert(scene_txt_str(scn, "l2", ITEM2_LABEL, STR_ITEM2_LABEL, "B",
-+				NULL) > 0);
-+	ut_assert(scene_menuitem(scn, OBJ_MENU, "item2", ITEM2, 0, ITEM2_LABEL,
-+				 0, 0, 0, NULL) > 0);
-+	ut_assert(scene_txt_str(scn, "h3", ITEM3_LABEL, STR_ITEM3_LABEL, "C",
-+				NULL) > 0);
-+	ut_assert(scene_menuitem(scn, OBJ_MENU, "hdr3", ITEM3, 0, ITEM3_LABEL,
-+				 0, 0, SCENEMIF_HEADER, NULL) > 0);
-+	ut_assert(scene_txt_str(scn, "l4", ITEM4_LABEL, STR_ITEM4_LABEL, "D",
-+				NULL) > 0);
-+	ut_assert(scene_menuitem(scn, OBJ_MENU, "item4", ITEM4, 0, ITEM4_LABEL,
-+				 0, 0, 0, NULL) > 0);
-+
-+	ut_assertok(scene_arrange(scn));
-+	ut_assertok(expo_set_scene_id(exp, SCENE1));
-+
-+	/* only menus can wrap */
-+	ut_asserteq(-ENOENT, scene_menu_set_wrap(scn, ITEM2, true));
-+
-+	/* by default the highlight stops at the first item */
-+	ut_assertok(expo_send_key(exp, BKEY_UP));
-+	ut_asserteq(-EAGAIN, expo_action_get(exp, &act));
-+
-+	/* with wrapping, up goes to the last item, skipping the headers */
-+	ut_assertok(scene_menu_set_wrap(scn, OBJ_MENU, true));
-+	ut_assertok(expo_send_key(exp, BKEY_UP));
-+	ut_assertok(expo_action_get(exp, &act));
-+	ut_asserteq(EXPOACT_POINT_ITEM, act.type);
-+	ut_asserteq(ITEM4, act.select.id);
-+	ut_assertok(scene_menu_select_item(scn, OBJ_MENU, ITEM4));
-+
-+	/* and down from the last goes back to the first */
-+	ut_assertok(expo_send_key(exp, BKEY_DOWN));
-+	ut_assertok(expo_action_get(exp, &act));
-+	ut_asserteq(ITEM2, act.select.id);
-+
-+	/* make the last item a header: now only one item is selectable */
-+	ut_assertok(scene_menu_select_item(scn, OBJ_MENU, ITEM2));
-+	scene_menuitem_find(menu, ITEM4)->flags |= SCENEMIF_HEADER;
-+	ut_assertok(expo_send_key(exp, BKEY_DOWN));
-+	ut_asserteq(-EAGAIN, expo_action_get(exp, &act));
-+	ut_assertok(expo_send_key(exp, BKEY_UP));
-+	ut_asserteq(-EAGAIN, expo_action_get(exp, &act));
-+
-+	expo_destroy(exp);
-+	ut_assertok(ut_check_delta(start_mem));
-+
-+	return 0;
++	return video_rgb_to_colour(priv, (colours[idx].r << 16) |
++				   (colours[idx].g << 8) | colours[idx].b);
 +}
-+BOOTSTD_TEST(expo_menu_wrap, UTF_DM | UTF_SCAN_FDT);
++
+ void video_set_default_colors(struct udevice *dev, bool invert)
+ {
+ 	struct video_priv *priv = dev_get_uclass_priv(dev);
+diff --git a/include/video.h b/include/video.h
+index 8e4c1544e56..27448a45cf4 100644
+--- a/include/video.h
++++ b/include/video.h
+@@ -211,6 +211,16 @@ enum colour_idx {
+  */
+ u32 video_index_to_colour(struct video_priv *priv, enum colour_idx idx);
+ 
++/**
++ * video_rgb_to_colour() - convert an RGB value to a pixel's internal format
++ *
++ * @priv	private data of the video device (UCLASS_VIDEO)
++ * @rgb		colour as 0xRRGGBB
++ * Return:	colour value, suitable for @priv->colour_fg / @priv->colour_bg
++ *		or video_fill()
++ */
++u32 video_rgb_to_colour(struct video_priv *priv, u32 rgb);
++
+ /**
+  * video_reserve() - Reserve frame-buffer memory for video devices
+  *
 
 -- 
 2.56.1
