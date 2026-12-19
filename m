@@ -1,11 +1,11 @@
 From: Gleb Pesin <dormancygrace@gmail.com>
-Date: Sat, 19 Dec 2026 12:05:12 +0000
-Subject: [PATCH net v2 3/8] net: ethernet: mtk_eth_soc: disable clocks on
- MT7628 reset failure
+Date: Sat, 19 Dec 2026 12:05:13 +0000
+Subject: [PATCH net v2 4/8] net: ethernet: mtk_eth_soc: drain reset work
+ before teardown
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-mtk-eth-resource-fixes-v2-3-0723d5df86db@gmail.com>
+Message-Id: <20261219-mtk-eth-resource-fixes-v2-4-0723d5df86db@gmail.com>
 References: <20261219-mtk-eth-resource-fixes-v2-0-0723d5df86db@gmail.com>
 In-Reply-To: <20261219-mtk-eth-resource-fixes-v2-0-0723d5df86db@gmail.com>
 To: Felix Fietkau <nbd@nbd.name>, Lorenzo Bianconi <lorenzo@kernel.org>, 
@@ -27,64 +27,92 @@ Cc: Frank Wunderlich <frank-w@public-files.de>,
  Stefan Roese <sr@denx.de>, bpf@vger.kernel.org, 
  Piotr Kubik <piotr@kubik.pl>, Gleb Pesin <dormancygrace@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797681915; l=1877;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797681915; l=2950;
  i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
- bh=h2jIpPPya5/W3FEZ/7K6i8oL9MI/K6cqxaOZ/7rL3+4=;
- b=Gp00wGVYGdYGRI3tnaq7VkKBwkKNBwepUyS9SN6+oSd0dQdTyAt6/o0i7vbOCwN5O+sOuNzjw
- EVOgERQkbgvCKMGpvfquri3DvuNZo+VdoGQD+pxNLCy/Fg+gYTE5dlc
+ bh=PoExLSUMz3vraPiq7dD5scnQdrZfa9AsUEZK8VJw86c=;
+ b=XsFLOkGoFhZuzKo70BTeku3hIQ8NvPYEhXMKTF8lOyTpOCVtvV8rf5R23SjA5hmY1TESSReB4
+ 0sYh7fjOa9MB3NCN0axr6GjpQh69ZAaAAee+n/+dXISBthtkHyoBAoP
 X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
  pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
 X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-If device_reset() fails during probe, mtk_hw_init() drops the
-runtime PM reference but leaves the clocks enabled. Probe skips
-mtk_hw_deinit() when initialization fails.
+The DMA monitor rearms itself and can queue pending_work. The TX
+watchdog can also queue pending_work. mtk_cleanup() currently frees
+the netdevs before draining either work item. A queued reset can
+then reach freed netdevs or run after the clocks are disabled.
 
-Unwind the clocks on this path and clear MTK_HW_INIT when undoing
-initialization. mtk_clk_enable() unwinds its own partial failure.
-Leave clocks and runtime PM alone during a running device reset.
+Disable and drain the monitor first, then the reset worker, before
+unregistration in both remove and failed-probe paths. Drain outside
+RTNL because the reset worker takes that lock.
 
-This came up during independent review of the MT7620 RFC. OpenAI
-Codex (GPT-6) helped isolate the failure path and prepare the fix.
+An AI code review agent identified the teardown race. OpenAI
+Codex (GPT-6) assisted with the fix and tests. A KUnit test with
+real workqueues held both jobs running, then checked the drain
+order and rejected new scheduling. The test used test-only work
+callbacks, not Mediatek hardware. It passed 16 iterations in
+QEMU with lockdep. Kernel selftests did not cover this path.
+The fix was not tested on a NETSYS v2/v3 device.
 
-With stubbed PM and clock operations I injected clock enable and
-reset errors into the probe path. I also checked that a failed
-runtime reset keeps the original resources. I did not test these
-errors on MT7628 hardware or run kernel selftests.
-
-Fixes: 296c9120752b ("net: ethernet: mediatek: Add MT7628/88 SoC support")
+Fixes: 7c78b4ad9bbd ("net: mediatek: move the pending_work struct to the device generic struct")
 Signed-off-by: Gleb Pesin <dormancygrace@gmail.com>
 ---
- drivers/net/ethernet/mediatek/mtk_eth_soc.c | 6 +++++-
- 1 file changed, 5 insertions(+), 1 deletion(-)
+ drivers/net/ethernet/mediatek/mtk_eth_soc.c | 19 ++++++++++++-------
+ 1 file changed, 12 insertions(+), 7 deletions(-)
 
 diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.c b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-index 0c4446d249d0..71d1e05d4bc5 100644
+index 71d1e05d4bc5..455235ce3c83 100644
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-@@ -4181,7 +4181,7 @@ static int mtk_hw_init(struct mtk_eth *eth, bool reset)
- 		ret = device_reset(eth->dev);
- 		if (ret) {
- 			dev_err(eth->dev, "MAC reset failed!\n");
--			goto err_disable_pm;
-+			goto err_disable_clks;
- 		}
+@@ -4529,6 +4529,15 @@ static int mtk_free_dev(struct mtk_eth *eth)
+ 	return 0;
+ }
  
- 		/* set interrupt delays based on current Net DIM sample */
-@@ -4339,8 +4339,12 @@ static int mtk_hw_init(struct mtk_eth *eth, bool reset)
++static void mtk_stop_reset_work(struct mtk_eth *eth)
++{
++	/* The monitor rearms itself and the TX watchdog can still queue
++	 * a reset. Drain both before taking RTNL, which the reset needs.
++	 */
++	disable_delayed_work_sync(&eth->reset.monitor_work);
++	disable_work_sync(&eth->pending_work);
++}
++
+ static int mtk_unreg_dev(struct mtk_eth *eth)
+ {
+ 	int i;
+@@ -4563,8 +4572,6 @@ static int mtk_cleanup(struct mtk_eth *eth)
+ 	mtk_sgmii_destroy(eth);
+ 	mtk_unreg_dev(eth);
+ 	mtk_free_dev(eth);
+-	cancel_work_sync(&eth->pending_work);
+-	cancel_delayed_work_sync(&eth->reset.monitor_work);
  
  	return 0;
+ }
+@@ -5407,13 +5414,9 @@ static int mtk_probe(struct platform_device *pdev)
+ 	return 0;
  
-+err_disable_clks:
-+	if (!reset)
-+		mtk_clk_disable(eth);
- err_disable_pm:
- 	if (!reset) {
-+		clear_bit(MTK_HW_INIT, &eth->state);
- 		pm_runtime_put_sync(eth->dev);
- 		pm_runtime_disable(eth->dev);
- 	}
+ err_unreg_netdev:
++	mtk_stop_reset_work(eth);
+ 	mtk_unreg_dev(eth);
+ err_deinit_ppe:
+-	/* A netdev opened while probe was still registering can have queued
+-	 * the frame-engine reset worker, which takes rtnl and drives the
+-	 * hardware; cancel it before anything below is torn down.
+-	 */
+-	cancel_work_sync(&eth->pending_work);
+ 	if (eth->dummy_dev) {
+ 		netif_napi_del(&eth->tx_napi);
+ 		netif_napi_del(&eth->rx_napi);
+@@ -5439,6 +5442,8 @@ static void mtk_remove(struct platform_device *pdev)
+ 	struct mtk_mac *mac;
+ 	int i;
+ 
++	mtk_stop_reset_work(eth);
++
+ 	/* stop all devices to make sure that dma is properly shut down */
+ 	for (i = 0; i < MTK_MAX_DEVS; i++) {
+ 		if (!eth->netdev[i])
 
 -- 
 2.53.0
