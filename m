@@ -1,11 +1,11 @@
 From: Xiubo Li <xiubo.li@clyso.com>
-Date: Sat, 19 Dec 2026 08:53:58 +0100
-Subject: [PATCH 3/4] ceph: don't dirty the pages of an AIO direct read in
- the messenger worker
+Date: Sat, 19 Dec 2026 08:53:59 +0100
+Subject: [PATCH 4/4] ceph: drop a folio read without Fc before a store
+ dirties it
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-ceph-writeback-fixes-v1-3-8acecdbadf26@clyso.com>
+Message-Id: <20261219-ceph-writeback-fixes-v1-4-8acecdbadf26@clyso.com>
 References: <20261219-ceph-writeback-fixes-v1-0-8acecdbadf26@clyso.com>
 In-Reply-To: <20261219-ceph-writeback-fixes-v1-0-8acecdbadf26@clyso.com>
 To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
@@ -13,229 +13,276 @@ To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>,
 Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Xiubo Li <xiubo.li@clyso.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797666847; l=7842;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797666847; l=10216;
  i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
- bh=1i/YXbd7+fYoKJAKDAgYBOhAkldFh5cLnRrD26aKqOs=;
- b=gW8D5mepGVMibFO1W2OZQ/9f7BQnDhFhnntj9smiQNeekZNuanFpcRopXl7yJOB4+IAqz/Hl4
- 7/FPDVnQTaSAZYET16tkndo3eENM73Rrt+KOdAZoCOXY0AJ09EpZ5e0
+ bh=NlRdbAMrRnaW25dUcYinuWJcwlk9iFxKQVP9EuN1ZXw=;
+ b=pDz4rU1OTs2FB5KJNXuB9zKUFvRwAbheAWH7j6tludStBo8VK8sqEJdLZXDgscGYJj4JRI7wp
+ PeO7I78piW+AXJWReKTHfu30dtPmEXOHXpCFICpZNIj1LK32U/F06GW
 X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
  pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
 X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The completion of an AIO O_DIRECT read runs in the messenger worker of
-the OSD connection that got the reply, and dirties the pages read into
-with folio_mark_dirty_lock().  When the buffer is a shared mapping of a
-file, that takes the lock of a page cache folio, which writeback of
-that file holds until the reply of its own OSD request: ceph keeps the
-folios of a ->writepages() request locked until writepages_finish().
-If that reply comes over the same connection, the worker waits for the
-folio lock and never reads the reply that would release it: the
-connection, and every request on it, hangs.
+A shared mapping is faulted in from the page cache also while the
+client holds no Fc, the file being in MIX: ceph_filemap_fault() only
+falls back to the inline data path if the file has inline data, and
+the read for the fault also reads around it.  Nothing drops such folios
+when the client gets Fc and Fb later, so they may still hold what the
+file had before other clients wrote to it.  A store through the
+mapping, or a write() into such a clean folio, then dirties it as a
+whole, and its writeback puts the stale bytes over what the other
+clients wrote.
 
-Dirty such folios in a work instead, on a workqueue of its own, as it
-may wait for writeback: on the inode workqueue many of them could hold
-up the inode works of the whole mount, cap revokes included.  The
-requests of one AIO request that complete meanwhile are queued on it;
-the work is queued only by the one that finds the queue empty, so it is
-not pending any more when the last request frees the AIO request.
-Buffers in anonymous memory, the usual case, are still dirtied in the
-worker.
+Mark every folio of a read issued without Fc (the rw context of the
+fault has no Fc or LAZYIO) with PG_checked.  page_mkwrite() and
+write_begin() with Fc drop such a folio, writing it back first if it is
+dirty, and read it again; the local cache is invalidated as well, as it
+may hold the same data.  Without Fc a folio read again would be marked
+again, a folio pinned for DMA has to stay, and a folio that cannot be
+dropped (its writeback fails) stays too: those are dirtied as they are,
+as before.  The pin is checked with the folio locked and unmapped, so it
+cannot be pinned between the check and its removal: a new pin needs a
+fault, which waits for the folio lock.  Reads through the mapping or
+with read() are not made coherent by this.  With fsc, a folio read
+without Fc from the local cache is not marked, as netfs does not ask
+ceph to read it, so the stale data this caches can still be written back
+over other clients' writes.
 
-Tested on a vstart cluster with one OSD (testing on a KASAN kernel,
-this patch on KASAN and release kernels): the file mapped is in a data
-pool of its own.  Pause the OSDs, submit an AIO
-O_DIRECT read of another file into the mapping, make the PGs of that
-pool inactive (size and min_size 2), start writeback of the mapped
-file, unpause: the read is answered, the write waits at the OSD.
+Tested on a vstart cluster with two kernel clients (testing on a KASAN
+kernel, this patch on KASAN and release kernels): B maps the file and
+reads page 0 while C holds it open for write; C writes 16 bytes at
+1000 into the page B faulted in (a one page file), or into page 5,
+which the fault read around (a 16 page file), and closes; B gets Fb
+and changes byte 0 of that page, through the mapping or with pwrite():
 
-  testing          the messenger worker waited in folio_mark_dirty_lock()
-                   for good; an O_DIRECT read of a third file got no
-                   reply in 20s; the AIO read was not done 30s after
-                   the pool came back
-  with this patch  the work waited for the folio lock; the O_DIRECT
-                   read returned 4096 bytes; once the pool came back,
-                   the AIO read completed and its data was written back
+                   store through the map   pwrite()
+  page faulted in
+  testing          C's bytes lost          C's bytes lost
+  with this patch  C's bytes kept          C's bytes kept
+  page read around
+  testing          C's bytes lost          C's bytes lost
+  with this patch  C's bytes kept          C's bytes kept
 
-Fixes: 85784f939598 ("ceph: only dirty ITER_IOVEC pages for direct read")
+With a test-only delay after write_begin() decided to drop a folio
+that was dirtied as it was in MIX, a pin taken in the delay through
+its writable PTE keeps the folio, and the bytes stored through the pin
+reach the OSD.
+
+fsx (mapped reads and writes on) passes with this patch on the release
+kernel: 3 x 20000 operations with another client holding the file open
+for write (MIX), and 100000 operations on one client.
+
 Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
 ---
- fs/ceph/file.c  | 84 ++++++++++++++++++++++++++++++++++++++++++++++++++++-----
- fs/ceph/super.c |  7 +++++
- fs/ceph/super.h |  2 ++
- 3 files changed, 87 insertions(+), 6 deletions(-)
+ fs/ceph/addr.c  | 114 +++++++++++++++++++++++++++++++++++++++++++++++++++++++-
+ fs/ceph/super.h |   3 ++
+ 2 files changed, 116 insertions(+), 1 deletion(-)
 
-diff --git a/fs/ceph/file.c b/fs/ceph/file.c
-index b3e6da844762..ad12c203f5b6 100644
---- a/fs/ceph/file.c
-+++ b/fs/ceph/file.c
-@@ -1309,6 +1309,10 @@ struct ceph_aio_request {
- 	atomic_t pending_reqs;
- 	struct timespec64 mtime;
- 	struct ceph_cap_flush *prealloc_cf;
-+	/* completed requests whose pages are dirtied in dirty_work */
-+	spinlock_t dirty_lock;
-+	struct list_head dirty_reqs;
-+	struct work_struct dirty_work;
- };
+diff --git a/fs/ceph/addr.c b/fs/ceph/addr.c
+index b1786c9c1a7f..94db45387b22 100644
+--- a/fs/ceph/addr.c
++++ b/fs/ceph/addr.c
+@@ -617,9 +617,27 @@ static int ceph_netfs_prepare_read(struct netfs_io_subrequest *subreq)
+ 	return 0;
+ }
  
- struct ceph_aio_work {
-@@ -1364,6 +1368,62 @@ static void ceph_aio_complete(struct inode *inode,
- 	kfree(aio_req);
++/* see ceph_folio_may_be_stale() */
++static void ceph_mark_read_without_fc(struct address_space *mapping,
++				      loff_t start, size_t len)
++{
++	pgoff_t index = start >> PAGE_SHIFT;
++	pgoff_t end = (start + len - 1) >> PAGE_SHIFT;
++	struct folio_batch fbatch;
++	unsigned int i;
++
++	folio_batch_init(&fbatch);
++	while (filemap_get_folios(mapping, &index, end, &fbatch)) {
++		for (i = 0; i < folio_batch_count(&fbatch); i++)
++			folio_set_checked(fbatch.folios[i]);
++		folio_batch_release(&fbatch);
++	}
++}
++
+ static void ceph_netfs_issue_read(struct netfs_io_subrequest *subreq)
+ {
+ 	struct netfs_io_request *rreq = subreq->rreq;
++	struct ceph_netfs_request_data *priv = rreq->netfs_priv;
+ 	struct inode *inode = rreq->inode;
+ 	struct ceph_inode_info *ci = ceph_inode(inode);
+ 	struct ceph_fs_client *fsc = ceph_inode_to_fs_client(inode);
+@@ -637,6 +655,11 @@ static void ceph_netfs_issue_read(struct netfs_io_subrequest *subreq)
+ 		goto out;
+ 	}
+ 
++	/* marked while still locked, before anything can dirty them */
++	if (priv && priv->no_fc && subreq->len)
++		ceph_mark_read_without_fc(inode->i_mapping, subreq->start,
++					  subreq->len);
++
+ 	if (ceph_has_inline_data(ci) && ceph_netfs_issue_op_inline(subreq))
+ 		return;
+ 
+@@ -744,6 +767,7 @@ static int ceph_init_request(struct netfs_io_request *rreq, struct file *file)
+ 	struct ceph_file_info *fi = file ? file->private_data : NULL;
+ 	int got = 0, want = CEPH_CAP_FILE_CACHE;
+ 	struct ceph_netfs_request_data *priv;
++	struct ceph_rw_context *ctx;
+ 	int ret = 0;
+ 
+ 	/* [DEPRECATED] Use PG_private_2 to mark folio being written to the cache. */
+@@ -780,7 +804,10 @@ static int ceph_init_request(struct netfs_io_request *rreq, struct file *file)
+ 		 * ceph_read_iter() and ceph_filemap_fault() hold caps and
+ 		 * register an rw context before entering the page cache.
+ 		 */
+-		if (ceph_find_rw_context(fi)) {
++		ctx = ceph_find_rw_context(fi);
++		if (ctx) {
++			priv->no_fc = !(ctx->caps & (CEPH_CAP_FILE_CACHE |
++						     CEPH_CAP_FILE_LAZYIO));
+ 			rreq->netfs_priv = priv;
+ 			return 0;
+ 		}
+@@ -831,6 +858,7 @@ static int ceph_init_request(struct netfs_io_request *rreq, struct file *file)
+ 	}
+ 
+ 	priv->caps = got;
++	priv->no_fc = !(got & (CEPH_CAP_FILE_CACHE | CEPH_CAP_FILE_LAZYIO));
+ 	rreq->netfs_priv = priv;
+ 	rreq->io_streams[0].sreq_max_len = fsc->mount_options->rsize;
+ 
+@@ -2472,6 +2500,67 @@ static bool ceph_folio_write_leaves_gap(const struct folio *folio,
+ 	return start + len < dr->start || start > dr->end;
  }
  
 +/*
-+ * Dirtying a page cache folio takes its lock, which writeback holds
-+ * until it has the reply of its OSD request.  That reply may have to be
-+ * read by the messenger worker that runs the completion of this read,
-+ * so the folios are dirtied in a work then.
++ * A folio read in while this client held no Fc (the file in MIX: a fault
++ * and its read-around read through the page cache without it) is marked
++ * checked: it may miss what other clients wrote since, as nothing drops
++ * it when Fc comes back.  A write into it, or a store, dirties the whole
++ * folio, and the stale bytes would go out with it.  With Fc it is
++ * dropped first and read again.  Without Fc it would only be marked
++ * again, and a folio pinned for DMA has to stay: those, and one that
++ * cannot be dropped, are dirtied as they are, as before.
 + */
-+static bool ceph_aio_dirty_may_block(struct ceph_aio_request *aio_req,
-+				     struct ceph_osd_data *osd_data)
++static bool ceph_folio_may_be_stale(struct inode *inode, struct folio *folio)
 +{
-+	int i;
++	return folio_test_checked(folio) && !folio_maybe_dma_pinned(folio) &&
++	       (ceph_caps_issued(ceph_inode(inode)) & CEPH_CAP_FILE_CACHE);
++}
 +
-+	if (!aio_req->should_dirty)
-+		return false;
-+	for (i = 0; i < osd_data->num_bvecs; i++) {
-+		struct folio *folio = bvec_folio(&osd_data->bvec_pos.bvecs[i]);
++/*
++ * Drop such a folio from the page cache, writing it back first if it is
++ * dirty.  It is checked for a pin with the folio locked and unmapped: a
++ * new pin then needs a fault, which waits for the folio lock, so the
++ * folio cannot be pinned before it is removed.  The caller holds a
++ * reference and does not hold the folio lock.  Returns 0 if the folio is
++ * no longer in the page cache.
++ */
++static int ceph_drop_stale_folio(struct inode *inode, struct folio *folio)
++{
++	struct address_space *mapping = inode->i_mapping;
++	bool written = false;
++	int err;
 +
-+		if (!folio_test_anon(folio))
-+			return true;
++	for (;;) {
++		folio_lock(folio);
++		if (folio->mapping != mapping) {
++			err = 0;
++			break;
++		}
++		unmap_mapping_pages(mapping, folio->index,
++				    folio_nr_pages(folio), false);
++		if (folio_maybe_dma_pinned(folio)) {
++			err = -EBUSY;
++			break;
++		}
++		if (!folio_test_dirty(folio) && !folio_test_writeback(folio)) {
++			/* the local cache may hold the same stale data */
++			ceph_fscache_invalidate(inode, false);
++			err = generic_error_remove_folio(mapping, folio);
++			break;
++		}
++		folio_unlock(folio);
++		if (written)
++			return -EBUSY;
++		written = true;
++		err = filemap_write_and_wait_range(mapping, folio_pos(folio),
++						   folio_next_pos(folio) - 1);
++		if (err)
++			return err;
 +	}
-+	return false;
++	folio_unlock(folio);
++	return err;
 +}
 +
-+static void ceph_aio_finish_req(struct ceph_osd_request *req)
-+{
-+	struct ceph_aio_request *aio_req = req->r_priv;
-+	struct ceph_osd_data *osd_data = osd_req_op_extent_osd_data(req, 0);
-+	struct inode *inode = req->r_inode;
-+
-+	put_bvecs(osd_data->bvec_pos.bvecs, osd_data->num_bvecs,
-+		  aio_req->should_dirty, aio_req->pinned);
-+	ceph_osdc_put_request(req);
-+	ceph_aio_complete(inode, aio_req);
-+}
-+
-+static void ceph_aio_dirty_work(struct work_struct *work)
-+{
-+	struct ceph_aio_request *aio_req =
-+		container_of(work, struct ceph_aio_request, dirty_work);
-+	struct ceph_osd_request *req, *tmp;
-+	LIST_HEAD(reqs);
-+
-+	spin_lock(&aio_req->dirty_lock);
-+	list_splice_init(&aio_req->dirty_reqs, &reqs);
-+	spin_unlock(&aio_req->dirty_lock);
-+
-+	/*
-+	 * The last request frees aio_req: it is not touched after the
-+	 * loop.  The work is queued only by the request that finds the
-+	 * list empty, so it is not pending again by then.
-+	 */
-+	list_for_each_entry_safe(req, tmp, &reqs, r_private_item) {
-+		list_del_init(&req->r_private_item);
-+		ceph_aio_finish_req(req);
-+	}
-+}
-+
- static void ceph_aio_complete_req(struct ceph_osd_request *req)
- {
- 	int rc = req->r_result;
-@@ -1446,15 +1506,23 @@ static void ceph_aio_complete_req(struct ceph_osd_request *req)
+ /*
+  * We are only allowed to write into/dirty the page if the page is
+  * clean, or already dirty within the same snap context.
+@@ -2486,6 +2575,7 @@ static int ceph_write_begin(const struct kiocb *iocb,
+ 	struct ceph_inode_info *ci = ceph_inode(inode);
+ 	struct ceph_dirty_range *dr = NULL;
+ 	bool lazy = ceph_file_is_lazy(file), noread = false;
++	bool drop_tried = false;
+ 	int r;
+ 
+ 	*fsdata = NULL;
+@@ -2507,6 +2597,18 @@ static int ceph_write_begin(const struct kiocb *iocb,
  		}
+ 		noread = r > 0;
+ 		folio = *foliop;
++		if (!noread && !drop_tried &&
++		    ceph_folio_may_be_stale(inode, folio)) {
++			drop_tried = true;
++			doutc(ceph_inode_to_client(inode),
++			      "%llx.%llx %llu dropping folio read without Fc\n",
++			      ceph_vinop(inode), folio_pos(folio));
++			folio_unlock(folio);
++			ceph_drop_stale_folio(inode, folio);
++			folio_put(folio);
++			*foliop = NULL;
++			continue;
++		}
+ 		if (!lazy || !ceph_folio_write_leaves_gap(folio, pos, len))
+ 			break;
+ 
+@@ -2957,6 +3059,15 @@ static vm_fault_t ceph_page_mkwrite(struct vm_fault *vmf)
+ 		goto retry_caps;
  	}
  
--	put_bvecs(osd_data->bvec_pos.bvecs, osd_data->num_bvecs,
--		  aio_req->should_dirty, aio_req->pinned);
--	ceph_osdc_put_request(req);
--
- 	if (rc < 0)
- 		cmpxchg(&aio_req->error, 0, rc);
- 
--	ceph_aio_complete(inode, aio_req);
--	return;
-+	if (ceph_aio_dirty_may_block(aio_req, osd_data)) {
-+		bool first;
-+
-+		spin_lock(&aio_req->dirty_lock);
-+		first = list_empty(&aio_req->dirty_reqs);
-+		list_add_tail(&req->r_private_item, &aio_req->dirty_reqs);
-+		spin_unlock(&aio_req->dirty_lock);
-+		if (first)
-+			queue_work(ceph_inode_to_fs_client(inode)->aio_dirty_wq,
-+				   &aio_req->dirty_work);
-+		return;
++	/* see ceph_folio_may_be_stale(); one not dropped is dirtied as is */
++	if (ceph_folio_may_be_stale(inode, folio) &&
++	    !ceph_drop_stale_folio(inode, folio)) {
++		doutc(cl, "%llx.%llx %llu~%zd dropped folio read without Fc\n",
++		      ceph_vinop(inode), off, len);
++		ret = VM_FAULT_NOPAGE;
++		goto out_put;
 +	}
 +
-+	ceph_aio_finish_req(req);
- }
+ 	/* Update time before taking folio lock */
+ 	file_update_time(vma->vm_file);
+ 	inode_inc_iversion_raw(inode);
+@@ -3004,6 +3115,7 @@ static vm_fault_t ceph_page_mkwrite(struct vm_fault *vmf)
+ 			__mark_inode_dirty(inode, dirty);
+ 	}
  
- static void ceph_aio_retry_work(struct work_struct *work)
-@@ -1641,6 +1709,10 @@ ceph_direct_read_write(struct kiocb *iocb, struct iov_iter *iter,
- 				aio_req->should_dirty = should_dirty;
- 				aio_req->pinned = pinned;
- 				INIT_LIST_HEAD(&aio_req->osd_reqs);
-+				spin_lock_init(&aio_req->dirty_lock);
-+				INIT_LIST_HEAD(&aio_req->dirty_reqs);
-+				INIT_WORK(&aio_req->dirty_work,
-+					  ceph_aio_dirty_work);
- 				if (write) {
- 					aio_req->mtime = mtime;
- 					swap(aio_req->prealloc_cf, *pcf);
-diff --git a/fs/ceph/super.c b/fs/ceph/super.c
-index 1d6400b5fb30..c4b916f294cf 100644
---- a/fs/ceph/super.c
-+++ b/fs/ceph/super.c
-@@ -930,6 +930,9 @@ static struct ceph_fs_client *create_fs_client(struct ceph_mount_options *fsopt,
- 	fsc->cap_wq = alloc_workqueue("ceph-cap", WQ_PERCPU, 1);
- 	if (!fsc->cap_wq)
- 		goto fail_inode_wq;
-+	fsc->aio_dirty_wq = alloc_workqueue("ceph-aio-dirty", WQ_UNBOUND, 0);
-+	if (!fsc->aio_dirty_wq)
-+		goto fail_cap_wq;
- 
- 	hash_init(fsc->async_unlink_conflict);
- 	spin_lock_init(&fsc->async_unlink_conflict_lock);
-@@ -940,6 +943,8 @@ static struct ceph_fs_client *create_fs_client(struct ceph_mount_options *fsopt,
- 
- 	return fsc;
- 
-+fail_cap_wq:
-+	destroy_workqueue(fsc->cap_wq);
- fail_inode_wq:
- 	destroy_workqueue(fsc->inode_wq);
- fail_client:
-@@ -956,6 +961,7 @@ static void flush_fs_workqueues(struct ceph_fs_client *fsc)
- {
- 	flush_workqueue(fsc->inode_wq);
- 	flush_workqueue(fsc->cap_wq);
-+	flush_workqueue(fsc->aio_dirty_wq);
- }
- 
- static void destroy_fs_client(struct ceph_fs_client *fsc)
-@@ -969,6 +975,7 @@ static void destroy_fs_client(struct ceph_fs_client *fsc)
- 	ceph_mdsc_destroy(fsc);
- 	destroy_workqueue(fsc->inode_wq);
- 	destroy_workqueue(fsc->cap_wq);
-+	destroy_workqueue(fsc->aio_dirty_wq);
- 
- 	destroy_mount_options(fsc->mount_options);
- 
++out_put:
+ 	doutc(cl, "%llx.%llx %llu~%zd dropping cap refs on %s ret %x\n",
+ 	      ceph_vinop(inode), off, len, ceph_cap_string(got), ret);
+ 	ceph_put_cap_refs_async(ci, got);
 diff --git a/fs/ceph/super.h b/fs/ceph/super.h
-index ea6f0af6c86b..a033cb7bd15f 100644
+index a033cb7bd15f..9a09db722685 100644
 --- a/fs/ceph/super.h
 +++ b/fs/ceph/super.h
-@@ -170,6 +170,8 @@ struct ceph_fs_client {
- 	bool write_congested;
+@@ -571,6 +571,9 @@ struct ceph_netfs_request_data {
  
- 	struct workqueue_struct *inode_wq;
-+	/* dirties the pages of AIO direct reads: may wait for writeback */
-+	struct workqueue_struct *aio_dirty_wq;
- 	struct workqueue_struct *cap_wq;
+ 	/* Set it if the request is a random read miss, not readahead */
+ 	bool file_ra_random;
++
++	/* Set it if read without Fc: see ceph_folio_may_be_stale() */
++	bool no_fc;
+ };
  
- 	DECLARE_HASHTABLE(async_unlink_conflict, CEPH_ASYNC_CREATE_CONFLICT_BITS);
+ static inline struct ceph_inode_info *
 
 -- 
 2.53.0
