@@ -1,106 +1,157 @@
-From: =?utf-8?q?Jakub_Znamen=C3=A1=C4=8Dek?= <znamenacekjakub@gmail.com>
-To: u-boot@lists.u-boot-project.org
-Cc: venkyada@qti.qualcomm.com, trini@konsulko.com, 
- ilias.apalodimas@linaro.org
-Subject: [PATCH] arm64: gic: follow the GIC-600 redistributor power-up
- sequence
-Date: Sat, 19 Dec 2026 09:45:17 +0100
-Message-ID: <179766991709.31481.15029772317432907323@gmail.com>
+From: Xiubo Li <xiubo.li@clyso.com>
+Subject: [PATCH v5 0/5] libceph: support pg_upmap_primary (the read
+ balancer)
+Date: Sat, 19 Dec 2026 09:55:10 +0100
+Message-Id: <20261219-b4-libceph-upmap-primary-v5-0-91a551b848f8@clyso.com>
 MIME-Version: 1.0
-Content-Transfer-Encoding: 8bit
-X-Mailer: b4 0.16.0
 Content-Type: text/plain; charset="utf-8"
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797669917; l=3600;
- i=znamenacekjakub@gmail.com; s=opendot20261219; h=from:subject:message-id;
- bh=AYf65wZcPMNRotfLjGEVWRt1bVErMV2u/Tpq1DoNmQI=;
- b=E2LaQi7//lb5OsoZ63O+aXaCKWM9s30kCdlMEJHIDeVJ28qWJZ8M3g2YAiKvcw4C+NWA0MMac
- ALaYjVdPxUWBwoMSdYxCWB700ks0sOt98yCH+kn+gXN+5N02Ta2U2MN
-X-Developer-Key: i=znamenacekjakub@gmail.com; a=ed25519;
- pk=DMjWCmBB2hEk+Z0azd7cbdXJWFRDIs8i7cg/Pm/8kvo=
-X-Endpoint-Received: by B4 Relay for znamenacekjakub@gmail.com/opendot20261219 with auth_id=1929
+Content-Transfer-Encoding: 7bit
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/43OwY7CIBQF0F8xrGUCD1rRlf9hXMADphhrCWhjY
+ /rvA85iGhfNLG9y37nvRbJLwWVy2LxIcmPIYbiV0Gw3BDt9+3Y02JIJMGg5F4waSa/BoIsdfcR
+ eRxpT6HWa6N7j3hptVNsAKecxOR+eb/p0/s35YS4O79WrjS7k+5Cm9/bIa+8fMyOnjILcGaaFB
+ cfFEa9THr5w6EmdGeEPAiZWICiQ0ryx4HEnuPqExALiax+JCllmnPW8lcZ/QnIJyRVIFkgrzVg
+ DgArtEprn+QeAJn17rQEAAA==
+X-Change-ID: 20261130-b4-libceph-upmap-primary-9fc9dbab8652
+To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
+ Viacheslav Dubeyko <slava@dubeyko.com>
+Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Xiubo Li <xiubo.li@clyso.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797670534; l=6746;
+ i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
+ bh=GG9i1ncKZVFWckiZoD1Sl6cgXMixP/8kIBk01ZShAlI=;
+ b=zwf5xpxS20j8dPGlUgzBRxyqHSugF9CbFYuuoXOXmDS1H1xJJ9H8irZLZQlfsBjSDNGoDgzTN
+ +GcH9cfKCZLDNF5IhQANEDzaZmmJPXVrsPUJikRTyKtn+CGcXeBt2Qm
+X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
+ pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
+X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-gic_init_secure_percpu() requests redistributor power-up and then polls
-bit 1 of GICR_PWRR. Bit 1 is RDAG, a write-only bit that selects whether
-a request applies to the whole redistributor group. Its read value says
-nothing about the power state. The power-down status is RDPD, bit 0.
+Since reef, the mgr read balancer ("ceph balancer mode read" or
+"upmap-read") and "ceph osd pg-upmap-primary" choose the primary of
+each PG explicitly, so that reads, which normally go to the primary,
+are spread evenly over the OSDs.
 
-Polling RDPD alone is not enough either. The GIC ignores an RDPD write
-made while the group is in transition (RDGPD != RDGPO) if the new value
-does not match RDGPD. A power-up request issued while the group is
-powering down is therefore dropped, and a loop that writes once and
-then polls can wait forever.
+Kernel clients cannot take part today.  libceph does not decode
+pg_upmap_primary and does not advertise SERVER_REEF, the feature the
+monitors require from every client once the OSDMap holds such an
+entry.  So "ceph osd set-require-min-compat-client reef" is refused
+while kernel clients are connected, and a kernel client can neither
+mount CephFS nor map an rbd image on a cluster that already uses the
+read balancer:
 
-Implement the power-on sequence from the Arm CoreLink GIC-600 TRM
-(100336, r1p6, "Redistributor power management" and Table 4-26): wait
-until RDGPD equals RDGPO, write zero to GICR_PWRR (RDPD = 0, RDAG = 0)
-for this core, and repeat both steps until RDPD reads as zero. Only
-then continue to GICR_WAKER.
+  libceph: RADOS feature set mismatch: server's required > my supported 0x2f018fb87aa4aafe, missing 0x80000000
+  libceph: mon0 (2)127.0.0.1:17300 missing required protocol features
 
-This matches gic600_pwr_on() in TF-A, drivers/arm/gic/v3/gic-x00.c at
-87cc23006627. As before, the loop has no timeout.
+Patches 1 to 3 fix older libceph problems that a changing primary
+makes easier to hit.  Patch 1 resends a balanced or localized read on
+any new interval, as the replica drops it otherwise, also when only
+the up set changes.  Patch 2 keeps osdmap_set_max_osd() from leaving
+the OSD arrays shorter than max_osd on -ENOMEM.  Patch 3 asks for a
+full map when an incremental fails to apply half way, instead of
+routing requests with the half updated map or taking a pool missing
+from it as deleted.  Patch 4 decodes the mappings from full and
+incremental maps and applies them the way OSDMap::_apply_upmap() does.
+Patch 5 advertises SERVER_REEF, which towards clients only selects the
+OSDMap encodings that carry pg_upmap_primary.
 
-Fixes: c6a13f3d6f07 ("arm64: gic: Add power up sequence for GIC-600")
-Signed-off-by: Jakub Znamenáček <znamenacekjakub@gmail.com>
+Tested with the series applied to a 7.2-based tree, built as the
+libceph, ceph and rbd modules, against a 3-OSD tentacle cluster:
+CephFS mounts and rbd maps work with the read balancer on, the
+kernel's pg_upmap_primary entries follow the cluster through full and
+incremental maps, and all I/O of a PG goes to the chosen primary.
+Without entries, krbd fio and an IO500 run show no difference from the
+unpatched modules.  The read balancer numbers are in patch 5.
+
 ---
-This patch was prepared with AI assistance. The register sequence was
-checked against the GIC-600 TRM and TF-A sources cited above.
+Changes in v5:
+- Patch 3: handle_backoff_unblock() does not resend a paused request
+  other than a linger one (Alex).  A krbd overwrite with abort_on_full
+  to a pool over quota, queued while the map was invalid, reached the
+  OSD at an UNBLOCK and succeeded instead of getting ENOSPC; requests
+  paused by an epoch barrier or by the pause or full flags were sent
+  there too.  The map that unpauses them resends them.
+- Patch 3: ceph_write_iter() looks at osdmap_invalid without
+  osdc->lock first, and takes the lock for the FULL flags only while
+  the map is invalid.
+- Patches 1, 2, 4 and 5 are unchanged.
+- Rebased onto the current testing branch; patch 3 now sits next to
+  the sparse read check in __submit_request().
+- Link to v4: https://patch.msgid.link/20261214-b4-libceph-upmap-primary-v4-0-a8a00522c8cd@clyso.com
 
-It has not been tested on hardware. Testing so far:
+Changes in v4:
+- Patch 1: also resend a replica read when only the peering
+  constraints of a stretch pool change (Alex).  They are now decoded
+  from pg_pool_t and compared in ceph_is_new_interval(); the monitor
+  does not bump the force resend epoch on "ceph osd pool stretch set".
+- Patch 3: ceph_osdc_wait_map_valid() keeps the result of the wait in
+  a long (Alex).  In v3 ceph_wait_for_latest_osdmap() returned -1
+  after a wait without a timeout, so rbd failed to break the lock of a
+  dead client after blocklisting it.
+- Patch 3: ceph_write_iter() no longer fails a write on the FULL
+  flags of an invalid map (Alex).  If they say full, it waits for the
+  full map, before taking the inode lock and for up to mount_timeout,
+  and goes on without the check if none came;
+  ceph_osdc_abort_requests() ends the wait.
+- Patch 3: ceph_wait_for_latest_osdmap() waits for the full map only
+  for what is left of its timeout.
+- Patch 1: the new pg_pool_t fields are decoded within the pool's own
+  length.
+- Patch 4 only names an unused parameter __unused; patches 2 and 5 are
+  unchanged.
+- Link to v3: https://patch.msgid.link/20261210-b4-libceph-upmap-primary-v3-0-8d0bedf164bf@clyso.com
 
-- Applies cleanly to main, next and v2026.10.
-- Builds with xilinx_versal_net_mini_defconfig and
-  amd_versal2_mini_defconfig. For SC598 the GIC objects compiled, but
-  the full image was not produced because the ADI ldr tool was missing.
-- The new loop was run in an instruction-level emulation of the built
-  Versal2 code with scripted GICR_PWRR values. It completes when a
-  request is ignored during a group transition, and still spins if the
-  group never leaves the transition. This does not model real hardware
-  timing.
+Changes in v3:
+- New patch 2: osdmap_set_max_osd() allocates all four arrays before
+  it changes the map, so that -ENOMEM does not leave them shorter than
+  max_osd (found while reviewing patch 3, older than this series).
+- Patch 3 (v2 patch 2): while the map is invalid, do not take a pool
+  missing from it as deleted (Alex).  The pool checks wait for the
+  full map, kick_requests() links a request whose pool is missing to
+  the homeless OSD so it is scanned again,
+  ceph_wait_for_latest_osdmap() waits for the full map, and
+  calc_target() forgets the acting set of a target whose pool is
+  missing.  Without this, I/O to an existing pool whose new_pools
+  entry failed to decode got ENOENT: reads returned zeroes, writes
+  failed and the rbd header watch was lost.
+- Patch 3: also while the map is invalid, do not take an older full
+  map, do not tell monc that the map is up to date, and do not fail
+  writes with abort_on_full on FULL flags of the invalid map.
+- Patches 4 and 5 are v2 patches 3 and 4, unchanged.
+- Rebased onto the current testing branch.
+- Link to v2: https://patch.msgid.link/20261203-b4-libceph-upmap-primary-v2-0-8a15d2fc7318@clyso.com
 
-Testing on GIC-600 hardware, such as Versal NET or SC5xx, would be
-appreciated.
+Changes in v2:
+- New patch 1: resend replica reads on a new interval, also when the
+  acting set does not change (Alex).
+- New patch 2: get a full osdmap after failing to apply an
+  incremental, instead of keeping a partially applied map (Alex).
+- Patches 3 and 4 are v1 patches 1 and 2; patch 3 only tab-aligns a
+  comment in osdmap.h.
+- Link to v1: https://patch.msgid.link/20261130-b4-libceph-upmap-primary-v1-0-247b0a3d2e13@clyso.com
 
- arch/arm/include/asm/gic.h |  3 +++
- arch/arm/lib/gic_64.S      | 12 ++++++++----
- 2 files changed, 11 insertions(+), 4 deletions(-)
+---
+Xiubo Li (5):
+      libceph: resend replica reads on a new interval
+      libceph: don't leave the OSD arrays half resized on -ENOMEM
+      libceph: get a full osdmap after failing to apply an incremental
+      libceph: decode and apply pg_upmap_primary mappings
+      libceph: advertise SERVER_REEF
 
-diff --git a/arch/arm/include/asm/gic.h b/arch/arm/include/asm/gic.h
-index fb64ba07..307f11c1 100644
---- a/arch/arm/include/asm/gic.h
-+++ b/arch/arm/include/asm/gic.h
-@@ -58,6 +58,9 @@
- #define GICR_STATUSR		0x0010
- #define GICR_WAKER		0x0014
- #define GICR_PWRR              0x0024
-+#define GICR_PWRR_RDPD_SHIFT	0
-+#define GICR_PWRR_RDGPD_SHIFT	2
-+#define GICR_PWRR_RDGPO_SHIFT	3
- #define GICR_SETLPIR		0x0040
- #define GICR_CLRLPIR		0x0048
- #define GICR_SEIR		0x0068
-diff --git a/arch/arm/lib/gic_64.S b/arch/arm/lib/gic_64.S
-index 7fa48648..dd6e24c1 100644
---- a/arch/arm/lib/gic_64.S
-+++ b/arch/arm/lib/gic_64.S
-@@ -94,10 +94,14 @@ ENTRY(gic_init_secure_percpu)
- 
- 2:
- #if defined(CONFIG_GICV3_SUPPORT_GIC600)
--        mov     w10, #0x0               /* Power on redistributor */
--        str     w10, [x9, GICR_PWRR]
--5:      ldr     w10, [x9, GICR_PWRR]    /* Wait until the power on state is reflected */
--        tbnz    w10, #1, 5b             /* If RDPD == 0 then powered on */
-+4:	ldr	w10, [x9, GICR_PWRR]	/* Wait until RDGPD == RDGPO */
-+	ubfx	w11, w10, #GICR_PWRR_RDGPD_SHIFT, #1
-+	ubfx	w10, w10, #GICR_PWRR_RDGPO_SHIFT, #1
-+	cmp	w10, w11
-+	b.ne	4b
-+	str	wzr, [x9, GICR_PWRR]	/* Power on redistributor */
-+	ldr	w10, [x9, GICR_PWRR]
-+	tbnz	w10, #GICR_PWRR_RDPD_SHIFT, 4b	/* Retry until RDPD == 0 */
- #endif
- 
- 	/* x9: ReDistributor Base Address of Current CPU */
+ fs/ceph/file.c                     |  32 ++++++-
+ include/linux/ceph/ceph_features.h |   4 +-
+ include/linux/ceph/osd_client.h    |   4 +
+ include/linux/ceph/osdmap.h        |  18 ++++
+ net/ceph/ceph_common.c             |  29 +++++-
+ net/ceph/debugfs.c                 |  12 ++-
+ net/ceph/osd_client.c              | 188 +++++++++++++++++++++++++++++++------
+ net/ceph/osdmap.c                  | 175 +++++++++++++++++++++++++++++++---
+ 8 files changed, 415 insertions(+), 47 deletions(-)
+---
+base-commit: 52117d176e394dade7c2ef9d39db3d623f0d92cc
+change-id: 20261130-b4-libceph-upmap-primary-9fc9dbab8652
 
-base-commit: 901903cd41243df6d3c0a724cfe50d504e87ec3b
+Best regards,
+--  
+Xiubo Li <xiubo.li@clyso.com>
+
