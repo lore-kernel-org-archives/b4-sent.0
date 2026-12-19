@@ -1,11 +1,10 @@
 From: Petr Hodina <petr.hodina@protonmail.com>
-Date: Sat, 19 Dec 2026 13:49:06 +0100
-Subject: [PATCH v2 2/4] video: make the alpha byte of 32-bit pixels
- configurable
+Date: Sat, 19 Dec 2026 13:49:07 +0100
+Subject: [PATCH v2 3/4] test: dm: video: check the alpha byte of bitmaps
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-b4-simplefb-a8r8g8b8-v2-2-6d209b8ae432@protonmail.com>
+Message-Id: <20261219-b4-simplefb-a8r8g8b8-v2-3-6d209b8ae432@protonmail.com>
 References: <20261219-b4-simplefb-a8r8g8b8-v2-0-6d209b8ae432@protonmail.com>
 In-Reply-To: <20261219-b4-simplefb-a8r8g8b8-v2-0-6d209b8ae432@protonmail.com>
 To: u-boot@lists.u-boot-project.org
@@ -23,165 +22,172 @@ Cc: Anatolij Gustschin <ag.dev.uboot@gmail.com>,
  Daniel Golle <daniel@makrotopia.org>, 
  Casey Connolly <casey.connolly@linaro.org>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797684561; l=4918;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797684561; l=4838;
  i=petr.hodina@protonmail.com; s=20260107; h=from:subject:message-id;
- bh=XdIKe5YkAIQo2BwoCrXG87QDjB0Hj3ArAYu8JEvSGmw=;
- b=29A1G/5rnJLVMoTl+atChYGoIWB+LRnehkoEcBHxvReD/loqKhGGE/lza6gC8A9kcQNP5A+ow
- q76DuCk21LqDcnfVYCICmJeMcwkLbkPjU/P5Y4UGXJ25ONqXPpd+mD+
+ bh=6YIuS4OwT4pa67bXcV/rg0OGtJ/nU8EG3dtRB0rRRYw=;
+ b=EWiYrXjAGeDfQ2ZvBXERL5dmRWzLtGof5SlT3iURaOyk1q0kAyCcLrClU0gRlQNHcfkKwwf1X
+ gXB6fJgzPGMDx9o5QOCxAFHnYV8wqvH9kWf7oA6MnerttVydcNpv3Wh
 X-Developer-Key: i=petr.hodina@protonmail.com; a=ed25519;
  pk=3QaVc6AaAu1IsyyH86+LIOOFhD7kCws8Xhe+wwyE7Bg=
 X-Endpoint-Received: by B4 Relay for petr.hodina@protonmail.com/20260107 with auth_id=594
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-U-Boot leaves the spare byte of a 32-bit pixel zero. The X formats ignore
-it but a simple-framebuffer node with format "a8r8g8b8" blends it as fully
-transparent and the screen stays black.
+The existing bitmap tests only compare the size of the compressed
+framebuffer and none of them draws a 32bpp bitmap.
 
-Add CONFIG_VIDEO_ALPHA and write the value to that byte both for console
-colours and when drawing bitmaps. It defaults to 0 so that existing boards
-are not affected.
+Draw 8, 24 and 32bpp bitmaps on a 32bpp display and check the value of
+each pixel, including the alpha byte.
 
-Boards which need opaque pixels set it to 0xff.
-
-Sandbox defaults to 0xff. The bitmap tests compare the compressed
-framebuffer so clear the alpha byte before compressing it to keep their
-sizes independent of the value.
+Enable CONFIG_BMP_32BPP on sandbox so the 32bpp path is built.
 
 Signed-off-by: Petr Hodina <petr.hodina@protonmail.com>
 ---
- drivers/video/Kconfig        | 12 ++++++++++++
- drivers/video/video-uclass.c |  4 +++-
- drivers/video/video_bmp.c    | 11 ++++++++---
- test/dm/video.c              | 28 +++++++++++++++++++++++-----
- 4 files changed, 46 insertions(+), 9 deletions(-)
+ configs/sandbox_defconfig |   1 +
+ test/dm/video.c           | 119 ++++++++++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 120 insertions(+)
 
-diff --git a/drivers/video/Kconfig b/drivers/video/Kconfig
-index de0197b21cd..7fb3587cd87 100644
---- a/drivers/video/Kconfig
-+++ b/drivers/video/Kconfig
-@@ -1200,6 +1200,18 @@ config BMP_32BPP
- 
- endif # VIDEO
- 
-+config VIDEO_ALPHA
-+	hex "Value of the alpha byte in 32-bit pixels"
-+	depends on VIDEO || SPL_VIDEO
-+	range 0x0 0xff
-+	default 0xff if SANDBOX
-+	default 0x0
-+	help
-+	  Enable this to set the alpha channel value of a 32-bit pixel. The
-+	  X formats ignore it. Set it to 0xff if the display hardware treats
-+	  the byte as alpha. e.g. with a simple-framebuffer node which has
-+	  format "a8r8g8b8".
-+
- config SPL_VIDEO
- 	bool "Enable driver model support for LCD/video in SPL"
- 	depends on SPL_DM
-diff --git a/drivers/video/video-uclass.c b/drivers/video/video-uclass.c
-index 22183d00d97..8f8be483a65 100644
---- a/drivers/video/video-uclass.c
-+++ b/drivers/video/video-uclass.c
-@@ -355,7 +355,9 @@ u32 video_index_to_colour(struct video_priv *priv, enum colour_idx idx)
- 				       (colours[idx].g << 16) |
- 				       (colours[idx].b << 8) | 0xff;
- 			default:
--				return (colours[idx].r << 16) |
-+				/* the top byte is ignored by the X formats */
-+				return ((u32)CONFIG_VIDEO_ALPHA << 24) |
-+				       (colours[idx].r << 16) |
- 				       (colours[idx].g <<  8) |
- 				       (colours[idx].b <<  0);
- 			}
-diff --git a/drivers/video/video_bmp.c b/drivers/video/video_bmp.c
-index c6710f898da..61944ba7611 100644
---- a/drivers/video/video_bmp.c
-+++ b/drivers/video/video_bmp.c
-@@ -88,7 +88,7 @@ static void write_pix8(u8 *fb, uint bpix, enum video_format eformat,
- 			*fb++ = cte->blue;
- 			*fb++ = cte->green;
- 			*fb++ = cte->red;
--			*fb++ = 0;
-+			*fb++ = CONFIG_VIDEO_ALPHA;
- 		}
- 	}
- }
-@@ -423,7 +423,7 @@ int video_bmp_display(struct udevice *dev, ulong bmp_image, int x, int y,
- 						*fb++ = *bmap++;
- 						*fb++ = *bmap++;
- 						*fb++ = *bmap++;
--						*fb++ = 0;
-+						*fb++ = CONFIG_VIDEO_ALPHA;
- 					}
- 				}
- 				fb -= priv->line_length + width * (bpix / 8);
-@@ -461,7 +461,12 @@ int video_bmp_display(struct udevice *dev, ulong bmp_image, int x, int y,
- 						*fb++ = *bmap++;
- 						*fb++ = *bmap++;
- 						*fb++ = *bmap++;
--						*fb++ = *bmap++;
-+						/* 0 keeps the BMP's alpha */
-+						if (CONFIG_VIDEO_ALPHA)
-+							*fb++ = CONFIG_VIDEO_ALPHA;
-+						else
-+							*fb++ = *bmap;
-+						bmap++;
- 					}
- 				}
- 				fb -= priv->line_length + width * (bpix / 8);
+diff --git a/configs/sandbox_defconfig b/configs/sandbox_defconfig
+index 626daa3f624..ccd29077be5 100644
+--- a/configs/sandbox_defconfig
++++ b/configs/sandbox_defconfig
+@@ -387,6 +387,7 @@ CONFIG_OSD=y
+ CONFIG_SANDBOX_OSD=y
+ CONFIG_BMP_16BPP=y
+ CONFIG_BMP_24BPP=y
++CONFIG_BMP_32BPP=y
+ CONFIG_W1=y
+ CONFIG_W1_GPIO=y
+ CONFIG_W1_EEPROM=y
 diff --git a/test/dm/video.c b/test/dm/video.c
-index cc854d0e042..d657a661f23 100644
+index d657a661f23..50412425d08 100644
 --- a/test/dm/video.c
 +++ b/test/dm/video.c
-@@ -46,12 +46,25 @@ static int dm_test_video_base(struct unit_test_state *uts)
+@@ -580,6 +580,125 @@ static int dm_test_video_bmp32(struct unit_test_state *uts)
  }
- DM_TEST(dm_test_video_base, UTF_SCAN_PDATA | UTF_SCAN_FDT);
+ DM_TEST(dm_test_video_bmp32, UTF_SCAN_PDATA | UTF_SCAN_FDT);
  
-+static void clear_alpha(struct video_priv *priv, void *buf)
++#define ALPHA	((u32)CONFIG_VIDEO_ALPHA << 24)
++
++/* A 4x1 bitmap, where only an 8bpp one has a palette of one colour */
++#define BMP_COLOURS(bits)	((bits) == 8 ? 1 : 0)
++#define BMP_OFFSET(bits)	(54 + 4 * BMP_COLOURS(bits))
++#define BMP_DATA(bits)		(4 * (bits) / 8)
++#define BMP_SIZE(bits)		(BMP_OFFSET(bits) + BMP_DATA(bits))
++
++#define BMP_HEADER(bits)						\
++	'B', 'M',			/* signature */			\
++	BMP_SIZE(bits), 0, 0, 0,	/* file size */			\
++	0, 0, 0, 0,			/* reserved */			\
++	BMP_OFFSET(bits), 0, 0, 0,	/* data offset */		\
++	40, 0, 0, 0,			/* info header size */		\
++	4, 0, 0, 0,			/* width */			\
++	1, 0, 0, 0,			/* height */			\
++	1, 0,				/* planes */			\
++	(bits), 0,			/* bit count */			\
++	0, 0, 0, 0,			/* compression (BI_RGB) */	\
++	BMP_DATA(bits), 0, 0, 0,	/* image size */		\
++	0, 0, 0, 0,			/* x pixels per m */		\
++	0, 0, 0, 0,			/* y pixels per m */		\
++	BMP_COLOURS(bits), 0, 0, 0,	/* colours used */		\
++	0, 0, 0, 0			/* colours important */
++
++static const u8 alpha_bmp8[] = {
++	BMP_HEADER(8),
++	0x11, 0x22, 0x33, 0x00,		/* palette entry 0 */
++	0x00, 0x00, 0x00, 0x00,		/* pixel data */
++};
++
++static const u8 alpha_bmp24[] = {
++	BMP_HEADER(24),
++	0x11, 0x22, 0x33,		/* pixel 0 */
++	0x11, 0x22, 0x33,		/* pixel 1 */
++	0x11, 0x22, 0x33,		/* pixel 2 */
++	0x11, 0x22, 0x33,		/* pixel 3 */
++};
++
++static const u8 alpha_bmp32[] = {
++	BMP_HEADER(32),
++	0x11, 0x22, 0x33, 0x00,		/* pixel 0 */
++	0x11, 0x22, 0x33, 0x00,		/* pixel 1 */
++	0x11, 0x22, 0x33, 0x80,		/* pixel 2 */
++	0x11, 0x22, 0x33, 0x80,		/* pixel 3 */
++};
++
++/* Draw a bitmap on a 32bpp display and return the framebuffer */
++static int draw_bmp32(struct unit_test_state *uts, const u8 *bmp, int size,
++		      u32 **fbp)
 +{
-+	u32 *pix = buf;
-+	int i;
++	struct video_priv *priv;
++	struct udevice *dev;
 +
-+	if (priv->bpix != VIDEO_BPP32 || priv->format == VIDEO_RGBA8888 ||
-+	    priv->format == VIDEO_X2R10G10B10)
-+		return;
++	ut_assertok(uclass_find_first_device(UCLASS_VIDEO, &dev));
++	ut_assertnonnull(dev);
++	ut_assertok(sandbox_sdl_set_bpp(dev, VIDEO_BPP32));
++	priv = dev_get_uclass_priv(dev);
 +
-+	for (i = 0; i < priv->fb_size / sizeof(*pix); i++)
-+		pix[i] &= 0x00ffffff;
++	memcpy(map_sysmem(0, size), bmp, size);
++	ut_assertok(video_bmp_display(dev, 0, 0, 0, false));
++	*fbp = priv->fb;
++
++	return 0;
 +}
 +
- int video_compress_fb(struct unit_test_state *uts, struct udevice *dev,
- 		      bool use_copy)
- {
- 	struct video_priv *priv = dev_get_uclass_priv(dev);
- 	uint destlen;
--	void *dest;
-+	void *dest, *src;
- 	int ret;
- 
- 	if (!IS_ENABLED(CONFIG_VIDEO_COPY))
-@@ -59,12 +72,17 @@ int video_compress_fb(struct unit_test_state *uts, struct udevice *dev,
- 
- 	destlen = priv->fb_size;
- 	dest = malloc(priv->fb_size);
--	if (!dest)
-+	src = malloc(priv->fb_size);
-+	if (!dest || !src) {
-+		free(src);
-+		free(dest);
- 		return -ENOMEM;
--	ret = BZ2_bzBuffToBuffCompress(dest, &destlen,
--				       use_copy ? priv->copy_fb : priv->fb,
--				       priv->fb_size,
++/* Test the alpha byte when drawing an 8bpp bitmap */
++static int dm_test_video_bmp_alpha8(struct unit_test_state *uts)
++{
++	u32 *fb;
++	int x;
++
++	ut_assertok(draw_bmp32(uts, alpha_bmp8, sizeof(alpha_bmp8), &fb));
++	for (x = 0; x < 4; x++)
++		ut_asserteq(ALPHA | 0x332211, fb[x]);
++
++	return 0;
++}
++DM_TEST(dm_test_video_bmp_alpha8, UTF_SCAN_PDATA | UTF_SCAN_FDT);
++
++/* Test the alpha byte when drawing a 24bpp bitmap */
++static int dm_test_video_bmp_alpha24(struct unit_test_state *uts)
++{
++	u32 *fb;
++	int x;
++
++	if (!IS_ENABLED(CONFIG_BMP_24BPP))
++		return -EAGAIN;
++
++	ut_assertok(draw_bmp32(uts, alpha_bmp24, sizeof(alpha_bmp24), &fb));
++	for (x = 0; x < 4; x++)
++		ut_asserteq(ALPHA | 0x332211, fb[x]);
++
++	return 0;
++}
++DM_TEST(dm_test_video_bmp_alpha24, UTF_SCAN_PDATA | UTF_SCAN_FDT);
++
++/* Test the alpha byte when drawing a 32bpp bitmap */
++static int dm_test_video_bmp_alpha32(struct unit_test_state *uts)
++{
++	u32 *fb, alpha;
++	int x;
++
++	if (!IS_ENABLED(CONFIG_BMP_32BPP))
++		return -EAGAIN;
++
++	ut_assertok(draw_bmp32(uts, alpha_bmp32, sizeof(alpha_bmp32), &fb));
++	for (x = 0; x < 4; x++) {
++		/* with 0, the alpha of the bitmap is kept */
++		alpha = ALPHA;
++		if (!CONFIG_VIDEO_ALPHA && x >= 2)
++			alpha = 0x80000000;
++		ut_asserteq(alpha | 0x332211, fb[x]);
 +	}
-+	memcpy(src, use_copy ? priv->copy_fb : priv->fb, priv->fb_size);
-+	clear_alpha(priv, src);
-+	ret = BZ2_bzBuffToBuffCompress(dest, &destlen, src, priv->fb_size,
- 				       3, 0, 0);
-+	free(src);
- 	free(dest);
- 	if (ret)
- 		return ret;
++
++	return 0;
++}
++DM_TEST(dm_test_video_bmp_alpha32, UTF_SCAN_PDATA | UTF_SCAN_FDT);
++
+ /* Test drawing a compressed bitmap file */
+ static int dm_test_video_bmp_comp(struct unit_test_state *uts)
+ {
 
 -- 
 2.56.1
