@@ -1,126 +1,162 @@
-From: Bin Luo <luob87709@gmail.com>
-To: Alasdair Kergon <agk@redhat.com>, Mike Snitzer <snitzer@kernel.org>, 
- Mikulas Patocka <mpatocka@redhat.com>, 
- Benjamin Marzinski <bmarzins@redhat.com>
-Cc: Kees Cook <kees@kernel.org>, dm-devel@lists.linux.dev, 
- linux-kernel@vger.kernel.org, stable@vger.kernel.org
-Subject: [PATCH v4 2/2] dm-integrity: reject dirty bitmap and skip journal
- replay in inline mode
-Date: Sat, 19 Dec 2026 13:11:04 +0800
-Message-ID: <20261219051102.505-3-luob87709@gmail.com>
-In-Reply-To: <20261219051102.505-1-luob87709@gmail.com>
-References: <20261219051102.505-1-luob87709@gmail.com>
-Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
+From: Sihyeon Park <me@7xz.dev>
+Date: Sat, 19 Dec 2026 14:13:22 +0900
+Subject: [PATCH v2] nvmet: tie I/O queues to the admin queue's
+ authentication
 MIME-Version: 1.0
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797657062; l=3926;
- i=luob87709@gmail.com; h=from:subject:message-id;
- bh=pnCVm9/68RVIDQLjSOCLXYjC49SzPGW3RKNAJP9d01Y=;
- b=1fojyVV6VDupdVcLpyiLtoFqzNnAlhZPHLAh/cIxZiSf7tK6mmEZTu28bGeAoXhSjKftR3KTE
- 5CxOsi+cmD8Dfxo0Tb3hiELanxQJUWAIXMyCrWPRy35k3UpPTKaIpr3
-X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
- pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
-X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261219-nvmet-io-connect-fix-v2-1-bb5736bd1105@7xz.dev>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4WNQQ6CMBBFr0Jm7RinaAFX3sOwoO0os7AlLWlQw
+ t2tXMDle8l/f4XEUTjBtVohcpYkwRdQhwrsOPgno7jCoE5Kk6IWfX7xjBLQBu/ZzviQBWttanK
+ mM9R0UKZT5KL37L0vPEqaQ3zvL5l+9k8wExKqgU1bk2Z7vtya5XN0nKHftu0LC3AWNbYAAAA=
+X-Change-ID: 20261218-nvmet-io-connect-fix-36b31db9b179
+To: Hannes Reinecke <hare@suse.de>, Christoph Hellwig <hch@lst.de>, 
+ Sagi Grimberg <sagi@grimberg.me>, Chaitanya Kulkarni <kch@nvidia.com>, 
+ Keith Busch <kbusch@kernel.org>
+Cc: Hannes Reinecke <hare@kernel.org>, linux-nvme@lists.infradead.org, 
+ stable@vger.kernel.org, Sihyeon Park <me@7xz.dev>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797657219; l=5659;
+ i=me@7xz.dev; s=20261218; h=from:subject:message-id;
+ bh=c2pnrs9qTCtUITnelHD8OWMBpLtrL+6ZyYsek6rOxAU=;
+ b=Li1edQW5Oah39EeytMUB5dqYLLqTrjoNbE3wfxC9GcTJitrxXLI5WgTLtsMDHXbAcMA+xGZcA
+ setXUxkuz+sDxyLY6s+rbyLylYAQ3L8NqpqnumtrwDP7fq7JHM/xcx1
+X-Developer-Key: i=me@7xz.dev; a=ed25519;
+ pk=lYky2gsIcPW+uVpKPuhniUu5fxwShp/FaNs+A+fIzIQ=
+X-Endpoint-Received: by B4 Relay for me@7xz.dev/20261218 with auth_id=1924
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Bin Luo <luob87709@gmail.com>
+Since commit c91a20129185 ("nvmet-auth: authenticate on admin queue
+only") I/O queues do not run DH-HMAC-CHAP and rely on the admin queue
+having authenticated. nvmet_execute_io_connect() however attaches an I/O
+queue to an existing controller based only on the subsystem NQN, host NQN
+and controller ID from the Connect data, none of which is secret. Nothing
+ties the new queue to the connection that authenticated the admin queue,
+so a peer that does not hold the host's DH-HMAC-CHAP secret can add an
+I/O queue to an authenticated and enabled controller and access its
+namespaces.
 
-In inline mode ('I'), dm_integrity_ctr() skips create_journal() and leaves
-ic->journal as NULL with ic->journal_sections == 0 and
-ic->journal_entries == 0, while ic->n_bitmap_blocks and
-ic->journal_section_sectors remain non-zero.
+The same holds for controllers whose admin queue uses TLS, which
+includes secure channel concatenation: nvmet_setup_auth() skips
+DH-HMAC-CHAP on a TLS admin queue, and on a port that does not require
+TLS (which secure channel concatenation needs) an I/O queue Connect over
+plain TCP is accepted for such a controller.
 
-However, neither dm_integrity_ctr() nor superblock_changed() rejects
-SB_FLAG_DIRTY_BITMAP in inline mode.  If a superblock has
-SB_FLAG_DIRTY_BITMAP set (either at constructor time or modified while the
-device is suspended), dm_integrity_resume() calls rw_journal_sectors() to
-read the bitmap into ic->journal (NULL), causing an immediate NULL pointer
-dereference:
+Record the admin queue's TLS PSK in the controller and accept an I/O
+queue Connect only over a connection using the same PSK, or using no TLS
+when the admin queue did not use TLS. I/O queues without TLS have to
+authenticate on their own again, as they did before that commit. I/O
+queues that use the admin queue's PSK keep relying on the admin queue's
+authentication, which secure channel concatenation needs because the
+host does not authenticate its I/O queues there.
 
-  KASAN: null-ptr-deref in range [0x0000000000000008-0x000000000000000f]
-  RIP: 0010:list_get_page+0x74/0x1a0
-  Call Trace:
-   rw_journal_sectors+0x249/0x580
-   dm_integrity_resume+0x60a/0x2040
+Tested in QEMU on v7.4-rc7 with a Linux host using DH-HMAC-CHAP and
+with a Linux host using secure channel concatenation: the hosts connect
+and do I/O as before, and an I/O queue Connect from a peer without the
+secret, or over plain TCP to a TLS controller, can no longer be used for
+I/O.
 
-In addition, when SB_FLAG_DIRTY_BITMAP is clear, dm_integrity_resume()
-calls replay_journal(), which only skips recovery mode ('R') and not
-inline mode ('I').  If dm_integrity_failed(ic) is set (for example, after
-a superblock write error in dm_integrity_resume(), such as when persisting
-SB_FLAG_RECALCULATING on a write-failing disk), replay_journal() jumps to
-clear_journal and calls init_journal(ic, s, 1, erase_seq), which accesses
-ic->journal[0] (NULL):
+This was found and fixed with AI assistance.
 
-  device-mapper: integrity: Error on writing superblock: -5
-  KASAN: null-ptr-deref in range [0x0000000000000008-0x000000000000000f]
-  RIP: 0010:init_journal.part.0+0x165/0x6c0
-  Call Trace:
-   replay_journal+0x1f2/0x18a0
-   dm_integrity_resume+0xbd9/0x22e0
-
-Reject SB_FLAG_DIRTY_BITMAP in dm_integrity_ctr() for inline mode, treat
-SB_FLAG_DIRTY_BITMAP as immutable in superblock_changed() for inline mode,
-and return early from replay_journal() when ic->mode == 'I'.
-
-Fixes: fb0987682c62 ("dm-integrity: introduce the Inline mode")
+Fixes: c91a20129185 ("nvmet-auth: authenticate on admin queue only")
+Fixes: fa2e0f8bbc68 ("nvmet-tcp: support secure channel concatenation")
 Cc: stable@vger.kernel.org
-Signed-off-by: Bin Luo <luob87709@gmail.com>
+Signed-off-by: Sihyeon Park <me@7xz.dev>
 ---
-Changes in v4:
-- Update commit message trigger example from superblock read error to
-  superblock write error (thank you Kees Cook for testing and catching
-  this).
-- Fix inaccurate ic->journal_section_sectors description in commit
-  message.  No code changes.
+Changes in v2:
+- Set ctrl->admin_tls_keyid before the controller is added to
+  subsys->ctrls, so an I/O queue Connect cannot see it unset
+  (reported by Sashiko).
+- Link to v1: https://lore.kernel.org/r/20261218-nvmet-io-connect-fix-v1-1-2aeb8316ec45@7xz.dev
+---
+ drivers/nvme/target/auth.c        |  6 +++++-
+ drivers/nvme/target/core.c        |  2 ++
+ drivers/nvme/target/fabrics-cmd.c | 16 ++++++++++++----
+ drivers/nvme/target/nvmet.h       |  1 +
+ 4 files changed, 20 insertions(+), 5 deletions(-)
 
- drivers/md/dm-integrity.c | 18 +++++++++++++-----
- 1 file changed, 13 insertions(+), 5 deletions(-)
-
-diff --git a/drivers/md/dm-integrity.c b/drivers/md/dm-integrity.c
-index 23fdcb1..cbb67de 100644
---- a/drivers/md/dm-integrity.c
-+++ b/drivers/md/dm-integrity.c
-@@ -3636,7 +3636,7 @@ static void replay_journal(struct dm_integrity_c *ic)
- 	bool journal_empty;
- 	unsigned char unused, last_used, want_commit_seq;
- 
--	if (ic->mode == 'R')
-+	if (ic->mode == 'R' || ic->mode == 'I')
- 		return;
- 
- 	if (ic->journal_uptodate)
-@@ -3881,10 +3881,13 @@ static void dm_integrity_postsuspend(struct dm_target *ti)
-  */
- static bool superblock_changed(struct dm_integrity_c *ic)
+diff --git a/drivers/nvme/target/auth.c b/drivers/nvme/target/auth.c
+index a4a2a5cfd8..e1dba6338a 100644
+--- a/drivers/nvme/target/auth.c
++++ b/drivers/nvme/target/auth.c
+@@ -281,7 +281,11 @@ void nvmet_destroy_auth(struct nvmet_ctrl *ctrl)
+ bool nvmet_check_auth_status(struct nvmet_req *req)
  {
--	const __le32 immutable_flags = cpu_to_le32(SB_FLAG_HAVE_JOURNAL_MAC |
--						   SB_FLAG_FIXED_PADDING |
--						   SB_FLAG_FIXED_HMAC |
--						   SB_FLAG_INLINE);
-+	__le32 immutable_flags = cpu_to_le32(SB_FLAG_HAVE_JOURNAL_MAC |
-+					     SB_FLAG_FIXED_PADDING |
-+					     SB_FLAG_FIXED_HMAC |
-+					     SB_FLAG_INLINE);
-+
-+	if (ic->mode == 'I')
-+		immutable_flags |= cpu_to_le32(SB_FLAG_DIRTY_BITMAP);
+ 	if (req->sq->ctrl->host_key) {
+-		if (req->sq->qid > 0)
++		/*
++		 * An I/O queue that uses the admin queue's TLS PSK (checked at
++		 * Connect time) relies on the admin queue's authentication.
++		 */
++		if (req->sq->qid > 0 && nvmet_queue_tls_keyid(req->sq))
+ 			return true;
+ 		if (!req->sq->authenticated)
+ 			return false;
+diff --git a/drivers/nvme/target/core.c b/drivers/nvme/target/core.c
+index e31d65228c..94c3991ea8 100644
+--- a/drivers/nvme/target/core.c
++++ b/drivers/nvme/target/core.c
+@@ -1681,6 +1681,8 @@ struct nvmet_ctrl *nvmet_alloc_ctrl(struct nvmet_alloc_ctrl_args *args)
+ 	memcpy(ctrl->hostnqn, args->hostnqn, NVMF_NQN_SIZE);
+ 	if (args->hostid)
+ 		uuid_copy(&ctrl->hostid, args->hostid);
++	/* Set before the controller can be found by I/O queue Connect */
++	ctrl->admin_tls_keyid = nvmet_queue_tls_keyid(args->sq);
  
- 	return memcmp(ic->sb->magic, ic->sb_copy->magic, sizeof(ic->sb->magic)) != 0 ||
- 	       ic->sb->log2_interleave_sectors != ic->sb_copy->log2_interleave_sectors ||
-@@ -5312,6 +5315,11 @@ static int dm_integrity_ctr(struct dm_target *ti, unsigned int argc, char **argv
- 			ti->error = "Corrupted superblock, journal_sections is not 0";
- 			goto bad;
- 		}
-+		if (ic->sb->flags & cpu_to_le32(SB_FLAG_DIRTY_BITMAP)) {
-+			r = -EINVAL;
-+			ti->error = "Corrupted superblock, dirty bitmap not allowed in inline mode";
-+			goto bad;
-+		}
+ 	kref_init(&ctrl->ref);
+ 	ctrl->subsys = subsys;
+diff --git a/drivers/nvme/target/fabrics-cmd.c b/drivers/nvme/target/fabrics-cmd.c
+index 35d8c2abfc..43c13b36bc 100644
+--- a/drivers/nvme/target/fabrics-cmd.c
++++ b/drivers/nvme/target/fabrics-cmd.c
+@@ -253,10 +253,6 @@ static u32 nvmet_connect_result(struct nvmet_ctrl *ctrl, struct nvmet_sq *sq)
+ 	bool needs_auth = nvmet_has_auth(ctrl, sq);
+ 	key_serial_t keyid = nvmet_queue_tls_keyid(sq);
+ 
+-	/* Do not authenticate I/O queues */
+-	if (sq->qid)
+-		needs_auth = false;
+-
+ 	if (keyid)
+ 		pr_debug("%s: ctrl %d qid %d should %sauthenticate, tls psk %08x\n",
+ 			 __func__, ctrl->cntlid, sq->qid,
+@@ -376,6 +372,18 @@ static void nvmet_execute_io_connect(struct nvmet_req *req)
+ 		goto out;
  	}
- 	/* make sure that ti->max_io_len doesn't overflow */
- 	if (!ic->meta_dev) {
--- 
-2.43.0
+ 
++	/*
++	 * The Connect data only names the subsystem, the host NQN and the
++	 * controller ID, none of which is secret. An I/O queue may only join
++	 * a controller over the same secure channel as its admin queue.
++	 */
++	if (nvmet_queue_tls_keyid(req->sq) != ctrl->admin_tls_keyid) {
++		pr_warn("ctrl %d qid %d: TLS PSK does not match the admin queue\n",
++			ctrl->cntlid, qid);
++		status = NVME_SC_CONNECT_INVALID_HOST | NVME_STATUS_DNR;
++		goto out_ctrl_put;
++	}
++
+ 	if (unlikely(qid > ctrl->max_qid)) {
+ 		pr_warn("invalid queue id (%d)\n", qid);
+ 		status = NVME_SC_CONNECT_INVALID_PARAM | NVME_STATUS_DNR;
+diff --git a/drivers/nvme/target/nvmet.h b/drivers/nvme/target/nvmet.h
+index e33884a81e..fd4f397c7a 100644
+--- a/drivers/nvme/target/nvmet.h
++++ b/drivers/nvme/target/nvmet.h
+@@ -308,6 +308,7 @@ struct nvmet_ctrl {
+ 	struct nvme_error_slot	slots[NVMET_ERROR_LOG_SLOTS];
+ 	bool			pi_support;
+ 	bool			concat;
++	key_serial_t		admin_tls_keyid;
+ #ifdef CONFIG_NVME_TARGET_AUTH
+ 	struct nvme_dhchap_key	*host_key;
+ 	struct nvme_dhchap_key	*ctrl_key;
 
+---
+base-commit: 93204efc930bd7e1d6c4ac323e77b7d1bd856023
+change-id: 20261218-nvmet-io-connect-fix-36b31db9b179
+
+Best regards,
+-- 
+Sihyeon Park <me@7xz.dev>
 
