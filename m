@@ -1,10 +1,10 @@
 From: Petr Hodina <petr.hodina@protonmail.com>
-Date: Sat, 19 Dec 2026 10:59:20 +0100
-Subject: [PATCH v3 02/19] test: expo: Add a test for menu section headers
+Date: Sat, 19 Dec 2026 10:59:21 +0100
+Subject: [PATCH v3 03/19] expo: Allow menus to wrap around
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-b4-expo-colours-v3-2-c48543035f45@protonmail.com>
+Message-Id: <20261219-b4-expo-colours-v3-3-c48543035f45@protonmail.com>
 References: <20261219-b4-expo-colours-v3-0-c48543035f45@protonmail.com>
 In-Reply-To: <20261219-b4-expo-colours-v3-0-c48543035f45@protonmail.com>
 To: u-boot@lists.u-boot-project.org
@@ -13,150 +13,134 @@ Cc: Tom Rini <trini@konsulko.com>,
  Alexander Martinz <amartinz@shiftphones.com>, 
  =?utf-8?q?Guido_G=C3=BCnther?= <agx@sigxcpu.org>, 
  Petr Pavlata <petr@acrux.cz>, David Heidelberg <david@ixit.cz>, 
- Petr Hodina <petr.hodina@protonmail.com>
+ Petr Hodina <petr.hodina@protonmail.com>, Simon Glass <sjg@chromium.org>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797674365; l=4446;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797674365; l=3992;
  i=petr.hodina@protonmail.com; s=20260107; h=from:subject:message-id;
- bh=p9PQ1AkfYJEQlNeMJnfIgN3E7Sl4U7ChBWGI5L0sshI=;
- b=v0WkHnLa/sMotCYAvOIkPmrhA1YTLWQfa04MDJYyWlkiZq7/SeLpCTbxsD/uN+Budg5nXpdE7
- rwF6tEmXRzTBEKAz3tsUcm9rph8QGQpP8UAiQpEzR5y7XL86y7ghoOd
+ bh=NgzUxo0tExribITvXSoptgUZf5HoaLLA0GHpDMbPFWM=;
+ b=h6qQaqjX/sIcgXPLYoJfYzRI5eQDmYhsRsg5il2ZIlqWXDxM1PYrSZ+pKoHO8o44RcxsCl6Qw
+ pJbcxTfYY8BBwCpp1qMLofbypA11QxHpYjBtrU2vsaGpVpKBT+ce0jw
 X-Developer-Key: i=petr.hodina@protonmail.com; a=ed25519;
  pk=3QaVc6AaAu1IsyyH86+LIOOFhD7kCws8Xhe+wwyE7Bg=
 X-Endpoint-Received: by B4 Relay for petr.hodina@protonmail.com/20260107 with auth_id=594
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Check that up/down and the initial selection skip a SCENEMIF_HEADER item,
-that there is no action when nothing selectable is left in either
-direction and that scene_menu_select_item() refuses a header.
+Add scene_menu_set_wrap() so that pressing down on the last selectable
+item moves to the first and up on the first moves to the last. Section
+headers are skipped as before.
 
-Check that selecting while a header is current does nothing and that a
-header cannot be given a key ID.
+This is off by default so existing menus behave as before.
 
 Signed-off-by: Petr Hodina <petr.hodina@protonmail.com>
+Reviewed-by: Simon Glass <sjg@chromium.org>
 ---
- test/boot/expo.c | 98 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++
- 1 file changed, 98 insertions(+)
+ boot/scene_menu.c    | 26 +++++++++++++++++++++++---
+ doc/develop/expo.rst |  3 +++
+ include/expo.h       | 14 ++++++++++++++
+ 3 files changed, 40 insertions(+), 3 deletions(-)
 
-diff --git a/test/boot/expo.c b/test/boot/expo.c
-index ddfb739f9cf..4768cb96ecd 100644
---- a/test/boot/expo.c
-+++ b/test/boot/expo.c
-@@ -52,6 +52,10 @@ enum {
- 	STR_ITEM2_KEY,
- 	STR_ITEM2_PREVIEW,
+diff --git a/boot/scene_menu.c b/boot/scene_menu.c
+index ed20c7bc8f6..772e37ea5be 100644
+--- a/boot/scene_menu.c
++++ b/boot/scene_menu.c
+@@ -380,7 +380,9 @@ static struct scene_menitem *scene_menu_find_key(struct scene *scn,
+ /**
+  * menu_step() - find the next selectable item above or below the current one
+  *
+- * Section headers are skipped
++ * Section headers are skipped. If the menu wraps, the search continues from the
++ * other end, stopping at @cur so that a menu with nothing else selectable
++ * does not loop forever.
+  *
+  * @menu: Menu to search
+  * @cur: Current item
+@@ -397,9 +399,14 @@ static struct scene_menitem *menu_step(const struct scene_obj_menu *menu,
+ 		struct scene_menitem *item;
  
-+	STR_ITEM3_LABEL,
-+
-+	STR_ITEM4_LABEL,
-+
- 	/* menu items */
- 	ITEM1,
- 	ITEM1_LABEL,
-@@ -65,6 +69,12 @@ enum {
- 	ITEM2_KEY,
- 	ITEM2_PREVIEW,
+ 		pos = down ? pos->next : pos->prev;
+-		if (pos == head)
+-			return NULL;
++		if (pos == head) {
++			if (!menu->wrap)
++				return NULL;
++			pos = down ? head->next : head->prev;
++		}
+ 		item = list_entry(pos, struct scene_menitem, sibling);
++		if (item == cur)
++			return NULL;
+ 		if (!(item->flags & SCENEMIF_HEADER))
+ 			return item;
+ 	}
+@@ -659,3 +666,16 @@ int scene_menu_render_deps(struct scene *scn, struct scene_obj_menu *menu)
  
-+	ITEM3,
-+	ITEM3_LABEL,
-+
-+	ITEM4,
-+	ITEM4_LABEL,
-+
- 	/* pointer to current item */
- 	POINTER_TEXT,
- };
-@@ -857,3 +867,91 @@ static int expo_test_build(struct unit_test_state *uts)
  	return 0;
  }
- BOOTSTD_TEST(expo_test_build, UTF_DM);
 +
-+/* Test section headers in a menu */
-+static int expo_menu_header(struct unit_test_state *uts)
++int scene_menu_set_wrap(struct scene *scn, uint id, bool wrap)
 +{
 +	struct scene_obj_menu *menu;
-+	struct expo_action act;
-+	struct scene *scn;
-+	struct expo *exp;
-+	ulong start_mem;
 +
-+	start_mem = ut_check_free();
++	menu = scene_obj_find(scn, id, SCENEOBJT_MENU);
++	if (!menu)
++		return log_msg_ret("menu", -ENOENT);
 +
-+	ut_assertok(expo_new(EXPO_NAME, NULL, &exp));
-+	ut_assert(scene_new(exp, SCENE_NAME1, SCENE1, &scn) > 0);
-+	ut_assert(scene_menu(scn, "main", OBJ_MENU, &menu) > 0);
-+
-+	/* header, item, header, item */
-+	ut_assert(scene_txt_str(scn, "h1", ITEM1_LABEL, STR_ITEM1_LABEL, "A",
-+				NULL) > 0);
-+	ut_assert(scene_menuitem(scn, OBJ_MENU, "hdr1", ITEM1, 0, ITEM1_LABEL,
-+				 0, 0, SCENEMIF_HEADER, NULL) > 0);
-+	ut_assert(scene_txt_str(scn, "l2", ITEM2_LABEL, STR_ITEM2_LABEL, "B",
-+				NULL) > 0);
-+	ut_assert(scene_menuitem(scn, OBJ_MENU, "item2", ITEM2, 0, ITEM2_LABEL,
-+				 0, 0, 0, NULL) > 0);
-+	ut_assert(scene_txt_str(scn, "h3", ITEM3_LABEL, STR_ITEM3_LABEL, "C",
-+				NULL) > 0);
-+	ut_assert(scene_menuitem(scn, OBJ_MENU, "hdr3", ITEM3, 0, ITEM3_LABEL,
-+				 0, 0, SCENEMIF_HEADER, NULL) > 0);
-+	ut_assert(scene_txt_str(scn, "l4", ITEM4_LABEL, STR_ITEM4_LABEL, "D",
-+				NULL) > 0);
-+	ut_assert(scene_menuitem(scn, OBJ_MENU, "item4", ITEM4, 0, ITEM4_LABEL,
-+				 0, 0, 0, NULL) > 0);
-+
-+	/* a header cannot have a key, as it would never fire */
-+	ut_assert(scene_txt_str(scn, "key", ITEM1_KEY, STR_ITEM1_KEY, "1",
-+				NULL) > 0);
-+	ut_asserteq(-EINVAL,
-+		    scene_menuitem(scn, OBJ_MENU, "bad", ITEM1_DESC, ITEM1_KEY,
-+				   ITEM1_LABEL, 0, 0, SCENEMIF_HEADER, NULL));
-+
-+	/* the first selectable item is current, not the header before it */
-+	ut_assertok(scene_arrange(scn));
-+	ut_asserteq(ITEM2, menu->cur_item_id);
-+
-+	/* a header cannot be selected directly */
-+	ut_asserteq(-EINVAL, scene_menu_select_item(scn, OBJ_MENU, ITEM1));
-+	ut_asserteq(ITEM2, menu->cur_item_id);
-+
-+	/* down skips the second header */
-+	ut_assertok(expo_set_scene_id(exp, SCENE1));
-+	ut_assertok(expo_send_key(exp, BKEY_DOWN));
-+	ut_assertok(expo_action_get(exp, &act));
-+	ut_asserteq(EXPOACT_POINT_ITEM, act.type);
-+	ut_asserteq(ITEM4, act.select.id);
-+	ut_assertok(scene_menu_select_item(scn, OBJ_MENU, ITEM4));
-+
-+	/* nothing selectable below: no action */
-+	ut_assertok(expo_send_key(exp, BKEY_DOWN));
-+	ut_asserteq(-EAGAIN, expo_action_get(exp, &act));
-+
-+	/* up skips the header again */
-+	ut_assertok(expo_send_key(exp, BKEY_UP));
-+	ut_assertok(expo_action_get(exp, &act));
-+	ut_asserteq(ITEM2, act.select.id);
-+	ut_assertok(scene_menu_select_item(scn, OBJ_MENU, ITEM2));
-+
-+	/* nothing selectable above: the leading header gives no action */
-+	ut_assertok(expo_send_key(exp, BKEY_UP));
-+	ut_asserteq(-EAGAIN, expo_action_get(exp, &act));
-+
-+	/* selecting a selectable item works... */
-+	ut_assertok(expo_send_key(exp, BKEY_SELECT));
-+	ut_assertok(expo_action_get(exp, &act));
-+	ut_asserteq(EXPOACT_SELECT, act.type);
-+	ut_asserteq(ITEM2, act.select.id);
-+
-+	/* ...but selecting while a header is current does nothing */
-+	menu->cur_item_id = ITEM1;
-+	ut_assertok(expo_send_key(exp, BKEY_SELECT));
-+	ut_asserteq(-EAGAIN, expo_action_get(exp, &act));
-+
-+	expo_destroy(exp);
-+	ut_assertok(ut_check_delta(start_mem));
++	menu->wrap = wrap;
 +
 +	return 0;
 +}
-+BOOTSTD_TEST(expo_menu_header, UTF_DM | UTF_SCAN_FDT);
+diff --git a/doc/develop/expo.rst b/doc/develop/expo.rst
+index 86c87b3a2c6..413a0192458 100644
+--- a/doc/develop/expo.rst
++++ b/doc/develop/expo.rst
+@@ -68,6 +68,9 @@ A menu item flagged `SCENEMIF_HEADER` is a section header. Pass the flag in the
+ other item, however, it is never highlighted or selected, so the user can only
+ move between the items around it. A header cannot have a key ID.
+ 
++By default the highlight stops at the first and last selectable item. Call
++`scene_menu_set_wrap()` to make up/down wrap around instead.
++
+ A `textline object` contains a label and an editable string.
+ 
+ A `box object` is a rectangle with a given line width. It is not filled.
+diff --git a/include/expo.h b/include/expo.h
+index 3127b4fd5f2..46eb6b8e833 100644
+--- a/include/expo.h
++++ b/include/expo.h
+@@ -391,6 +391,7 @@ struct scene_obj_txt {
+  * @title_id: ID of the title text, or 0 if none
+  * @cur_item_id: ID of the current menu item, or 0 if none
+  * @pointer_id: ID of the object pointing to the current selection
++ * @wrap: true to move from the last item to the first, and back, on up/down
+  * @item_head: List of items in the menu
+  */
+ struct scene_obj_menu {
+@@ -398,6 +399,7 @@ struct scene_obj_menu {
+ 	uint title_id;
+ 	uint cur_item_id;
+ 	uint pointer_id;
++	bool wrap;
+ 	struct list_head item_head;
+ };
+ 
+@@ -926,6 +928,18 @@ int scene_menu_select_item(struct scene *scn, uint id, uint sel_id);
+  */
+ int scene_menu_get_cur_item(struct scene *scn, uint id);
+ 
++/**
++ * scene_menu_set_wrap() - set whether up/down wrap around the ends of a menu
++ *
++ * By default the highlight stops at the first and last selectable item.
++ *
++ * @scn: Scene to update
++ * @id: ID of menu object to update
++ * @wrap: true to wrap around
++ * Return: 0 if OK, -ENOENT if @id is not a menu
++ */
++int scene_menu_set_wrap(struct scene *scn, uint id, bool wrap);
++
+ /**
+  * scene_obj_get_hw() - Get width and height of an object in a scene
+  *
 
 -- 
 2.56.1
