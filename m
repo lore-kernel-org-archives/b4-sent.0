@@ -1,10 +1,10 @@
 From: Petr Hodina <petr.hodina@protonmail.com>
-Date: Sat, 19 Dec 2026 10:59:23 +0100
-Subject: [PATCH v3 05/19] video: Add video_rgb_to_colour()
+Date: Sat, 19 Dec 2026 10:59:24 +0100
+Subject: [PATCH v3 06/19] expo: Allow a text object to have its own colour
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-b4-expo-colours-v3-5-c48543035f45@protonmail.com>
+Message-Id: <20261219-b4-expo-colours-v3-6-c48543035f45@protonmail.com>
 References: <20261219-b4-expo-colours-v3-0-c48543035f45@protonmail.com>
 In-Reply-To: <20261219-b4-expo-colours-v3-0-c48543035f45@protonmail.com>
 To: u-boot@lists.u-boot-project.org
@@ -15,119 +15,147 @@ Cc: Tom Rini <trini@konsulko.com>,
  Petr Pavlata <petr@acrux.cz>, David Heidelberg <david@ixit.cz>, 
  Petr Hodina <petr.hodina@protonmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797674365; l=3530;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797674365; l=4118;
  i=petr.hodina@protonmail.com; s=20260107; h=from:subject:message-id;
- bh=3dTa1jyjZuFrOlvykWEXZQaKjIkGngi1jquuVGqB0GU=;
- b=CxqL8WAt3pgyxo8beL99Swgs0tshOsLfgr+vXYIpOrPDJeas/WyERLYLgHl9zS8uYUFr7WSGi
- oHucpUnTz45ApLNwroizYuMVczQ6fnYv+oOmaRyHwl3WvuT0N5sKo7e
+ bh=qHPw+d3tVskX11CM+5gBwBSHSdN/KiuAWWu25DIN6Ok=;
+ b=Sw0EYkiZwG9+KO5qjpo28uu+hE+2NdmsWwctqD7VkHgCGljDPcWqlZUTwnOqMiHGo+0sjaBS6
+ tNptsS0ZQ7gBnAel8n7o//r7Miiw8ygAgmKiSzIgGjJDx2y7pk2n88F
 X-Developer-Key: i=petr.hodina@protonmail.com; a=ed25519;
  pk=3QaVc6AaAu1IsyyH86+LIOOFhD7kCws8Xhe+wwyE7Bg=
 X-Endpoint-Received: by B4 Relay for petr.hodina@protonmail.com/20260107 with auth_id=594
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-video_index_to_colour() can only produce the sixteen console colours.
-Split its pixel format conversion out into video_rgb_to_colour() so that
-code which wants an arbitrary colour can get a value matching the
-framebuffer format. The colour is passed as 0xRRGGBB, which avoids narrow
-arguments and is the form expo uses.
+Add scene_txt_set_colour() to draw a text object in a chosen foreground
+colour, on the normal background.
 
-Make video_index_to_colour() call it.
-
-For an unknown pixel format only black and white are supported.
+The colour is applied with vidconsole_push_colour(), keeping the
+background as it was. While the object is highlighted it keeps the
+reverse-video bar.
 
 Signed-off-by: Petr Hodina <petr.hodina@protonmail.com>
 ---
- drivers/video/video-uclass.c | 32 ++++++++++++++++++--------------
- include/video.h              | 10 ++++++++++
- 2 files changed, 28 insertions(+), 14 deletions(-)
+ boot/scene.c   | 21 ++++++++++++++++++++-
+ include/expo.h | 28 ++++++++++++++++++++++++++++
+ 2 files changed, 48 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/video/video-uclass.c b/drivers/video/video-uclass.c
-index 22183d00d97..9eb8e3dcc59 100644
---- a/drivers/video/video-uclass.c
-+++ b/drivers/video/video-uclass.c
-@@ -333,31 +333,29 @@ static const struct vid_rgb colours[VID_COLOUR_COUNT] = {
- 	{ 0x40, 0x40, 0x40 },  /* dark gray */
- };
- 
--u32 video_index_to_colour(struct video_priv *priv, enum colour_idx idx)
-+u32 video_rgb_to_colour(struct video_priv *priv, u32 rgb)
- {
-+	const uint r = (rgb >> 16) & 0xff;
-+	const uint g = (rgb >> 8) & 0xff;
-+	const uint b = rgb & 0xff;
-+
- 	switch (priv->bpix) {
- 	case VIDEO_BPP16:
- 		if (CONFIG_IS_ENABLED(VIDEO_BPP16)) {
--			return ((colours[idx].r >> 3) << 11) |
--			       ((colours[idx].g >> 2) <<  5) |
--			       ((colours[idx].b >> 3) <<  0);
-+			return ((r >> 3) << 11) |
-+			       ((g >> 2) <<  5) |
-+			       ((b >> 3) <<  0);
- 		}
- 		break;
- 	case VIDEO_BPP32:
- 		if (CONFIG_IS_ENABLED(VIDEO_BPP32)) {
- 			switch (priv->format) {
- 			case VIDEO_X2R10G10B10:
--				return (colours[idx].r << 22) |
--				       (colours[idx].g << 12) |
--				       (colours[idx].b <<  2);
-+				return (r << 22) | (g << 12) | (b <<  2);
- 			case VIDEO_RGBA8888:
--				return (colours[idx].r << 24) |
--				       (colours[idx].g << 16) |
--				       (colours[idx].b << 8) | 0xff;
-+				return (r << 24) | (g << 16) | (b << 8) | 0xff;
- 			default:
--				return (colours[idx].r << 16) |
--				       (colours[idx].g <<  8) |
--				       (colours[idx].b <<  0);
-+				return (r << 16) | (g <<  8) | (b <<  0);
- 			}
- 		}
- 		break;
-@@ -369,12 +367,18 @@ u32 video_index_to_colour(struct video_priv *priv, enum colour_idx idx)
- 	 * For unknown bit arrangements just support
- 	 * black and white.
- 	 */
--	if (idx)
-+	if (rgb)
- 		return 0xffffff; /* white */
- 
- 	return 0x000000; /* black */
+diff --git a/boot/scene.c b/boot/scene.c
+index fa8f540bfb0..9babd765b9f 100644
+--- a/boot/scene.c
++++ b/boot/scene.c
+@@ -245,6 +245,19 @@ int scene_txt_set_font(struct scene *scn, uint id, const char *font_name,
+ 	return 0;
  }
  
-+u32 video_index_to_colour(struct video_priv *priv, enum colour_idx idx)
++int scene_txt_set_colour(struct scene *scn, uint id, enum colour_idx colour)
 +{
-+	return video_rgb_to_colour(priv, (colours[idx].r << 16) |
-+				   (colours[idx].g << 8) | colours[idx].b);
++	struct scene_obj_txt *txt;
++
++	txt = scene_obj_find(scn, id, SCENEOBJT_TEXT);
++	if (!txt)
++		return log_msg_ret("find", -ENOENT);
++	txt->gen.colour_type = SCENECOL_INDEX;
++	txt->gen.colour = colour;
++
++	return 0;
 +}
 +
- void video_set_default_colors(struct udevice *dev, bool invert)
+ int scene_obj_set_pos(struct scene *scn, uint id, int x, int y)
  {
- 	struct video_priv *priv = dev_get_uclass_priv(dev);
-diff --git a/include/video.h b/include/video.h
-index 8e4c1544e56..27448a45cf4 100644
---- a/include/video.h
-+++ b/include/video.h
-@@ -211,6 +211,16 @@ enum colour_idx {
-  */
- u32 video_index_to_colour(struct video_priv *priv, enum colour_idx idx);
+ 	struct scene_obj *obj;
+@@ -526,6 +539,7 @@ static int scene_txt_render(struct expo *exp, struct udevice *dev,
+ 	enum colour_idx fore, back;
+ 	struct scene_obj_dims dims;
+ 	struct scene_obj_bbox bbox;
++	bool tinted = false;
+ 	const char *str;
+ 	int ret;
+ 
+@@ -561,6 +575,11 @@ static int scene_txt_render(struct expo *exp, struct udevice *dev,
+ 		video_fill_part(dev, x - inset, y,
+ 				obj->bbox.x1, obj->bbox.y1,
+ 				vid_priv->colour_bg);
++	} else if (gen->colour_type != SCENECOL_NONE) {
++		tinted = true;
++		vidconsole_push_colour(cons, gen->colour, back, &old);
++		/* only the foreground is changed */
++		vid_priv->colour_bg = old.colour_bg;
+ 	}
+ 
+ 	mline = alist_get(&gen->lines, 0, typeof(*mline));
+@@ -592,7 +611,7 @@ static int scene_txt_render(struct expo *exp, struct udevice *dev,
+ 		vidconsole_set_cursor_pos(cons, x, y);
+ 		vidconsole_put_stringn(cons, str + mline->start, mline->len);
+ 	}
+-	if (obj->flags & SCENEOF_POINT)
++	if ((obj->flags & SCENEOF_POINT) || tinted)
+ 		vidconsole_pop_colour(cons, &old);
+ 
+ 	return 0;
+diff --git a/include/expo.h b/include/expo.h
+index 46eb6b8e833..4d5d8b2a4cc 100644
+--- a/include/expo.h
++++ b/include/expo.h
+@@ -12,6 +12,7 @@
+ #include <dm/ofnode_decl.h>
+ #include <linux/bitops.h>
+ #include <linux/list.h>
++#include <video.h>
+ 
+ struct udevice;
+ 
+@@ -346,12 +347,25 @@ struct scene_obj_img {
+ 	char *data;
+ };
  
 +/**
-+ * video_rgb_to_colour() - convert an RGB value to a pixel's internal format
++ * enum scene_colour_t - how an object's colour is specified
 + *
-+ * @priv	private data of the video device (UCLASS_VIDEO)
-+ * @rgb		colour as 0xRRGGBB
-+ * Return:	colour value, suitable for @priv->colour_fg / @priv->colour_bg
-+ *		or video_fill()
++ * @SCENECOL_NONE: Use the default colour
++ * @SCENECOL_INDEX: Use a console colour, enum colour_idx
 + */
-+u32 video_rgb_to_colour(struct video_priv *priv, u32 rgb);
++enum scene_colour_t {
++	SCENECOL_NONE,
++	SCENECOL_INDEX,
++};
 +
  /**
-  * video_reserve() - Reserve frame-buffer memory for video devices
+  * struct scene_txt_generic - Generic information common to text objects
+  *
+  * @str_id: ID of the text string to display
+  * @font_name: Name of font (allocated by caller)
+  * @font_size: Nominal size of font in pixels
++ * @colour_type: How @colour is to be interpreted, SCENECOL_NONE for default
++ * @colour: Foreground colour to use, depending on @colour_type
+  * @lines: alist of struct vidconsole_mline with a separate record for each
+  *	line of text
+  */
+@@ -359,6 +373,8 @@ struct scene_txt_generic {
+ 	uint str_id;
+ 	const char *font_name;
+ 	uint font_size;
++	enum scene_colour_t colour_type;
++	uint colour;
+ 	struct alist lines;
+ };
+ 
+@@ -805,6 +821,18 @@ int scene_txt_set_font(struct scene *scn, uint id, const char *font_name,
+ int scene_txted_set_font(struct scene *scn, uint id, const char *font_name,
+ 			 uint font_size);
+ 
++/**
++ * scene_txt_set_colour() - Set the foreground colour of a text object
++ *
++ * The colour is ignored while the object is highlighted.
++ *
++ * @scn: Scene to update
++ * @id: ID of text object to update
++ * @colour: Foreground colour to use
++ * Return: 0 if OK, -ENOENT if @id is not a text object
++ */
++int scene_txt_set_colour(struct scene *scn, uint id, enum colour_idx colour);
++
+ /**
+  * scene_obj_set_pos() - Set the postion of an object
   *
 
 -- 
