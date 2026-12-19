@@ -1,11 +1,11 @@
 From: Jerome Berclaz <jerome.berclaz@proton.me>
-Date: Sat, 19 Dec 2026 12:08:01 -0800
-Subject: [PATCH v2 4/5] media: tegra-vde: clean only the used part of the
- bitstream buffer
+Date: Sat, 19 Dec 2026 12:08:02 -0800
+Subject: [PATCH v2 5/5] media: tegra-vde: reject CABAC in the H.264 PPS
+ control
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-tegra-vde-fixes-v2-4-e76a84b80847@proton.me>
+Message-Id: <20261219-tegra-vde-fixes-v2-5-e76a84b80847@proton.me>
 References: <20261219-tegra-vde-fixes-v2-0-e76a84b80847@proton.me>
 In-Reply-To: <20261219-tegra-vde-fixes-v2-0-e76a84b80847@proton.me>
 To: Dmitry Osipenko <digetx@gmail.com>, 
@@ -19,98 +19,80 @@ Cc: Hans Verkuil <hverkuil@kernel.org>,
  linux-media@vger.kernel.org, linux-tegra@vger.kernel.org, 
  linux-kernel@vger.kernel.org, Jerome Berclaz <jerome.berclaz@proton.me>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2968;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2224;
  i=jerome.berclaz@proton.me; s=2026-11; h=from:subject:message-id;
- bh=QGzuKKb5twkRbC6Lv4805xFdZyT/0mlNgVHi3QsO5KQ=;
- b=owGbwMvMwCVmvC9341tRgSLG02pJDNlqT9QrH+uo5m5t4T73fJr0eYnjpgmp4nMvcMrVBSvcm
- DSt6sfWjlIWBjEuBlkxRRbWBsPU+SfYAgr15x2CmcPKBDKEgYtTACai0sPIsF7m8Kf1ggpMU2wn
- 9fDczT7YcbJto8vyOb9EtdXjtrboWjD84T4capArtE8lxcKV2+/v0dmXlBddMG5YcPhf8+X0PZI
- FfAA=
+ bh=51xOhgdbY2sgKUCiE6/mtWJQZ25PTBswguXiiAADQVc=;
+ b=owGbwMvMwCVmvC9341tRgSLG02pJDNlqT9QlM0zj376ZOcXN6mvLHEXT3jcaKpUr/txND0rOc
+ /d3OJjUUcrCIMbFICumyMLaYJg6/wRbQKH+vEMwc1iZQIYwcHEKwESyPzP8lWbV837t1WdQ8nZi
+ uMs8rZNfJH445npOOf+zbir3wfWu/Ay/2VPd3QojJzWzT6xnfTBjWcilg8Z1ftPXPpR403Up1m8
+ rNwA=
 X-Developer-Key: i=jerome.berclaz@proton.me; a=openpgp;
  fpr=058031659FC80650712F9EC233BE6DB1ED151072
 X-Endpoint-Received: by B4 Relay for jerome.berclaz@proton.me/2026-11 with auth_id=1658
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When the decoder sits behind the SMMU, buffers use vb2_dma_sg_memops,
-i.e. cached pages, and vb2 cleans the whole bitstream (OUTPUT) buffer
-from the CPU caches on every QBUF. FFmpeg's V4L2 request decoder makes
-these buffers width * height * 3 / 2 bytes, 1.4 MB at 720p, while a coded
-frame is usually a few KB, so most of that work is wasted: it was the
-largest remaining kernel cost of hardware H.264 playback on a Tegra30.
+tegra-vde does not support CABAC: the hardware needs the slice headers
+of CABAC streams parsed in software, which the driver does not do. It
+notices only when the decode job runs, and then completes the buffers
+with an error. Stateless decoders in userspace (FFmpeg's V4L2 request
+hwaccel, for one) queue the job asynchronously and do not look at the
+buffer error flag, so a CABAC stream plays as broken frames.
 
-The hardware only reads the coded data and the zero padding that
-tegra_buf_prepare() writes after it. Clean that range from
-tegra_buf_prepare() and let vb2 skip its whole-buffer sync. OUTPUT
-buffers are never synced for the CPU on DQBUF already (DMA_TO_DEVICE).
+Validate the PPS in a try_ctrl handler, as other stateless drivers do for
+features they lack, so that setting the controls fails right away. Players
+that handle that error fall back to software decoding (mpv does after a
+few frames).
 
 Signed-off-by: Jerome Berclaz <jerome.berclaz@proton.me>
 ---
- drivers/media/platform/nvidia/tegra-vde/v4l2.c | 33 ++++++++++++++++++++++++++
- 1 file changed, 33 insertions(+)
+ drivers/media/platform/nvidia/tegra-vde/v4l2.c | 31 +++++++++++++++++++++++++-
+ 1 file changed, 30 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/media/platform/nvidia/tegra-vde/v4l2.c b/drivers/media/platform/nvidia/tegra-vde/v4l2.c
-index 32c3863cf847..7df81b9739a3 100644
+index 7df81b9739a3..57b9198e5b9c 100644
 --- a/drivers/media/platform/nvidia/tegra-vde/v4l2.c
 +++ b/drivers/media/platform/nvidia/tegra-vde/v4l2.c
-@@ -12,6 +12,7 @@
-  * Copyright (C) 2019 Boris Brezillon <boris.brezillon@collabora.com>
-  */
+@@ -18,10 +18,39 @@
  
-+#include <linux/dma-mapping.h>
- #include <linux/err.h>
- #include <linux/slab.h>
+ #include "vde.h"
  
-@@ -214,6 +215,30 @@ static void tegra_buf_cleanup(struct vb2_buffer *vb)
- 	__tegra_buf_cleanup(vb, vb->num_planes);
- }
- 
-+/*
-+ * With the SMMU the buffers are cached pages (vb2_dma_sg), and vb2 would
-+ * clean the whole bitstream buffer on every QBUF, although the hardware
-+ * only reads the coded data and its padding. Clean just that range.
-+ */
-+static void tegra_sync_coded_data(struct vb2_buffer *vb, unsigned int plane,
-+				  size_t size)
++static int tegra_try_ctrl(struct v4l2_ctrl *ctrl)
 +{
-+	struct device *dev = vb->vb2_queue->dev;
-+	struct sg_table *sgt = vb2_dma_sg_plane_desc(vb, plane);
-+	struct scatterlist *sg;
-+	unsigned int i;
++	const struct v4l2_ctrl_h264_pps *pps;
 +
-+	for_each_sgtable_dma_sg(sgt, sg, i) {
-+		size_t len = min_t(size_t, sg_dma_len(sg), size);
++	switch (ctrl->id) {
++	case V4L2_CID_STATELESS_H264_PPS:
++		pps = ctrl->p_new.p_h264_pps;
 +
-+		dma_sync_single_for_device(dev, sg_dma_address(sg), len,
-+					   DMA_TO_DEVICE);
-+		size -= len;
-+		if (!size)
-+			break;
++		/*
++		 * CABAC streams need their slice headers parsed in
++		 * software, which the driver does not do. Reject them here
++		 * rather than failing the decode job later, so that
++		 * userspace gets an error and can fall back to software.
++		 */
++		if (pps->flags & V4L2_H264_PPS_FLAG_ENTROPY_CODING_MODE)
++			return -EINVAL;
++		break;
 +	}
++
++	return 0;
 +}
 +
- static int tegra_buf_prepare(struct vb2_buffer *vb)
- {
- 	struct vb2_queue *vq = vb->vb2_queue;
-@@ -264,11 +289,19 @@ static int tegra_buf_prepare(struct vb2_buffer *vb)
- 			if (vb_data)
- 				memset(vb_data + offset + size, 0,
- 				       hw_size - offset - size);
++static const struct v4l2_ctrl_ops tegra_ctrl_ops = {
++	.try_ctrl = tegra_try_ctrl,
++};
 +
-+			if (ctx->vde->domain && vb->memory == VB2_MEMORY_MMAP)
-+				tegra_sync_coded_data(vb, i, hw_size);
- 		}
- 
- 		tb->dma_addr[i] = tb->dma_base[i] + offset;
- 	}
- 
-+	/* the range in use was synced above, skip vb2's whole-buffer sync */
-+	if (V4L2_TYPE_IS_OUTPUT(vq->type) && ctx->vde->domain &&
-+	    vb->memory == VB2_MEMORY_MMAP)
-+		vb->skip_cache_sync_on_prepare = 1;
-+
- 	switch (pixfmt->pixelformat) {
- 	case V4L2_PIX_FMT_YVU420M:
- 		swap(tb->dma_addr[1], tb->dma_addr[2]);
+ static const struct v4l2_ctrl_config ctrl_cfgs[] = {
+ 	{	.id = V4L2_CID_STATELESS_H264_DECODE_PARAMS,	},
+ 	{	.id = V4L2_CID_STATELESS_H264_SPS,		},
+-	{	.id = V4L2_CID_STATELESS_H264_PPS,		},
++	{
++		.id = V4L2_CID_STATELESS_H264_PPS,
++		.ops = &tegra_ctrl_ops,
++	},
+ 	{
+ 		.id = V4L2_CID_STATELESS_H264_DECODE_MODE,
+ 		.min = V4L2_STATELESS_H264_DECODE_MODE_FRAME_BASED,
 
 -- 
 2.53.0
