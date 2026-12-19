@@ -1,11 +1,10 @@
 From: Petr Hodina <petr.hodina@protonmail.com>
-Date: Sat, 19 Dec 2026 10:59:35 +0100
-Subject: [PATCH v3 17/19] test: expo: Test the layout with a rotated
- display
+Date: Sat, 19 Dec 2026 10:59:36 +0100
+Subject: [PATCH v3 18/19] doc: expo: Describe the colour calls
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-b4-expo-colours-v3-17-c48543035f45@protonmail.com>
+Message-Id: <20261219-b4-expo-colours-v3-18-c48543035f45@protonmail.com>
 References: <20261219-b4-expo-colours-v3-0-c48543035f45@protonmail.com>
 In-Reply-To: <20261219-b4-expo-colours-v3-0-c48543035f45@protonmail.com>
 To: u-boot@lists.u-boot-project.org
@@ -16,75 +15,60 @@ Cc: Tom Rini <trini@konsulko.com>,
  Petr Pavlata <petr@acrux.cz>, David Heidelberg <david@ixit.cz>, 
  Petr Hodina <petr.hodina@protonmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797674365; l=1949;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797674365; l=1922;
  i=petr.hodina@protonmail.com; s=20260107; h=from:subject:message-id;
- bh=kHFhoK2wlzaRJ6KkFv5I9LSvkkuInwiyWep4D/b9irg=;
- b=r/3K6m1TWriC60VWcmmyolch7w8NIggdPg2NEfrs3UX/AC86QxDLKIt1tLSncdd427ux/IjTQ
- 7u+Fet1gXqdCXe2haCSClQWNU/ZwAlMBweCXumPiTiwo7B1MAP4zwUy
+ bh=Gjj0fGrm+3ZLIo+srP3ise6v1d8Gm3rRT7UNabrXOtk=;
+ b=8jNKVjL1h/8i2LWapFpKVQG6pzZv/RD1l5Z6yl+Mw6iNyZZnNcfgXi4JQz9w+Lo9EZO8FTzFx
+ IC5jv8rz8lMDpkOz5tN0Gb/GUgPqMVfSRLTbM7jVS8fcV8aZ5RUzaCp
 X-Developer-Key: i=petr.hodina@protonmail.com; a=ed25519;
  pk=3QaVc6AaAu1IsyyH86+LIOOFhD7kCws8Xhe+wwyE7Bg=
 X-Endpoint-Received: by B4 Relay for petr.hodina@protonmail.com/20260107 with auth_id=594
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Check that a box sized to the whole display gets the rotated width and
-height from scene_arrange() for rotations 0 to 3.
+Add a short paragraph on the calls which set colours for:
+- text objects
+- boxes
+- the highlight bar
+- the background
+
+Also note the TrueType console only supports black and white text.
 
 Signed-off-by: Petr Hodina <petr.hodina@protonmail.com>
 ---
- test/boot/expo.c | 43 +++++++++++++++++++++++++++++++++++++++++++
- 1 file changed, 43 insertions(+)
+ doc/develop/expo.rst | 20 ++++++++++++++++++++
+ 1 file changed, 20 insertions(+)
 
-diff --git a/test/boot/expo.c b/test/boot/expo.c
-index faaae178970..9cc4ab40b0e 100644
---- a/test/boot/expo.c
-+++ b/test/boot/expo.c
-@@ -1332,3 +1332,46 @@ static int expo_bg_rgb(struct unit_test_state *uts)
- 	return 0;
- }
- BOOTSTD_TEST(expo_bg_rgb, UTF_DM | UTF_SCAN_FDT | UTF_CONSOLE);
+diff --git a/doc/develop/expo.rst b/doc/develop/expo.rst
+index 413a0192458..3a2b4691fb7 100644
+--- a/doc/develop/expo.rst
++++ b/doc/develop/expo.rst
+@@ -75,6 +75,26 @@ A `textline object` contains a label and an editable string.
+ 
+ A `box object` is a rectangle with a given line width. It is not filled.
+ 
++By default objects are drawn in the video device's colours. The following calls
++change that.
 +
-+/* Test that the layout uses the size of the display as the console sees it */
-+static int expo_rotated_layout(struct unit_test_state *uts)
-+{
-+	struct scene_obj_box *box;
-+	struct video_priv *vid_priv;
-+	struct scene *scn;
-+	struct udevice *dev;
-+	struct expo *exp;
-+	int rot;
++Colours are given as 0xRRGGBB except where a console colour is used:
 +
-+	ut_assertok(uclass_first_device_err(UCLASS_VIDEO, &dev));
-+	vid_priv = dev_get_uclass_priv(dev);
++- `scene_txt_set_colour()` draws a text object in one of the sixteen console
++  colours and `scene_txt_set_rgb()` in any colour. The colour is not used while
++  the text is highlighted.
++- `scene_box_set_rgb()` draws a box in a given colour. A box which is no taller
++  than its line width is a solid line which makes a horizontal rule.
++- `expo_set_highlight_rgb()` sets the colour of the highlight bar and of the
++  text on it while a menu item is selected.
++- `expo_set_bg_rgb()` sets the colour the display is cleared to, which is also
++  the background of text. It stays in effect for the life of the expo.
 +
-+	ut_assertok(expo_new(EXPO_NAME, NULL, &exp));
-+	ut_assert(scene_new(exp, SCENE_NAME1, SCENE1, &scn) > 0);
-+	ut_assertok(expo_set_display(exp, dev));
-+	ut_assert(scene_box(scn, "frame", OBJ_BOX, 1, NULL) > 0);
-+	box = scene_obj_find(scn, OBJ_BOX, SCENEOBJT_BOX);
-+	ut_assertnonnull(box);
++The colours are converted for the display with `video_rgb_to_colour()`.
 +
-+	for (rot = 0; rot < 4; rot++) {
-+		const bool turned = rot % 2;
++Note that the TrueType console only supports black and white text, so colours
++only have an effect on text with a bitmap-font console.
 +
-+		vid_priv->rot = rot;
-+		ut_assertok(scene_obj_set_bbox(scn, OBJ_BOX, 0, 0,
-+					       SCENEOB_DISPLAY_MAX,
-+					       SCENEOB_DISPLAY_MAX));
-+		ut_assertok(scene_arrange(scn));
-+
-+		/* a quarter turn swaps the width and height seen by expo */
-+		ut_asserteq(turned ? vid_priv->ysize : vid_priv->xsize,
-+			    box->obj.bbox.x1);
-+		ut_asserteq(turned ? vid_priv->xsize : vid_priv->ysize,
-+			    box->obj.bbox.y1);
-+	}
-+
-+	vid_priv->rot = 0;
-+	expo_destroy(exp);
-+
-+	return 0;
-+}
-+BOOTSTD_TEST(expo_rotated_layout, UTF_DM | UTF_SCAN_FDT | UTF_CONSOLE);
+ All components have a name. This is mostly for debugging, so it is easy to see
+ what object is referred to, although the name is also used for saving values.
+ Of course the ID numbers can help as well, but they are less easy to
 
 -- 
 2.56.1
