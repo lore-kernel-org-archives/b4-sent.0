@@ -1,126 +1,79 @@
-From: Samridh <samridh@modal.com>
-Date: Fri, 18 Dec 2026 23:52:49 -0500
-Subject: [PATCH] virtiofs: wait for pending release requests on submount
- unmount
-MIME-Version: 1.0
+From: Bin Luo <luob87709@gmail.com>
+To: Alasdair Kergon <agk@redhat.com>, Mike Snitzer <snitzer@kernel.org>, 
+ Mikulas Patocka <mpatocka@redhat.com>, 
+ Benjamin Marzinski <bmarzins@redhat.com>
+Cc: Kees Cook <kees@kernel.org>, dm-devel@lists.linux.dev, 
+ linux-kernel@vger.kernel.org, stable@vger.kernel.org
+Subject: [PATCH v4 0/2] dm-integrity: fix superblock validation crashes on
+ ctr and resume
+Date: Sat, 19 Dec 2026 13:11:02 +0800
+Message-ID: <20261219051102.505-1-luob87709@gmail.com>
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261218-samridh-virtiofs-submount-release-v1-1-ae2e196b38a3@modal.com>
-X-B4-Tracking: v=1; b=H4sIAKENJmsC/yXNSw6DMAxF0a0gj2uJRKW/rVQMAjbFVUkqO6BKi
- L2TtsMzePetYKzCBrdqBeVFTFIscIcK+jHEB6NQMfjan5x3F7QwqdCIi2iWNBja3E1pjhmVXxy
- MsaPaEzXhenZHKJ238iCf38e9/btsntznbxi2bQfJsjaqhQAAAA==
-X-Change-ID: 20261218-samridh-virtiofs-submount-release-bd02dd5a9714
-To: Miklos Szeredi <miklos@szeredi.hu>, 
- German Maglione <gmaglione@redhat.com>, Vivek Goyal <vgoyal@redhat.com>, 
- Stefan Hajnoczi <stefanha@redhat.com>
-Cc: =?utf-8?q?Eugenio_P=C3=A9rez?= <eperezma@redhat.com>, 
- Greg Kurz <gkurz@redhat.com>, Zhihao Cheng <chengzhihao1@huawei.com>, 
- fuse-devel@lists.linux.dev, virtualization@lists.linux.dev, 
- linux-fsdevel@vger.kernel.org, stable@vger.kernel.org, 
- Samridh <samridh@modal.com>
+Content-Transfer-Encoding: 8bit
+MIME-Version: 1.0
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797655989; l=3228;
- i=samridh@modal.com; s=20261208; h=from:subject:message-id;
- bh=SI34Kmx5+z2gBnbpIVqFPtdsiX+bl2Pe/F01t5VT2J4=;
- b=CvhzQEbY93aIpwb1nBN76vakKDTcRybFcMRbUM5iwwEHL4Y2EqgjbhEw5EfkTZiwWG45sfueW
- Ml8NppLC0uWDw8YUHLL2h7jaJ835TaOJ0i2Ihu2rroBTDp7zvMNcd2S
-X-Developer-Key: i=samridh@modal.com; a=ed25519;
- pk=I3ItLRmIPxYynrapgTe5NRG+jJC28D50c6S+4At2r4I=
-X-Endpoint-Received: by B4 Relay for samridh@modal.com/20261208 with auth_id=1789
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797657062; l=2380;
+ i=luob87709@gmail.com; h=from:subject:message-id;
+ bh=tpzCQ7uX3gyYQ967mx+xBQn1LsOGkr6hAOS/uB2gGvE=;
+ b=NZccI061AeZAm4JO1if+Wnuo3q119jSZCk1qJ8p3gx64roObFNf8wuGdOoR13ujaUx7PfReji
+ svVXNxfRmNMCpBkqCBxCWlyNfyiH/GuNw4NCpDjuhLkls+bFpS77FD9
+X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
+ pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
+X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-iput() called from fuse_release_end() can Oops if the super block has
-already been destroyed. Only the last mount of a connection waits for
-its requests before shutdown, so release requests on virtiofs are
-synchronous at close.
+This series (based on linux-next) fixes two superblock validation crashes
+in dm-integrity that can be triggered by a corrupted or modified on-disk
+superblock during target construction or resume:
 
-Readahead holds its own reference to the fuse_file, though. If the file
-is closed while readahead is in flight, fuse_readpages_end() drops the
-last reference and an asynchronous release is sent. Nothing waits for
-it when a submount is unmounted. The READ reply can also arrive after
-the unmount and fault.
+1. Unaligned sb->recalc_sector when SB_FLAG_RECALCULATING is set with
+   block_size > 512 triggers deterministic BUG() crashes in
+   add_new_range() (via integrity_recalc() / integrity_recalc_inline())
+   and in block_bitmap_op() (directly in dm_integrity_resume() in bitmap
+   mode).
+2. Inline mode ('I') leaves ic->journal as NULL, yet fails to reject
+   SB_FLAG_DIRTY_BITMAP in dm_integrity_ctr() and superblock_changed(),
+   triggering a NULL pointer dereference in rw_journal_sectors() on
+   resume; replay_journal() also omits an early return for inline mode.
 
-Count the release requests holding an inode of each fuse_mount and make
-the unmount of any mount but the last wait for them.
+Changes in v4 (addressing feedback from Kees Cook and Sashiko):
+- Rebased onto linux-next.
+- Patch 1/2:
+  - Extract dm_integrity_recalc_sector_unaligned() and use it in both
+    dm_integrity_ctr() and dm_integrity_resume(), closing the
+    SB_FLAG_DIRTY_BITMAP + reset_recalculate + disabled-HMAC gap in
+    dm_integrity_ctr().
+  - Run the alignment check in dm_integrity_resume() before sync_rw_sb()
+    so a rejected superblock is never written back with
+    SB_FLAG_DISCARD_KEYED.
+- Patch 2/2:
+  - Update the commit message per Kees Cook to use a superblock write
+    error (rather than a superblock read error, which superblock_changed()
+    now skips after commit fc79aeb86a2c) for the replay_journal() NULL
+    dereference trigger.
+  - Fix the inaccurate ic->journal_section_sectors description in the
+    commit message (no code change in Patch 2/2).
 
-I wrote this patch with help from an AI coding assistant (Claude Code),
-then reviewed and tested it.
+Changes in v3:
+- Patch 1/2: Skip recalc_sector alignment rejection in recovery mode ('R')
+  and when reset_recalculate resets recalc_sector to 0, and zero
+  ic->sb->recalc_sector in dm_integrity_resume() when merging saved
+  SB_FLAG_RECALCULATING onto an on-disk superblock that lacked it.
+- Patch 2/2: Unchanged.
 
-Fixes: bf109c64040f ("fuse: implement crossmounts")
-Cc: stable@vger.kernel.org
-Signed-off-by: Samridh <samridh@modal.com>
----
- fs/fuse/file.c   | 5 +++++
- fs/fuse/fuse_i.h | 3 +++
- fs/fuse/inode.c  | 9 +++++++++
- 3 files changed, 17 insertions(+)
+Changes in v2:
+- Patch 1/2: Handled saved SB_FLAG_RECALCULATING flags in
+  dm_integrity_resume().
 
-diff --git a/fs/fuse/file.c b/fs/fuse/file.c
-index f20982e2aa37..45a6eb0707e6 100644
---- a/fs/fuse/file.c
-+++ b/fs/fuse/file.c
-@@ -97,9 +97,12 @@ static struct fuse_file *fuse_file_get(struct fuse_file *ff)
- static void fuse_release_end(struct fuse_args *args, int error)
- {
- 	struct fuse_release_args *ra = container_of(args, typeof(*ra), args);
-+	struct fuse_mount *fm = ra->inode ? get_fuse_mount(ra->inode) : NULL;
- 
- 	iput(ra->inode);
- 	kfree(ra);
-+	if (fm && atomic_dec_and_test(&fm->num_release))
-+		wake_up_var(&fm->num_release);
- }
- 
- static void fuse_file_put(struct fuse_file *ff, bool sync)
-@@ -356,6 +359,8 @@ static void fuse_prepare_release(struct fuse_inode *fi, struct fuse_file *ff,
- 	 * synchronous, so we are fine with not doing igrab() here.
- 	 */
- 	ra->inode = sync ? NULL : igrab(&fi->inode);
-+	if (ra->inode)
-+		atomic_inc(&get_fuse_mount(ra->inode)->num_release);
- }
- 
- void fuse_file_release(struct inode *inode, struct fuse_file *ff,
-diff --git a/fs/fuse/fuse_i.h b/fs/fuse/fuse_i.h
-index f741c31ea56e..0227184ddf6d 100644
---- a/fs/fuse/fuse_i.h
-+++ b/fs/fuse/fuse_i.h
-@@ -850,6 +850,9 @@ struct fuse_mount {
- 	/* Entry on fc->mounts */
- 	struct list_head fc_entry;
- 	struct rcu_head rcu;
-+
-+	/* Number of release requests still holding an inode of this mount */
-+	atomic_t num_release;
- };
- 
- /*
-diff --git a/fs/fuse/inode.c b/fs/fuse/inode.c
-index aad3e3a10703..dadc88d98a1a 100644
---- a/fs/fuse/inode.c
-+++ b/fs/fuse/inode.c
-@@ -2089,6 +2089,15 @@ bool fuse_mount_remove(struct fuse_mount *fm)
- 		last = true;
- 	up_write(&fc->killsb);
- 
-+	/*
-+	 * The last mount aborts the connection and waits for all requests.
-+	 * Any other mount must still wait for the release requests holding one
-+	 * of its inodes, e.g. those that readahead delayed past close.
-+	 */
-+	if (!last)
-+		wait_var_event(&fm->num_release,
-+			       !atomic_read_acquire(&fm->num_release));
-+
- 	return last;
- }
- EXPORT_SYMBOL_GPL(fuse_mount_remove);
+Bin Luo (2):
+  dm-integrity: validate recalc_sector alignment in superblock
+  dm-integrity: reject dirty bitmap and skip journal replay in inline
+    mode
 
----
-base-commit: ea21efc2291b39657a3482141d80f35f306257e2
-change-id: 20261218-samridh-virtiofs-submount-release-bd02dd5a9714
+ drivers/md/dm-integrity.c | 49 +++++++++++++++++++++++++++++++++++----
+ 1 file changed, 44 insertions(+), 5 deletions(-)
 
-Best regards,
---  
-Samridh <samridh@modal.com>
+-- 
+2.43.0
+
 
