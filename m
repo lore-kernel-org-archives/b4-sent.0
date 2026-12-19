@@ -1,95 +1,106 @@
-From: Peder Bergan <peder.bergan@gmail.com>
-Date: Sat, 19 Dec 2026 09:29:51 +0100
-Subject: [PATCH] cpufreq: rcpufreq_dt: Use static property names for supply
- lookup
+From: =?utf-8?q?Jakub_Znamen=C3=A1=C4=8Dek?= <znamenacekjakub@gmail.com>
+To: u-boot@lists.u-boot-project.org
+Cc: venkyada@qti.qualcomm.com, trini@konsulko.com, 
+ ilias.apalodimas@linaro.org
+Subject: [PATCH] arm64: gic: follow the GIC-600 redistributor power-up
+ sequence
+Date: Sat, 19 Dec 2026 09:45:17 +0100
+Message-ID: <179766991709.31481.15029772317432907323@gmail.com>
 MIME-Version: 1.0
-Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-perf-rcpufreq-static-supply-v1-1-99d375ddec04@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAH5AJmsC/0XMQQrCMBCF4auUWTtoorboVcRFMk5sRGqcaUQpv
- btJXbj8H49vAmWJrHBsJhB+RY2PoYRZNUC9G66M8VIa7Ma2xpoDJpaAQikH4Sfq6MZIqDml+wf
- bzjtD3XYfaAdFSMIhvhf9dP61Zn9jGitZH94poxc3UF+nmus/vqgwz19iIAI1pgAAAA==
-X-Change-ID: 20261219-perf-rcpufreq-static-supply-67ba1c735fc4
-To: "Rafael J. Wysocki" <rafael@kernel.org>, 
- Viresh Kumar <viresh.kumar@linaro.org>
-Cc: linux-pm@vger.kernel.org, rust-for-linux@vger.kernel.org, 
- linux-kernel@vger.kernel.org
+Content-Transfer-Encoding: 8bit
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797668999; l=2394;
- i=peder.bergan@gmail.com; s=kernel-contributions; h=from:subject:message-id;
- bh=+tTMP7hPDp1UwAj31zKvYVK+Rlxfvd8GgAoIPqDjsEU=;
- b=qtzpWxH2JdBU6EN6Kl33NZ0gFjx2VAXXA3aIPZPVua8lKiOYp4xNkVfZfycFgDnJziO1Z0dR8
- aAKGicVYBnNDFADqfBbpjdAWfY9u395HnutHcFKpNPAXDkE+IDjpxI5
-X-Developer-Key: i=peder.bergan@gmail.com; a=ed25519;
- pk=39790pn1YZCulHBoUG1uiQI1Hm01EvhBEa2zVrS/yN0=
-X-Endpoint-Received: by B4 Relay for peder.bergan@gmail.com/kernel-contributions with auth_id=1395
+Content-Type: text/plain; charset="utf-8"
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797669917; l=3600;
+ i=znamenacekjakub@gmail.com; s=opendot20261219; h=from:subject:message-id;
+ bh=AYf65wZcPMNRotfLjGEVWRt1bVErMV2u/Tpq1DoNmQI=;
+ b=E2LaQi7//lb5OsoZ63O+aXaCKWM9s30kCdlMEJHIDeVJ28qWJZ8M3g2YAiKvcw4C+NWA0MMac
+ ALaYjVdPxUWBwoMSdYxCWB700ks0sOt98yCH+kn+gXN+5N02Ta2U2MN
+X-Developer-Key: i=znamenacekjakub@gmail.com; a=ed25519;
+ pk=DMjWCmBB2hEk+Z0azd7cbdXJWFRDIs8i7cg/Pm/8kvo=
+X-Endpoint-Received: by B4 Relay for znamenacekjakub@gmail.com/opendot20261219 with auth_id=1929
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The driver only looks for "cpu0-supply" and "cpu-supply". Formatting
-each property name into a CString requires a temporary allocation
-even when the property is absent. CPU0 can try both names during
-policy initialization.
+gic_init_secure_percpu() requests redistributor power-up and then polls
+bit 1 of GICR_PWRR. Bit 1 is RDAG, a write-only bit that selects whether
+a request applies to the whole redistributor group. Its read value says
+nothing about the power state. The power-down status is RDPD, bit 0.
 
-Pass C string literals directly to property_present() and copy the
-matching supply name into the CString required by the OPP API.
-Keep the copy inside each lookup so that a failed "cpu0" allocation
-still falls back to "cpu".
+Polling RDPD alone is not enough either. The GIC ignores an RDPD write
+made while the group is in transition (RDGPD != RDGPO) if the new value
+does not match RDGPD. A power-up request issued while the group is
+powering down is therefore dropped, and a loop that writes once and
+then polls can wait forever.
 
-This saves one temporary allocation per property checked, up to two
-during CPU0 policy initialization. Copying the matching name also
-avoids formatting it and scanning it for embedded NUL bytes.
+Implement the power-on sequence from the Arm CoreLink GIC-600 TRM
+(100336, r1p6, "Redistributor power management" and Table 4-26): wait
+until RDGPD equals RDGPO, write zero to GICR_PWRR (RDPD = 0, RDAG = 0)
+for this core, and repeat both steps until RDPD reads as zero. Only
+then continue to GICR_WAKER.
 
-Signed-off-by: Peder Bergan <peder.bergan@gmail.com>
+This matches gic600_pwr_on() in TF-A, drivers/arm/gic/v3/gic-x00.c at
+87cc23006627. As before, the loop has no timeout.
+
+Fixes: c6a13f3d6f07 ("arm64: gic: Add power up sequence for GIC-600")
+Signed-off-by: Jakub Znamenáček <znamenacekjakub@gmail.com>
 ---
-OpenAI Codex assisted with coding and testing.
----
- drivers/cpufreq/rcpufreq_dt.rs | 22 +++++++++++-----------
- 1 file changed, 11 insertions(+), 11 deletions(-)
+This patch was prepared with AI assistance. The register sequence was
+checked against the GIC-600 TRM and TF-A sources cited above.
 
-diff --git a/drivers/cpufreq/rcpufreq_dt.rs b/drivers/cpufreq/rcpufreq_dt.rs
-index 656bc960f5418f..7a0df179cefcd8 100644
---- a/drivers/cpufreq/rcpufreq_dt.rs
-+++ b/drivers/cpufreq/rcpufreq_dt.rs
-@@ -22,22 +22,22 @@
-     sync::Arc,
- };
+It has not been tested on hardware. Testing so far:
+
+- Applies cleanly to main, next and v2026.10.
+- Builds with xilinx_versal_net_mini_defconfig and
+  amd_versal2_mini_defconfig. For SC598 the GIC objects compiled, but
+  the full image was not produced because the ADI ldr tool was missing.
+- The new loop was run in an instruction-level emulation of the built
+  Versal2 code with scripted GICR_PWRR values. It completes when a
+  request is ignored during a group transition, and still spins if the
+  group never leaves the transition. This does not model real hardware
+  timing.
+
+Testing on GIC-600 hardware, such as Versal NET or SC5xx, would be
+appreciated.
+
+ arch/arm/include/asm/gic.h |  3 +++
+ arch/arm/lib/gic_64.S      | 12 ++++++++----
+ 2 files changed, 11 insertions(+), 4 deletions(-)
+
+diff --git a/arch/arm/include/asm/gic.h b/arch/arm/include/asm/gic.h
+index fb64ba07..307f11c1 100644
+--- a/arch/arm/include/asm/gic.h
++++ b/arch/arm/include/asm/gic.h
+@@ -58,6 +58,9 @@
+ #define GICR_STATUSR		0x0010
+ #define GICR_WAKER		0x0014
+ #define GICR_PWRR              0x0024
++#define GICR_PWRR_RDPD_SHIFT	0
++#define GICR_PWRR_RDGPD_SHIFT	2
++#define GICR_PWRR_RDGPO_SHIFT	3
+ #define GICR_SETLPIR		0x0040
+ #define GICR_CLRLPIR		0x0048
+ #define GICR_SEIR		0x0068
+diff --git a/arch/arm/lib/gic_64.S b/arch/arm/lib/gic_64.S
+index 7fa48648..dd6e24c1 100644
+--- a/arch/arm/lib/gic_64.S
++++ b/arch/arm/lib/gic_64.S
+@@ -94,10 +94,14 @@ ENTRY(gic_init_secure_percpu)
  
--/// Finds exact supply name from the OF node.
--fn find_supply_name_exact(dev: &Device, name: &str) -> Option<CString> {
--    let prop_name = CString::try_from_fmt(fmt!("{name}-supply")).ok()?;
--    dev.fwnode()?
--        .property_present(&prop_name)
--        .then(|| CString::try_from_fmt(fmt!("{name}")).ok())
--        .flatten()
--}
--
- /// Finds supply name for the CPU from DT.
- fn find_supply_names(dev: &Device, cpu: cpu::CpuId) -> Option<KVec<CString>> {
-+    let node = dev.fwnode()?;
-+    let find = |prop: &CStr, name: &CStr| {
-+        if node.property_present(prop) {
-+            CString::try_from(name).ok()
-+        } else {
-+            None
-+        }
-+    };
-+
-     // Try "cpu0" for older DTs, fallback to "cpu".
-     (cpu.as_u32() == 0)
--        .then(|| find_supply_name_exact(dev, "cpu0"))
-+        .then(|| find(c"cpu0-supply", c"cpu0"))
-         .flatten()
--        .or_else(|| find_supply_name_exact(dev, "cpu"))
-+        .or_else(|| find(c"cpu-supply", c"cpu"))
-         .and_then(|name| kernel::kvec![name].ok())
- }
+ 2:
+ #if defined(CONFIG_GICV3_SUPPORT_GIC600)
+-        mov     w10, #0x0               /* Power on redistributor */
+-        str     w10, [x9, GICR_PWRR]
+-5:      ldr     w10, [x9, GICR_PWRR]    /* Wait until the power on state is reflected */
+-        tbnz    w10, #1, 5b             /* If RDPD == 0 then powered on */
++4:	ldr	w10, [x9, GICR_PWRR]	/* Wait until RDGPD == RDGPO */
++	ubfx	w11, w10, #GICR_PWRR_RDGPD_SHIFT, #1
++	ubfx	w10, w10, #GICR_PWRR_RDGPO_SHIFT, #1
++	cmp	w10, w11
++	b.ne	4b
++	str	wzr, [x9, GICR_PWRR]	/* Power on redistributor */
++	ldr	w10, [x9, GICR_PWRR]
++	tbnz	w10, #GICR_PWRR_RDPD_SHIFT, 4b	/* Retry until RDPD == 0 */
+ #endif
  
+ 	/* x9: ReDistributor Base Address of Current CPU */
 
----
-base-commit: 579ff0cb0937741c6cc2202f0bd5372ec4389865
-change-id: 20261219-perf-rcpufreq-static-supply-67ba1c735fc4
-
-Best regards,
---  
-Peder Bergan <peder.bergan@gmail.com>
-
+base-commit: 901903cd41243df6d3c0a724cfe50d504e87ec3b
