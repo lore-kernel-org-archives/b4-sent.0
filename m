@@ -1,11 +1,11 @@
 From: Petr Hodina <petr.hodina@protonmail.com>
-Date: Sat, 19 Dec 2026 13:49:05 +0100
-Subject: [PATCH v2 1/4] video: truetype: ignore the alpha byte of 32-bit
- colours
+Date: Sat, 19 Dec 2026 13:49:06 +0100
+Subject: [PATCH v2 2/4] video: make the alpha byte of 32-bit pixels
+ configurable
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-b4-simplefb-a8r8g8b8-v2-1-6d209b8ae432@protonmail.com>
+Message-Id: <20261219-b4-simplefb-a8r8g8b8-v2-2-6d209b8ae432@protonmail.com>
 References: <20261219-b4-simplefb-a8r8g8b8-v2-0-6d209b8ae432@protonmail.com>
 In-Reply-To: <20261219-b4-simplefb-a8r8g8b8-v2-0-6d209b8ae432@protonmail.com>
 To: u-boot@lists.u-boot-project.org
@@ -23,113 +23,165 @@ Cc: Anatolij Gustschin <ag.dev.uboot@gmail.com>,
  Daniel Golle <daniel@makrotopia.org>, 
  Casey Connolly <casey.connolly@linaro.org>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797684561; l=3141;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797684561; l=4918;
  i=petr.hodina@protonmail.com; s=20260107; h=from:subject:message-id;
- bh=2S9bSr3bC9DUay5+wO7/0XTOEr50xbKHRoK4IUSheMw=;
- b=FhZ6/sG+Q/p8LjYNeTEIxFxAvxYOSBYt4gEe2WPYfGKiE0MAGIaE1haaep/Rrfw43onryQyXp
- XPu4ZQvQXD2BhcysoxsL51WFd0ZtNmkrX00q5B4/hllXx2ZRy+v7C3b
+ bh=XdIKe5YkAIQo2BwoCrXG87QDjB0Hj3ArAYu8JEvSGmw=;
+ b=29A1G/5rnJLVMoTl+atChYGoIWB+LRnehkoEcBHxvReD/loqKhGGE/lza6gC8A9kcQNP5A+ow
+ q76DuCk21LqDcnfVYCICmJeMcwkLbkPjU/P5Y4UGXJ25ONqXPpd+mD+
 X-Developer-Key: i=petr.hodina@protonmail.com; a=ed25519;
  pk=3QaVc6AaAu1IsyyH86+LIOOFhD7kCws8Xhe+wwyE7Bg=
 X-Endpoint-Received: by B4 Relay for petr.hodina@protonmail.com/20260107 with auth_id=594
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The TrueType console treats any non-zero colour as not black.
+U-Boot leaves the spare byte of a 32-bit pixel zero. The X formats ignore
+it but a simple-framebuffer node with format "a8r8g8b8" blends it as fully
+transparent and the screen stays black.
 
-Ignore the alpha byte when checking the colour and keep it when drawing
-dark text.
+Add CONFIG_VIDEO_ALPHA and write the value to that byte both for console
+colours and when drawing bitmaps. It defaults to 0 so that existing boards
+are not affected.
+
+Boards which need opaque pixels set it to 0xff.
+
+Sandbox defaults to 0xff. The bitmap tests compare the compressed
+framebuffer so clear the alpha byte before compressing it to keep their
+sizes independent of the value.
 
 Signed-off-by: Petr Hodina <petr.hodina@protonmail.com>
 ---
- drivers/video/console_truetype.c | 32 ++++++++++++++++++++++++++------
- 1 file changed, 26 insertions(+), 6 deletions(-)
+ drivers/video/Kconfig        | 12 ++++++++++++
+ drivers/video/video-uclass.c |  4 +++-
+ drivers/video/video_bmp.c    | 11 ++++++++---
+ test/dm/video.c              | 28 +++++++++++++++++++++++-----
+ 4 files changed, 46 insertions(+), 9 deletions(-)
 
-diff --git a/drivers/video/console_truetype.c b/drivers/video/console_truetype.c
-index b9b6f394fbc..9614a373844 100644
---- a/drivers/video/console_truetype.c
-+++ b/drivers/video/console_truetype.c
-@@ -270,6 +270,24 @@ static int console_truetype_move_rows(struct udevice *dev, uint rowdst,
- 	return 0;
- }
+diff --git a/drivers/video/Kconfig b/drivers/video/Kconfig
+index de0197b21cd..7fb3587cd87 100644
+--- a/drivers/video/Kconfig
++++ b/drivers/video/Kconfig
+@@ -1200,6 +1200,18 @@ config BMP_32BPP
  
-+/* Get the alpha byte of a 32-bit pixel or 0 if the format has none */
-+static u32 alpha_mask(struct video_priv *priv)
-+{
-+	if (priv->format == VIDEO_RGBA8888 || priv->format == VIDEO_X2R10G10B10)
-+		return 0;
+ endif # VIDEO
+ 
++config VIDEO_ALPHA
++	hex "Value of the alpha byte in 32-bit pixels"
++	depends on VIDEO || SPL_VIDEO
++	range 0x0 0xff
++	default 0xff if SANDBOX
++	default 0x0
++	help
++	  Enable this to set the alpha channel value of a 32-bit pixel. The
++	  X formats ignore it. Set it to 0xff if the display hardware treats
++	  the byte as alpha. e.g. with a simple-framebuffer node which has
++	  format "a8r8g8b8".
 +
-+	return 0xff000000;
-+}
-+
-+/* Check for a colour other than black ignoring any alpha byte */
-+static bool colour_is_set(struct video_priv *priv, u32 colour)
-+{
-+	if (priv->bpix == VIDEO_BPP32)
-+		colour &= ~alpha_mask(priv);
-+
-+	return colour;
-+}
-+
- static int console_truetype_putc_xy(struct udevice *dev, uint x, uint y,
- 				    int cp)
- {
-@@ -397,6 +415,7 @@ static int console_truetype_putc_xy(struct udevice *dev, uint x, uint y,
- 		}
- 		case VIDEO_BPP32: {
- 			u32 *dst = (u32 *)line + xoff;
-+			u32 alpha = alpha_mask(vid_priv);
- 			int i;
- 
- 			if (IS_ENABLED(CONFIG_VIDEO_BPP32)) {
-@@ -404,16 +423,16 @@ static int console_truetype_putc_xy(struct udevice *dev, uint x, uint y,
- 					int val = *bits;
- 					int out;
- 
--					if (vid_priv->colour_bg)
-+					if (colour_is_set(vid_priv, vid_priv->colour_bg))
- 						val = 255 - val;
- 					if (vid_priv->format == VIDEO_X2R10G10B10)
- 						out = val << 2 | val << 12 | val << 22;
- 					else
- 						out = val | val << 8 | val << 16;
--					if (vid_priv->colour_fg)
-+					if (colour_is_set(vid_priv, vid_priv->colour_fg))
- 						*dst++ |= out;
- 					else
--						*dst++ &= out;
-+						*dst++ &= out | alpha;
- 					bits++;
- 				}
- 				end = dst;
-@@ -953,7 +972,7 @@ static int truetype_set_cursor_visible(struct udevice *dev, bool visible,
- 	height = met->font_size;
- 	xoff = 0;
- 
--	val = vid_priv->colour_bg ? 0 : 255;
-+	val = colour_is_set(vid_priv, vid_priv->colour_bg) ? 0 : 255;
- 	width = VIDCONSOLE_CURSOR_WIDTH;
- 
- 	/* Figure out where to write the cursor in the frame buffer */
-@@ -997,6 +1016,7 @@ static int truetype_set_cursor_visible(struct udevice *dev, bool visible,
- 		}
- 		case VIDEO_BPP32: {
- 			u32 *dst = (u32 *)line + xoff;
-+			u32 alpha = alpha_mask(vid_priv);
- 			int i;
- 
- 			if (IS_ENABLED(CONFIG_VIDEO_BPP32)) {
-@@ -1007,10 +1027,10 @@ static int truetype_set_cursor_visible(struct udevice *dev, bool visible,
- 						out = val << 2 | val << 12 | val << 22;
- 					else
- 						out = val | val << 8 | val << 16;
--					if (vid_priv->colour_fg)
-+					if (colour_is_set(vid_priv, vid_priv->colour_fg))
- 						*dst++ |= out;
- 					else
--						*dst++ &= out;
-+						*dst++ &= out | alpha;
- 				}
+ config SPL_VIDEO
+ 	bool "Enable driver model support for LCD/video in SPL"
+ 	depends on SPL_DM
+diff --git a/drivers/video/video-uclass.c b/drivers/video/video-uclass.c
+index 22183d00d97..8f8be483a65 100644
+--- a/drivers/video/video-uclass.c
++++ b/drivers/video/video-uclass.c
+@@ -355,7 +355,9 @@ u32 video_index_to_colour(struct video_priv *priv, enum colour_idx idx)
+ 				       (colours[idx].g << 16) |
+ 				       (colours[idx].b << 8) | 0xff;
+ 			default:
+-				return (colours[idx].r << 16) |
++				/* the top byte is ignored by the X formats */
++				return ((u32)CONFIG_VIDEO_ALPHA << 24) |
++				       (colours[idx].r << 16) |
+ 				       (colours[idx].g <<  8) |
+ 				       (colours[idx].b <<  0);
  			}
- 			break;
+diff --git a/drivers/video/video_bmp.c b/drivers/video/video_bmp.c
+index c6710f898da..61944ba7611 100644
+--- a/drivers/video/video_bmp.c
++++ b/drivers/video/video_bmp.c
+@@ -88,7 +88,7 @@ static void write_pix8(u8 *fb, uint bpix, enum video_format eformat,
+ 			*fb++ = cte->blue;
+ 			*fb++ = cte->green;
+ 			*fb++ = cte->red;
+-			*fb++ = 0;
++			*fb++ = CONFIG_VIDEO_ALPHA;
+ 		}
+ 	}
+ }
+@@ -423,7 +423,7 @@ int video_bmp_display(struct udevice *dev, ulong bmp_image, int x, int y,
+ 						*fb++ = *bmap++;
+ 						*fb++ = *bmap++;
+ 						*fb++ = *bmap++;
+-						*fb++ = 0;
++						*fb++ = CONFIG_VIDEO_ALPHA;
+ 					}
+ 				}
+ 				fb -= priv->line_length + width * (bpix / 8);
+@@ -461,7 +461,12 @@ int video_bmp_display(struct udevice *dev, ulong bmp_image, int x, int y,
+ 						*fb++ = *bmap++;
+ 						*fb++ = *bmap++;
+ 						*fb++ = *bmap++;
+-						*fb++ = *bmap++;
++						/* 0 keeps the BMP's alpha */
++						if (CONFIG_VIDEO_ALPHA)
++							*fb++ = CONFIG_VIDEO_ALPHA;
++						else
++							*fb++ = *bmap;
++						bmap++;
+ 					}
+ 				}
+ 				fb -= priv->line_length + width * (bpix / 8);
+diff --git a/test/dm/video.c b/test/dm/video.c
+index cc854d0e042..d657a661f23 100644
+--- a/test/dm/video.c
++++ b/test/dm/video.c
+@@ -46,12 +46,25 @@ static int dm_test_video_base(struct unit_test_state *uts)
+ }
+ DM_TEST(dm_test_video_base, UTF_SCAN_PDATA | UTF_SCAN_FDT);
+ 
++static void clear_alpha(struct video_priv *priv, void *buf)
++{
++	u32 *pix = buf;
++	int i;
++
++	if (priv->bpix != VIDEO_BPP32 || priv->format == VIDEO_RGBA8888 ||
++	    priv->format == VIDEO_X2R10G10B10)
++		return;
++
++	for (i = 0; i < priv->fb_size / sizeof(*pix); i++)
++		pix[i] &= 0x00ffffff;
++}
++
+ int video_compress_fb(struct unit_test_state *uts, struct udevice *dev,
+ 		      bool use_copy)
+ {
+ 	struct video_priv *priv = dev_get_uclass_priv(dev);
+ 	uint destlen;
+-	void *dest;
++	void *dest, *src;
+ 	int ret;
+ 
+ 	if (!IS_ENABLED(CONFIG_VIDEO_COPY))
+@@ -59,12 +72,17 @@ int video_compress_fb(struct unit_test_state *uts, struct udevice *dev,
+ 
+ 	destlen = priv->fb_size;
+ 	dest = malloc(priv->fb_size);
+-	if (!dest)
++	src = malloc(priv->fb_size);
++	if (!dest || !src) {
++		free(src);
++		free(dest);
+ 		return -ENOMEM;
+-	ret = BZ2_bzBuffToBuffCompress(dest, &destlen,
+-				       use_copy ? priv->copy_fb : priv->fb,
+-				       priv->fb_size,
++	}
++	memcpy(src, use_copy ? priv->copy_fb : priv->fb, priv->fb_size);
++	clear_alpha(priv, src);
++	ret = BZ2_bzBuffToBuffCompress(dest, &destlen, src, priv->fb_size,
+ 				       3, 0, 0);
++	free(src);
+ 	free(dest);
+ 	if (ret)
+ 		return ret;
 
 -- 
 2.56.1
