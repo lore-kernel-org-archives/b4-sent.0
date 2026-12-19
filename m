@@ -1,99 +1,98 @@
-From: Petr Hodina <petr.hodina@protonmail.com>
-Date: Sat, 19 Dec 2026 13:49:08 +0100
-Subject: [PATCH v2 4/4] test: dm: video: check TrueType text on a 32bpp
- display
+From: Fil Dunsky <filipp.dunsky@gmail.com>
+Subject: [PATCH v16 0/7] mtd: rawnand: Add Cortina CS7542 NAND controller
+ support
+Date: Sat, 19 Dec 2026 17:39:03 +0300
+Message-Id: <20261219-b4-cs7542-nand-v16-0-76c5fac6bae5@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-b4-simplefb-a8r8g8b8-v2-4-6d209b8ae432@protonmail.com>
-References: <20261219-b4-simplefb-a8r8g8b8-v2-0-6d209b8ae432@protonmail.com>
-In-Reply-To: <20261219-b4-simplefb-a8r8g8b8-v2-0-6d209b8ae432@protonmail.com>
-To: u-boot@lists.u-boot-project.org
-Cc: Anatolij Gustschin <ag.dev.uboot@gmail.com>, 
- Tom Rini <trini@konsulko.com>, 
- Igor Belwon <igor.belwon@mentallysanemainliners.org>, 
- Aelin Reidel <aelin@mainlining.org>, Luca Weiss <luca.weiss@fairphone.com>, 
- Simon Glass <sjg@chromium.org>, Heinrich Schuchardt <xypron.glpk@gmx.de>, 
- Quentin Schulz <quentin.schulz@cherry.de>, David Heidelberg <david@ixit.cz>, 
- Petr Pavlata <petr@acrux.cz>, Petr Hodina <petr.hodina@protonmail.com>, 
- David Lechner <dlechner@baylibre.com>, 
- Julien Stephan <jstephan@baylibre.com>, Johan Jonker <jbx6244@gmail.com>, 
- Shahriyar Jalayeri <shahriyar@byteray.co.uk>, 
- Aristo Chen <aristo.chen@canonical.com>, 
- Daniel Golle <daniel@makrotopia.org>, 
- Casey Connolly <casey.connolly@linaro.org>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797684561; l=1965;
- i=petr.hodina@protonmail.com; s=20260107; h=from:subject:message-id;
- bh=tPI4wggM3Ph6M3W3DZlwxsFFTEk3oeWtKeFwn2MGESY=;
- b=bEczurI5JHhux+i2vTnae/TF90MRSwwaOwy9sWL7QtVoF1iXOz1rJMF7DGnj7F7gnvL6al90d
- OT8qwAM97Y5ARDeqPFyP1f7jIvDuoerpM3SRmPIzhUSTDLBWxPvTTAb
-X-Developer-Key: i=petr.hodina@protonmail.com; a=ed25519;
- pk=3QaVc6AaAu1IsyyH86+LIOOFhD7kCws8Xhe+wwyE7Bg=
-X-Endpoint-Received: by B4 Relay for petr.hodina@protonmail.com/20260107 with auth_id=594
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4XU227jIBAG4FepfL00MwPm0Kt9j1UvOAyNV4lT2
+ WnUqsq7F9JKyxrt9hLM98vgH78PKy8Tr8PD3fuw8GVap9NcBqh/3A3PC+fp9fbw1+PneH0Jvzm
+ ey8wwlJn9tJ5Py9tNX7CuGwhII5IUQYm4mlGRmP2cxAUFCBMZjYuAyPTz6einw308HYcafqH/c
+ yrcJZfBarCjVFsuWz52XBYOQSdUGBGIt1y1XHdcFS4tK2uzzjbglo8tNx0fC1djQO8oJJRpy/U
+ fToAd14WzDpBMCS85W25aTh03hVtMkpMsuzdmy23LVcdt4SGAtlqpbDBvuWt5f3SucuPKvpWxg
+ eOWI7S+PzssH07EjMwBRjRguwD8JuDWvNFqrbORFH0XQG2A7QNq9wLZRN6CJIYuQH4TUNuXnM/
+ KOg0Jxi5AtQGuD6j9U1kRsZcawXUBTQEJ+wpgbSAa6ym4BBr+6v+1JMS9n59YTKle7X9dQmucM
+ ywBwLh6/YNfWYTFz3FfWfldrDt/OJ7m9Hx4WXdfb+N2x3MSM7+eh+v1A3A7riJxBAAA
+X-Change-ID: 20261123-b4-cs7542-nand-87997e300079
+To: Miquel Raynal <miquel.raynal@bootlin.com>, 
+ Richard Weinberger <richard@nod.at>, Vignesh Raghavendra <vigneshr@ti.com>, 
+ Arseniy Krasnov <AVKrasnov@sberdevices.ru>, 
+ Thomas Gleixner <tglx@inhell4.tec.linutronix.de>, 
+ David Woodhouse <dwmw2@infradead.org>, Fil Dunsky <filipp.dunsky@gmail.com>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Philipp Zabel <p.zabel@pengutronix.de>
+Cc: linux-mtd@lists.infradead.org, linux-kernel@vger.kernel.org, 
+ devicetree@vger.kernel.org
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797691144; l=2987;
+ i=filipp.dunsky@gmail.com; s=20260930; h=from:subject:message-id;
+ bh=RJuVemvdO1u/yOBIbyBYDWEKBjlDuf+7RJ4igXTUeas=;
+ b=gI6tDcY0fyKAvvnjYcfZpgrhPppt9C7/VRxSUAH46lCCHHspnCuJB/YNbjWsahobudoaJJVg3
+ dP8no8OEDHdCMvbJMo6L9mCt/EN9KLn1aKdA3oL++fxwLqtB8wvO2xA
+X-Developer-Key: i=filipp.dunsky@gmail.com; a=ed25519;
+ pk=JAYP8e2rJ54DHOmhNtXud8rl1igAaAXoOHxtJmVXI1g=
+X-Endpoint-Received: by B4 Relay for filipp.dunsky@gmail.com/20260930 with auth_id=1085
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Draw text in both polarities and check that it is visible and that every
-pixel has the configured alpha byte.
+The CS7542 flash controller supports one 8-bit NAND target on either
+chip select. This series adds programmed I/O and supports the Hamming
+ECC layout used by Almond+ firmware, software ECC and raw transfers.
 
-Signed-off-by: Petr Hodina <petr.hodina@protonmail.com>
+The first four patches cover raw NAND page I/O, Macronix OTP locking
+and error handling, and software ECC read errors. The last three add
+the binding, controller driver and MAINTAINERS entry.
+
+Changes since v15
+- Drop the MTD core dependency and the private MTD get/put callbacks.
+  Use managed allocations and call nand_cleanup() after unregister.
+- Serialize register access and Hamming correction with detach.
+- Check ECC strength before scanning a flash-based bad block table.
+- Select the default OOB layout before maximizing software BCH.
+- Check the ECC region before the first flash BBT access.
+- Opt in to monolithic transfers explicitly when ECC is disabled.
+- Serialize Macronix OTP transfers and retain the original I/O error.
+- Stop software ECC on transfer errors and restore read retry mode.
+- Validate SPI NOR and SPI NAND on both chip selects.
+
+I booted these seven patches on an Almond+ from RAM with local board
+support on top. The MTD sources and headers matched this series.
+All 16 partitions were read-only. Two reads of the first 256 KiB of
+the kernel partition matched the SHA-256 digest from Debian. The
+Hamming ECC counters showed no corrections or failures.
+
+This test did not cover writes, erase, software ECC or Macronix OTP.
+The driver does not guarantee that an open file can survive forced
+unbind. I did not test that case on the board.
+
+OpenAI Codex assisted with the changes, review and tests.
+
+Link to v15: https://lore.kernel.org/all/20261212-b4-cs7542-nand-v15-0-178a2b9d060e@gmail.com/
+
 ---
- test/dm/video.c | 41 +++++++++++++++++++++++++++++++++++++++++
- 1 file changed, 41 insertions(+)
+Fil Dunsky (7):
+      mtd: rawnand: allow explicit monolithic page I/O without ECC
+      mtd: rawnand: macronix: serialize OTP access with page I/O
+      mtd: rawnand: macronix: preserve OTP errors on mode exit
+      mtd: rawnand: stop software ECC on raw read failure
+      dt-bindings: mtd: Describe the Cortina CS7542 flash controller
+      mtd: rawnand: Add Cortina CS7542 controller support
+      MAINTAINERS: Add Cortina CS7542 NAND controller entry
 
-diff --git a/test/dm/video.c b/test/dm/video.c
-index 50412425d08..7d09661c484 100644
---- a/test/dm/video.c
-+++ b/test/dm/video.c
-@@ -773,6 +773,47 @@ static int dm_test_video_truetype(struct unit_test_state *uts)
- }
- DM_TEST(dm_test_video_truetype, UTF_SCAN_PDATA | UTF_SCAN_FDT);
- 
-+/* Test TrueType text on a 32bpp display, both dark-on-light and the reverse */
-+static int dm_test_video_truetype_32(struct unit_test_state *uts)
-+{
-+	struct udevice *dev, *con;
-+	struct video_priv *priv;
-+	u32 fg, bg, *fb;
-+	int i, pass;
-+
-+	ut_assertok(uclass_find_first_device(UCLASS_VIDEO, &dev));
-+	ut_assertnonnull(dev);
-+	ut_assertok(sandbox_sdl_set_bpp(dev, VIDEO_BPP32));
-+	ut_assertok(uclass_get_device(UCLASS_VIDEO_CONSOLE, 0, &con));
-+	priv = dev_get_uclass_priv(dev);
-+	fb = priv->fb;
-+	fg = priv->colour_fg;
-+	bg = priv->colour_bg;
-+
-+	for (pass = 0; pass < 2; pass++) {
-+		int num_fg = 0, num_bg = 0, num_alpha = 0;
-+		int count = priv->xsize * priv->ysize;
-+
-+		priv->colour_fg = pass ? bg : fg;
-+		priv->colour_bg = pass ? fg : bg;
-+		ut_assertok(video_clear(dev));
-+		vidconsole_set_cursor_pos(con, 0, 0);
-+		vidconsole_put_string(con, "Hello");
-+
-+		for (i = 0; i < count; i++) {
-+			num_fg += fb[i] == priv->colour_fg;
-+			num_bg += fb[i] == priv->colour_bg;
-+			num_alpha += (fb[i] & 0xff000000) == ALPHA;
-+		}
-+		ut_assert(num_fg > 0);
-+		ut_assert(num_bg > count * 9 / 10);
-+		ut_asserteq(count, num_alpha);
-+	}
-+
-+	return 0;
-+}
-+DM_TEST(dm_test_video_truetype_32, UTF_SCAN_PDATA | UTF_SCAN_FDT);
-+
- /* Test scrolling TrueType console */
- static int dm_test_video_truetype_scroll(struct unit_test_state *uts)
- {
+ .../bindings/mtd/cortina,cs7542-flash.yaml         |  336 +++++++
+ MAINTAINERS                                        |    7 +
+ drivers/mtd/nand/raw/Kconfig                       |   11 +
+ drivers/mtd/nand/raw/Makefile                      |    1 +
+ drivers/mtd/nand/raw/cs752x_nand.c                 | 1061 ++++++++++++++++++++
+ drivers/mtd/nand/raw/internals.h                   |    2 +
+ drivers/mtd/nand/raw/nand_base.c                   |   41 +-
+ drivers/mtd/nand/raw/nand_macronix.c               |   16 +-
+ 8 files changed, 1454 insertions(+), 21 deletions(-)
+---
+base-commit: 714477f6119df563d305f4e231a12bda5e812cbb
+change-id: 20261123-b4-cs7542-nand-87997e300079
 
--- 
-2.56.1
+Best regards,
+--  
+Fil Dunsky <filipp.dunsky@gmail.com>
 
