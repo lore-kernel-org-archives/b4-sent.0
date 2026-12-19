@@ -1,107 +1,126 @@
-From: Arijit Desai <arijit.desai@crusoe.ai>
-Date: Sat, 19 Dec 2026 04:21:41 +0000
-Subject: [PATCH RFC 2/2] mm/mglru: count repeated pageout swap-ins in
- memory PSI
+From: Samridh <samridh@modal.com>
+Date: Fri, 18 Dec 2026 23:52:49 -0500
+Subject: [PATCH] virtiofs: wait for pending release requests on submount
+ unmount
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-psi6-2p-v1-2-4b87777e7d23@crusoe.ai>
-References: <20261219-psi6-2p-v1-0-4b87777e7d23@crusoe.ai>
-In-Reply-To: <20261219-psi6-2p-v1-0-4b87777e7d23@crusoe.ai>
-To: Andrew Morton <akpm@linux-foundation.org>, 
- David Hildenbrand <david@kernel.org>, 
- "Liam R. Howlett" <liam@infradead.org>, Vlastimil Babka <vbabka@kernel.org>, 
- Mike Rapoport <rppt@kernel.org>, Michal Hocko <mhocko@suse.com>, 
- Qi Zheng <qi.zheng@linux.dev>, Shakeel Butt <shakeel.butt@linux.dev>, 
- Baoquan He <baoquan.he@linux.dev>, 
- Baolin Wang <baolin.wang@linux.alibaba.com>, 
- Lorenzo Stoakes <ljs@kernel.org>, Pedro Falcato <pfalcato@suse.de>
-Cc: Aveline Noir <jm5905938@gmail.com>, Kairui Song <kasong@tencent.com>, 
- Johannes Weiner <hannes@cmpxchg.org>, Yu Zhao <yuzhao@google.com>, 
- SeongJae Park <sj@kernel.org>, Yuanchu Xie <yuanchu@google.com>, 
- Axel Rasmussen <axelrasmussen@google.com>, Barry Song <baohua@kernel.org>, 
- Suren Baghdasaryan <surenb@google.com>, damon@lists.linux.dev, 
- linux-mm@kvack.org, linux-kernel@vger.kernel.org, 
- Arijit Desai <arijit.desai@crusoe.ai>
+Message-Id: <20261218-samridh-virtiofs-submount-release-v1-1-ae2e196b38a3@modal.com>
+X-B4-Tracking: v=1; b=H4sIAKENJmsC/yXNSw6DMAxF0a0gj2uJRKW/rVQMAjbFVUkqO6BKi
+ L2TtsMzePetYKzCBrdqBeVFTFIscIcK+jHEB6NQMfjan5x3F7QwqdCIi2iWNBja3E1pjhmVXxy
+ MsaPaEzXhenZHKJ238iCf38e9/btsntznbxi2bQfJsjaqhQAAAA==
+X-Change-ID: 20261218-samridh-virtiofs-submount-release-bd02dd5a9714
+To: Miklos Szeredi <miklos@szeredi.hu>, 
+ German Maglione <gmaglione@redhat.com>, Vivek Goyal <vgoyal@redhat.com>, 
+ Stefan Hajnoczi <stefanha@redhat.com>
+Cc: =?utf-8?q?Eugenio_P=C3=A9rez?= <eperezma@redhat.com>, 
+ Greg Kurz <gkurz@redhat.com>, Zhihao Cheng <chengzhihao1@huawei.com>, 
+ fuse-devel@lists.linux.dev, virtualization@lists.linux.dev, 
+ linux-fsdevel@vger.kernel.org, stable@vger.kernel.org, 
+ Samridh <samridh@modal.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797654110; l=2644;
- i=arijit.desai@crusoe.ai; s=20261130; h=from:subject:message-id;
- bh=hMV8BfNmNB1t9dQStQ66C2CUcdPg3prXviskvpY5r5g=;
- b=1u7JYbKnaAk5pUYJAVyY+Fwxz2i30N4lqqeff3BdKDn0L9wwTlqBFCsiMwH/OMPKYb3GkXeNU
- OHdrwcZyFHVCminP9Vb7eTV6QcARwAi50T1hF4vCKAy5/H7Fw99K4Rp
-X-Developer-Key: i=arijit.desai@crusoe.ai; a=ed25519;
- pk=fhZ7RksdC2CoJKc9JE6T3wo7VKQBq4PybPWqWa0K248=
-X-Endpoint-Received: by B4 Relay for arijit.desai@crusoe.ai/20261130 with auth_id=1704
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797655989; l=3228;
+ i=samridh@modal.com; s=20261208; h=from:subject:message-id;
+ bh=SI34Kmx5+z2gBnbpIVqFPtdsiX+bl2Pe/F01t5VT2J4=;
+ b=CvhzQEbY93aIpwb1nBN76vakKDTcRybFcMRbUM5iwwEHL4Y2EqgjbhEw5EfkTZiwWG45sfueW
+ Ml8NppLC0uWDw8YUHLL2h7jaJ835TaOJ0i2Ihu2rroBTDp7zvMNcd2S
+X-Developer-Key: i=samridh@modal.com; a=ed25519;
+ pk=I3ItLRmIPxYynrapgTe5NRG+jJC28D50c6S+4At2r4I=
+X-Endpoint-Received: by B4 Relay for samridh@modal.com/20261208 with auth_id=1789
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A page that is paged out, faulted back in and paged out again before
-any aging comes back with no refs each time, so none of its swap-ins
-is counted in memory PSI.  The classic LRU avoids this: it activates
-every recent refault, and an active folio keeps its workingset
-classification at pageout.
+iput() called from fuse_release_end() can Oops if the super block has
+already been destroyed. Only the last mount of a connection waits for
+its requests before shutdown, so release requests on virtiofs are
+synchronous at close.
 
-Do the same under MGLRU, more narrowly:
+Readahead holds its own reference to the fuse_file, though. If the file
+is closed while readahead is in flight, fuse_readpages_end() drops the
+last reference and an asynchronous release is sent. Nothing waits for
+it when a submount is unmounted. The READ reply can also arrive after
+the unmount and fault.
 
- - In lru_gen_refault(), give a recently refaulted anon folio with no
-   refs one ref, without activating it.  One ref is not workingset,
-   so this swap-in is not counted.
+Count the release requests holding an inode of each fuse_mount and make
+the unmount of any mount but the last wait for them.
 
- - In folio_pageout_cap_refs(), keep the workingset classification
-   for an anon folio with any ref, so its next swap-in is counted.
-   File folios keep the MGLRU-FG rule.
+I wrote this patch with help from an AI coding assistant (Claude Code),
+then reviewed and tested it.
 
-There is no generation test at pageout: a read fault keeps the swap
-slot, so the folio is added to the oldest generation, and a young
-test would miss read-only refaults.
-
-Signed-off-by: Arijit Desai <arijit.desai@crusoe.ai>
+Fixes: bf109c64040f ("fuse: implement crossmounts")
+Cc: stable@vger.kernel.org
+Signed-off-by: Samridh <samridh@modal.com>
 ---
- include/linux/mm_inline.h | 12 ++++++++++--
- mm/workingset.c           |  7 +++++++
- 2 files changed, 17 insertions(+), 2 deletions(-)
+ fs/fuse/file.c   | 5 +++++
+ fs/fuse/fuse_i.h | 3 +++
+ fs/fuse/inode.c  | 9 +++++++++
+ 3 files changed, 17 insertions(+)
 
-diff --git a/include/linux/mm_inline.h b/include/linux/mm_inline.h
-index ee0088345548..e47ff44a3b1b 100644
---- a/include/linux/mm_inline.h
-+++ b/include/linux/mm_inline.h
-@@ -358,8 +358,16 @@ static inline void folio_pageout_cap_refs(struct folio *folio)
- 		return;
+diff --git a/fs/fuse/file.c b/fs/fuse/file.c
+index f20982e2aa37..45a6eb0707e6 100644
+--- a/fs/fuse/file.c
++++ b/fs/fuse/file.c
+@@ -97,9 +97,12 @@ static struct fuse_file *fuse_file_get(struct fuse_file *ff)
+ static void fuse_release_end(struct fuse_args *args, int error)
+ {
+ 	struct fuse_release_args *ra = container_of(args, typeof(*ra), args);
++	struct fuse_mount *fm = ra->inode ? get_fuse_mount(ra->inode) : NULL;
  
- 	refs = folio_lru_refs(folio);
--	__folio_set_lru_refs(folio, lru_refs_is_workingset(refs) ?
--			     LRU_REFS_WORKINGSET : 0);
-+	/*
-+	 * Keep the workingset classification for an anon folio used since
-+	 * its last pageout.  No generation test: a read fault keeps the
-+	 * swap slot, so the folio is added to the oldest generation.
-+	 */
-+	if (lru_refs_is_workingset(refs) ||
-+	    (!folio_is_file_lru(folio) && refs >= LRU_REFS_REFERENCED))
-+		__folio_set_lru_refs(folio, LRU_REFS_WORKINGSET);
-+	else
-+		__folio_set_lru_refs(folio, 0);
+ 	iput(ra->inode);
+ 	kfree(ra);
++	if (fm && atomic_dec_and_test(&fm->num_release))
++		wake_up_var(&fm->num_release);
  }
  
- #ifdef CONFIG_LRU_GEN
-diff --git a/mm/workingset.c b/mm/workingset.c
-index 79cfaefad772..0532f07aaa3a 100644
---- a/mm/workingset.c
-+++ b/mm/workingset.c
-@@ -335,6 +335,13 @@ static void lru_gen_refault(struct folio *folio, void *shadow)
- 		}
- 		/* Refault is also promotion, cap the refs like folio_inc_lru_refs */
- 		__folio_set_lru_refs(folio, min(refs, LRU_REFS_PROTECTED));
-+	} else if (!refs && !type) {
-+		/*
-+		 * A recent refault is one access, as in the classic LRU,
-+		 * but without activation.  One ref is not workingset, so
-+		 * this swap-in is not counted in PSI; the next one is.
-+		 */
-+		__folio_set_lru_refs(folio, LRU_REFS_REFERENCED);
- 	}
+ static void fuse_file_put(struct fuse_file *ff, bool sync)
+@@ -356,6 +359,8 @@ static void fuse_prepare_release(struct fuse_inode *fi, struct fuse_file *ff,
+ 	 * synchronous, so we are fine with not doing igrab() here.
+ 	 */
+ 	ra->inode = sync ? NULL : igrab(&fi->inode);
++	if (ra->inode)
++		atomic_inc(&get_fuse_mount(ra->inode)->num_release);
+ }
  
- 	if (lru_refs_is_workingset(refs))
+ void fuse_file_release(struct inode *inode, struct fuse_file *ff,
+diff --git a/fs/fuse/fuse_i.h b/fs/fuse/fuse_i.h
+index f741c31ea56e..0227184ddf6d 100644
+--- a/fs/fuse/fuse_i.h
++++ b/fs/fuse/fuse_i.h
+@@ -850,6 +850,9 @@ struct fuse_mount {
+ 	/* Entry on fc->mounts */
+ 	struct list_head fc_entry;
+ 	struct rcu_head rcu;
++
++	/* Number of release requests still holding an inode of this mount */
++	atomic_t num_release;
+ };
+ 
+ /*
+diff --git a/fs/fuse/inode.c b/fs/fuse/inode.c
+index aad3e3a10703..dadc88d98a1a 100644
+--- a/fs/fuse/inode.c
++++ b/fs/fuse/inode.c
+@@ -2089,6 +2089,15 @@ bool fuse_mount_remove(struct fuse_mount *fm)
+ 		last = true;
+ 	up_write(&fc->killsb);
+ 
++	/*
++	 * The last mount aborts the connection and waits for all requests.
++	 * Any other mount must still wait for the release requests holding one
++	 * of its inodes, e.g. those that readahead delayed past close.
++	 */
++	if (!last)
++		wait_var_event(&fm->num_release,
++			       !atomic_read_acquire(&fm->num_release));
++
+ 	return last;
+ }
+ EXPORT_SYMBOL_GPL(fuse_mount_remove);
 
--- 
-2.47.3
+---
+base-commit: ea21efc2291b39657a3482141d80f35f306257e2
+change-id: 20261218-samridh-virtiofs-submount-release-bd02dd5a9714
+
+Best regards,
+--  
+Samridh <samridh@modal.com>
 
