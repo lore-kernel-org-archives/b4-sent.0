@@ -1,99 +1,119 @@
-From: Pavee Zheng <pavee.zheng@gmail.com>
-Date: Sat, 19 Dec 2026 10:31:14 +0800
-Subject: [PATCH 2/2] tracing/user_events: Fix underflow and bounds checks
- in user_event_validate()
+From: Arijit Desai <arijit.desai@crusoe.ai>
+Subject: [PATCH RFC 0/2] mm: count repeated pageout swap-ins in memory PSI
+ under MGLRU
+Date: Sat, 19 Dec 2026 04:21:39 +0000
+Message-Id: <20261219-psi6-2p-v1-0-4b87777e7d23@crusoe.ai>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-fix-user-events-p0-v1-2-a79b9532b6e4@gmail.com>
-References: <20261219-fix-user-events-p0-v1-0-a79b9532b6e4@gmail.com>
-In-Reply-To: <20261219-fix-user-events-p0-v1-0-a79b9532b6e4@gmail.com>
-To: Steven Rostedt <rostedt@goodmis.org>, 
- Masami Hiramatsu <mhiramat@kernel.org>, 
- Mathieu Desnoyers <mathieu.desnoyers@efficios.com>, 
- Beau Belgrave <beaub@linux.microsoft.com>
-Cc: linux-kernel@vger.kernel.org, linux-trace-kernel@vger.kernel.org, 
- Pavee Zheng <pavee.zheng@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAFMGJmsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDI0NL3YLiTDNdowJd02TLVBODRLOklFRDJaDqgqLUtMwKsEnRSkFuzkq
+ xEMHi0qSs1OQSkBlKtbUADAaFC3AAAAA=
+X-Change-ID: 20261219-psi6-2p-5c9e40a6bde1
+To: Andrew Morton <akpm@linux-foundation.org>, 
+ David Hildenbrand <david@kernel.org>, 
+ "Liam R. Howlett" <liam@infradead.org>, Vlastimil Babka <vbabka@kernel.org>, 
+ Mike Rapoport <rppt@kernel.org>, Michal Hocko <mhocko@suse.com>, 
+ Qi Zheng <qi.zheng@linux.dev>, Shakeel Butt <shakeel.butt@linux.dev>, 
+ Baoquan He <baoquan.he@linux.dev>, 
+ Baolin Wang <baolin.wang@linux.alibaba.com>, 
+ Lorenzo Stoakes <ljs@kernel.org>, Pedro Falcato <pfalcato@suse.de>
+Cc: Aveline Noir <jm5905938@gmail.com>, Kairui Song <kasong@tencent.com>, 
+ Johannes Weiner <hannes@cmpxchg.org>, Yu Zhao <yuzhao@google.com>, 
+ SeongJae Park <sj@kernel.org>, Yuanchu Xie <yuanchu@google.com>, 
+ Axel Rasmussen <axelrasmussen@google.com>, Barry Song <baohua@kernel.org>, 
+ Suren Baghdasaryan <surenb@google.com>, damon@lists.linux.dev, 
+ linux-mm@kvack.org, linux-kernel@vger.kernel.org, 
+ Arijit Desai <arijit.desai@crusoe.ai>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797647480; l=2833;
- i=pavee.zheng@gmail.com; s=20261203; h=from:subject:message-id;
- bh=Gl4Jd9nLA+kAOCWjY/NUnAh++OINAKj+QPvYupACu+o=;
- b=QNGRIfuIjuHeIIXy4iRHWh6LzF3fDM40G4vmMe4Z4dB6WaFMdkhpCB1O1KIo91nTvvlQSCBMw
- Q/0mG0WBy34BqrXPLOdjIJJ2TT3BeegT78tYGf8ikiZ0W7a6k8etFZ8
-X-Developer-Key: i=pavee.zheng@gmail.com; a=ed25519;
- pk=tKWX/JHvHgKJscWsVefc3+t39eSysVDI8/ZkQl1Rlyo=
-X-Endpoint-Received: by B4 Relay for pavee.zheng@gmail.com/20261203 with auth_id=1729
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797654110; l=3494;
+ i=arijit.desai@crusoe.ai; s=20261130; h=from:subject:message-id;
+ bh=ZSOysMvL9rfG6L3nRco2RkAufkdBO7ue+irWXc0HAi0=;
+ b=uf56R6Wwqul/qTOMdb4BTpJgaY6YBD7yTICnevJ33StaZZnt953iJFBIkyhDzCoN1JKFV1jQZ
+ IEa+XCqB4O7D2JlqbA8VIROb3cpxfJKsvagoRpQa94gzunKsGrThJ8U
+X-Developer-Key: i=arijit.desai@crusoe.ai; a=ed25519;
+ pk=fhZ7RksdC2CoJKc9JE6T3wo7VKQBq4PybPWqWa0K248=
+X-Endpoint-Received: by B4 Relay for arijit.desai@crusoe.ai/20261130 with auth_id=1704
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-user_event_validate() checks that dynamic fields do not extend past the
-end of the event buffer, but it does not validate that size is non-zero
-before dereferencing *(char *)(pos - 1) under VALIDATOR_ENSURE_NULL, nor
-that non-relative __data_loc offsets start at or after struct
-trace_entry.
+When a page is paged out again and again by MADV_PAGEOUT or DAMOS
+pageout, the classic LRU counts its second and later swap-ins in
+memory PSI.  MGLRU counts none of them.  So a DAMOS quota goal on
+some_mem_psi_us never fires under MGLRU, and PSI-based controllers
+do not see the pressure.
 
-This causes three defects:
+This series makes MGLRU behave like the classic LRU here: the first
+swap-in is not counted, later ones are.  It is based on mm-unstable
+with MGLRU-FG v9.
 
-1. For a __data_loc char[] field with loc set to 0 (offset 0, size 0),
-   pos equals data and *(char *)(pos - 1) reads one byte before the
-   event buffer. In user_event_perf(), data points to offset 0 of the
-   per-CPU perf_trace_buf allocation, causing a 1-byte out-of-bounds
-   read; in user_event_ftrace(), it reads the preceding
-   ring_buffer_event header.
+  1. mm/damon/paddr: keep the workingset classification on pageout.
+     A fixup for FG v9: DAMOS paddr pageout cleared the workingset
+     bit that MADV_PAGEOUT keeps.  Both now share one helper.
 
-2. For any VALIDATOR_ENSURE_NULL field with size 0, *(char *)(pos - 1)
-   inspects the byte immediately preceding the field rather than the
-   string data (for __rel_loc with loc 0, the MSB of loc is always 0;
-   for __data_loc at offset sizeof(struct trace_entry), it reads the MSB
-   of trace_entry.pid), allowing non-NUL-terminated dynamic strings to
-   pass validation.
+  2. mm/mglru: count repeated pageout swap-ins in memory PSI.
+     A recently refaulted anon folio with no refs gets one ref, much
+     as the classic LRU activates recent refaults; this swap-in is
+     not counted.  At the next pageout, that ref keeps the workingset
+     classification, so the next swap-in is counted.
 
-3. For non-empty __data_loc fields with offset < sizeof(struct
-   trace_entry), the field overlaps the trace_entry header, which in
-   user_event_perf() is not yet initialized before
-   perf_trace_buf_submit().
+Results (16-vCPU VMs, 62 GiB RAM, 16 GiB swap file, zswap off)
 
-Reject non-empty non-relative __data_loc fields whose offset falls
-before sizeof(struct trace_entry), while still allowing empty binary
-__data_loc arrays with loc 0. Require size to be non-zero before
-dereferencing *(char *)(pos - 1) under VALIDATOR_ENSURE_NULL.
+wsprobe: page out a 256 MiB slice of a 4 GiB working set, touch it
+again, 3 rounds.  PSI coverage = PSI time / swap-in wait time
+(~0.45 means fully counted):
 
-Fixes: 2467cda1b5c9 ("user_events: Validate user payloads for size and null termination")
-Cc: stable@vger.kernel.org
-Signed-off-by: Pavee Zheng <pavee.zheng@gmail.com>
+      path            MGLRU base   MGLRU + series   classic
+      madvise         0/0/0        0/.46/.47        0/.47/.49
+      madvise (read)  -            0/.49/.48        -
+      DAMOS vaddr     0/0/0        0/.47/.49        0/.48/.44
+      DAMOS paddr     0/0/0        .48/.48/.49      .48/.44/.41
+      DAMON_RECLAIM   0/0/0        .16/.34/.48      .37/.43/.46
+
+DAMOS paddr counts round 1 on both LRUs because it keeps paging out
+the slice while the workload uses it.
+
+Redis (10 GiB data set, memtier at ~64k ops/s, DAMOS vaddr with a
+quota goal on some_mem_psi_us):
+
+                      MGLRU base   MGLRU + series (2 runs)
+      PSI             0 ms         1.1-1.3 s
+      swap-ins        542k         23k-76k
+      paged out       104 GiB      1.4-3.1 GiB
+      worst p99       0.86 ms      0.47-0.59 ms
+
+Normal reclaim without DAMON (anon sweep in an 8 GiB cgroup, 9 runs
+per kernel): no difference.  Both kernels are bimodal (~1,000 s or
+~1,850 s per run).  A file-backed sweep is unchanged.
+
+Rejected alternatives:
+  - Counting the refaulting swap-in itself: counts the first swap-in.
+  - Keeping workingset only for young folios: a read-only refault
+    lands in the oldest generation, so Redis stayed at PSI ~0.
+  - Crediting only faults that read the page: swap readahead serves
+    about 7 of 8 swap-ins, so almost nothing is counted.
+
+Open questions:
+  - Patch 2 also gives a ref to readahead neighbours the task may
+    never touch.  The classic LRU goes further and activates them.
+    Is one ref acceptable?
+  - If the LRU ages between pageout and refault, neither LRU counts
+    the swap-in.  That is the shared recency rule, not this series.
+
 ---
- kernel/trace/trace_events_user.c | 9 ++++++---
- 1 file changed, 6 insertions(+), 3 deletions(-)
+Arijit Desai (2):
+      mm/damon/paddr: keep the workingset classification on pageout
+      mm/mglru: count repeated pageout swap-ins in memory PSI
 
-diff --git a/kernel/trace/trace_events_user.c b/kernel/trace/trace_events_user.c
-index bb03661bb170..8c251999efdb 100644
---- a/kernel/trace/trace_events_user.c
-+++ b/kernel/trace/trace_events_user.c
-@@ -1612,10 +1612,13 @@ static int user_event_validate(struct user_event *user, void *data, int len)
- 		offset = loc & 0xffff;
- 		size = loc >> 16;
- 
--		if (likely(validator->flags & VALIDATOR_REL))
-+		if (likely(validator->flags & VALIDATOR_REL)) {
- 			pos += offset + sizeof(loc);
--		else
-+		} else {
-+			if (unlikely(size && offset < sizeof(struct trace_entry)))
-+				return -EFAULT;
- 			pos = data + offset;
-+		}
- 
- 		pos += size;
- 
-@@ -1623,7 +1626,7 @@ static int user_event_validate(struct user_event *user, void *data, int len)
- 			return -EFAULT;
- 
- 		if (likely(validator->flags & VALIDATOR_ENSURE_NULL))
--			if (unlikely(*(char *)(pos - 1) != '\0'))
-+			if (unlikely(!size || *(char *)(pos - 1) != '\0'))
- 				return -EFAULT;
- 	}
- 
+ include/linux/mm_inline.h | 29 +++++++++++++++++++++++++++++
+ mm/damon/paddr.c          | 11 +++++++++--
+ mm/madvise.c              | 18 ++----------------
+ mm/workingset.c           |  7 +++++++
+ 4 files changed, 47 insertions(+), 18 deletions(-)
+---
+base-commit: 0e0e2f5d12322892964a2717c1b63ab239d6ec71
+change-id: 20261219-psi6-2p-5c9e40a6bde1
 
--- 
-Git-157)
+Best regards,
+--  
+Arijit Desai <arijit.desai@crusoe.ai>
 
