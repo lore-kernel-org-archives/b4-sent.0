@@ -1,192 +1,89 @@
-From: Gleb Pesin <dormancygrace@gmail.com>
-Date: Sat, 19 Dec 2026 12:29:34 +0000
-Subject: [PATCH RFC nf-next v4 2/2] selftests: netfilter: check source MAC
- changes on a bridged flow
+From: Petr Hodina <petr.hodina@protonmail.com>
+Subject: [PATCH v2 0/4] video: make the alpha byte of 32-bit pixels
+ configurable
+Date: Sat, 19 Dec 2026 13:49:04 +0100
+Message-Id: <20261219-b4-simplefb-a8r8g8b8-v2-0-6d209b8ae432@protonmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-mt7620-nf-flowtable-mac-submit-20261209-v4-2-2a13a3149ca8@gmail.com>
-References: <20261219-mt7620-nf-flowtable-mac-submit-20261209-v4-0-2a13a3149ca8@gmail.com>
-In-Reply-To: <20261219-mt7620-nf-flowtable-mac-submit-20261209-v4-0-2a13a3149ca8@gmail.com>
-To: netfilter-devel@vger.kernel.org, 
- Pablo Neira Ayuso <pablo@netfilter.org>, 
- Willem de Bruijn <willemb@google.com>
-Cc: Florian Westphal <fw@strlen.de>, Phil Sutter <phil@nwl.cc>, 
- coreteam@netfilter.org, "David S. Miller" <davem@davemloft.net>, 
- Eric Dumazet <edumazet@kernel.org>, Jakub Kicinski <kuba@kernel.org>, 
- Paolo Abeni <pabeni@redhat.com>, Simon Horman <horms@kernel.org>, 
- netdev@vger.kernel.org, Shuah Khan <shuah@kernel.org>, 
- linux-kselftest@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Florian Fainelli <florian.fainelli@broadcom.com>, 
- Gleb Pesin <dormancygrace@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797683374; l=5083;
- i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
- bh=EedS3mzKIVG64h6snGPM2X8bHB4Ki2lhRlCiGbTmYuM=;
- b=0/UK67egdLH5W3G8yzPQAAM8Ir0zFnuvmvDlhPpXIWRgKYs7aS8cabJiYugHeI8g5YfdhWWis
- D35cURpSc2BCEahXSrKq0xHg5rmqD+abhA4IJ6kOFVZ/EGTmFznuY9U
-X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
- pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
-X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/22NQQ6CMBBFr0Jm7Zi2wdK48h6GRVsGGAOUtEg0h
+ LsLGHcuX/L/ewskikwJrtkCkWZOHIYN1CkD39qhIeRqY1BCaSmkRpdj4n7sqHZoTTSNcQZV5Qv
+ hSOe1d7Bdx0g1vw7tvfxyeroH+Wl37YuW0xTi++jOct/9EsX/xCxRoqeCjNBG2Yu/jTFMYegtd
+ 2cfeijXdf0ALsoyn88AAAA=
+X-Change-ID: 20261016-b4-simplefb-a8r8g8b8-2dc70be64fcb
+To: u-boot@lists.u-boot-project.org
+Cc: Anatolij Gustschin <ag.dev.uboot@gmail.com>, 
+ Tom Rini <trini@konsulko.com>, 
+ Igor Belwon <igor.belwon@mentallysanemainliners.org>, 
+ Aelin Reidel <aelin@mainlining.org>, Luca Weiss <luca.weiss@fairphone.com>, 
+ Simon Glass <sjg@chromium.org>, Heinrich Schuchardt <xypron.glpk@gmx.de>, 
+ Quentin Schulz <quentin.schulz@cherry.de>, David Heidelberg <david@ixit.cz>, 
+ Petr Pavlata <petr@acrux.cz>, Petr Hodina <petr.hodina@protonmail.com>, 
+ David Lechner <dlechner@baylibre.com>, 
+ Julien Stephan <jstephan@baylibre.com>, Johan Jonker <jbx6244@gmail.com>, 
+ Shahriyar Jalayeri <shahriyar@byteray.co.uk>, 
+ Aristo Chen <aristo.chen@canonical.com>, 
+ Daniel Golle <daniel@makrotopia.org>, 
+ Casey Connolly <casey.connolly@linaro.org>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797684561; l=2086;
+ i=petr.hodina@protonmail.com; s=20260107; h=from:subject:message-id;
+ bh=ItkM5t/L88qHhcyZbm/TZYSBUJvGu0tt4/VSTPUnv8U=;
+ b=p4eTRyX5ssqzDTbarhs7+uqmwv0zZ6XSEWoKAQk5BXo/+m+3W9rIIaDeRYUFM5o1ycXYMcIWZ
+ RIxfYZO9UebC068KTuGmup9WgJyPzBiHwDLAggQg6btOntGfmrgR+Ro
+X-Developer-Key: i=petr.hodina@protonmail.com; a=ed25519;
+ pk=3QaVc6AaAu1IsyyH86+LIOOFhD7kCws8Xhe+wwyE7Bg=
+X-Endpoint-Received: by B4 Relay for petr.hodina@protonmail.com/20260107 with auth_id=594
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the bridged source address regression to nft_flowtable.sh. Route a
-TCP stream through two bridges and change one bridge address while the
-connection is offloaded. Update the peer neighbour entry, then check
-the Ethernet source address at the receiver and the forwarding counter
-on the router. Both directions use direct transmit so a cached dst in
-the opposite direction cannot conceal the bug.
+A simple-framebuffer node with format "a8r8g8b8" such as the one on the
+Xiaomi Redmi Note 8 Pro (begonia) stays black as U-Boot leaves the alpha
+byte zero and the display hardware blends the layer as fully transparent.
 
-The old source address counter continues growing on the unpatched
-kernel. It stops with the fix, while the new address counter grows.
-Use the existing test script and avoid a conntrack userspace dependency.
-OpenAI Codex (GPT-6) assisted with the test and QEMU runs.
+Add CONFIG_VIDEO_ALPHA to set that byte. It defaults to 0 so affected
+boards need to set it to 0xff.
 
-Signed-off-by: Gleb Pesin <dormancygrace@gmail.com>
+Signed-off-by: Petr Hodina <petr.hodina@protonmail.com>
 ---
- .../selftests/net/netfilter/nft_flowtable.sh       | 128 +++++++++++++++++++++
- 1 file changed, 128 insertions(+)
+Changes in v2:
+- Drop VIDEO_A8R8G8B8 and the simplefb.c change
+- Add CONFIG_VIDEO_ALPHA, default 0, for console colours and bitmaps
+- Fix TrueType text with a non-zero alpha byte
+- Replace the comma-operator ternary in video_bmp.c
+- Add tests for bitmaps and TrueType text on a 32bpp display
+- Link to v1: https://patch.msgid.link/20261017-b4-simplefb-a8r8g8b8-v1-1-ce7e80682a5c@protonmail.com
 
-diff --git a/tools/testing/selftests/net/netfilter/nft_flowtable.sh b/tools/testing/selftests/net/netfilter/nft_flowtable.sh
-index 449c518bd947..b062d735a480 100755
---- a/tools/testing/selftests/net/netfilter/nft_flowtable.sh
-+++ b/tools/testing/selftests/net/netfilter/nft_flowtable.sh
-@@ -29,6 +29,134 @@ log_netns=$(sysctl -n net.netfilter.nf_log_all_netns)
- checktool "nft --version" "run test without nft tool"
- checktool "socat -h" "run test without socat"
- 
-+# Both paths must use direct transmit. A cached dst in the opposite
-+# direction could otherwise invalidate the flow on a route change.
-+test_bridge_source_mac()
-+(
-+	set -e
-+	local old=02:00:00:10:00:01
-+	local new=02:00:00:10:00:02
-+
-+	local client="" server="" router=""
-+	setup_ns client server router || exit $?
-+	trap cleanup_all_ns EXIT
-+
-+	skip()
-+	{
-+		echo "SKIP: $*"
-+		exit "$ksft_skip"
-+	}
-+
-+	setup_link()
-+	{
-+		local ns=$1 i=$2 mac=$3
-+
-+		ip link add "port$i" netns "$router" type veth peer name eth0 \
-+			netns "$ns" || skip "cannot create veth pair"
-+		ip -n "$ns" link set eth0 up
-+		ip -n "$ns" addr add "10.0.$i.2/24" dev eth0
-+		ip -n "$ns" route add default via "10.0.$i.1"
-+		ip -n "$router" link add "br$i" address "$mac" type bridge ||
-+			skip "cannot create bridge"
-+		ip -n "$router" link set "port$i" master "br$i"
-+		ip -n "$router" link set "port$i" up
-+		ip -n "$router" addr add "10.0.$i.1/24" dev "br$i"
-+		ip -n "$router" link set "br$i" up
-+	}
-+
-+	packets()
-+	{
-+		ip netns exec "$client" nft list counter ip test "$1" |
-+			awk '/packets/ { print $2 }'
-+	}
-+
-+	setup_link "$client" 1 "$old"
-+	setup_link "$server" 2 02:00:00:20:00:01
-+	ip netns exec "$router" sysctl -qw net.ipv4.ip_forward=1
-+	ip netns exec "$client" ping -c 1 -W 2 10.0.2.2 >/dev/null
-+
-+	ip netns exec "$router" nft -f - <<-RULES || skip "cannot set up flowtable"
-+	table ip test {
-+		counter slow {}
-+		flowtable ft {
-+			hook ingress priority 0
-+			devices = { port1, port2 }
-+		}
-+		chain transit {
-+			type filter hook forward priority 0
-+			meta l4proto tcp counter name slow flow add @ft
-+		}
-+	}
-+	RULES
-+
-+	ip netns exec "$client" nft -f - <<-RULES || skip "cannot set up MAC counters"
-+	table ip test {
-+		counter before {}
-+		counter after {}
-+		chain input {
-+			type filter hook input priority 0
-+			tcp dport 12345 ether saddr $old counter name before
-+			tcp dport 12345 ether saddr $new counter name after
-+		}
-+	}
-+	RULES
-+
-+	ip netns exec "$client" socat -u TCP4-LISTEN:12345 OPEN:/dev/null &
-+	wait_local_port_listen "$client" 12345 tcp
-+	ip netns exec "$server" sh -c '
-+		while printf "%4096s" x; do sleep 0.05; done
-+	' | ip netns exec "$server" socat -u STDIN TCP4:10.0.1.2:12345 &
-+
-+	# shellcheck disable=SC2329 # called by the wait helper
-+	slow_packets()
-+	{
-+		ip netns exec "$router" nft list counter ip test slow |
-+			awk '/packets/ { print $2 }'
-+	}
-+
-+	# A growing receiver counter with no new forwarded packets in the
-+	# slow path demonstrates offload without relying on conntrack-tools.
-+	# shellcheck disable=SC2329 # called by the wait helper
-+	offloaded()
-+	{
-+		local start
-+
-+		start=$(slow_packets) || return 1
-+		[ -n "$start" ] &&
-+			slowwait_for_counter 2 5 packets "$1" >/dev/null &&
-+			[ "$(slow_packets)" = "$start" ]
-+	}
-+
-+	if ! slowwait 10 offloaded before; then
-+		echo "FAIL: no offloaded traffic with the initial source MAC"
-+		exit 1
-+	fi
-+
-+	ip -n "$router" link set br1 address "$new"
-+	ip -n "$client" neigh replace 10.0.1.1 lladdr "$new" nud permanent dev eth0
-+
-+	if ! slowwait 10 offloaded after; then
-+		echo "FAIL: no offloaded traffic with the new source MAC"
-+		exit 1
-+	fi
-+
-+	last=$(packets before)
-+	if ! slowwait_for_counter 5 5 packets after >/dev/null ||
-+	   [ "$(packets before)" != "$last" ]; then
-+		echo "FAIL: stale source MAC after flow replacement"
-+		exit 1
-+	fi
-+	echo "PASS: offloaded TCP flow uses the new bridge source MAC"
-+)
-+
-+if [ "$#" -eq 0 ]; then
-+	test_bridge_source_mac
-+	rc=$?
-+	if [ "$rc" -ne 0 ] && [ "$rc" -ne "$ksft_skip" ]; then
-+		exit "$rc"
-+	fi
-+fi
-+
- setup_ns ns1 ns2 nsr1 nsr2
- 
- cleanup() {
+To: u-boot@lists.u-boot-project.org
+Cc: Anatolij Gustschin <ag.dev.uboot@gmail.com>
+Cc: Tom Rini <trini@konsulko.com>
+Cc: Petr Hodina <petr.hodina@protonmail.com>
+Cc: David Lechner <dlechner@baylibre.com>
+Cc: Julien Stephan <jstephan@baylibre.com>
+Cc: Johan Jonker <jbx6244@gmail.com>
+Cc: Shahriyar Jalayeri <shahriyar@byteray.co.uk>
+Cc: Aristo Chen <aristo.chen@canonical.com>
+Cc: Daniel Golle <daniel@makrotopia.org>
+Cc: Casey Connolly <casey.connolly@linaro.org>
 
--- 
-2.53.0
+---
+Petr Hodina (4):
+      video: truetype: ignore the alpha byte of 32-bit colours
+      video: make the alpha byte of 32-bit pixels configurable
+      test: dm: video: check the alpha byte of bitmaps
+      test: dm: video: check TrueType text on a 32bpp display
+
+ configs/sandbox_defconfig        |   1 +
+ drivers/video/Kconfig            |  12 +++
+ drivers/video/console_truetype.c |  32 +++++--
+ drivers/video/video-uclass.c     |   4 +-
+ drivers/video/video_bmp.c        |  11 ++-
+ test/dm/video.c                  | 188 +++++++++++++++++++++++++++++++++++++--
+ 6 files changed, 233 insertions(+), 15 deletions(-)
+---
+base-commit: 673981ba9307e7b48ff1ee7882535c1cc86cf49a
+change-id: 20261016-b4-simplefb-a8r8g8b8-2dc70be64fcb
+
+Best regards,
+--  
+Petr Hodina <petr.hodina@protonmail.com>
 
