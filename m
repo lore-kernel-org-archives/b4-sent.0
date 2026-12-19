@@ -1,170 +1,126 @@
-From: Roman Vivchar <rva333@protonmail.com>
-Date: Sat, 19 Dec 2026 17:05:00 +0200
-Subject: [PATCH 4/4] iio: adc: mt6577_auxadc: Add efuse calibration support
+From: Veltos-Core <veltoscore@proton.me>
+Subject: [PATCH v5 0/3] HID: hyperx: add HyperX Cloud Stinger Core Wireless
+ + 7.1 support
+Date: Sat, 19 Dec 2026 23:15:45 +0800
+Message-Id: <20261219-hid-hyperx-stinger-v5-0-efea142cfcd5@proton.me>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-6768-adc-v1-4-6f05e5eb6d37@protonmail.com>
-References: <20261219-6768-adc-v1-0-6f05e5eb6d37@protonmail.com>
-In-Reply-To: <20261219-6768-adc-v1-0-6f05e5eb6d37@protonmail.com>
-To: Jonathan Cameron <jic23@kernel.org>, 
- David Lechner <dlechner@baylibre.com>, 
- =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
- Andy Shevchenko <andy@kernel.org>, Rob Herring <robh@kernel.org>, 
- Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, 
- Matthias Brugger <matthias.bgg@gmail.com>, 
- AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
- Zhiyong Tao <zhiyong.tao@mediatek.com>
-Cc: linux-iio@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-kernel@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- linux-mediatek@lists.infradead.org, Roman Vivchar <rva333@protonmail.com>, 
- Ben Grisdale <bengris32@protonmail.ch>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797692758; l=4362;
- i=rva333@protonmail.com; s=20260510; h=from:subject:message-id;
- bh=Qp6auO9ieuEIe5sEFl8+Eo+e+XpxoPHrJi6bA+oCKHQ=;
- b=k3pgrfWNp006ZJuIAzgDbZ3a/OFhHzco81qYe7G7daYujCxUjvmAONqFMFDR71z5PZ2uZnEyd
- 0GE4L4o5QgSC1nwfYmTo3h32DDRK3uf4ueMfIpstvCKWTNT4wWRNWDC
-X-Developer-Key: i=rva333@protonmail.com; a=ed25519;
- pk=zww/nWjBGoQ4POXCG0BV6fx2iuXK6jx77rsKPA5YK5Y=
-X-Endpoint-Received: by B4 Relay for rva333@protonmail.com/20260510 with auth_id=777
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/33Ny2rDMBQE0F8JWkdBVw/Lyqr/EbLQ46pWIbaRX
+ JMQ/O+V040JJsuBmTNPUjAnLOR8eJKMcypp6GtQxwPxne2/kaZQM+GMN8CB0y4F2j1GzHdaplQ
+ LmYKQ4Ayg8dKSOhwzxnR/oZfrfy6/7gf9tEpro0tlGvLj9TrD2vt4MANlNLbW6IBoFGu/xjxMQ
+ 3+6IVkPZr4l1C7BK6HBC+1cAGTmnRBbotklRCWcj62WyBoL4Z2QW0LvErISQkURg/WqAdwSy7L
+ 8ATPDfySPAQAA
+X-Change-ID: 20261212-hid-hyperx-stinger-1341b91e9c4a
+To: Jiri Kosina <jikos@kernel.org>, Benjamin Tissoires <bentiss@kernel.org>, 
+ Benjamin Blume <benjaminblume@posteo.de>
+Cc: linux-input@vger.kernel.org, Veltos-Core <veltoscore@proton.me>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797693346; l=5145;
+ i=veltoscore@proton.me; s=20261208; h=from:subject:message-id;
+ bh=8EL+tN1hTBXG6aVSXL+6hT85w6xYs9lMDcqQLST7bGY=;
+ b=IB7qDfHDebqhya0Inm14qKLVpbeqAAFkPXdLpI2/K2bLDNPXwCBHD6ycFk15NFpWbilVWud2K
+ fbkKfMdCAxkCW4Gj9fTfWtUh2GgiVUTM7n7LIX35ZNCdnRi9vUIEqIC
+X-Developer-Key: i=veltoscore@proton.me; a=ed25519;
+ pk=eVwJgZqZkdElt45bqpJ//w9AtRhTrkiLwaeIzeV08QM=
+X-Endpoint-Received: by B4 Relay for veltoscore@proton.me/20261208 with auth_id=1796
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Ben Grisdale <bengris32@protonmail.ch>
+This series adds support for the Kingston HyperX Cloud Stinger Core
+Wireless + 7.1 headset (0951:170b) to hid-hyperx.
 
-Commit 6d97024dce23 ("iio: adc: mediatek: mt6577-auxadc, add mt6765
-support") added mt6765 support with mt_auxadc_get_cali_data() that
-returned passed parameter as-is, without any processing. However, SoCs
-compatible with the mt6765 auxadc support calibration for better voltage
-reporting. Add support for efuse calibration in the auxadc driver.
+Patch 1/3 prepares hid-hyperx for multiple device types by factoring out
+the shared KEY_MICMUTE emission helper and adding device-type dispatch
+with no functional change for the existing QuadCast 2 microphone.
 
-Signed-off-by: Ben Grisdale <bengris32@protonmail.ch>
-Tested-by: Roman Vivchar <rva333@protonmail.com> # mt6768
-[rva333: reword commit, clamp result to 0, use FIELD_* APIs]
-Signed-off-by: Roman Vivchar <rva333@protonmail.com>
+Patch 2/3 adds basic support for 0951:170b: vendor flip-to-mute reports
+(Report ID 0x65, bit 2) mapped to KEY_MICMUTE, asynchronous wireless
+link reports (Report ID 0x64) wired to usb_set_wireless_status(), and
+filtering for firmware power-off mute and power-on Consumer Control
+glitches.
+
+Patch 3/3 adds POWER_SUPPLY_TYPE_BATTERY reporting via Report ID 0xff
+feature polling while the headset is connected, along with CONFIG_PM
+suspend/resume support.
+
+Tested on live 0951:170b hardware (Linux 7.3, x86_64): verified sysfs
+power_supply reporting (capacity, voltage_now, online/offline
+transitions), UPower integration, and PipeWire KEY_MICMUTE toggling.
+
+Signed-off-by: Veltos-Core <veltoscore@proton.me>
 ---
- drivers/iio/adc/mt6577_auxadc.c | 66 ++++++++++++++++++++++++++++++++++++++---
- 1 file changed, 62 insertions(+), 4 deletions(-)
+Changes in v5:
+- Extract hyperx_stinger_resched_locked() and share it between valid
+  zero-voltage replies and out_resched: so repeated 0 mV non-FULL
+  responses keep discovery_pending set during bounded 2s retries and
+  back off to poll_delay (60s) once HYPERX_STINGER_DISCOVERY_TRIES is
+  exhausted.
+- Keep discovery_pending set when POWER_ON arrives while battery is
+  registered without valid telemetry yet, and recheck discovery_pending
+  on the post-cancel hyperx_suspend() -EBUSY rollback path so runtime
+  autosuspend cannot drop unvalidated battery polls.
+- Only expire mute_pending via boottime timestamps after a real suspend
+  in hyperx_resume(); on -EBUSY rollback in hyperx_suspend(), schedule
+  mute_work with delay 0 when >= 700 ms elapsed while I/O stayed live.
+- Link to v4: https://patch.msgid.link/20261217-hid-hyperx-stinger-v4-0-35f3fdac561e@proton.me
 
-diff --git a/drivers/iio/adc/mt6577_auxadc.c b/drivers/iio/adc/mt6577_auxadc.c
-index bd856c6b8bbb..adb46bd8fa92 100644
---- a/drivers/iio/adc/mt6577_auxadc.c
-+++ b/drivers/iio/adc/mt6577_auxadc.c
-@@ -4,13 +4,17 @@
-  * Author: Zhiyong Tao <zhiyong.tao@mediatek.com>
-  */
- 
-+#include <linux/bitfield.h>
-+#include <linux/bits.h>
- #include <linux/cleanup.h>
- #include <linux/clk.h>
- #include <linux/delay.h>
- #include <linux/err.h>
- #include <linux/kernel.h>
-+#include <linux/minmax.h>
- #include <linux/module.h>
- #include <linux/mutex.h>
-+#include <linux/nvmem-consumer.h>
- #include <linux/platform_device.h>
- #include <linux/property.h>
- #include <linux/iopoll.h>
-@@ -40,10 +44,17 @@ struct mtk_auxadc_compatible {
- 	bool check_global_idle;
- };
- 
-+struct mt6577_adc_cali_info {
-+	bool cali_en;
-+	s32 cali_ge;
-+	s32 cali_oe;
-+};
-+
- struct mt6577_auxadc_device {
- 	void __iomem *reg_base;
- 	struct clk *adc_clk;
- 	struct mutex lock;
-+	struct mt6577_adc_cali_info cali;
- 	const struct mtk_auxadc_compatible *dev_comp;
- };
- 
-@@ -92,9 +103,50 @@ static const struct iio_chan_spec mt6577_auxadc_iio_channels[] = {
- #define VOLTAGE_FULL_RANGE  1500	/* VA voltage */
- #define AUXADC_PRECISE      4096	/* 12 bits */
- 
--static int mt_auxadc_get_cali_data(int rawdata, bool enable_cali)
-+/* For calibration */
-+#define MT6765_AUXADC_CALI_OE_MASK	GENMASK(9, 0)
-+#define MT6765_AUXADC_CALI_GE_MASK	GENMASK(19, 10)
-+#define MT6765_AUXADC_CALI_EN_MASK	BIT(20)
-+#define MT6765_AUXADC_CALI_OFFSET	512
-+
-+static int mt6577_auxadc_update_cali(struct device *dev,
-+				     struct mt6577_auxadc_device *adc_dev)
-+{
-+	struct mt6577_adc_cali_info *adc_cali = &adc_dev->cali;
-+	u32 val;
-+	int ret;
-+
-+	if (!device_property_present(dev, "nvmem-cells"))
-+		return 0;
-+
-+	ret = nvmem_cell_read_u32(dev, NULL, &val);
-+	if (ret) {
-+		if (ret == -EOPNOTSUPP)
-+			return 0;
-+
-+		return dev_err_probe(dev, ret, "failed to read calibration data\n");
-+	}
-+
-+	adc_cali->cali_en = FIELD_GET(MT6765_AUXADC_CALI_EN_MASK, val);
-+	if (adc_cali->cali_en) {
-+		adc_cali->cali_oe = (s32)FIELD_GET(MT6765_AUXADC_CALI_OE_MASK, val) -
-+				    MT6765_AUXADC_CALI_OFFSET;
-+		adc_cali->cali_ge = (s32)FIELD_GET(MT6765_AUXADC_CALI_GE_MASK, val) -
-+				    MT6765_AUXADC_CALI_OFFSET;
-+	} else {
-+		dev_info(dev, "Device not calibrated, using default calibration values\n");
-+	}
-+
-+	return 0;
-+}
-+
-+static int mt6577_auxadc_get_cali_data(const struct mt6577_adc_cali_info *adc_cali,
-+				       int rawdata)
- {
--	return rawdata;
-+	int val = (AUXADC_PRECISE * (rawdata - adc_cali->cali_oe)) /
-+		  (AUXADC_PRECISE + adc_cali->cali_ge);
-+
-+	return max(0, val);
- }
- 
- static inline void mt6577_auxadc_mod_reg(void __iomem *reg,
-@@ -190,8 +242,8 @@ static int mt6577_auxadc_read_raw(struct iio_dev *indio_dev,
- 				chan->channel);
- 			return *val;
- 		}
--		if (adc_dev->dev_comp->sample_data_cali)
--			*val = mt_auxadc_get_cali_data(*val, true);
-+		if (adc_dev->dev_comp->sample_data_cali && adc_dev->cali.cali_en)
-+			*val = mt6577_auxadc_get_cali_data(&adc_dev->cali, *val);
- 
- 		/* Convert adc raw data to voltage: 0 - 1500 mV */
- 		*val = *val * VOLTAGE_FULL_RANGE / AUXADC_PRECISE;
-@@ -285,6 +337,12 @@ static int mt6577_auxadc_probe(struct platform_device *pdev)
- 	if (ret)
- 		return ret;
- 
-+	if (adc_dev->dev_comp->sample_data_cali) {
-+		ret = mt6577_auxadc_update_cali(dev, adc_dev);
-+		if (ret)
-+			return ret;
-+	}
-+
- 	mt6577_auxadc_mod_reg(adc_dev->reg_base + MT6577_AUXADC_MISC,
- 			      MT6577_AUXADC_PDN_EN, 0);
- 	mdelay(MT6577_AUXADC_POWER_READY_MS);
+Changes in v4:
+- Clear stale miss_count and use retry_delay when connected without valid
+  telemetry in out_resched:, and reset discovery_retries to 0 upon
+  exhausting discovery retries so runtime autosuspend is never blocked.
+- Track initial probe/resume discovery via discovery_pending, reject
+  PMSG_IS_AUTO() while pending, clear discovery/retry counters on -ENODEV,
+  and pick retry_delay when aborting autosuspend with !battery_valid.
+- Request asynchronous runtime resume when 0x64 or 0x65 reports arrive
+  after hyperx_suspend(PMSG_AUTO_SUSPEND) before hid_cease_io().
+- Expire pre-sleep mute_pending reports across system sleep using
+  ktime_get_boottime() instead of firing mute_work with delay 0 on wake.
+- Link to v3: https://patch.msgid.link/20261216-hid-hyperx-stinger-v3-0-bcf874e06a1d@proton.me
 
--- 
-2.56.1
+Changes in v3:
+- Keep drvdata->connected synchronized with drvdata->battery_valid when
+  0x64 power reports arrive while drvdata->suspended is true, deferring
+  wireless/power_supply notifications until resume (or autosuspend abort).
+- Add bounded discovery retries on transient non-ENODEV errors while
+  drvdata->connected is false during initial probe or post-resume polling.
+- Close the hyperx_suspend() window during cancel_delayed_work_sync() by
+  rechecking mute_pending/power_notify_pending under drvdata->lock,
+  resetting miss_count/discovery_retries across suspend/resume, and
+  returning -EBUSY on PMSG_IS_AUTO() during active retry/debounce.
+- Treat 0 mV readings with non-full charge status as invalid telemetry
+  instead of publishing 0% CRITICAL capacity alongside -ENODATA voltage.
+- Link to v2: https://patch.msgid.link/20261215-hid-hyperx-stinger-v2-0-71c37bbd1e09@proton.me
+
+Changes in v2:
+- Cancel mute_work and validate a jiffies deadline in
+  hyperx_stinger_mute_work() so stale workers cannot emit KEY_MICMUTE
+  without deferral after unmute or power-off.
+- Initialize USB wireless_status only after hid_hw_open() succeeds in
+  hyperx_probe().
+- Add a power_gen counter, cancel battery_work on power-off, and check
+  removed/suspended before GET_REPORT and notifications so in-flight
+  battery polls cannot overwrite concurrent power or PM transitions.
+- Clear and cancel pending mute work on poll-detected disconnect.
+- Preserve flip-to-mute reports arriving between hid_restart_io() and
+  resume(), and return -EBUSY on runtime autosuspend while a mute
+  debounce is pending.
+- Link to v1: https://patch.msgid.link/20261212-hid-hyperx-stinger-v1-0-f8a97dee9508@proton.me
+
+---
+Veltos-Core (3):
+      HID: hyperx: prepare driver for additional HyperX audio devices
+      HID: hyperx: add HyperX Cloud Stinger Core Wireless + 7.1 mute and link status
+      HID: hyperx: add battery reporting for Cloud Stinger Core Wireless + 7.1
+
+ drivers/hid/Kconfig      |  12 +-
+ drivers/hid/hid-hyperx.c | 884 +++++++++++++++++++++++++++++++++++++++++++++--
+ drivers/hid/hid-ids.h    |   3 +
+ 3 files changed, 860 insertions(+), 39 deletions(-)
+---
+base-commit: 563171caffa85d56de59fdf2141d41c1087df0a9
+change-id: 20261212-hid-hyperx-stinger-1341b91e9c4a
+
+Best regards,
+--  
+Veltos-Core <veltoscore@proton.me>
 
