@@ -1,11 +1,11 @@
 From: Jerome Berclaz <jerome.berclaz@proton.me>
-Date: Sat, 19 Dec 2026 12:07:58 -0800
-Subject: [PATCH v2 1/5] media: videobuf2-dma-sg: sync new buffers to the
- device when mapping them
+Date: Sat, 19 Dec 2026 12:07:59 -0800
+Subject: [PATCH v2 2/5] media: tegra-vde: size the bitstream buffer from
+ the frame size
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-tegra-vde-fixes-v2-1-e76a84b80847@proton.me>
+Message-Id: <20261219-tegra-vde-fixes-v2-2-e76a84b80847@proton.me>
 References: <20261219-tegra-vde-fixes-v2-0-e76a84b80847@proton.me>
 In-Reply-To: <20261219-tegra-vde-fixes-v2-0-e76a84b80847@proton.me>
 To: Dmitry Osipenko <digetx@gmail.com>, 
@@ -19,59 +19,65 @@ Cc: Hans Verkuil <hverkuil@kernel.org>,
  linux-media@vger.kernel.org, linux-tegra@vger.kernel.org, 
  linux-kernel@vger.kernel.org, Jerome Berclaz <jerome.berclaz@proton.me>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2014;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2227;
  i=jerome.berclaz@proton.me; s=2026-11; h=from:subject:message-id;
- bh=WI9ThAe2J1K/yRPA79nc1lOrlo4NJ1MQ3dgsnF1rU8E=;
- b=owGbwMvMwCVmvC9341tRgSLG02pJDNlqT1RfxSz7y6cXHPJ0NqMof8z2mhKOe1kFFhY2tf7Nt
- oaT+j51lLIwiHExyIopsrA2GKbOP8EWUKg/7xDMHFYmkCEMXJwCMBEnJkaGu4EBW744/DVxVdBm
- FOfvtT3e9epm5jeDiIq2xNjG1UfFGBmaixe6Bi7usD7JeOixqc+ba/+VOFoEagJe/19suiSj/gM
- rAA==
+ bh=of+v03Cai+sc1Z1OBE6gFSTjg74YDAkDoxW4asgwOx4=;
+ b=kA0DAAoWM75tse0VEHIByyZiAGsm5CaieE/7St8BgYLywS1V2kBgSzMrKy9NQv8gbfmTai1Nd
+ 4h1BAAWCgAdFiEEBYAxZZ/IBlBxL57CM75tse0VEHIFAmsm5CYACgkQM75tse0VEHIylAD/Z4Nf
+ 6BmPPyUeWNaVesW1FUZsUGVhTItAINHYRmZfpIgBAI4fZMGJnHtnBJQPzcPDMC4N+jvBrvEIl4L
+ KuykwGnYI
 X-Developer-Key: i=jerome.berclaz@proton.me; a=openpgp;
  fpr=058031659FC80650712F9EC233BE6DB1ED151072
 X-Endpoint-Received: by B4 Relay for jerome.berclaz@proton.me/2026-11 with auth_id=1658
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-vb2_dma_sg_alloc() allocates the pages with __GFP_ZERO, which zeroes them
-through the CPU cache, and maps them with DMA_ATTR_SKIP_CPU_SYNC, leaving
-the sync to the first ->prepare(). Since commit cde513fd9b35 ("media:
-videobuf2: move cache_hints handling to allocators"), ->prepare() skips
-that sync when userspace queues the buffer with
-V4L2_BUF_FLAG_NO_CACHE_CLEAN on a queue that allows cache hints. On a
-non-coherent system the dirty lines from the zeroing can then be written
-back over the data the device has written to the buffer.
+tegra_try_coded_fmt() makes every bitstream (OUTPUT) buffer at least 2 MiB.
+When the decoder sits behind the SMMU, the buffers use vb2_dma_sg_memops,
+i.e. cached pages, and videobuf2 cleans the whole plane for every queued
+buffer (once in dma_buf_end_cpu_access() when user space has written the
+slice data, once more in __buf_prepare()). With 2 MiB per buffer that is
+about 4 MiB of cache maintenance per decoded frame, although a 720p frame
+is typically well below 200 KiB.
 
-The flag tells vb2 that userspace has not written the buffer through the
-CPU since the last sync; it cannot know about writes made by the kernel
-at allocation time. Map the buffer without DMA_ATTR_SKIP_CPU_SYNC, so
-that it is synced once when it is allocated, whatever userspace passes
-later.
+Use three quarters of a raw 4:2:0 frame as the default minimum instead
+(704 KiB at 1280x720, 1.5 MiB at 1920x1080), still aligned to
+SXE_BUFFER and never below 256 KiB. User space can still ask for more.
 
-Fixes: cde513fd9b35 ("media: videobuf2: move cache_hints handling to allocators")
+Measured on a Microsoft Surface RT (Tegra 30) with GStreamer
+v4l2slh264dec on a 720p Constrained Baseline file: the v7/l2c210 clean
+and invalidate functions in the decoding thread were about 21% of all CPU
+samples before the change.
+
 Signed-off-by: Jerome Berclaz <jerome.berclaz@proton.me>
 ---
- drivers/media/common/videobuf2/videobuf2-dma-sg.c | 8 ++++----
- 1 file changed, 4 insertions(+), 4 deletions(-)
+ drivers/media/platform/nvidia/tegra-vde/v4l2.c | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/media/common/videobuf2/videobuf2-dma-sg.c b/drivers/media/common/videobuf2/videobuf2-dma-sg.c
-index c80d3232436d..61e539987e6a 100644
---- a/drivers/media/common/videobuf2/videobuf2-dma-sg.c
-+++ b/drivers/media/common/videobuf2/videobuf2-dma-sg.c
-@@ -144,11 +144,11 @@ static void *vb2_dma_sg_alloc(struct vb2_buffer *vb, struct device *dev,
+diff --git a/drivers/media/platform/nvidia/tegra-vde/v4l2.c b/drivers/media/platform/nvidia/tegra-vde/v4l2.c
+index f2ca1c7ed9ba..9fe31b5c0275 100644
+--- a/drivers/media/platform/nvidia/tegra-vde/v4l2.c
++++ b/drivers/media/platform/nvidia/tegra-vde/v4l2.c
+@@ -635,6 +635,7 @@ static int tegra_try_coded_fmt(struct file *file, void *priv,
+ 	const struct tegra_vde_soc *soc = ctx->vde->soc;
+ 	int size = pix_mp->plane_fmt[0].sizeimage;
+ 	const struct tegra_coded_fmt_desc *desc;
++	unsigned int min_size;
  
- 	sgt = &buf->sg_table;
- 	/*
--	 * No need to sync to the device, this will happen later when the
--	 * prepare() memop is called.
-+	 * Sync to the device here: the pages were zeroed through the CPU
-+	 * cache, and ->prepare() skips the sync when userspace passes
-+	 * V4L2_BUF_FLAG_NO_CACHE_CLEAN.
- 	 */
--	if (dma_map_sgtable(buf->dev, sgt, buf->dma_dir,
--			    DMA_ATTR_SKIP_CPU_SYNC))
-+	if (dma_map_sgtable(buf->dev, sgt, buf->dma_dir, 0))
- 		goto fail_map;
+ 	desc = tegra_find_coded_fmt_desc(ctx, pix_mp->pixelformat);
+ 	if (!desc) {
+@@ -646,7 +647,11 @@ static int tegra_try_coded_fmt(struct file *file, void *priv,
+ 				       &pix_mp->height,
+ 				       &desc->frmsize);
  
- 	buf->handler.refcount = &buf->refcount;
+-	pix_mp->plane_fmt[0].sizeimage = max(ALIGN(size, SXE_BUFFER), SZ_2M);
++	min_size = ALIGN(pix_mp->width * pix_mp->height * 3 / 4, SXE_BUFFER);
++	min_size = max_t(unsigned int, min_size, SZ_256K);
++
++	pix_mp->plane_fmt[0].sizeimage =
++		max_t(unsigned int, ALIGN(size, SXE_BUFFER), min_size);
+ 	pix_mp->field = V4L2_FIELD_NONE;
+ 	pix_mp->num_planes = 1;
+ 
 
 -- 
 2.53.0
