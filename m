@@ -1,128 +1,83 @@
-From: Devon Openheim <devopenm@proton.me>
-Date: Sat, 19 Dec 2026 16:39:42 +0100
-Subject: [PATCH] rpmsg: qcom_smd: support wakeup interrupt for SMD edges
+From: Liu Changjie <liuchangjie1228@gmail.com>
+Date: Sat, 19 Dec 2026 23:51:51 +0800
+Subject: [PATCH] riscv: dts: spacemit: k1: fix the GPIO register range
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-qcom-smd-wakeup-v1-1-46de1a370dca@proton.me>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQ6CMBBFr0Jm7RhbFaJXMS7a6SDVUHBG0IRwd
- 1tdvpf/3wLKElnhXC0gPEeNQ8pgNhVQ59KNMYbMYHe2Ntac8ElDj9oHfLsHTyO25lhbE4hpbyG
- /RuE2fn7Fy/XPOvk706tkysI7ZfTiEnVFzc32gEINFg/r+gURhdk3kwAAAA==
-X-Change-ID: 20261219-qcom-smd-wakeup-f15621dcec32
-To: Bjorn Andersson <andersson@kernel.org>, 
- Mathieu Poirier <mathieu.poirier@linaro.org>
-Cc: Konrad Dybcio <konradybcio@kernel.org>, linux-arm-msm@vger.kernel.org, 
- linux-remoteproc@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Devon Openheim <devopenm@proton.me>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797694781; l=3868;
- i=devopenm@proton.me; s=20261208; h=from:subject:message-id;
- bh=jHPfuh2I8f5Q/Z0ugiljjWkvIO7L6I8o0oEErNtqqQ8=;
- b=XqTxUda/EhXpbma7+RMJfDnJ4c1Dgr07kww9rsLp9WACZ/hMIiXe8q14GEmpFNndxVwgxU7Lh
- JxvdmXC3eXBD9rEmOmCtvC8izl2v+MVcB3GgpTK6vFEgEK49vmpoM8x
-X-Developer-Key: i=devopenm@proton.me; a=ed25519;
- pk=5QN9wX/PLHcvwrRZJtOUPxIcu+sgtgwwMGDIbYnlbeM=
-X-Endpoint-Received: by B4 Relay for devopenm@proton.me/20261208 with auth_id=1792
+Message-Id: <20261219-fix-k1-gpio-reg-9addt5p1-v1-1-26595e1fa49a@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMSw7CMAwFr1J5jQXpBxGuUrFwGzc1iLRyAkKqe
+ ncSWM7TvNkgsgpHuFYbKL8lyhIymEMF40zBM4rLDPWpPpvaWJzkgw+DfpUFlT1aci51q8FL05C
+ 11E6u7SDfV+Xs/tL97c/xNdx5TKVXjIEi46AUxrlMi4qXcHxSTKyw719X2kuxnAAAAA==
+X-Change-ID: 20261219-fix-k1-gpio-reg-9addt5p1-833a99a4fd45
+To: Yixun Lan <dlan@kernel.org>
+Cc: Troy Mitchell <troy.mitchell@linux.spacemit.com>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Paul Walmsley <pjw@kernel.org>, 
+ Palmer Dabbelt <palmer@dabbelt.com>, Albert Ou <aou@eecs.berkeley.edu>, 
+ Alexandre Ghiti <alex@ghiti.fr>, spacemit@lists.linux.dev, 
+ linux-riscv@lists.infradead.org, devicetree@vger.kernel.org
+X-Mailer: b4 0.17-dev
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797695516; l=2467;
+ i=liuchangjie1228@gmail.com; s=20261130; h=from:subject:message-id;
+ bh=bkfgSPK44FDH+8t2qYTosyJjyBcdsXPxhnHAXgO7SWc=;
+ b=qMxsVGiSKvBYhPKM4j7PoxObddJ1LALY0MRRWQtOnvgojmyBIXFZc05shN4oZjSD6Kdztyx6L
+ gjrtimurhpMAPnGm9mdSlR7u9tRuAnwhTQDA7Nwmn/5bzvCfVhlOtf9
+X-Developer-Key: i=liuchangjie1228@gmail.com; a=ed25519;
+ pk=i6BFrdiJNG0UOwuAiyXtF9ecxYEuqwWBjlQd1+CLrx4=
+X-Endpoint-Received: by B4 Relay for liuchangjie1228@gmail.com/20261130 with auth_id=1931
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Qualcomm SMD edges carry IPC traffic from remote processors such as the
-modem (MPSS), ADSP, WCNSS, and RPM. Currently qcom_smd_parse_edge()
-requests the edge interrupt without registering a wake IRQ or marking
-the edge device wakeup-capable.
+Section 6.2 of the K1 User Manual lists the K1 GPIO controller as
+0x800 bytes at 0xd4019000. The current 0x100-byte reg entry stops just
+before bank 3 at 0xd4019100, but the driver writes the bank 3
+interrupt mask at 0xd401919c during probe. Because I/O mappings on
+RISC-V are page-aligned, this register can still be accessible even
+though it falls outside the region reserved by the driver.
 
-During s2idle suspend, suspend_device_irqs() masks the SMD edge IRQ,
-preventing the modem from waking the application processor when an
-incoming voice call or SMS arrives over QRTR/SMD. The pending call
-indication is only delivered once the system is woken manually by
-another source such as the power button.
+Extend the reg size to 0x800 to cover the full GPIO block through
+0xd40197ff, stopping before the separate GPIO Edge block at 0xd4019800.
 
-Following the same pattern as drivers/soc/qcom/smp2p.c, mark each SMD
-edge device wakeup-capable (disabled by default) and attach its edge
-IRQ via dev_pm_set_wake_irq(), clearing it on error and edge removal.
-Using dev_pm_set_wake_irq() instead of IRQF_NO_SUSPEND lets the PM core
-arm the IRQ as a wakeup interrupt only while wakeup is enabled in sysfs,
-and lets it resume and replay the edge interrupt handler normally after
-s2idle, rather than running handlers with interrupts masked during
-suspend. Keeping wakeup disabled by default avoids regressions or
-spurious wakeups on noisy DSP/RPM edges while allowing userspace to
-enable wakeup selectively on the modem edge, e.g. for incoming calls
-and SMS.
-
-Signed-off-by: Devon Openheim <devopenm@proton.me>
+Fixes: 59333128999a ("riscv: dts: spacemit: add gpio support for K1 SoC")
+Link: https://github.com/spacemit-com/docs-chip/blob/ac1d1b2c32f9aa82131684c261f76d834a5ca408/en/key_stone/k1/k1_docs/k1_usermanual/6.Address_Mapping.md#L82-L83
+Link: https://github.com/spacemit-com/docs-chip/blob/ac1d1b2c32f9aa82131684c261f76d834a5ca408/en/key_stone/k1/k1_docs/k1_usermanual/16.Low-Speed_Interface_System.md#L2576-L2579
+Signed-off-by: Liu Changjie <liuchangjie1228@gmail.com>
 ---
-Mark SMD edge devices wakeup-capable and register their edge IRQ
-with dev_pm_set_wake_irq(), following drivers/soc/qcom/smp2p.c.
-Wakeup stays disabled by default; userspace can enable it per edge
-in sysfs, e.g. on the modem edge so incoming calls/SMS over
-QRTR/SMD wake the AP from s2idle instead of being masked by
-suspend_device_irqs() until a manual wakeup.
+Built the Orange Pi RV2 DTBs with the RISC-V defconfig before and after
+this change; the decompiled trees differ only in the GPIO reg size
+(0x100 to 0x800). dtbs_check and a separate dt-validate run came back
+clean for all 67 DTBs in either build.
 
-Tested on Motorola Moto G5S (msm8937): compile-checked with
-LLVM=1 ARCH=arm64 W=1 (clean, checkpatch --strict clean).
-On-device, with wakeup enabled only on the modem edge via udev
-(pronto/lpass remain disabled), the phone entered s2idle and an
-incoming cellular call woke it unattended - suspend exit and
-ModemManager 'ringing-in' at the same second, no power-button
-press, no dmesg regressions.
+Booted both DTBs on an Orange Pi RV2 with the same kernel
+(7.4.0-rc4-rv2+) and rootfs. The live GPIO reg size went from
+0x100 to 0x800, and /proc/iomem grew from d4019000-d40190ff to
+d4019000-d40197ff. spacemit-gpio bound on both boots, though I
+didn't toggle GPIO96.
+
+OpenAI Codex helped trace the bank 3 write, apply the proposed
+one-line change, verify the result and draft this email.
 ---
- drivers/rpmsg/qcom_smd.c | 17 +++++++++++++++++
- 1 file changed, 17 insertions(+)
+ arch/riscv/boot/dts/spacemit/k1.dtsi | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/drivers/rpmsg/qcom_smd.c b/drivers/rpmsg/qcom_smd.c
-index 7dbe1c6ef..f9b755f91 100644
---- a/drivers/rpmsg/qcom_smd.c
-+++ b/drivers/rpmsg/qcom_smd.c
-@@ -12,6 +12,7 @@
- #include <linux/of_irq.h>
- #include <linux/of_platform.h>
- #include <linux/platform_device.h>
-+#include <linux/pm_wakeirq.h>
- #include <linux/regmap.h>
- #include <linux/sched.h>
- #include <linux/sizes.h>
-@@ -1428,6 +1429,20 @@ static int qcom_smd_parse_edge(struct device *dev,
+diff --git a/arch/riscv/boot/dts/spacemit/k1.dtsi b/arch/riscv/boot/dts/spacemit/k1.dtsi
+index 5d5f7f8a3..60e7266fc 100644
+--- a/arch/riscv/boot/dts/spacemit/k1.dtsi
++++ b/arch/riscv/boot/dts/spacemit/k1.dtsi
+@@ -621,7 +621,7 @@ i2c6: i2c@d4018800 {
  
- 	edge->irq = irq;
- 
-+	/*
-+	 * Treat the SMD edge interrupt as a wakeup source, but keep it
-+	 * disabled by default so userspace can selectively enable wakeup
-+	 * per edge (e.g. modem edge for incoming calls and SMS without
-+	 * waking on noisy DSP or RPM edges).
-+	 */
-+	device_set_wakeup_capable(dev, true);
-+	ret = dev_pm_set_wake_irq(dev, irq);
-+	if (ret) {
-+		dev_err(dev, "failed to set smd wake irq\n");
-+		device_set_wakeup_capable(dev, false);
-+		goto put_node;
-+	}
-+
- 	return 0;
- 
- put_node:
-@@ -1519,6 +1534,7 @@ struct qcom_smd_edge *qcom_smd_register_edge(struct device *parent,
- 	return edge;
- 
- unregister_dev:
-+	dev_pm_clear_wake_irq(&edge->dev);
- 	if (!IS_ERR_OR_NULL(edge->mbox_chan))
- 		mbox_free_channel(edge->mbox_chan);
- 
-@@ -1542,6 +1558,7 @@ void qcom_smd_unregister_edge(struct qcom_smd_edge *edge)
- {
- 	int ret;
- 
-+	dev_pm_clear_wake_irq(&edge->dev);
- 	disable_irq(edge->irq);
- 	cancel_work_sync(&edge->scan_work);
- 	cancel_work_sync(&edge->state_work);
+ 		gpio: gpio@d4019000 {
+ 			compatible = "spacemit,k1-gpio";
+-			reg = <0x0 0xd4019000 0x0 0x100>;
++			reg = <0x0 0xd4019000 0x0 0x800>;
+ 			clocks = <&syscon_apbc CLK_GPIO>,
+ 				 <&syscon_apbc CLK_GPIO_BUS>;
+ 			clock-names = "core", "bus";
 
 ---
-base-commit: c7e6e95444f8ce006354c276220cbcf1948d086a
-change-id: 20261219-qcom-smd-wakeup-f15621dcec32
+base-commit: 4dce97c6c265544342e716e62fd24bbb232590c5
+change-id: 20261219-fix-k1-gpio-reg-9addt5p1-833a99a4fd45
 
 Best regards,
 --  
-Devon Openheim <devopenm@proton.me>
+Liu Changjie <liuchangjie1228@gmail.com>
 
