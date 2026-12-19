@@ -1,11 +1,11 @@
 From: Athira Palliprath <palliprath@chromium.org>
-Date: Sat, 19 Dec 2026 06:33:19 +0000
-Subject: [PATCH v3 2/3] mmc: cqe: Propagate error from
- cqe_recovery_finish()
+Date: Sat, 19 Dec 2026 06:33:20 +0000
+Subject: [PATCH v3 3/3] mmc: block: Reset card before final CQE recovery
+ retry
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-cqe-recovery-fix-v3-2-936ad520277c@chromium.org>
+Message-Id: <20261219-cqe-recovery-fix-v3-3-936ad520277c@chromium.org>
 References: <20261219-cqe-recovery-fix-v3-0-936ad520277c@chromium.org>
 In-Reply-To: <20261219-cqe-recovery-fix-v3-0-936ad520277c@chromium.org>
 To: Adrian Hunter <adrian.hunter@intel.com>, 
@@ -13,170 +13,145 @@ To: Adrian Hunter <adrian.hunter@intel.com>,
 Cc: linux-mmc@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Athira Palliprath <palliprath@chromium.org>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797662005; l=5475;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797662005; l=5275;
  i=palliprath@chromium.org; h=from:subject:message-id;
- bh=lsYSQlk1G+gh83VpHg0d3azd2s/7WBnyV3ewKcsmpNI=;
- b=Zz7A1xGYVbbAfQqC/wytT0v4U44GR7VwfedsXXuDSvzgplxAORMLaje177vKUiGjc0mQJYvwK
- secfNL2SGBSDnzudr9stslUhuyPusJBu75xZfLcwA8e48Q9KuLZ8CRZ
+ bh=V7d6PHNwLj6DrJKvosICNi0oA7mDkhpRBCBqifgucJw=;
+ b=KGN2fi7reU9E6Q+7apphzzsaOfvbcwpDxH0PqWpAKV7vQEvdtteCcxUtVC+mu+XFh28O3ZPlz
+ H/C1dUX4ENTCOZ9xg+lzIQIfWjE/BLQ+RITurZNeqzF8XEPnuRamKAJ
 X-Developer-Key: i=palliprath@chromium.org; a=ed25519;
  pk=tumKET4w5oWCmHTf0TugEzwRThbeZ+jP/wMfBOM/w9U=
 X-Endpoint-Received: by B4 Relay for palliprath@chromium.org/default with auth_id=1651
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-cqhci_recovery_finish() currently returns void and discards failures
-from cqhci_halt() ("Failed to halt") and cqhci_clear_all_tasks()
-("Failed to clear tasks") after CMD12/CMD48 and the CQHCI enable toggle.
-If CMD48 succeeds, mmc_cqe_recovery() returns 0 and
-mmc_blk_cqe_recovery() skips mmc_blk_reset(), leaving CQHCI wedged.
+Unlike non-CQE mmc_blk_mq_rw_recovery(), which explicitly performs
+mmc_blk_reset() before the final retry, CQE recovery retries
+MMC_CQE_RETRIES times and ends the request with BLK_STS_IOERR without
+ever calling mmc_hw_reset() as long as CMD48 (which ignores CRC)
+succeeds.
 
-Change struct mmc_cqe_ops::cqe_recovery_finish() to return int so
-cqhci_recovery_finish() propagates -EIO to mmc_cqe_recovery() when its
-final halt or task-clear fails, triggering mmc_blk_reset() in
-mmc_blk_cqe_recovery().
+Mark mq->cqe_reset_needed in mmc_blk_cqe_complete_rq() when a failing
+data request (mrq->data != NULL) is requeued for its final retry during
+CQE recovery, so mmc_blk_cqe_recovery() executes mmc_blk_reset() before
+dispatching the last attempt. Exclude DCMD requests (such as
+REQ_OP_FLUSH, where mrq->data == NULL) so a failed cache flush cannot
+trigger a reset that discards volatile write cache and lets the final
+retry complete with BLK_STS_OK.
 
-When returning -EIO, also call __cqhci_disable() (clearing CQHCI_ENABLE
-and cq_host->activated), clear CQHCI_IS, and keep CQHCI interrupts
-masked. Otherwise, legacy commands issued by _mmc_hw_reset() and
-mmc_init_card() would run against an enabled, unhalted CQHCI (because
-mmc->cqe_on is false so __mmc_start_request() skips cqe_off()), and on
-MMC_CAP_HW_RESET hosts that pulse RST_n without MMC_POWER_OFF,
-cq_host->activated would remain true and cqhci_request() would never
-re-enable CQHCI.
+Pass an explicit in_recovery flag to mmc_blk_cqe_complete_rq() so
+softirq completions via mmc_blk_mq_complete() do not race with
+mq->in_recovery or mq->cqe_reset_needed toggled by recovery work.
+
+Also move mmc_blk_reset_success(mq->blkdata, MMC_BLK_CQE_RECOVERY) out
+of mmc_blk_cqe_recovery() and into successful non-recovery CQE
+completions (under mq->lock, gated on !mq->recovery_needed and
+!host->hsq_enabled). Previously,
+commit a051246b786a ("mmc: block: Fix CQE recovery reset success")
+cleared MMC_BLK_CQE_RECOVERY unconditionally when resets only ran on
+mmc_cqe_recovery() errors; clearing it only after a successful CQE
+completion preserves reset throttling now that retry exhaustion can
+trigger mmc_blk_reset().
 
 Signed-off-by: Athira Palliprath <palliprath@chromium.org>
 ---
- drivers/mmc/core/core.c       |  8 ++++----
- drivers/mmc/host/cqhci-core.c | 24 +++++++++++++++++-------
- drivers/mmc/host/mmc_hsq.c    |  4 +++-
- include/linux/mmc/host.h      |  2 +-
- 4 files changed, 25 insertions(+), 13 deletions(-)
+ drivers/mmc/core/block.c | 22 +++++++++++++++-------
+ drivers/mmc/core/queue.h |  1 +
+ 2 files changed, 16 insertions(+), 7 deletions(-)
 
-diff --git a/drivers/mmc/core/core.c b/drivers/mmc/core/core.c
-index 677e445dc..af7a381f5 100644
---- a/drivers/mmc/core/core.c
-+++ b/drivers/mmc/core/core.c
-@@ -538,12 +538,12 @@ EXPORT_SYMBOL(mmc_cqe_post_req);
-  * Recovery consists of stopping CQE, stopping eMMC, discarding the queue
-  * in eMMC, and discarding the queue in CQE. CQE must call
-  * mmc_cqe_request_done() on all requests. An error is returned if the eMMC
-- * fails to discard its queue.
-+ * fails to discard its queue or CQE fails to finish recovery.
-  */
- int mmc_cqe_recovery(struct mmc_host *host)
+diff --git a/drivers/mmc/core/block.c b/drivers/mmc/core/block.c
+index a02bb2fee..f2981f0fc 100644
+--- a/drivers/mmc/core/block.c
++++ b/drivers/mmc/core/block.c
+@@ -1522,7 +1522,8 @@ static void mmc_blk_data_prep(struct mmc_queue *mq, struct mmc_queue_req *mqrq,
+ 
+ #define MMC_CQE_RETRIES 2
+ 
+-static void mmc_blk_cqe_complete_rq(struct mmc_queue *mq, struct request *req)
++static void mmc_blk_cqe_complete_rq(struct mmc_queue *mq, struct request *req,
++				    bool in_recovery)
  {
- 	struct mmc_command cmd;
--	int err;
-+	int err, finish_err;
+ 	struct mmc_queue_req *mqrq = req_to_mmc_queue_req(req);
+ 	struct mmc_request *mrq = &mqrq->brq.mrq;
+@@ -1545,6 +1546,9 @@ static void mmc_blk_cqe_complete_rq(struct mmc_queue *mq, struct request *req)
+ 	if (err) {
+ 		if (mqrq->retries++ < MMC_CQE_RETRIES) {
+ 			mqrq->flags |= MQRQ_XFER_SINGLE_BLOCK;
++			if (in_recovery && mrq->data &&
++			    mqrq->retries == MMC_CQE_RETRIES)
++				mq->cqe_reset_needed = true;
+ 			blk_mq_requeue_request(req, true);
+ 		} else {
+ 			blk_mq_end_request(req, BLK_STS_IOERR);
+@@ -1554,7 +1558,7 @@ static void mmc_blk_cqe_complete_rq(struct mmc_queue *mq, struct request *req)
+ 			blk_mq_requeue_request(req, true);
+ 		else
+ 			__blk_mq_end_request(req, BLK_STS_OK);
+-	} else if (mq->in_recovery) {
++	} else if (in_recovery) {
+ 		blk_mq_requeue_request(req, true);
+ 	} else {
+ 		blk_mq_end_request(req, BLK_STS_OK);
+@@ -1562,6 +1566,9 @@ static void mmc_blk_cqe_complete_rq(struct mmc_queue *mq, struct request *req)
  
- 	mmc_retune_hold_now(host);
+ 	spin_lock_irqsave(&mq->lock, flags);
  
-@@ -570,14 +570,14 @@ int mmc_cqe_recovery(struct mmc_host *host)
- 	cmd.busy_timeout = MMC_CQE_RECOVERY_TIMEOUT;
- 	err = mmc_wait_for_cmd(host, &cmd, MMC_CMD_RETRIES);
- 
--	host->cqe_ops->cqe_recovery_finish(host);
-+	finish_err = host->cqe_ops->cqe_recovery_finish(host);
- 
- 	if (err)
- 		err = mmc_wait_for_cmd(host, &cmd, MMC_CMD_RETRIES);
- 
- 	mmc_retune_release(host);
- 
--	return err;
-+	return err ?: finish_err;
- }
- EXPORT_SYMBOL(mmc_cqe_recovery);
- 
-diff --git a/drivers/mmc/host/cqhci-core.c b/drivers/mmc/host/cqhci-core.c
-index a5baee900..263bf0c95 100644
---- a/drivers/mmc/host/cqhci-core.c
-+++ b/drivers/mmc/host/cqhci-core.c
-@@ -1068,10 +1068,11 @@ static void cqhci_recover_mrqs(struct cqhci_host *cq_host)
- /* CQHCI could be expected to clear it's internal state pretty quickly */
- #define CQHCI_CLEAR_TIMEOUT		20
- 
--static void cqhci_recovery_finish(struct mmc_host *mmc)
-+static int cqhci_recovery_finish(struct mmc_host *mmc)
- {
- 	struct cqhci_host *cq_host = mmc->cqe_private;
- 	unsigned long flags;
-+	int ret = 0;
- 	u32 cqcfg;
- 	bool ok;
- 
-@@ -1099,10 +1100,16 @@ static void cqhci_recovery_finish(struct mmc_host *mmc)
- 	cqcfg |= CQHCI_ENABLE;
- 	cqhci_writel(cq_host, cqcfg, CQHCI_CFG);
- 
--	cqhci_halt(mmc, CQHCI_FINISH_HALT_TIMEOUT);
-+	if (!cqhci_halt(mmc, CQHCI_FINISH_HALT_TIMEOUT))
-+		ret = -EIO;
- 
--	if (!ok)
--		cqhci_clear_all_tasks(mmc, CQHCI_CLEAR_TIMEOUT);
-+	if (!ok && !cqhci_clear_all_tasks(mmc, CQHCI_CLEAR_TIMEOUT))
-+		ret = -EIO;
++	if (!in_recovery && !err && !mq->recovery_needed && !host->hsq_enabled)
++		mmc_blk_reset_success(mq->blkdata, MMC_BLK_CQE_RECOVERY);
 +
-+	if (ret) {
-+		__cqhci_disable(cq_host);
-+		cqhci_writel(cq_host, CQHCI_IS_MASK, CQHCI_IS);
+ 	mq->in_flight[issue_type] -= 1;
+ 
+ 	put_card = (mmc_tot_in_flight(mq) == 0);
+@@ -1586,9 +1593,10 @@ void mmc_blk_cqe_recovery(struct mmc_queue *mq)
+ 	pr_debug("%s: CQE recovery start\n", mmc_hostname(host));
+ 
+ 	err = mmc_cqe_recovery(host);
+-	if (err)
++	if (err || mq->cqe_reset_needed) {
++		mq->cqe_reset_needed = false;
+ 		mmc_blk_reset(mq->blkdata, host, MMC_BLK_CQE_RECOVERY);
+-	mmc_blk_reset_success(mq->blkdata, MMC_BLK_CQE_RECOVERY);
 +	}
  
- 	cqhci_recover_mrqs(cq_host);
- 
-@@ -1117,11 +1124,14 @@ static void cqhci_recovery_finish(struct mmc_host *mmc)
- 	/* Ensure all writes are done before interrupts are re-enabled */
- 	wmb();
- 
--	cqhci_writel(cq_host, CQHCI_IS_HAC | CQHCI_IS_TCL, CQHCI_IS);
--
--	cqhci_set_irqs(cq_host, CQHCI_IS_MASK);
-+	if (!ret) {
-+		cqhci_writel(cq_host, CQHCI_IS_HAC | CQHCI_IS_TCL, CQHCI_IS);
-+		cqhci_set_irqs(cq_host, CQHCI_IS_MASK);
-+	}
- 
- 	pr_debug("%s: cqhci: recovery done\n", mmc_hostname(mmc));
-+
-+	return ret;
+ 	pr_debug("%s: CQE recovery done\n", mmc_hostname(host));
  }
- 
- static const struct mmc_cqe_ops cqhci_cqe_ops = {
-diff --git a/drivers/mmc/host/mmc_hsq.c b/drivers/mmc/host/mmc_hsq.c
-index 57e172bd3..3e99317f7 100644
---- a/drivers/mmc/host/mmc_hsq.c
-+++ b/drivers/mmc/host/mmc_hsq.c
-@@ -190,7 +190,7 @@ static void mmc_hsq_recovery_start(struct mmc_host *mmc)
- 	spin_unlock_irqrestore(&hsq->lock, flags);
- }
- 
--static void mmc_hsq_recovery_finish(struct mmc_host *mmc)
-+static int mmc_hsq_recovery_finish(struct mmc_host *mmc)
- {
- 	struct mmc_hsq *hsq = mmc->cqe_private;
- 	int remains;
-@@ -208,6 +208,8 @@ static void mmc_hsq_recovery_finish(struct mmc_host *mmc)
+@@ -1606,7 +1614,7 @@ static void mmc_blk_cqe_req_done(struct mmc_request *mrq)
+ 	 * completion path cannot be used during recovery.
  	 */
- 	if (remains > 0)
- 		mmc_hsq_pump_requests(hsq);
-+
-+	return 0;
+ 	if (mq->in_recovery)
+-		mmc_blk_cqe_complete_rq(mq, req);
++		mmc_blk_cqe_complete_rq(mq, req, true);
+ 	else if (likely(!blk_should_fake_timeout(req->q)))
+ 		blk_mq_complete_request(req);
  }
- 
- static int mmc_hsq_request(struct mmc_host *mmc, struct mmc_request *mrq)
-diff --git a/include/linux/mmc/host.h b/include/linux/mmc/host.h
-index 032c01865..a744aa237 100644
---- a/include/linux/mmc/host.h
-+++ b/include/linux/mmc/host.h
-@@ -316,7 +316,7 @@ struct mmc_cqe_ops {
- 	 * (data->error or cmd->error for DCMD).  Requests that did not error
- 	 * will have zero data bytes transferred.
+@@ -2080,7 +2088,7 @@ static void mmc_blk_hsq_req_done(struct mmc_request *mrq)
+ 	 * completion path cannot be used during recovery.
  	 */
--	void	(*cqe_recovery_finish)(struct mmc_host *host);
-+	int	(*cqe_recovery_finish)(struct mmc_host *host);
- };
+ 	if (mq->in_recovery)
+-		mmc_blk_cqe_complete_rq(mq, req);
++		mmc_blk_cqe_complete_rq(mq, req, true);
+ 	else if (likely(!blk_should_fake_timeout(req->q)))
+ 		blk_mq_complete_request(req);
+ }
+@@ -2091,7 +2099,7 @@ void mmc_blk_mq_complete(struct request *req)
+ 	struct mmc_host *host = mq->card->host;
  
- /**
+ 	if (host->cqe_enabled)
+-		mmc_blk_cqe_complete_rq(mq, req);
++		mmc_blk_cqe_complete_rq(mq, req, false);
+ 	else if (likely(!blk_should_fake_timeout(req->q)))
+ 		mmc_blk_mq_complete_rq(mq, req);
+ }
+diff --git a/drivers/mmc/core/queue.h b/drivers/mmc/core/queue.h
+index dd7211e3a..8745f5baf 100644
+--- a/drivers/mmc/core/queue.h
++++ b/drivers/mmc/core/queue.h
+@@ -87,6 +87,7 @@ struct mmc_queue {
+ 	bool			busy;
+ 	bool			recovery_needed;
+ 	bool			in_recovery;
++	bool			cqe_reset_needed;
+ 	bool			rw_wait;
+ 	bool			waiting;
+ 	struct work_struct	recovery_work;
 
 -- 
 2.98.0.rc2.307.g244b56dba8-goog
