@@ -1,87 +1,103 @@
-From: John Earle <John.Earle@Blackchamber.io>
-Date: Sat, 19 Dec 2026 07:15:56 -0500
-Subject: [PATCH bpf-next v2] libbpf: Reject non-split BTF and split base
- BTF in btf__relocate()
+From: Suyuan Wang <shyckless@gmail.com>
+Date: Sat, 19 Dec 2026 12:29:21 +0000
+Subject: [PATCH v2] accel/amdxdna: Require CAP_SYS_NICE for real-time
+ hardware contexts
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-btf-relocate-split-base-v2-1-f430192729df@Blackchamber.io>
-X-B4-Tracking: v=1; b=H4sIAHt1JmsC/4WPyw6CMBBFf4XM2lHa8HRl/A3Doi2DVKGQthIM4
- d+lGNcu78yZkzsLOLKaHJyjBSxN2unBbIEfIlCtMHdCXW8ZeMwzxlmK0jdoqRuU8IRu7LRHKRx
- hUTQ8z8siTUoJ2/VoqdHzbr6BHBs0NHuovhv3kg9SPogDuwukFUa1YfSjT71wnmwgWu38YN97z
- Yntzr+NJoYxpnWecJGwTMX8cu2Eem5v9ZLsUQ9Qrev6AYvkW9ECAQAA
-X-Change-ID: 20261215-btf-relocate-split-base-88f27798549b
-To: Andrii Nakryiko <andrii@kernel.org>, 
- Eduard Zingerman <eddyz87@gmail.com>, 
- Ihor Solodrai <ihor.solodrai@linux.dev>, 
- Alexei Starovoitov <ast@kernel.org>, Daniel Borkmann <daniel@iogearbox.net>, 
- Kumar Kartikeya Dwivedi <memxor@gmail.com>, 
- Martin KaFai Lau <martin.lau@linux.dev>, Song Liu <song@kernel.org>, 
- Yonghong Song <yonghong.song@linux.dev>, Jiri Olsa <jolsa@kernel.org>, 
- Emil Tsalapatis <emil@etsalapatis.com>
-Cc: Alan Maguire <alan.maguire@oracle.com>, bpf@vger.kernel.org, 
- John Earle <John.Earle@Blackchamber.io>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797682555; l=1998;
- i=John.Earle@Blackchamber.io; s=20261216; h=from:subject:message-id;
- bh=LObZkE0PmYdZZg1FzGewkWBpvKZaV6JFedeisjeR1ss=;
- b=QXTQo0Ol3cwTsJm7TAKTmuXP2JXF6ctM9WzrOPO5wHQIQs9hEKU8Kil+gNieA8HfogWxbHNih
- wZPfCe/pOBgBeOQ+bpje8NUH+0BFcTXWMtaQ+FGCHiHS3qIFYFc2QCC
-X-Developer-Key: i=John.Earle@Blackchamber.io; a=ed25519;
- pk=8/3O4pRk65ivk41y2BSa1u9/x8MvMcsIZaktS2alN9c=
-X-Endpoint-Received: by B4 Relay for John.Earle@Blackchamber.io/20261216 with auth_id=1894
+Message-Id: <20261219-amdxdna-rt-prio-v2-1-c103eb40603e@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAKB4JmsC/yXMQQ5AMBBA0avIrE2ijQiuIhalU0aiZIpIxN0Vy
+ 7f4/4JAwhSgTi4QOjjw4iN0mkA/Gj8Qso0GnelCaVWhme1pvUHZcBVesCpz6owj5QoLsVqFHJ/
+ fsWl/h72bqN/eDdz3A7QVVEBzAAAA
+X-Change-ID: 20261219-amdxdna-rt-prio-984ebafe1f6d
+To: ogabbay@kernel.org, lizhi.hou@amd.com, mamin506@gmail.com
+Cc: dri-devel@lists.freedesktop.org, superm1@kernel.org, 
+ linux-kernel@vger.kernel.org
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797683361; l=2878;
+ i=shyckless@gmail.com; s=default; h=from:subject:message-id;
+ bh=zEmWcJml2aca/qlhMVbEjoK300IXzvijmlEu+Kmhn3o=;
+ b=Ub5Er7VScsUxVoKJ642PKqaCdXzcDlL9Nr5yELGPzbWFAKNM0Hz7eIaNfOlbPdhHk+AWT6WVs
+ AZPij3pxRNxCfhqM+ei0NQhlBIBFYDIy+ghuBCOD5AHM2fLOpfewfXl
+X-Developer-Key: i=shyckless@gmail.com; a=ed25519;
+ pk=pMtccVGiWES3bV+7YBFuBclkvq2n2HBHQ5azaBrK2lY=
+X-Endpoint-Received: by B4 Relay for shyckless@gmail.com/default with auth_id=1498
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-btf_relocate() assumes that btf is split BTF and that neither its
-distilled base nor the new base is itself split BTF, but checks none of
-this:
+From: Suyuan Wang <stevewong@hust.edu.cn>
 
-- For non-split BTF, btf__base_btf(btf) is NULL and btf__type_cnt()
-  dereferences it.
-- For split base BTF, name offsets run past the base's own string
-  section, so base_name_cnt[] and str_map[], which are sized by that
-  section, are indexed out of bounds.
+amdxdna_drm_create_hwctx_ioctl() copies the QoS settings, including the
+priority, from the caller and uses them as they are:
 
-Return -EINVAL in these cases. kbuild distills module BTF only against
-vmlinux BTF, so the kernel is not affected.
+	if (copy_from_user(&hwctx->qos, u64_to_user_ptr(args->qos_p),
+			   sizeof(hwctx->qos))) {
 
-Fixes: 19e00c897d50 ("libbpf: Split BTF relocation")
-Suggested-by: Alexei Starovoitov <ast@kernel.org>
-Signed-off-by: John Earle <John.Earle@Blackchamber.io>
+On AIE2 firmware with the AIE2_PREEMPT feature, the priority mapping
+introduced by commit 332070795bd9 ("accel/amdxdna: Enable hardware
+context priority") translates AMDXDNA_QOS_REALTIME_PRIORITY to
+PRIORITY_REALTIME. AIE4 maps the same request to
+AIE4_CONTEXT_PRIORITY_BAND_REAL_TIME.
+
+Neither path requires an additional privilege check, so an
+unprivileged caller with access to the accel node can request the
+firmware's real-time scheduling class.
+
+GPU drivers keep elevated scheduling priorities for privileged users,
+for example commit 5f7762042f8a ("drm/panthor: Restrict high
+priorities on group_create") requires CAP_SYS_NICE or DRM master. An
+accel node has no DRM master, so require CAP_SYS_NICE for real-time
+contexts and return -EPERM otherwise. AMDXDNA_QOS_HIGH_PRIORITY is
+what AIE2 uses when no priority is given, so it is left alone.
+
+Found with a static analysis tool and checked by hand.
+
+Fixes: 332070795bd9 ("accel/amdxdna: Enable hardware context priority")
+Reviewed-by: Lizhi Hou <lizhi.hou@amd.com>
+Co-developed-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
+Signed-off-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
+Signed-off-by: Suyuan Wang <stevewong@hust.edu.cn>
 ---
 Changes in v2:
-- Fold patches 1 and 2, and also reject a split distilled base (Alexei)
-- Drop the comment and the selftest patch (Alexei)
-- Retarget to bpf-next
-- Link to v1: https://patch.msgid.link/20261215-btf-relocate-split-base-v1-0-5d742a416c02@Blackchamber.io
----
- tools/lib/bpf/btf_relocate.c | 6 +++++-
- 1 file changed, 5 insertions(+), 1 deletion(-)
+- Not an RFC any more. No code change.
+- Add Lizhi's Reviewed-by.
 
-diff --git a/tools/lib/bpf/btf_relocate.c b/tools/lib/bpf/btf_relocate.c
-index e55dd75f6..5ccff929d 100644
---- a/tools/lib/bpf/btf_relocate.c
-+++ b/tools/lib/bpf/btf_relocate.c
-@@ -452,8 +452,12 @@ int btf_relocate(struct btf *btf, const struct btf *base_btf, __u32 **id_map,
- 	__u32 id, i;
+The check applies to the requested priority on all devices, so explicit
+REALTIME requests on AIE2 firmware without AIE2_PREEMPT, which used to
+fall back to HIGH, now need CAP_SYS_NICE as well. Compile tested only
+(W=1, sparse), not tested on hardware.
+
+v1: https://lore.kernel.org/dri-devel/20261209-amdxdna-rt-prio-v1-1-0771c08130a3@gmail.com/
+---
+ drivers/accel/amdxdna/amdxdna_ctx.c | 9 +++++++++
+ 1 file changed, 9 insertions(+)
+
+diff --git a/drivers/accel/amdxdna/amdxdna_ctx.c b/drivers/accel/amdxdna/amdxdna_ctx.c
+index 341392139bab..97ef6f2a4f32 100644
+--- a/drivers/accel/amdxdna/amdxdna_ctx.c
++++ b/drivers/accel/amdxdna/amdxdna_ctx.c
+@@ -11,6 +11,7 @@
+ #include <drm/drm_gem_shmem_helper.h>
+ #include <drm/drm_print.h>
+ #include <drm/gpu_scheduler.h>
++#include <linux/capability.h>
+ #include <linux/xarray.h>
+ #include <trace/events/amdxdna.h>
  
- 	r.dist_base_btf = btf__base_btf(btf);
--	if (!base_btf || r.dist_base_btf == base_btf)
-+	if (!base_btf || !r.dist_base_btf || r.dist_base_btf == base_btf)
- 		return -EINVAL;
-+	if (btf__base_btf(base_btf) || btf__base_btf(r.dist_base_btf)) {
-+		pr_warn("base BTF for relocation must not be split BTF\n");
-+		return -EINVAL;
+@@ -246,6 +247,14 @@ int amdxdna_drm_create_hwctx_ioctl(struct drm_device *dev, void *data, struct dr
+ 		return -EFAULT;
+ 	}
+ 
++	/* Reserve real-time priority for privileged callers */
++	if (hwctx->qos.priority == AMDXDNA_QOS_REALTIME_PRIORITY &&
++	    !capable(CAP_SYS_NICE)) {
++		XDNA_DBG(xdna, "Real-time priority needs CAP_SYS_NICE");
++		kfree(hwctx);
++		return -EPERM;
 +	}
- 
- 	r.nr_dist_base_types = btf__type_cnt(r.dist_base_btf);
- 	r.nr_base_types = btf__type_cnt(base_btf);
++
+ 	hwctx->client = client;
+ 	hwctx->fw_ctx_id = -1;
+ 	hwctx->num_tiles = args->num_tiles;
 
----
-base-commit: a51416fc1eb0794444310c4573740dd2cae3a7cb
-change-id: 20261215-btf-relocate-split-base-88f27798549b
 
-Best regards,
---  
-John Earle <John.Earle@Blackchamber.io>
 
