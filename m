@@ -1,14 +1,13 @@
 From: Mayank Raut <msingh2127@gmail.com>
-Subject: [PATCH 0/2] irqchip/meson-gpio: Add Amlogic SC2 support
-Date: Sat, 19 Dec 2026 10:50:06 +0000
-Message-Id: <20261219-sc2-irqchip-v1-0-597cbd5e5f05@gmail.com>
+Date: Sat, 19 Dec 2026 10:50:07 +0000
+Subject: [PATCH 1/2] dt-bindings: interrupt-controller:
+ amlogic,meson-gpio-intc: Add SC2
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAF5hJmsC/y2NSw7CMAxEr1J5jSUSPgWuglgkjiFmEYpdUKWqd
- ycBlm8082YGYxU2OHUzKL/F5FEquFUHlEO5MUqqDH7t9867Ixp5FH1SlgGT47TrOVHYHKAuBuW
- rTF/b+fJje8U709gUrRGDMUYNhXKLmixusfA04v+hh2X5AKXv3jqWAAAA
-X-Change-ID: 20261219-sc2-irqchip-d1ed57edca38
+Message-Id: <20261219-sc2-irqchip-v1-1-597cbd5e5f05@gmail.com>
+References: <20261219-sc2-irqchip-v1-0-597cbd5e5f05@gmail.com>
+In-Reply-To: <20261219-sc2-irqchip-v1-0-597cbd5e5f05@gmail.com>
 To: Thomas Gleixner <tglx@kernel.org>, Radu Rendec <radu@rendec.net>, 
  Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
  Conor Dooley <conor+dt@kernel.org>
@@ -19,43 +18,37 @@ Cc: Neil Armstrong <neil.armstrong@linaro.org>,
  devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
  linux-amlogic@lists.infradead.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797677426; l=1156;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797677426; l=1049;
  i=msingh2127@gmail.com; s=20261216; h=from:subject:message-id;
- bh=z0G1jeyQsYMX4uDFwFV1NquO5PZ3sEoUTsLuLt/T0Jw=;
- b=RkdOqLIg8WXpWarMCZM91QYrpiSsQeLFoAHJowDjlBYN9ogLzTfV2tHs4Y6MA4def+OmL1/Yr
- QD5tGUdVhCqCoDHFe7qktSEMv/TbeVT2bXNwWvrI2FpC0yPTzo7qXvC
+ bh=EvdLo5vcDF87uKgWz7NhNXsyu7nZDiPXbOLeQhhKqgY=;
+ b=0shOAHEiYXw8GgDzZIA0h/AJu2K47HE7XpwXyj7a5xVckW/Uu8HeLy4G+Lr+aKxCwTE2DUOZC
+ tKRT5OICi5vADYsNts2KUBJVR4MRonuwHN643wExyXH0qnOKE98TDSB
 X-Developer-Key: i=msingh2127@gmail.com; a=ed25519;
  pk=ovdfAebwOSneWpC4XMCc7d3WfD6+yQ/WxX4HXjHzoWc=
 X-Endpoint-Received: by B4 Relay for msingh2127@gmail.com/20261216 with auth_id=1898
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The GPIO interrupt controller on Amlogic SC2 (S905X4) uses the S4
-register layout but has 87 GPIO lines instead of 82. Add the SC2
-compatible and reuse the S4 configuration with the SC2 line count.
+Add a compatible for the GPIO interrupt controller of the Amlogic SC2
+(S905X4) SoC. It is S4-like with 87 GPIO lines.
 
-This is part of the initial SC2 platform support. These two patches
-apply independently of the other SC2 series.
-
-Testing: Booted next-20261217 with the combined SC2 and thermal patches
-on a Jio JMSC200A (S905X4) into Debian 13. The GPIO interrupt controller
-probed. I did not test an external GPIO interrupt.
-
-Tool use: Claude (Anthropic) and GPT (OpenAI) assisted with porting,
-builds, hardware tests and drafting these notes.
-
+Signed-off-by: Mayank Raut <msingh2127@gmail.com>
 ---
-Mayank Raut (2):
-      dt-bindings: interrupt-controller: amlogic,meson-gpio-intc: Add SC2
-      irqchip/meson-gpio: Add support for Amlogic SC2
+ .../bindings/interrupt-controller/amlogic,meson-gpio-intc.yaml           | 1 +
+ 1 file changed, 1 insertion(+)
 
- .../bindings/interrupt-controller/amlogic,meson-gpio-intc.yaml       | 1 +
- drivers/irqchip/irq-meson-gpio.c                                     | 5 +++++
- 2 files changed, 6 insertions(+)
----
-base-commit: 4ec6bc80cce1534fe02ad10f031a47952b7affa7
-change-id: 20261219-sc2-irqchip-d1ed57edca38
+diff --git a/Documentation/devicetree/bindings/interrupt-controller/amlogic,meson-gpio-intc.yaml b/Documentation/devicetree/bindings/interrupt-controller/amlogic,meson-gpio-intc.yaml
+index d26671913e89..744fed16ba92 100644
+--- a/Documentation/devicetree/bindings/interrupt-controller/amlogic,meson-gpio-intc.yaml
++++ b/Documentation/devicetree/bindings/interrupt-controller/amlogic,meson-gpio-intc.yaml
+@@ -35,6 +35,7 @@ properties:
+               - amlogic,meson-sm1-gpio-intc
+               - amlogic,meson-a1-gpio-intc
+               - amlogic,meson-s4-gpio-intc
++              - amlogic,meson-sc2-gpio-intc
+               - amlogic,a4-gpio-intc
+               - amlogic,a4-gpio-ao-intc
+               - amlogic,a5-gpio-intc
 
-Best regards,
---  
-Mayank Raut <msingh2127@gmail.com>
+-- 
+2.43.0
 
