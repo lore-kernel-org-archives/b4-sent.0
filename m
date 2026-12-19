@@ -1,10 +1,10 @@
 From: Mayank Raut <msingh2127@gmail.com>
-Date: Sat, 19 Dec 2026 11:05:34 +0000
-Subject: [PATCH 1/2] dt-bindings: power: amlogic,meson-sec-pwrc: Add SC2
+Date: Sat, 19 Dec 2026 11:05:35 +0000
+Subject: [PATCH 2/2] pmdomain: amlogic: meson-secure-pwrc: Add SC2
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-sc2-pmdomain-v1-1-2f7aaddbde47@gmail.com>
+Message-Id: <20261219-sc2-pmdomain-v1-2-2f7aaddbde47@gmail.com>
 References: <20261219-sc2-pmdomain-v1-0-2f7aaddbde47@gmail.com>
 In-Reply-To: <20261219-sc2-pmdomain-v1-0-2f7aaddbde47@gmail.com>
 To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
@@ -17,65 +17,81 @@ Cc: Kevin Hilman <khilman@baylibre.com>,
  linux-arm-kernel@lists.infradead.org, linux-amlogic@lists.infradead.org, 
  linux-kernel@vger.kernel.org, linux-pm@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797678335; l=1810;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797678335; l=2483;
  i=msingh2127@gmail.com; s=20261216; h=from:subject:message-id;
- bh=aG7cGL7Oc4trVEq+sAxAaxFBi7zOfPNQIAly7e2qOCg=;
- b=wOK/LTefPyMTisPiHejK/zCbdAzCL+Q4eovTLvZH2wSja78mpeCKbto5dkR/HGpFpNhdTwHTg
- rVgkRgjpnWdCeA0Ni0zCigVU5S1AE46Yl8u+4XScxfmelNoEX4NMncC
+ bh=FdhhE8XBt5DYYSz2OFozfr1DuC3rj1WNeq+zZamldJI=;
+ b=OD8Fb8ZGLJreNWbJUAeglvF92zBHKU4QYVYBYP111TQTvUSVyUkW6C35JY3rmdiyj3BXl1BBM
+ kdB9kCRrWfsBfJne+KFCroG6sRtLw9WrRJiD+x3kRpTTZ2Bs3rWuBzm
 X-Developer-Key: i=msingh2127@gmail.com; a=ed25519;
  pk=ovdfAebwOSneWpC4XMCc7d3WfD6+yQ/WxX4HXjHzoWc=
 X-Endpoint-Received: by B4 Relay for msingh2127@gmail.com/20261216 with auth_id=1898
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the compatible and the power domain indices for the secure power
-controller of the Amlogic SC2 (S905X4) SoC. The indices are the domain
-numbers used by the SC2 firmware.
+Add the power domains of the Amlogic SC2 (S905X4) SoC. The domain list
+and the always-on ethernet domain follow the Amlogic vendor kernel.
 
 Signed-off-by: Mayank Raut <msingh2127@gmail.com>
 ---
- .../bindings/power/amlogic,meson-sec-pwrc.yaml      |  1 +
- include/dt-bindings/power/amlogic,sc2-pwrc.h        | 21 +++++++++++++++++++++
- 2 files changed, 22 insertions(+)
+ drivers/pmdomain/amlogic/meson-secure-pwrc.c | 25 +++++++++++++++++++++++++
+ 1 file changed, 25 insertions(+)
 
-diff --git a/Documentation/devicetree/bindings/power/amlogic,meson-sec-pwrc.yaml b/Documentation/devicetree/bindings/power/amlogic,meson-sec-pwrc.yaml
-index e608a0c75961..a289dbf68034 100644
---- a/Documentation/devicetree/bindings/power/amlogic,meson-sec-pwrc.yaml
-+++ b/Documentation/devicetree/bindings/power/amlogic,meson-sec-pwrc.yaml
-@@ -20,6 +20,7 @@ properties:
-     enum:
-       - amlogic,meson-a1-pwrc
-       - amlogic,meson-s4-pwrc
-+      - amlogic,meson-sc2-pwrc
-       - amlogic,a4-pwrc
-       - amlogic,a5-pwrc
-       - amlogic,a9-pwrc
-diff --git a/include/dt-bindings/power/amlogic,sc2-pwrc.h b/include/dt-bindings/power/amlogic,sc2-pwrc.h
-new file mode 100644
-index 000000000000..b95e0b83f63c
---- /dev/null
-+++ b/include/dt-bindings/power/amlogic,sc2-pwrc.h
-@@ -0,0 +1,21 @@
-+/* SPDX-License-Identifier: (GPL-2.0+ OR MIT) */
-+/*
-+ * Copyright (c) 2019 Amlogic, Inc. All rights reserved.
-+ */
+diff --git a/drivers/pmdomain/amlogic/meson-secure-pwrc.c b/drivers/pmdomain/amlogic/meson-secure-pwrc.c
+index 53e3fa10328e..54791f728469 100644
+--- a/drivers/pmdomain/amlogic/meson-secure-pwrc.c
++++ b/drivers/pmdomain/amlogic/meson-secure-pwrc.c
+@@ -13,6 +13,7 @@
+ #include <dt-bindings/power/meson-a1-power.h>
+ #include <dt-bindings/power/amlogic,c3-pwrc.h>
+ #include <dt-bindings/power/meson-s4-power.h>
++#include <dt-bindings/power/amlogic,sc2-pwrc.h>
+ #include <dt-bindings/power/amlogic,t7-pwrc.h>
+ #include <dt-bindings/power/amlogic,a4-pwrc.h>
+ #include <dt-bindings/power/amlogic,a5-pwrc.h>
+@@ -264,6 +265,21 @@ static const struct meson_secure_pwrc_domain_desc s4_pwrc_domains[] = {
+ 	SEC_PD(S4_AUDIO,	0),
+ };
+ 
++static const struct meson_secure_pwrc_domain_desc sc2_pwrc_domains[] = {
++	SEC_PD(SC2_DSP,		0),
++	SEC_PD(SC2_DOS_HCODEC,	0),
++	SEC_PD(SC2_DOS_HEVC,	0),
++	SEC_PD(SC2_DOS_VDEC,	0),
++	SEC_PD(SC2_DOS_WAVE,	0),
++	SEC_PD(SC2_VPU_HDMI,	0),
++	SEC_PD(SC2_USB_COMB,	0),
++	SEC_PD(SC2_PCIE,	0),
++	SEC_PD(SC2_GE2D,	0),
++	/* ETH is for ethernet online wakeup, and should be always on */
++	SEC_PD(SC2_ETH,		GENPD_FLAG_ALWAYS_ON),
++	SEC_PD(SC2_AUDIO,	0),
++};
 +
-+#ifndef _DT_BINDINGS_AMLOGIC_SC2_POWER_H
-+#define _DT_BINDINGS_AMLOGIC_SC2_POWER_H
+ static const struct meson_secure_pwrc_domain_desc s6_pwrc_domains[] = {
+ 	SEC_PD(S6_DSPA,		0),
+ 	SEC_PD(S6_DOS_HEVC,	0),
+@@ -524,6 +540,11 @@ static const struct meson_secure_pwrc_domain_data amlogic_secure_c3_pwrc_data =
+ 	.count = ARRAY_SIZE(c3_pwrc_domains),
+ };
+ 
++static const struct meson_secure_pwrc_domain_data meson_secure_sc2_pwrc_data = {
++	.domains = sc2_pwrc_domains,
++	.count = ARRAY_SIZE(sc2_pwrc_domains),
++};
 +
-+#define PWRC_SC2_DSP_ID		0
-+#define PWRC_SC2_DOS_HCODEC_ID	1
-+#define PWRC_SC2_DOS_HEVC_ID	2
-+#define PWRC_SC2_DOS_VDEC_ID	3
-+#define PWRC_SC2_DOS_WAVE_ID	4
-+#define PWRC_SC2_VPU_HDMI_ID	5
-+#define PWRC_SC2_USB_COMB_ID	6
-+#define PWRC_SC2_PCIE_ID	7
-+#define PWRC_SC2_GE2D_ID	8
-+#define PWRC_SC2_ETH_ID		9
-+#define PWRC_SC2_AUDIO_ID	10
-+
-+#endif
+ static const struct meson_secure_pwrc_domain_data meson_secure_s4_pwrc_data = {
+ 	.domains = s4_pwrc_domains,
+ 	.count = ARRAY_SIZE(s4_pwrc_domains),
+@@ -574,6 +595,10 @@ static const struct of_device_id meson_secure_pwrc_match_table[] = {
+ 		.compatible = "amlogic,meson-s4-pwrc",
+ 		.data = &meson_secure_s4_pwrc_data,
+ 	},
++	{
++		.compatible = "amlogic,meson-sc2-pwrc",
++		.data = &meson_secure_sc2_pwrc_data,
++	},
+ 	{
+ 		.compatible = "amlogic,s6-pwrc",
+ 		.data = &amlogic_secure_s6_pwrc_data,
 
 -- 
 2.43.0
