@@ -1,15 +1,13 @@
 From: Arijit Desai <arijit.desai@crusoe.ai>
-Subject: [PATCH RFC 0/2] mm: count repeated pageout swap-ins in memory PSI
- under MGLRU
-Date: Sat, 19 Dec 2026 04:21:39 +0000
-Message-Id: <20261219-psi6-2p-v1-0-4b87777e7d23@crusoe.ai>
+Date: Sat, 19 Dec 2026 04:21:40 +0000
+Subject: [PATCH RFC 1/2] mm/damon/paddr: keep the workingset classification
+ on pageout
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAFMGJmsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
- vPSU3UzU4B8JSMDIzNDI0NL3YLiTDNdowJd02TLVBODRLOklFRDJaDqgqLUtMwKsEnRSkFuzkq
- xEMHi0qSs1OQSkBlKtbUADAaFC3AAAAA=
-X-Change-ID: 20261219-psi6-2p-5c9e40a6bde1
+Message-Id: <20261219-psi6-2p-v1-1-4b87777e7d23@crusoe.ai>
+References: <20261219-psi6-2p-v1-0-4b87777e7d23@crusoe.ai>
+In-Reply-To: <20261219-psi6-2p-v1-0-4b87777e7d23@crusoe.ai>
 To: Andrew Morton <akpm@linux-foundation.org>, 
  David Hildenbrand <david@kernel.org>, 
  "Liam R. Howlett" <liam@infradead.org>, Vlastimil Babka <vbabka@kernel.org>, 
@@ -26,94 +24,133 @@ Cc: Aveline Noir <jm5905938@gmail.com>, Kairui Song <kasong@tencent.com>,
  linux-mm@kvack.org, linux-kernel@vger.kernel.org, 
  Arijit Desai <arijit.desai@crusoe.ai>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797654110; l=3494;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797654110; l=4168;
  i=arijit.desai@crusoe.ai; s=20261130; h=from:subject:message-id;
- bh=ZSOysMvL9rfG6L3nRco2RkAufkdBO7ue+irWXc0HAi0=;
- b=uf56R6Wwqul/qTOMdb4BTpJgaY6YBD7yTICnevJ33StaZZnt953iJFBIkyhDzCoN1JKFV1jQZ
- IEa+XCqB4O7D2JlqbA8VIROb3cpxfJKsvagoRpQa94gzunKsGrThJ8U
+ bh=g19lCLjCEzWNyTm+2pQERqDp7rdmPYxKhbIu+rfdGwM=;
+ b=0fvzVr5ZyGAaXOQzevNq9ki4TlK/iUp7/64vkBthUr4HX1OKMHXT5uAvsktpBgMDrLgy1dcjj
+ LgN3k0mmQZjA7AxitEmCJ4fpn3zjtfodAc9Ny2olQBGP5fJ9I6/zUYd
 X-Developer-Key: i=arijit.desai@crusoe.ai; a=ed25519;
  pk=fhZ7RksdC2CoJKc9JE6T3wo7VKQBq4PybPWqWa0K248=
 X-Endpoint-Received: by B4 Relay for arijit.desai@crusoe.ai/20261130 with auth_id=1704
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When a page is paged out again and again by MADV_PAGEOUT or DAMOS
-pageout, the classic LRU counts its second and later swap-ins in
-memory PSI.  MGLRU counts none of them.  So a DAMOS quota goal on
-some_mem_psi_us never fires under MGLRU, and PSI-based controllers
-do not see the pressure.
+damon_pa_pageout() clears all LRU refs before isolating a folio.
+Under MGLRU this also drops the workingset classification, which
+MADV_PAGEOUT keeps on purpose so that the folio's next swap-in is
+counted in memory PSI.
 
-This series makes MGLRU behave like the classic LRU here: the first
-swap-in is not counted, later ones are.  It is based on mm-unstable
-with MGLRU-FG v9.
+Move the madvise refs cap into a shared helper,
+folio_pageout_cap_refs(), and use it on both paths.  The classic LRU
+is unchanged.
 
-  1. mm/damon/paddr: keep the workingset classification on pageout.
-     A fixup for FG v9: DAMOS paddr pageout cleared the workingset
-     bit that MADV_PAGEOUT keeps.  Both now share one helper.
-
-  2. mm/mglru: count repeated pageout swap-ins in memory PSI.
-     A recently refaulted anon folio with no refs gets one ref, much
-     as the classic LRU activates recent refaults; this swap-in is
-     not counted.  At the next pageout, that ref keeps the workingset
-     classification, so the next swap-in is counted.
-
-Results (16-vCPU VMs, 62 GiB RAM, 16 GiB swap file, zswap off)
-
-wsprobe: page out a 256 MiB slice of a 4 GiB working set, touch it
-again, 3 rounds.  PSI coverage = PSI time / swap-in wait time
-(~0.45 means fully counted):
-
-      path            MGLRU base   MGLRU + series   classic
-      madvise         0/0/0        0/.46/.47        0/.47/.49
-      madvise (read)  -            0/.49/.48        -
-      DAMOS vaddr     0/0/0        0/.47/.49        0/.48/.44
-      DAMOS paddr     0/0/0        .48/.48/.49      .48/.44/.41
-      DAMON_RECLAIM   0/0/0        .16/.34/.48      .37/.43/.46
-
-DAMOS paddr counts round 1 on both LRUs because it keeps paging out
-the slice while the workload uses it.
-
-Redis (10 GiB data set, memtier at ~64k ops/s, DAMOS vaddr with a
-quota goal on some_mem_psi_us):
-
-                      MGLRU base   MGLRU + series (2 runs)
-      PSI             0 ms         1.1-1.3 s
-      swap-ins        542k         23k-76k
-      paged out       104 GiB      1.4-3.1 GiB
-      worst p99       0.86 ms      0.47-0.59 ms
-
-Normal reclaim without DAMON (anon sweep in an 8 GiB cgroup, 9 runs
-per kernel): no difference.  Both kernels are bimodal (~1,000 s or
-~1,850 s per run).  A file-backed sweep is unchanged.
-
-Rejected alternatives:
-  - Counting the refaulting swap-in itself: counts the first swap-in.
-  - Keeping workingset only for young folios: a read-only refault
-    lands in the oldest generation, so Redis stayed at PSI ~0.
-  - Crediting only faults that read the page: swap readahead serves
-    about 7 of 8 swap-ins, so almost nothing is counted.
-
-Open questions:
-  - Patch 2 also gives a ref to readahead neighbours the task may
-    never touch.  The classic LRU goes further and activates them.
-    Is one ref acceptable?
-  - If the LRU ages between pageout and refault, neither LRU counts
-    the swap-in.  That is the shared recency rule, not this series.
-
+Link: https://patch.msgid.link/20261209-mglru-fg-v9-12-9a20fce0c70d@tencent.com
+Signed-off-by: Arijit Desai <arijit.desai@crusoe.ai>
 ---
-Arijit Desai (2):
-      mm/damon/paddr: keep the workingset classification on pageout
-      mm/mglru: count repeated pageout swap-ins in memory PSI
-
- include/linux/mm_inline.h | 29 +++++++++++++++++++++++++++++
+ include/linux/mm_inline.h | 21 +++++++++++++++++++++
  mm/damon/paddr.c          | 11 +++++++++--
  mm/madvise.c              | 18 ++----------------
- mm/workingset.c           |  7 +++++++
- 4 files changed, 47 insertions(+), 18 deletions(-)
----
-base-commit: 0e0e2f5d12322892964a2717c1b63ab239d6ec71
-change-id: 20261219-psi6-2p-5c9e40a6bde1
+ 3 files changed, 32 insertions(+), 18 deletions(-)
 
-Best regards,
---  
-Arijit Desai <arijit.desai@crusoe.ai>
+diff --git a/include/linux/mm_inline.h b/include/linux/mm_inline.h
+index 01cc4da50da9..ee0088345548 100644
+--- a/include/linux/mm_inline.h
++++ b/include/linux/mm_inline.h
+@@ -341,6 +341,27 @@ static __always_inline bool folio_test_workingset(const struct folio *folio)
+ 	return lru_refs_is_workingset(folio_lru_refs(folio));
+ }
+ 
++/**
++ * folio_pageout_cap_refs - Cap the refs of an isolated folio before pageout.
++ * @folio: the folio, isolated from the LRU
++ *
++ * For MGLRU, drop refs below LRU_REFS_WORKINGSET and cap the rest at it: the
++ * caller suggests the folio is cold, so the eviction shadow should not record
++ * its hotness in the high tier counters, but the workingset classification is
++ * preserved for memory PSI.
++ */
++static inline void folio_pageout_cap_refs(struct folio *folio)
++{
++	unsigned int refs;
++
++	if (!lru_gen_enabled())
++		return;
++
++	refs = folio_lru_refs(folio);
++	__folio_set_lru_refs(folio, lru_refs_is_workingset(refs) ?
++			     LRU_REFS_WORKINGSET : 0);
++}
++
+ #ifdef CONFIG_LRU_GEN
+ static inline bool lru_refs_is_active(unsigned int refs)
+ {
+diff --git a/mm/damon/paddr.c b/mm/damon/paddr.c
+index 76eb45267283..d5138a8a6416 100644
+--- a/mm/damon/paddr.c
++++ b/mm/damon/paddr.c
+@@ -296,10 +296,17 @@ static unsigned long damon_pa_pageout(struct damon_region *r,
+ 		else
+ 			*sz_filter_passed += folio_size(folio) / addr_unit;
+ 
+-		/* The region is cold, better drop the hotness info. */
+-		folio_clear_lru_refs(folio);
++		/*
++		 * The region is cold, better drop the hotness info, but keep the
++		 * workingset classification like MADV_PAGEOUT does.
++		 */
++		if (lru_gen_enabled())
++			folio_test_clear_young(folio);
++		else
++			folio_clear_lru_refs(folio);
+ 		if (!folio_isolate_lru(folio))
+ 			goto put_folio;
++		folio_pageout_cap_refs(folio);
+ 		if (folio_test_unevictable(folio))
+ 			folio_putback_lru(folio);
+ 		else
+diff --git a/mm/madvise.c b/mm/madvise.c
+index ff6486573e83..761e37655167 100644
+--- a/mm/madvise.c
++++ b/mm/madvise.c
+@@ -386,20 +386,6 @@ static void madvise_cold_prep_folio(struct folio *folio)
+ 	}
+ }
+ 
+-static void madvise_pageout_prep_folio(struct folio *folio)
+-{
+-	unsigned int refs = folio_lru_refs(folio);
+-
+-	/*
+-	 * For MGLRU, clear refs below LRU_REFS_WORKINGSET and cap
+-	 * the rest at it: MADV suggests the folio is cold, so the eviction shadow
+-	 * should not record its hotness in the high tier counters, but
+-	 * the workingset classification is preserved for PSI.
+-	 */
+-	if (lru_gen_enabled())
+-		__folio_set_lru_refs(folio, refs >= LRU_REFS_WORKINGSET ? LRU_REFS_WORKINGSET : 0);
+-}
+-
+ static int madvise_cold_or_pageout_pte_range(pmd_t *pmd,
+ 				unsigned long addr, unsigned long end,
+ 				struct mm_walk *walk)
+@@ -477,7 +463,7 @@ static int madvise_cold_or_pageout_pte_range(pmd_t *pmd,
+ 		madvise_cold_prep_folio(folio);
+ 		if (pageout) {
+ 			if (folio_isolate_lru(folio)) {
+-				madvise_pageout_prep_folio(folio);
++				folio_pageout_cap_refs(folio);
+ 				if (folio_test_unevictable(folio))
+ 					folio_putback_lru(folio);
+ 				else
+@@ -585,7 +571,7 @@ static int madvise_cold_or_pageout_pte_range(pmd_t *pmd,
+ 		madvise_cold_prep_folio(folio);
+ 		if (pageout) {
+ 			if (folio_isolate_lru(folio)) {
+-				madvise_pageout_prep_folio(folio);
++				folio_pageout_cap_refs(folio);
+ 				if (folio_test_unevictable(folio))
+ 					folio_putback_lru(folio);
+ 				else
+
+-- 
+2.47.3
 
