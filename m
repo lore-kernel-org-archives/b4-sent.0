@@ -1,120 +1,105 @@
-From: Demeter Barna <me@fromdisposition.org>
-Date: Sat, 19 Dec 2026 18:40:19 +0000
-Subject: [PATCH] arm64: dts: qcom: sm8350: Add OPP table for the UFS host
+From: Jerome Berclaz <jerome.berclaz@proton.me>
+Subject: [PATCH v2 0/5] media: tegra-vde: less cache maintenance, reject
+ CABAC early
+Date: Sat, 19 Dec 2026 12:07:57 -0800
+Message-Id: <20261219-tegra-vde-fixes-v2-0-e76a84b80847@proton.me>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-sm8350-ufs-opp-v1-1-e8de36cd6d95@fromdisposition.org>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMTQrCMBBA4auEWTuQHw3Vq4iLNE50BJuQMaVQe
- vdGXX6L91YQqkwCF7VCpZmF89RhDgriM0wPQr53g9XWG2vOKO/BnTS2JJhLQX90KVoafKQAPSq
- VEi+/4fX2t7TxRfHzvcC27Ts4PddyAAAA
-X-Change-ID: 20261219-sm8350-ufs-opp-643fc2e86cea
-To: Bjorn Andersson <andersson@kernel.org>
-Cc: Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, linux-arm-msm@vger.kernel.org, 
- devicetree@vger.kernel.org, Demeter Barna <me@fromdisposition.org>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WNQQ7CIBREr9L8td8AaWrrynuYLih8WkwsDSDRN
+ NxdqGuXLzNvZodA3lKAa7ODp2SDdWsBcWpALXKdCa0uDIKJjnPRYaTZS0ya0Ng3BTSGBmXY0E+
+ mh2Jtno6gSPfxx+E1PUjFOlMbiw3R+c9xmXjt/V9PHBka2cqL4lq0St0276Jbz0+CMef8BUoP9
+ OjAAAAA
+X-Change-ID: 20261126-tegra-vde-fixes-ffe9cf098bf8
+To: Dmitry Osipenko <digetx@gmail.com>, 
+ Marek Szyprowski <m.szyprowski@samsung.com>, 
+ Mauro Carvalho Chehab <mchehab@kernel.org>, 
+ Thierry Reding <thierry.reding@kernel.org>, 
+ Jonathan Hunter <jonathanh@nvidia.com>
+Cc: Hans Verkuil <hverkuil@kernel.org>, 
+ Sergey Senozhatsky <senozhatsky@chromium.org>, 
+ Nicolas Dufresne <nicolas.dufresne@collabora.com>, 
+ linux-media@vger.kernel.org, linux-tegra@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, Jerome Berclaz <jerome.berclaz@proton.me>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797705626; l=2823;
- i=me@fromdisposition.org; s=20261012; h=from:subject:message-id;
- bh=B4pPkhcp6p7ZtbRZ0H0FbxFNVeOwR/N3GomW9M3qzAo=;
- b=dAnpXt98mocOenTTca48RCebGyg4uGguTRbIYRBCrSKWuN+ylpGEYkqmdkWbAWpAyLF0S6FCb
- UA21aHtKotiDH8agJ7AI4dx5iW+VfY82Mh+aCcGQGySqfd6PPnyTaUn
-X-Developer-Key: i=me@fromdisposition.org; a=ed25519;
- pk=S0QFlGq1BQEaAtPPdAH8YKEOXMeRuSkTgctXuvtU+1Y=
-X-Endpoint-Received: by B4 Relay for me@fromdisposition.org/20261012 with auth_id=1163
+X-Developer-Signature: v=1; a=openpgp-sha256; l=3449;
+ i=jerome.berclaz@proton.me; s=2026-11; h=from:subject:message-id;
+ bh=NHnYqVpJ5KQ91E0IDP8TbTP0kcu8abpW3e8IENMYNRo=;
+ b=owGbwMvMwCVmvC9341tRgSLG02pJDNlqT1T5H86V2Fq+5Fu9xYRLa42/vVF9u1rI+CH7dEUZv
+ wOat5dO6yhlYRDjYpAVU2RhbTBMnX+CLaBQf94hmDmsTCBDGLg4BWAieW4Mf+ViWbSbROtWPTm8
+ jbni3e5TPa7KSZ0Ksk+m/VoZVNbgeYmR4c9THea8oKMCEQ/EGwLfri9P6nz7pPDYbJ3rs8y5Fsr
+ kswMA
+X-Developer-Key: i=jerome.berclaz@proton.me; a=openpgp;
+ fpr=058031659FC80650712F9EC233BE6DB1ED151072
+X-Endpoint-Received: by B4 Relay for jerome.berclaz@proton.me/2026-11 with auth_id=1658
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The UFS host scales its core and UniPro clocks between 75 and 300 MHz,
-but requests no CX performance level, so at 300 MHz it relies on
-another device holding CX at nominal. Replace freq-table-hz with an OPP
-table that ties each rate to the CX level it needs, as sm8550 does with
-the same clock rates.
+These patches came out of getting hardware H.264 playback working well on a
+Tegra30 device (Microsoft Surface RT) with mpv and FFmpeg's V4L2 request
+hwaccel. The decoder sits behind the SMMU there, so buffers use
+vb2_dma_sg_memops with cached pages, and cache maintenance turned out to be
+the largest kernel cost of playback.
 
-The levels follow Qualcomm's downstream clock driver for this SoC
-(gcc-lahaina): 75 MHz at low SVS, 150 MHz at SVS, 300 MHz at nominal.
+Patch 1 is a videobuf2-dma-sg fix that patch 3 depends on: new buffers
+are zeroed through the CPU cache, and their first sync is skipped if
+userspace passes V4L2_BUF_FLAG_NO_CACHE_CLEAN on the first QBUF, so dirty
+lines could be written back over the decoded data. Patches 2 and 4 shrink
+what gets cleaned for the bitstream (OUTPUT) buffers: a smaller default
+size derived from the frame size, and cleaning only the bytes the
+hardware reads instead of the whole buffer (FFmpeg allocates
+width x height x 3/2, while a coded frame is usually a few KB). Patch 3
+lets clients that never read decoded frames through the CPU skip the
+capture-side sync with the existing cache hint flags, as the MediaTek
+decoder already allows. Patch 5 rejects CABAC in try_ctrl, so that
+setting the controls fails right away instead of the decode job failing
+later. Userspace that ignores buffer error flags otherwise shows broken
+frames.
 
-Signed-off-by: Demeter Barna <me@fromdisposition.org>
----
-Tested on the Razer Edge 5G (board DTS under review): before, the UFS
-host had no performance-state request in pm_genpd_summary at any rate;
-with this change it requests nom at 300 MHz and low_svs at 75 MHz, and
-nothing while its clocks are gated. No UFS errors. Other SM8350 boards
-were not tested.
----
- arch/arm64/boot/dts/qcom/sm8350.dtsi | 50 +++++++++++++++++++++++++++++-------
- 1 file changed, 41 insertions(+), 9 deletions(-)
+Tested on the Surface RT with the same patches on a 7.3.1-based kernel
+(720p/1080p H.264, mpv and GStreamer). On 720p playback, the v7/l2c210
+cache maintenance functions had been about 21% of all CPU samples in the
+decoding thread before patch 2. Build-tested on media/next for ARM
+(tegra_defconfig, W=1), each patch individually.
 
-diff --git a/arch/arm64/boot/dts/qcom/sm8350.dtsi b/arch/arm64/boot/dts/qcom/sm8350.dtsi
-index a4ef0cd7f..0ad586b45 100644
---- a/arch/arm64/boot/dts/qcom/sm8350.dtsi
-+++ b/arch/arm64/boot/dts/qcom/sm8350.dtsi
-@@ -2126,18 +2126,50 @@ &mc_virt SLAVE_EBI1 QCOM_ICC_TAG_ALWAYS>,
- 					<&gem_noc MASTER_APPSS_PROC QCOM_ICC_TAG_ALWAYS
- 					 &config_noc SLAVE_UFS_MEM_CFG QCOM_ICC_TAG_ALWAYS>;
- 			interconnect-names = "ufs-ddr", "cpu-ufs";
--			freq-table-hz =
--				<75000000 300000000>,
--				<0 0>,
--				<0 0>,
--				<75000000 300000000>,
--				<0 0>,
--				<0 0>,
--				<0 0>,
--				<0 0>;
-+			operating-points-v2 = <&ufs_opp_table>;
- 			qcom,ice = <&ice>;
- 
- 			status = "disabled";
-+
-+			ufs_opp_table: opp-table {
-+				compatible = "operating-points-v2";
-+
-+				opp-75000000 {
-+					opp-hz = /bits/ 64 <75000000>,
-+						 /bits/ 64 <0>,
-+						 /bits/ 64 <0>,
-+						 /bits/ 64 <75000000>,
-+						 /bits/ 64 <0>,
-+						 /bits/ 64 <0>,
-+						 /bits/ 64 <0>,
-+						 /bits/ 64 <0>;
-+					required-opps = <&rpmhpd_opp_low_svs>;
-+				};
-+
-+				opp-150000000 {
-+					opp-hz = /bits/ 64 <150000000>,
-+						 /bits/ 64 <0>,
-+						 /bits/ 64 <0>,
-+						 /bits/ 64 <150000000>,
-+						 /bits/ 64 <0>,
-+						 /bits/ 64 <0>,
-+						 /bits/ 64 <0>,
-+						 /bits/ 64 <0>;
-+					required-opps = <&rpmhpd_opp_svs>;
-+				};
-+
-+				opp-300000000 {
-+					opp-hz = /bits/ 64 <300000000>,
-+						 /bits/ 64 <0>,
-+						 /bits/ 64 <0>,
-+						 /bits/ 64 <300000000>,
-+						 /bits/ 64 <0>,
-+						 /bits/ 64 <0>,
-+						 /bits/ 64 <0>,
-+						 /bits/ 64 <0>;
-+					required-opps = <&rpmhpd_opp_nom>;
-+				};
-+			};
- 		};
- 
- 		ufs_mem_phy: phy@1d87000 {
+A follow-up RFC will add CABAC, weighted prediction and High profile
+support on Tegra30, by parsing slice headers in software. With it,
+patch 5's check only remains for SoCs without that support.
+
+These patches were developed with the help of an AI assistant;
+I have reviewed them and tested them on the device.
 
 ---
-base-commit: 1c7085b7b1c1af7a491a7c8275f02acb853e4045
-change-id: 20261219-sm8350-ufs-opp-643fc2e86cea
+Changes in v2:
+- New patch 1: videobuf2-dma-sg syncs new buffers to the device when
+  mapping them, so that a first QBUF with V4L2_BUF_FLAG_NO_CACHE_CLEAN
+  cannot leave the dirty cache lines from __GFP_ZERO over decoded data
+  (Sashiko review of v1).
+- Patch 3: allow the cache hints only behind the SMMU; without it the
+  buffers are write-combined dma-contig ones, and
+  V4L2_MEMORY_FLAG_NON_COHERENT would hit a WARN in
+  dma_alloc_noncontiguous() (Sashiko review of v1).
+- Patch 5: the commit message and comment say that the driver, not the
+  hardware, lacks CABAC support (the slice headers have to be parsed in
+  software).
+- Patches 2 and 4 unchanged.
+- Link to v1: https://patch.msgid.link/20261126-tegra-vde-fixes-v1-0-fa4a7c1d24cc@proton.me
+
+---
+Jerome Berclaz (5):
+      media: videobuf2-dma-sg: sync new buffers to the device when mapping them
+      media: tegra-vde: size the bitstream buffer from the frame size
+      media: tegra-vde: allow cache hints on the capture queue
+      media: tegra-vde: clean only the used part of the bitstream buffer
+      media: tegra-vde: reject CABAC in the H.264 PPS control
+
+ drivers/media/common/videobuf2/videobuf2-dma-sg.c |  8 +--
+ drivers/media/platform/nvidia/tegra-vde/v4l2.c    | 77 ++++++++++++++++++++++-
+ 2 files changed, 79 insertions(+), 6 deletions(-)
+---
+base-commit: b7ac871daee981f1963f632586ff9b9d898ce5dd
+change-id: 20261126-tegra-vde-fixes-ffe9cf098bf8
 
 Best regards,
 --  
-Demeter Barna <me@fromdisposition.org>
+Jerome Berclaz <jerome.berclaz@proton.me>
 
