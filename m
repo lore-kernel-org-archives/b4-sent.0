@@ -1,101 +1,111 @@
-From: Alexandre Hamamdjian <azkali.limited@gmail.com>
-Date: Sat, 19 Dec 2026 16:19:24 +0700
-Subject: [PATCH] drm/tegra: Initialize the polling helper after the outputs
+From: Petr Hodina <petr.hodina@protonmail.com>
+Subject: [PATCH v3 00/19] expo: Add menu section headers, wrap-around and
+ colour control
+Date: Sat, 19 Dec 2026 10:59:18 +0100
+Message-Id: <20261219-b4-expo-colours-v3-0-c48543035f45@protonmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-tegra-drm-hpd-poll-order-v1-1-2bfb19a8fcf9@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yXMwQqDMAwA0F8pORtYexDtr4wdTBM14mxJdQzEf
- x/bju/yTqhiKhWiO8HkpVXzBtH5xkGah20SVIboINxC64PvcZfJBmR74lwYS15XzMZiSNR2RD5
- 1PAo0DorJqO9ffX/8XQ9aJO3fD67rA+waoPR8AAAA
-X-Change-ID: 20261219-tegra-drm-hpd-poll-order-bb68bb1c8dfe
-To: Thierry Reding <thierry.reding@kernel.org>, 
- Mikko Perttunen <mperttunen@nvidia.com>, 
- Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
- Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
- Jonathan Hunter <jonathanh@nvidia.com>
-Cc: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>, 
- dri-devel@lists.freedesktop.org, linux-tegra@vger.kernel.org, 
- Alexandre Hamamdjian <azkali.limited@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797671964; l=2499;
- i=azkali.limited@gmail.com; s=20261218; h=from:subject:message-id;
- bh=XLcib+vzv1a/McD4wLa7BGOu0i45KgnoP4T2Csa4AbY=;
- b=bOS9LWnBAZ82LN5NBozlmZeIxI00s7p7YowNqba0m2himtcY3QHwwwvFBEeGcIh/dr00ZHSsm
- UiCAnSSsKDoCDw+Xc2d6Bh0nOB1dxT605ti5yVVtuSTeLzhIVm89ai7
-X-Developer-Key: i=azkali.limited@gmail.com; a=ed25519;
- pk=76CMjtryjo7+vXWLhDyPiyjTZndpMKhUlX2ATuW10t4=
-X-Endpoint-Received: by B4 Relay for azkali.limited@gmail.com/20261218 with auth_id=1925
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3XNSw6CMBgE4KuQrq2hFVpw5T2Miz5+pAYoaaHBE
+ O5uiwsXxOUkM9+syIMz4NE1W5GDYLyxQwyXU4ZUK4YnYKNjRjSnjOSEY1lgWEaLle3s7DwGJYU
+ uGy21ECiuRgeNWXbx/vhmP8sXqCkxqdEaP1n33i8DSb3/eiA4xwWvhcoZcFbQ2+jsZIdemO6sb
+ I/SRaA/hJLyiNCIEKgp8EpUXLMDsm3bBzI2TMEKAQAA
+X-Change-ID: 20261017-b4-expo-colours-ecbad5fdbdaa
+To: u-boot@lists.u-boot-project.org
+Cc: Tom Rini <trini@konsulko.com>, 
+ Anatolij Gustschin <ag.dev.uboot@gmail.com>, 
+ Alexander Martinz <amartinz@shiftphones.com>, 
+ =?utf-8?q?Guido_G=C3=BCnther?= <agx@sigxcpu.org>, 
+ Petr Pavlata <petr@acrux.cz>, David Heidelberg <david@ixit.cz>, 
+ Petr Hodina <petr.hodina@protonmail.com>, Simon Glass <sjg@chromium.org>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797674365; l=3682;
+ i=petr.hodina@protonmail.com; s=20260107; h=from:subject:message-id;
+ bh=RQl7U0vEt3fmnvU1f3phpgJe3+zrarQWm0nt95r7Vw0=;
+ b=qP5Qipegp+hRJOC4QkYKUYh3xCGHoiWi29UDkOZaww+UcFELkjkTyZLE8hCH/qwSd8yuAIt4v
+ vi3NZWvq0ZgCK7p9/0BJbpUxVvu/LXUhDgOp86DQGFK2sq2GSYoJGoW
+X-Developer-Key: i=petr.hodina@protonmail.com; a=ed25519;
+ pk=3QaVc6AaAu1IsyyH86+LIOOFhD7kCws8Xhe+wwyE7Bg=
+X-Endpoint-Received: by B4 Relay for petr.hodina@protonmail.com/20260107 with auth_id=594
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-drm_kms_helper_poll_init() enables hotplug detection on the connectors
-it finds, but the outputs only register theirs in host1x_device_init(),
-which runs after it. Since commit 8e9c475060bf ("drm/bridge:
-display-connector: don't autoenable HPD IRQ") the HPD interrupt is
-requested disabled, so it is never enabled and a cable is never
-detected.
+This series extends expo with a few things a menu-driven UI needs:
+- section headers in menus
+- optional wrap-around when moving past the first or last item
+- control over colours
 
-The order dates from commit a7303f773571 ("drm/tegra: Do not use
-->load() and ->unload() callbacks"). Initialize the polling helper once
-the outputs are there, and stop it before they go away on the error
-path.
+Colours can be set for the background, the highlight, boxes and text objects
+including RGB values via a new video_rgb_to_colour() helper.
 
-Signed-off-by: Alexandre Hamamdjian <azkali.limited@gmail.com>
+Each change is opt-in and leaves existing behaviour unchanged, and each
+comes with a unit test in test/boot/expo.c. Drawing and layout also follow
+the rotation of the display, and the new calls are described in
+doc/develop/expo.rst.
+
+These are prerequisites for the phone boot menu which I sent earlier and am
+currently refactoring to use expo. So it's split out here to ease review:
+
+https://lore.kernel.org/all/NlOWu7YfEood1y_dXWzpWRLsMbAPbeVaGxRJ2tfzoYVnA_cNMxZgfBlUX3nZMgiuOPjZanYAWFkYQjn14S487oMfoRpmTcAaiNKg7jcWf08=@protonmail.com/
+
+Signed-off-by: Petr Hodina <petr.hodina@protonmail.com>
 ---
-Tested on the NVIDIA SHIELD Portable (Tegra114) on top of v7.4-rc7: the
-HPD interrupt now fires on plug and unplug and the HDMI connector status
-follows without a forced detect. On linux-next it is build tested only.
+Changes in v3:
+- maintainers: add an EXPO entry covering the core expo code, builder,
+  scenes, tests and documentation, adding myself as maintainer
+- Link to v2: https://patch.msgid.link/20261215-b4-expo-colours-v2-0-1e92e78a87d6@protonmail.com
 
-I wrote the change. The Claude AI assistant tracked the cause down to the
-init order, drafted this commit message and ran the builds and the tests
-on the device.
----
- drivers/gpu/drm/tegra/drm.c | 7 ++++---
- 1 file changed, 4 insertions(+), 3 deletions(-)
-
-diff --git a/drivers/gpu/drm/tegra/drm.c b/drivers/gpu/drm/tegra/drm.c
-index 9fdb9e70eb0a..edb4197804e9 100644
---- a/drivers/gpu/drm/tegra/drm.c
-+++ b/drivers/gpu/drm/tegra/drm.c
-@@ -1184,12 +1184,12 @@ static int host1x_drm_probe(struct host1x_device *dev)
- 	drm->mode_config.funcs = &tegra_drm_mode_config_funcs;
- 	drm->mode_config.helper_private = &tegra_drm_mode_config_helpers;
- 
--	drm_kms_helper_poll_init(drm);
--
- 	err = host1x_device_init(dev);
- 	if (err < 0)
- 		goto poll;
- 
-+	drm_kms_helper_poll_init(drm);
-+
- 	/*
- 	 * Now that all display controller have been initialized, the maximum
- 	 * supported resolution is known and the bitmask for horizontal and
-@@ -1282,6 +1282,8 @@ static int host1x_drm_probe(struct host1x_device *dev)
- 	if (tegra->hub)
- 		tegra_display_hub_cleanup(tegra->hub);
- device:
-+	drm_kms_helper_poll_fini(drm);
-+
- 	if (tegra->domain) {
- 		mutex_destroy(&tegra->mm_lock);
- 		drm_mm_takedown(&tegra->mm);
-@@ -1291,7 +1293,6 @@ static int host1x_drm_probe(struct host1x_device *dev)
- 
- 	host1x_device_exit(dev);
- poll:
--	drm_kms_helper_poll_fini(drm);
- 	drm_mode_config_cleanup(drm);
- domain:
- 	if (tegra->domain)
+Changes in v2:
+- Put the menu patches first, then the colour patches
+- Add video_rgb_to_colour() taking 0xRRGGBB, so no separate helper is needed
+- Use vidconsole_push_colour() for text and highlight colours
+- Use a single colour type and value for text, instead of two flags
+- Add menu_step() in the headers patch, reject a key ID on a header
+- Test the framebuffer contents and add tests for the text colour
+- Only touch the video device's background when expo has one set
+- Describe the colour calls in expo.rst
+- Add a patch so that boxes and highlight bars follow the display
+  rotation as on a landscape panel used as a portrait screen
+- Test that the layout uses the rotated display size
+- Check memory use in the background colour test
+- Link to v1: https://patch.msgid.link/20261017-b4-expo-colours-v1-0-479ac06e7642@protonmail.com
 
 ---
-base-commit: 4ec6bc80cce1534fe02ad10f031a47952b7affa7
-change-id: 20261219-tegra-drm-hpd-poll-order-bb68bb1c8dfe
+Petr Hodina (19):
+      expo: Add section headers to menus
+      test: expo: Add a test for menu section headers
+      expo: Allow menus to wrap around
+      test: expo: Test menu wrap-around
+      video: Add video_rgb_to_colour()
+      expo: Allow a text object to have its own colour
+      test: expo: Test a text object with its own colour
+      expo: Allow a text object to have an RGB colour
+      test: expo: Test a text object with an RGB colour
+      expo: Allow a box to have its own colour
+      test: expo: Test a box with its own colour
+      expo: Allow the highlight colours to be set
+      test: expo: Test setting the highlight colours
+      expo: Allow the background colour to be set
+      test: expo: Test setting the background colour
+      expo: Take the display rotation into account when drawing
+      test: expo: Test the layout with a rotated display
+      doc: expo: Describe the colour calls
+      maintainers: Add EXPO entry
+
+ MAINTAINERS                  |  11 +
+ boot/expo.c                  |  49 +++-
+ boot/scene.c                 | 129 ++++++++++-
+ boot/scene_menu.c            |  75 ++++++-
+ doc/develop/expo.rst         |  28 +++
+ drivers/video/video-uclass.c |  32 +--
+ include/expo.h               | 114 ++++++++++
+ include/video.h              |  10 +
+ test/boot/expo.c             | 518 +++++++++++++++++++++++++++++++++++++++++++
+ 9 files changed, 926 insertions(+), 40 deletions(-)
+---
+base-commit: 673981ba9307e7b48ff1ee7882535c1cc86cf49a
+change-id: 20261017-b4-expo-colours-ecbad5fdbdaa
 
 Best regards,
 --  
-Alexandre Hamamdjian <azkali.limited@gmail.com>
+Petr Hodina <petr.hodina@protonmail.com>
 
