@@ -1,10 +1,11 @@
 From: Petr Hodina <petr.hodina@protonmail.com>
-Date: Sat, 19 Dec 2026 10:59:24 +0100
-Subject: [PATCH v3 06/19] expo: Allow a text object to have its own colour
+Date: Sat, 19 Dec 2026 10:59:25 +0100
+Subject: [PATCH v3 07/19] test: expo: Test a text object with its own
+ colour
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-b4-expo-colours-v3-6-c48543035f45@protonmail.com>
+Message-Id: <20261219-b4-expo-colours-v3-7-c48543035f45@protonmail.com>
 References: <20261219-b4-expo-colours-v3-0-c48543035f45@protonmail.com>
 In-Reply-To: <20261219-b4-expo-colours-v3-0-c48543035f45@protonmail.com>
 To: u-boot@lists.u-boot-project.org
@@ -15,148 +16,95 @@ Cc: Tom Rini <trini@konsulko.com>,
  Petr Pavlata <petr@acrux.cz>, David Heidelberg <david@ixit.cz>, 
  Petr Hodina <petr.hodina@protonmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797674365; l=4118;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797674365; l=2877;
  i=petr.hodina@protonmail.com; s=20260107; h=from:subject:message-id;
- bh=qHPw+d3tVskX11CM+5gBwBSHSdN/KiuAWWu25DIN6Ok=;
- b=Sw0EYkiZwG9+KO5qjpo28uu+hE+2NdmsWwctqD7VkHgCGljDPcWqlZUTwnOqMiHGo+0sjaBS6
- tNptsS0ZQ7gBnAel8n7o//r7Miiw8ygAgmKiSzIgGjJDx2y7pk2n88F
+ bh=tjyK/DB1z2uIN1lCm7A0VsnU+hjyheMN4nc05I/Oe5c=;
+ b=lUh/9wwvVyDiAYsvxR8nsF+ksBNv1CP+b1emXwZJExTuSOttMBFWtuSnEwI7JIsGpPmvSbxY6
+ OZ7p6xH+EUQAsR20muOuj5qZh2S8zdhY/Sxj4ZiGRErDDSYw4WFScUu
 X-Developer-Key: i=petr.hodina@protonmail.com; a=ed25519;
  pk=3QaVc6AaAu1IsyyH86+LIOOFhD7kCws8Xhe+wwyE7Bg=
 X-Endpoint-Received: by B4 Relay for petr.hodina@protonmail.com/20260107 with auth_id=594
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add scene_txt_set_colour() to draw a text object in a chosen foreground
-colour, on the normal background.
+Add expo_txt_colour() to check that scene_txt_set_colour() records the
+colour on a text object and that it changes what is rendered.
 
-The colour is applied with vidconsole_push_colour(), keeping the
-background as it was. While the object is highlighted it keeps the
-reverse-video bar.
+The TrueType console used by sandbox only supports black and white so check
+that the text renders differently to the default.
+
+Returns -ENOENT for a non-box object or an unknown ID.
 
 Signed-off-by: Petr Hodina <petr.hodina@protonmail.com>
 ---
- boot/scene.c   | 21 ++++++++++++++++++++-
- include/expo.h | 28 ++++++++++++++++++++++++++++
- 2 files changed, 48 insertions(+), 1 deletion(-)
+ test/boot/expo.c | 58 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 58 insertions(+)
 
-diff --git a/boot/scene.c b/boot/scene.c
-index fa8f540bfb0..9babd765b9f 100644
---- a/boot/scene.c
-+++ b/boot/scene.c
-@@ -245,6 +245,19 @@ int scene_txt_set_font(struct scene *scn, uint id, const char *font_name,
+diff --git a/test/boot/expo.c b/test/boot/expo.c
+index db79081a84e..7b7fff9958e 100644
+--- a/test/boot/expo.c
++++ b/test/boot/expo.c
+@@ -1026,3 +1026,61 @@ static int expo_menu_wrap(struct unit_test_state *uts)
  	return 0;
  }
- 
-+int scene_txt_set_colour(struct scene *scn, uint id, enum colour_idx colour)
+ BOOTSTD_TEST(expo_menu_wrap, UTF_DM | UTF_SCAN_FDT);
++
++/* Test giving a text object its own colour */
++static int expo_txt_colour(struct unit_test_state *uts)
 +{
++	struct video_priv *vid_priv;
 +	struct scene_obj_txt *txt;
++	struct scene *scn;
++	struct udevice *dev;
++	struct expo *exp;
++	u32 old_fg;
++	int default_size, size;
 +
-+	txt = scene_obj_find(scn, id, SCENEOBJT_TEXT);
-+	if (!txt)
-+		return log_msg_ret("find", -ENOENT);
-+	txt->gen.colour_type = SCENECOL_INDEX;
-+	txt->gen.colour = colour;
++	ut_assertok(uclass_first_device_err(UCLASS_VIDEO, &dev));
++	vid_priv = dev_get_uclass_priv(dev);
++	old_fg = vid_priv->colour_fg;
 +
++	ut_assertok(expo_new(EXPO_NAME, NULL, &exp));
++	ut_assert(scene_new(exp, SCENE_NAME1, SCENE1, &scn) > 0);
++	ut_assertok(expo_set_display(exp, dev));
++
++	ut_assert(scene_txt_str(scn, "text", OBJ_TEXT, STR_TEXT, "my string",
++				&txt) > 0);
++	ut_assertok(scene_obj_set_pos(scn, OBJ_TEXT, 50, 50));
++	ut_assertok(expo_set_scene_id(exp, SCENE1));
++
++	/* render with the default colour */
++	ut_asserteq(SCENECOL_NONE, txt->gen.colour_type);
++	ut_assertok(expo_render(exp));
++	default_size = video_compress_fb(uts, dev, false);
++	ut_asserteq(652, default_size);
++
++	/*
++	 * The TrueType console used by sandbox only does black and white
++	 * so check that the text no longer renders as it did before.
++	 */
++	ut_assertok(scene_txt_set_colour(scn, OBJ_TEXT, VID_LIGHT_BLUE));
++	ut_asserteq(SCENECOL_INDEX, txt->gen.colour_type);
++	ut_asserteq(VID_LIGHT_BLUE, txt->gen.colour);
++	ut_assertok(expo_render(exp));
++	size = video_compress_fb(uts, dev, false);
++	ut_assert(size != default_size);
++
++	/* black is the default foreground, so the text is as it was */
++	ut_assertok(scene_txt_set_colour(scn, OBJ_TEXT, VID_BLACK));
++	ut_assertok(expo_render(exp));
++	ut_asserteq(default_size, video_compress_fb(uts, dev, false));
++
++	/* the video device's own colour is left as it was */
++	ut_asserteq(old_fg, vid_priv->colour_fg);
++
++	/* only text objects have a colour */
++	ut_asserteq(-ENOENT, scene_txt_set_colour(scn, 9999, VID_RED));
++	ut_asserteq(-ENOENT, scene_txt_set_colour(scn, OBJ_MENU, VID_RED));
++
++	expo_destroy(exp);
 +	return 0;
 +}
-+
- int scene_obj_set_pos(struct scene *scn, uint id, int x, int y)
- {
- 	struct scene_obj *obj;
-@@ -526,6 +539,7 @@ static int scene_txt_render(struct expo *exp, struct udevice *dev,
- 	enum colour_idx fore, back;
- 	struct scene_obj_dims dims;
- 	struct scene_obj_bbox bbox;
-+	bool tinted = false;
- 	const char *str;
- 	int ret;
- 
-@@ -561,6 +575,11 @@ static int scene_txt_render(struct expo *exp, struct udevice *dev,
- 		video_fill_part(dev, x - inset, y,
- 				obj->bbox.x1, obj->bbox.y1,
- 				vid_priv->colour_bg);
-+	} else if (gen->colour_type != SCENECOL_NONE) {
-+		tinted = true;
-+		vidconsole_push_colour(cons, gen->colour, back, &old);
-+		/* only the foreground is changed */
-+		vid_priv->colour_bg = old.colour_bg;
- 	}
- 
- 	mline = alist_get(&gen->lines, 0, typeof(*mline));
-@@ -592,7 +611,7 @@ static int scene_txt_render(struct expo *exp, struct udevice *dev,
- 		vidconsole_set_cursor_pos(cons, x, y);
- 		vidconsole_put_stringn(cons, str + mline->start, mline->len);
- 	}
--	if (obj->flags & SCENEOF_POINT)
-+	if ((obj->flags & SCENEOF_POINT) || tinted)
- 		vidconsole_pop_colour(cons, &old);
- 
- 	return 0;
-diff --git a/include/expo.h b/include/expo.h
-index 46eb6b8e833..4d5d8b2a4cc 100644
---- a/include/expo.h
-+++ b/include/expo.h
-@@ -12,6 +12,7 @@
- #include <dm/ofnode_decl.h>
- #include <linux/bitops.h>
- #include <linux/list.h>
-+#include <video.h>
- 
- struct udevice;
- 
-@@ -346,12 +347,25 @@ struct scene_obj_img {
- 	char *data;
- };
- 
-+/**
-+ * enum scene_colour_t - how an object's colour is specified
-+ *
-+ * @SCENECOL_NONE: Use the default colour
-+ * @SCENECOL_INDEX: Use a console colour, enum colour_idx
-+ */
-+enum scene_colour_t {
-+	SCENECOL_NONE,
-+	SCENECOL_INDEX,
-+};
-+
- /**
-  * struct scene_txt_generic - Generic information common to text objects
-  *
-  * @str_id: ID of the text string to display
-  * @font_name: Name of font (allocated by caller)
-  * @font_size: Nominal size of font in pixels
-+ * @colour_type: How @colour is to be interpreted, SCENECOL_NONE for default
-+ * @colour: Foreground colour to use, depending on @colour_type
-  * @lines: alist of struct vidconsole_mline with a separate record for each
-  *	line of text
-  */
-@@ -359,6 +373,8 @@ struct scene_txt_generic {
- 	uint str_id;
- 	const char *font_name;
- 	uint font_size;
-+	enum scene_colour_t colour_type;
-+	uint colour;
- 	struct alist lines;
- };
- 
-@@ -805,6 +821,18 @@ int scene_txt_set_font(struct scene *scn, uint id, const char *font_name,
- int scene_txted_set_font(struct scene *scn, uint id, const char *font_name,
- 			 uint font_size);
- 
-+/**
-+ * scene_txt_set_colour() - Set the foreground colour of a text object
-+ *
-+ * The colour is ignored while the object is highlighted.
-+ *
-+ * @scn: Scene to update
-+ * @id: ID of text object to update
-+ * @colour: Foreground colour to use
-+ * Return: 0 if OK, -ENOENT if @id is not a text object
-+ */
-+int scene_txt_set_colour(struct scene *scn, uint id, enum colour_idx colour);
-+
- /**
-  * scene_obj_set_pos() - Set the postion of an object
-  *
++BOOTSTD_TEST(expo_txt_colour, UTF_DM | UTF_SCAN_FDT | UTF_CONSOLE);
 
 -- 
 2.56.1
