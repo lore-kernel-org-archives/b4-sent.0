@@ -1,184 +1,321 @@
-From: Igor Velkov <iav@iav.lv>
-Date: Sat, 19 Dec 2026 01:17:51 +0000
-Subject: [PATCH v3 2/2] PCI: meson: Add system suspend/resume support
+From: Dawid Czaja <czaja52@gmail.com>
+Date: Sat, 19 Dec 2026 02:49:03 +0100
+Subject: [PATCH net v2] net: phy: air_en8811h: keep CKO state per PHY
+ across MCU restart
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-b4-pci-meson-suspend-v3-2-f4496cfb7be6@iav.lv>
-References: <20261219-b4-pci-meson-suspend-v3-0-f4496cfb7be6@iav.lv>
-In-Reply-To: <20261219-b4-pci-meson-suspend-v3-0-f4496cfb7be6@iav.lv>
-To: Yue Wang <yue.wang@Amlogic.com>, 
- Lorenzo Pieralisi <lpieralisi@kernel.org>, 
- =?utf-8?q?Krzysztof_Wilczy=C5=84ski?= <kwilczynski@kernel.org>, 
- Manivannan Sadhasivam <mani@kernel.org>, Rob Herring <robh@kernel.org>, 
- Bjorn Helgaas <bhelgaas@google.com>, 
- Neil Armstrong <neil.armstrong@linaro.org>, 
- Kevin Hilman <khilman@baylibre.com>, Jerome Brunet <jbrunet@baylibre.com>, 
- Martin Blumenstingl <martin.blumenstingl@googlemail.com>, 
- Andrew Murray <amurray@thegoodpenguin.co.uk>
-Cc: linux-pci@vger.kernel.org, linux-amlogic@lists.infradead.org, 
- linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org, 
- Lucas Tanure <tanure@linux.com>, 
- Krishna Chaitanya Chundru <krishna.chundru@oss.qualcomm.com>, 
- Igor Velkov <iav@iav.lv>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=openpgp-sha256; l=5484; i=iav@iav.lv;
- h=from:subject:message-id; bh=IUUXt9TjbA5EgjYlQXXGLllPoUIFjA6rj0Fma14Mj2M=;
- b=owGbwMvMwCVmNH1q96v4SmbG02pJDNmqtx1fhQoJf1dZEz874te76xwNiotFtS6lbH5YLC/vc
- UmbJWF+RykLgxgXg6yYIsuEQxq3MpZc/evvYf4AZg4rE8gQBi5OAZhIQyDDf++DfT6cOw/VX+rh
- efy+LIs3NtQpTei5JGMKd3OD7M2SrYwMr1YbdGvsm3GsO/mAfP6MvVVMH8/oPnoZfP3sRq79bv9
- cGAA=
-X-Developer-Key: i=iav@iav.lv; a=openpgp;
- fpr=90C228DA68A4D5FD4F4837E03297958BEA5F7903
-X-Endpoint-Received: by B4 Relay for iav@iav.lv/default with auth_id=1060
+Message-Id: <20261219-en8811h-cko-v2-1-0f43d974d4d8@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/22NwQ6CMBBEf4Xs2RraKqAn/8NwoMsCq9KaFomG9
+ N8teDVzmsnMmwUCeaYA52wBTzMHdjYZtcsAh8b2JLhNHlSuCqnyQpCtKikHgXcnEMvuqFppOq0
+ hLZ6eOn5vtCtYmqD+heFlboTTyllrA4fJ+c/2Ocut/Bc/S5FkNJZtdcD8ZC792PBjj26EOsb4B
+ exF/669AAAA
+X-Change-ID: 20261206-en8811h-cko-cc7f52d1bf33
+To: Andrew Lunn <andrew@lunn.ch>, Heiner Kallweit <hkallweit1@gmail.com>, 
+ Russell King <linux@armlinux.org.uk>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>
+Cc: netdev@vger.kernel.org, Lucien Jheng <lucienzx159@gmail.com>, 
+ =?utf-8?q?Bj=C3=B8rn_Mork?= <bjorn@mork.no>, 
+ Dawid Czaja <czaja52@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797645031; l=10146;
+ i=czaja52@gmail.com; s=20261206; h=from:subject:message-id;
+ bh=cg7WV8Zm5uxB7Rbx2DKyNT5+YeJBf1MLlhJ/KUzc+ns=;
+ b=e8hMpIs2vsGz0DgLkWc67tsRIguFe0MLSgaVchPAX0wU9kaD7hg6c5kxnBNvrfmkAHagbmOb3
+ qGyNnCf4UbgD+0X/HgnZtpuSlnxonVBS20v/VwNdK8kq3jujuhsTXIo
+X-Developer-Key: i=czaja52@gmail.com; a=ed25519;
+ pk=qSPf+kCeNzGA4u2826SQnm52MisXwixIIYOVeW2J54w=
+X-Endpoint-Received: by B4 Relay for czaja52@gmail.com/20261206 with auth_id=1763
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On SM1 the controller sits in the PCIE power domain, which genpd
-switches off in the noirq suspend phase.  The driver has no PM
-callbacks, so the controller comes back unprogrammed and the first
-config access to the Root Port after resume hangs the CPU.  On
-ODROID-HC4 (ASM1061 SATA behind the port) s2idle never returns.
+en8811h_suspend() and en8811h_resume() call clk_save_context() and
+clk_restore_context(). These walk every clock registered in the system,
+not only the CKO of this PHY, and are meant for the late stages of
+system suspend, not for every PHY suspend and resume.
 
-Add noirq PM callbacks that call dw_pcie_suspend_noirq() and
-dw_pcie_resume_noirq(): suspend broadcasts PME_Turn_Off and waits for
-L2 if the link is up, then calls .deinit; resume calls .init, programs
-the Root Complex, MSI and iATU registers and restarts the link.
+phy_attach_direct() resumes the PHY unconditionally, so on the first
+attach clk_restore_context() runs before any clk_save_context().
+priv->cko_is_enabled is still 0 at that point and the restore_context
+op gates CKO, on every EN8811H and AN8811HB in the system. On boards
+where CKO of one PHY clocks another chip, that clock disappears as soon
+as the first port is brought up. One example is the Zyxel EE3301-00,
+where the bootloader keeps CKO of the PHY at address 0xd enabled.
 
-Set suspend_poweroff when the controller is attached to a PM domain, as
-on SM1, so that suspend enters L2 even when D3cold is not possible.
-Without one (G12A, G12B, AXG) suspend takes an active link down only
-when D3cold is possible; that is not tested there.  When
-suspend_poweroff is set, also set broken_l1ss_resume, so that
-pci_suspend_retains_context() returns false and nvme shuts the drive
-down instead of leaving it in D0 across a suspend that takes the link
-down.
+The save and restore are there because the MCU restart in
+.config_init() turns CKO back on, even when the clock framework has
+disabled it. Handle that inside the driver instead: record the state
+the clock framework asked for in the .enable and .disable ops, start
+from the hardware state when the clock is registered, and gate CKO
+again in .config_init() if it should be off. Drop the save_context and
+restore_context ops and the custom suspend and resume callbacks.
 
-Pass force to dw_pcie_suspend_noirq() in freeze_noirq, as qcom does
-("PCI: qcom: Power the controller down when hibernating").  Without
-suspend_poweroff, freeze otherwise returns early, pci->suspended stays
-clear, and restore_noirq skips .init after the image is loaded.
+The root cause analysis, the change and this changelog were prepared
+with the help of an AI assistant (Claude, Anthropic).
 
-Send PME_Turn_Off through the apps_pm_xmt_turnoff bit of PCIE_CFG0
-in a .pme_turn_off callback, so that no outbound iATU window is needed
-for the Msg TLP.  Bit 12 is apps_pm_xmt_turnoff in the description of
-this wrapper in the Amlogic A311D (G12B) datasheet, where bit 7 is the
-app_ltssm_enable the driver already uses.  I have no AXG documentation,
-so the bit is not confirmed there.
-
-Tested on ODROID-HC4: s2idle, suspend-to-RAM and hibernation.
-
-Fixes: 1f8607d59763 ("arm64: dts: meson-g12a: Add PCIe node")
-Signed-off-by: Igor Velkov <iav@iav.lv>
+Fixes: 6b9c9def95cb ("net: phy: air_en8811h: Introduce resume/suspend and clk_restore_context to ensure correct CKO settings after network interface reinitialization.")
+Fixes: 0a55766b7711 ("net: phy: air_en8811h: Add clk provider for an8811hb")
+Signed-off-by: Dawid Czaja <czaja52@gmail.com>
 ---
- drivers/pci/controller/dwc/pci-meson.c | 56 ++++++++++++++++++++++++++++++++++
- 1 file changed, 56 insertions(+)
+I reviewed the AI-assisted analysis and change and ran the tests
+below on my unit.
 
-diff --git a/drivers/pci/controller/dwc/pci-meson.c b/drivers/pci/controller/dwc/pci-meson.c
-index ddd9d703c279..68776b346408 100644
---- a/drivers/pci/controller/dwc/pci-meson.c
-+++ b/drivers/pci/controller/dwc/pci-meson.c
-@@ -26,6 +26,7 @@
- /* PCIe specific config registers */
- #define PCIE_CFG0			0x0
- #define APP_LTSSM_ENABLE		BIT(7)
-+#define APPS_PM_XMT_TURNOFF		BIT(12)
+Tested with this change backported to an
+OpenWrt 6.18 kernel on a Zyxel EE3301-00 (Airoha AN7581, two EN8811H):
+CKO of both PHYs stays enabled after the ports are attached and after
+two link down/up cycles of each port. On this tree the change is
+compile-tested (arm64, W=1). AN8811HB is compile-tested only.
+---
+Changes in v2:
+- Drop the system-wide clk_save_context()/clk_restore_context() calls
+  and the save_context/restore_context ops. Track the CKO state in the
+  .enable/.disable ops and gate CKO again in .config_init() after the
+  MCU restart, so the state cannot go stale (Sashiko review).
+- New subject, since the patch now changes more than the first attach.
+- Link to v1: https://patch.msgid.link/20261206-en8811h-cko-v1-1-1b3c7d84c09b@gmail.com
+---
+ drivers/net/phy/air_en8811h.c | 111 ++++++++++++++++++------------------------
+ 1 file changed, 48 insertions(+), 63 deletions(-)
+
+diff --git a/drivers/net/phy/air_en8811h.c b/drivers/net/phy/air_en8811h.c
+index 81aa9df08de..84d56124909 100644
+--- a/drivers/net/phy/air_en8811h.c
++++ b/drivers/net/phy/air_en8811h.c
+@@ -12,7 +12,6 @@
+  * Copyright (C) 2023, 2026 Airoha Technology Corp.
+  */
  
- #define PCIE_CFG_STATUS12		0x30
- #define IS_SMLH_LINK_UP(x)		((x) & (1 << 6))
-@@ -368,6 +369,8 @@ static int meson_pcie_host_init(struct dw_pcie_rp *pp)
- 	}
- 
- 	pp->bridge->ops = &meson_pci_ops;
-+	/* With suspend_poweroff, endpoints are always reset in suspend */
-+	pp->bridge->broken_l1ss_resume = pp->suspend_poweroff;
- 
- 	meson_set_max_rd_req_size(mp, MAX_READ_REQ_SIZE);
- 
-@@ -382,9 +385,24 @@ static void meson_pcie_host_deinit(struct dw_pcie_rp *pp)
- 	meson_pcie_power_off(mp);
- }
- 
-+static int meson_pcie_pme_turn_off(struct dw_pcie_rp *pp)
-+{
-+	struct meson_pcie *mp = to_meson_pcie(to_dw_pcie_from_pp(pp));
-+	u32 val;
+-#include <linux/clk.h>
+ #include <linux/clk-provider.h>
+ #include <linux/phy.h>
+ #include <linux/phy/phy-common-props.h>
+@@ -894,10 +893,17 @@ static int an8811hb_clk_enable(struct clk_hw *hw)
+ {
+ 	struct en8811h_priv *priv = clk_hw_to_en8811h_priv(hw);
+ 	struct phy_device *phydev = priv->phydev;
++	int ret;
 +
-+	val = meson_cfg_readl(mp, PCIE_CFG0);
-+	meson_cfg_writel(mp, val | APPS_PM_XMT_TURNOFF, PCIE_CFG0);
-+	/* Keep the set and the clear from arriving back to back */
-+	meson_cfg_readl(mp, PCIE_CFG0);
-+	meson_cfg_writel(mp, val, PCIE_CFG0);
++	ret = air_phy_buckpbus_reg_modify(phydev, AN8811HB_CLK_DRV,
++					  AN8811HB_CLK_DRV_CKO_MASK,
++					  AN8811HB_CLK_DRV_CKO_MASK);
++	if (ret < 0)
++		return ret;
+ 
+-	return air_phy_buckpbus_reg_modify(phydev, AN8811HB_CLK_DRV,
+-					   AN8811HB_CLK_DRV_CKO_MASK,
+-					   AN8811HB_CLK_DRV_CKO_MASK);
++	WRITE_ONCE(priv->cko_is_enabled, 1);
 +
 +	return 0;
-+}
-+
- static const struct dw_pcie_host_ops meson_pcie_host_ops = {
- 	.init = meson_pcie_host_init,
- 	.deinit = meson_pcie_host_deinit,
-+	.pme_turn_off = meson_pcie_pme_turn_off,
- };
- 
- static const struct dw_pcie_ops dw_pcie_ops = {
-@@ -410,6 +428,9 @@ static int meson_pcie_probe(struct platform_device *pdev)
- 	pci->pp.ops = &meson_pcie_host_ops;
- 	pci->num_lanes = 1;
- 
-+	/* Genpd switches the controller's power domain off in suspend */
-+	pci->pp.suspend_poweroff = !!dev->pm_domain;
-+
- 	mp->phy = devm_phy_get(dev, "pcie");
- 	if (IS_ERR(mp->phy)) {
- 		dev_err(dev, "get phy failed, %pe\n", mp->phy);
-@@ -458,6 +479,40 @@ static void meson_pcie_remove(struct platform_device *pdev)
- 	dw_pcie_host_deinit(&mp->pci.pp);
  }
  
-+static int meson_pcie_suspend_noirq(struct device *dev)
-+{
-+	struct meson_pcie *mp = dev_get_drvdata(dev);
+ static void an8811hb_clk_disable(struct clk_hw *hw)
+@@ -905,6 +911,8 @@ static void an8811hb_clk_disable(struct clk_hw *hw)
+ 	struct en8811h_priv *priv = clk_hw_to_en8811h_priv(hw);
+ 	struct phy_device *phydev = priv->phydev;
+ 
++	WRITE_ONCE(priv->cko_is_enabled, 0);
 +
-+	return dw_pcie_suspend_noirq(&mp->pci, false);
-+}
-+
-+static int meson_pcie_resume_noirq(struct device *dev)
-+{
-+	struct meson_pcie *mp = dev_get_drvdata(dev);
-+
-+	return dw_pcie_resume_noirq(&mp->pci);
-+}
-+
-+/*
-+ * Stop the controller even when D3cold is not possible, so that the
-+ * hibernation image never holds a running controller.
-+ */
-+static int meson_pcie_freeze_noirq(struct device *dev)
-+{
-+	struct meson_pcie *mp = dev_get_drvdata(dev);
-+
-+	return dw_pcie_suspend_noirq(&mp->pci, true);
-+}
-+
-+static const struct dev_pm_ops meson_pcie_pm_ops = {
-+	.suspend_noirq = pm_sleep_ptr(meson_pcie_suspend_noirq),
-+	.resume_noirq = pm_sleep_ptr(meson_pcie_resume_noirq),
-+	.freeze_noirq = pm_sleep_ptr(meson_pcie_freeze_noirq),
-+	.thaw_noirq = pm_sleep_ptr(meson_pcie_resume_noirq),
-+	.poweroff_noirq = pm_sleep_ptr(meson_pcie_suspend_noirq),
-+	.restore_noirq = pm_sleep_ptr(meson_pcie_resume_noirq),
-+};
-+
- static const struct of_device_id meson_pcie_of_match[] = {
- 	{
- 		.compatible = "amlogic,axg-pcie",
-@@ -475,6 +530,7 @@ static struct platform_driver meson_pcie_driver = {
- 	.driver = {
- 		.name = "meson-pcie",
- 		.of_match_table = meson_pcie_of_match,
-+		.pm = pm_sleep_ptr(&meson_pcie_pm_ops),
- 	},
+ 	air_phy_buckpbus_reg_modify(phydev, AN8811HB_CLK_DRV,
+ 				    AN8811HB_CLK_DRV_CKO_MASK, 0);
+ }
+@@ -923,34 +931,16 @@ static int an8811hb_clk_is_enabled(struct clk_hw *hw)
+ 	return (pbus_value & AN8811HB_CLK_DRV_CKO_MASK);
+ }
+ 
+-static int an8811hb_clk_save_context(struct clk_hw *hw)
+-{
+-	struct en8811h_priv *priv = clk_hw_to_en8811h_priv(hw);
+-
+-	priv->cko_is_enabled = an8811hb_clk_is_enabled(hw);
+-
+-	return 0;
+-}
+-
+-static void an8811hb_clk_restore_context(struct clk_hw *hw)
+-{
+-	struct en8811h_priv *priv = clk_hw_to_en8811h_priv(hw);
+-
+-	if (!priv->cko_is_enabled)
+-		an8811hb_clk_disable(hw);
+-}
+-
+ static const struct clk_ops an8811hb_clk_ops = {
+ 	.recalc_rate		= an8811hb_clk_recalc_rate,
+ 	.enable			= an8811hb_clk_enable,
+ 	.disable		= an8811hb_clk_disable,
+ 	.is_enabled		= an8811hb_clk_is_enabled,
+-	.save_context		= an8811hb_clk_save_context,
+-	.restore_context	= an8811hb_clk_restore_context,
  };
  
+ static int an8811hb_clk_provider_setup(struct device *dev, struct clk_hw *hw)
+ {
++	struct en8811h_priv *priv = clk_hw_to_en8811h_priv(hw);
+ 	struct clk_init_data init = {};
+ 	int ret;
+ 
+@@ -967,6 +957,9 @@ static int an8811hb_clk_provider_setup(struct device *dev, struct clk_hw *hw)
+ 	init.num_parents = 0;
+ 	hw->init = &init;
+ 
++	/* Start from the state the bootloader left CKO in. */
++	priv->cko_is_enabled = an8811hb_clk_is_enabled(hw) != 0;
++
+ 	ret = devm_clk_hw_register(dev, hw);
+ 	if (ret)
+ 		return ret;
+@@ -993,10 +986,17 @@ static int en8811h_clk_enable(struct clk_hw *hw)
+ {
+ 	struct en8811h_priv *priv = clk_hw_to_en8811h_priv(hw);
+ 	struct phy_device *phydev = priv->phydev;
++	int ret;
++
++	ret = air_phy_buckpbus_reg_modify(phydev, EN8811H_CLK_CGM,
++					  EN8811H_CLK_CGM_CKO,
++					  EN8811H_CLK_CGM_CKO);
++	if (ret < 0)
++		return ret;
++
++	WRITE_ONCE(priv->cko_is_enabled, 1);
+ 
+-	return air_phy_buckpbus_reg_modify(phydev, EN8811H_CLK_CGM,
+-					   EN8811H_CLK_CGM_CKO,
+-					   EN8811H_CLK_CGM_CKO);
++	return 0;
+ }
+ 
+ static void en8811h_clk_disable(struct clk_hw *hw)
+@@ -1004,6 +1004,8 @@ static void en8811h_clk_disable(struct clk_hw *hw)
+ 	struct en8811h_priv *priv = clk_hw_to_en8811h_priv(hw);
+ 	struct phy_device *phydev = priv->phydev;
+ 
++	WRITE_ONCE(priv->cko_is_enabled, 0);
++
+ 	air_phy_buckpbus_reg_modify(phydev, EN8811H_CLK_CGM,
+ 				    EN8811H_CLK_CGM_CKO, 0);
+ }
+@@ -1022,34 +1024,16 @@ static int en8811h_clk_is_enabled(struct clk_hw *hw)
+ 	return (pbus_value & EN8811H_CLK_CGM_CKO);
+ }
+ 
+-static int en8811h_clk_save_context(struct clk_hw *hw)
+-{
+-	struct en8811h_priv *priv = clk_hw_to_en8811h_priv(hw);
+-
+-	priv->cko_is_enabled = en8811h_clk_is_enabled(hw);
+-
+-	return 0;
+-}
+-
+-static void en8811h_clk_restore_context(struct clk_hw *hw)
+-{
+-	struct en8811h_priv *priv = clk_hw_to_en8811h_priv(hw);
+-
+-	if (!priv->cko_is_enabled)
+-		en8811h_clk_disable(hw);
+-}
+-
+ static const struct clk_ops en8811h_clk_ops = {
+ 	.recalc_rate		= en8811h_clk_recalc_rate,
+ 	.enable			= en8811h_clk_enable,
+ 	.disable		= en8811h_clk_disable,
+ 	.is_enabled		= en8811h_clk_is_enabled,
+-	.save_context		= en8811h_clk_save_context,
+-	.restore_context	= en8811h_clk_restore_context,
+ };
+ 
+ static int en8811h_clk_provider_setup(struct device *dev, struct clk_hw *hw)
+ {
++	struct en8811h_priv *priv = clk_hw_to_en8811h_priv(hw);
+ 	struct clk_init_data init = {};
+ 	int ret;
+ 
+@@ -1066,6 +1050,9 @@ static int en8811h_clk_provider_setup(struct device *dev, struct clk_hw *hw)
+ 	init.num_parents = 0;
+ 	hw->init = &init;
+ 
++	/* Start from the state the bootloader left CKO in. */
++	priv->cko_is_enabled = en8811h_clk_is_enabled(hw) != 0;
++
+ 	ret = devm_clk_hw_register(dev, hw);
+ 	if (ret)
+ 		return ret;
+@@ -1314,6 +1301,12 @@ static int an8811hb_config_init(struct phy_device *phydev)
+ 		priv->mcu_needs_restart = true;
+ 	}
+ 
++	/* Restarting the MCU turns CKO back on. Keep it off if the clock
++	 * framework has disabled it.
++	 */
++	if (IS_ENABLED(CONFIG_COMMON_CLK) && !READ_ONCE(priv->cko_is_enabled))
++		an8811hb_clk_disable(&priv->hw);
++
+ 	ret = an8811hb_config_serdes_polarity(phydev);
+ 	if (ret < 0)
+ 		return ret;
+@@ -1348,6 +1341,12 @@ static int en8811h_config_init(struct phy_device *phydev)
+ 		priv->mcu_needs_restart = true;
+ 	}
+ 
++	/* Restarting the MCU turns CKO back on. Keep it off if the clock
++	 * framework has disabled it.
++	 */
++	if (IS_ENABLED(CONFIG_COMMON_CLK) && !READ_ONCE(priv->cko_is_enabled))
++		en8811h_clk_disable(&priv->hw);
++
+ 	/* Select mode 1, the only mode supported.
+ 	 * Configures the SerDes for 2500Base-X with rate adaptation
+ 	 */
+@@ -1547,20 +1546,6 @@ static irqreturn_t en8811h_handle_interrupt(struct phy_device *phydev)
+ 	return IRQ_HANDLED;
+ }
+ 
+-static int en8811h_resume(struct phy_device *phydev)
+-{
+-	clk_restore_context();
+-
+-	return genphy_resume(phydev);
+-}
+-
+-static int en8811h_suspend(struct phy_device *phydev)
+-{
+-	clk_save_context();
+-
+-	return genphy_suspend(phydev);
+-}
+-
+ static void an8811hb_remove(struct phy_device *phydev)
+ {
+ 	struct en8811h_priv *priv = phydev->priv;
+@@ -1581,8 +1566,8 @@ static struct phy_driver en8811h_driver[] = {
+ 	.get_rate_matching	= en8811h_get_rate_matching,
+ 	.config_aneg		= en8811h_config_aneg,
+ 	.read_status		= en8811h_read_status,
+-	.resume			= en8811h_resume,
+-	.suspend		= en8811h_suspend,
++	.resume			= genphy_resume,
++	.suspend		= genphy_suspend,
+ 	.config_intr		= en8811h_clear_intr,
+ 	.handle_interrupt	= en8811h_handle_interrupt,
+ 	.led_hw_is_supported	= en8811h_led_hw_is_supported,
+@@ -1603,8 +1588,8 @@ static struct phy_driver en8811h_driver[] = {
+ 	.get_rate_matching	= en8811h_get_rate_matching,
+ 	.config_aneg		= en8811h_config_aneg,
+ 	.read_status		= en8811h_read_status,
+-	.resume			= en8811h_resume,
+-	.suspend		= en8811h_suspend,
++	.resume			= genphy_resume,
++	.suspend		= genphy_suspend,
+ 	.config_intr		= en8811h_clear_intr,
+ 	.handle_interrupt	= en8811h_handle_interrupt,
+ 	.led_hw_is_supported	= en8811h_led_hw_is_supported,
 
--- 
-2.53.0
+---
+base-commit: eb71efcafb3c9422025a4c79fcb55afabd859e15
+change-id: 20261206-en8811h-cko-cc7f52d1bf33
+
+Best regards,
+--  
+Dawid Czaja <czaja52@gmail.com>
 
