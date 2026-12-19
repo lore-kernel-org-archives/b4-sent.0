@@ -1,10 +1,10 @@
 From: Petr Hodina <petr.hodina@protonmail.com>
-Date: Sat, 19 Dec 2026 10:59:36 +0100
-Subject: [PATCH v3 18/19] doc: expo: Describe the colour calls
+Date: Sat, 19 Dec 2026 10:59:37 +0100
+Subject: [PATCH v3 19/19] maintainers: Add EXPO entry
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-b4-expo-colours-v3-18-c48543035f45@protonmail.com>
+Message-Id: <20261219-b4-expo-colours-v3-19-c48543035f45@protonmail.com>
 References: <20261219-b4-expo-colours-v3-0-c48543035f45@protonmail.com>
 In-Reply-To: <20261219-b4-expo-colours-v3-0-c48543035f45@protonmail.com>
 To: u-boot@lists.u-boot-project.org
@@ -15,60 +15,46 @@ Cc: Tom Rini <trini@konsulko.com>,
  Petr Pavlata <petr@acrux.cz>, David Heidelberg <david@ixit.cz>, 
  Petr Hodina <petr.hodina@protonmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797674365; l=1922;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797674365; l=794;
  i=petr.hodina@protonmail.com; s=20260107; h=from:subject:message-id;
- bh=Gjj0fGrm+3ZLIo+srP3ise6v1d8Gm3rRT7UNabrXOtk=;
- b=8jNKVjL1h/8i2LWapFpKVQG6pzZv/RD1l5Z6yl+Mw6iNyZZnNcfgXi4JQz9w+Lo9EZO8FTzFx
- IC5jv8rz8lMDpkOz5tN0Gb/GUgPqMVfSRLTbM7jVS8fcV8aZ5RUzaCp
+ bh=iOjDkyQD39s5iBX/qG2z8CLUzm6USMcU/8C4gj9qdbA=;
+ b=AQSkXw4M1dRHrtx+sSW1eVhNsZdZaFzk0NIuID9TZC2e30TO7bxrbYWiF1XHe3jo3ynpM3501
+ nxb2kxnwXLRAsSYDDdxnHsTdTOiT+qCa3VCPbjz/6re8EFnLDhSFkFN
 X-Developer-Key: i=petr.hodina@protonmail.com; a=ed25519;
  pk=3QaVc6AaAu1IsyyH86+LIOOFhD7kCws8Xhe+wwyE7Bg=
 X-Endpoint-Received: by B4 Relay for petr.hodina@protonmail.com/20260107 with auth_id=594
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add a short paragraph on the calls which set colours for:
-- text objects
-- boxes
-- the highlight bar
-- the background
-
-Also note the TrueType console only supports black and white text.
+Add a MAINTAINERS entry for the expo library covering the core code,
+builder, scenes, tests and documentation.
 
 Signed-off-by: Petr Hodina <petr.hodina@protonmail.com>
 ---
- doc/develop/expo.rst | 20 ++++++++++++++++++++
- 1 file changed, 20 insertions(+)
+ MAINTAINERS | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
 
-diff --git a/doc/develop/expo.rst b/doc/develop/expo.rst
-index 413a0192458..3a2b4691fb7 100644
---- a/doc/develop/expo.rst
-+++ b/doc/develop/expo.rst
-@@ -75,6 +75,26 @@ A `textline object` contains a label and an editable string.
+diff --git a/MAINTAINERS b/MAINTAINERS
+index 9fe9534d1f1..13e3e943e70 100644
+--- a/MAINTAINERS
++++ b/MAINTAINERS
+@@ -1027,6 +1027,17 @@ F:	scripts/event_dump.py
+ F:	test/common/event.c
+ F:	test/py/tests/test_event_dump.py
  
- A `box object` is a rectangle with a given line width. It is not filled.
- 
-+By default objects are drawn in the video device's colours. The following calls
-+change that.
++EXPO
++M:	Petr Hodina <petr.hodina@protonmail.com>
++S:	Maintained
++F:	boot/expo.c
++F:	boot/expo_build*.c
++F:	boot/scene*.c
++F:	boot/scene_internal.h
++F:	doc/develop/expo.rst
++F:	include/expo.h
++F:	test/boot/expo.c
 +
-+Colours are given as 0xRRGGBB except where a console colour is used:
-+
-+- `scene_txt_set_colour()` draws a text object in one of the sixteen console
-+  colours and `scene_txt_set_rgb()` in any colour. The colour is not used while
-+  the text is highlighted.
-+- `scene_box_set_rgb()` draws a box in a given colour. A box which is no taller
-+  than its line width is a solid line which makes a horizontal rule.
-+- `expo_set_highlight_rgb()` sets the colour of the highlight bar and of the
-+  text on it while a menu item is selected.
-+- `expo_set_bg_rgb()` sets the colour the display is cleared to, which is also
-+  the background of text. It stays in effect for the life of the expo.
-+
-+The colours are converted for the display with `video_rgb_to_colour()`.
-+
-+Note that the TrueType console only supports black and white text, so colours
-+only have an effect on text with a bitmap-font console.
-+
- All components have a name. This is mostly for debugging, so it is easy to see
- what object is referred to, although the name is also used for saving values.
- Of course the ID numbers can help as well, but they are less easy to
+ EXTENSION
+ M:	Kory Maincent <kory.maincent@bootlin.com>
+ S:	Maintained
 
 -- 
 2.56.1
