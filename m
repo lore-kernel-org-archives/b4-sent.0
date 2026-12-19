@@ -1,121 +1,95 @@
-From: Bryam Vargas <hexlabsecurity@proton.me>
-Date: Sat, 19 Dec 2026 03:12:19 -0500
-Subject: [PATCH net v2] net/iucv: reconcile the socket state when connect()
- severs the path
+From: Peder Bergan <peder.bergan@gmail.com>
+Date: Sat, 19 Dec 2026 09:29:51 +0100
+Subject: [PATCH] cpufreq: rcpufreq_dt: Use static property names for supply
+ lookup
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-b4-disp-2c508754-v2-1-7895d7e943a4@proton.me>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMywrCQAwAf6XkbCANu334K+LBpmkbD2vZVBFK/
- 91VjzMws4NrNnU4VztkfZnbIxXgUwWy3NKsaGNhYOKm5rrHIeBoviJLpK6NAUWEQkdKsZ+gZGv
- Wyd6/5QWSbnD9S38Od5XtO4Pj+ABiAa67eQAAAA==
-X-Change-ID: 20261219-b4-disp-2c508754-ccc0480e059f
-To: Jakub Kicinski <kuba@kernel.org>, 
- Alexandra Winter <wintera@linux.ibm.com>, 
- Eric Dumazet <edumazet@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Willem de Bruijn <willemb@google.com>, 
- "David S. Miller" <davem@davemloft.net>, 
- Hidayath Khan <hidayath@linux.ibm.com>
-Cc: netdev@vger.kernel.org, Nagamani PV <nagamani@linux.ibm.com>, 
- linux-s390@vger.kernel.org, Simon Horman <horms@kernel.org>, 
- Thorsten Winkler <twinkler@linux.ibm.com>, linux-kernel@vger.kernel.org
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797667938; l=4180;
- i=hexlabsecurity@proton.me; s=default; h=from:subject:message-id;
- bh=dU2b7mxJzHxxefPTkSlRZ/zxknLT7uD+/wyEhD6REE4=;
- b=Cx8P3z/ItrBRfzqdZ0dIFHC8GCrl5MAid4Gp7J6Jmx4ltrLIJe/NLJ9ARvPMRsCAwqhWgEo7o
- 9D6GIJAccWjC6uPvrQCX0OUePQ5+v/FZEaDKfQ1qtxSeaHqJ30Z4C2j
-X-Developer-Key: i=hexlabsecurity@proton.me; a=ed25519;
- pk=xw1AhCtQdvuoQc+bOQIYy9o8G++cp4/VniI2G/tc3G8=
-X-Endpoint-Received: by B4 Relay for hexlabsecurity@proton.me/default with auth_id=893
+Message-Id: <20261219-perf-rcpufreq-static-supply-v1-1-99d375ddec04@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAH5AJmsC/0XMQQrCMBCF4auUWTtoorboVcRFMk5sRGqcaUQpv
+ btJXbj8H49vAmWJrHBsJhB+RY2PoYRZNUC9G66M8VIa7Ma2xpoDJpaAQikH4Sfq6MZIqDml+wf
+ bzjtD3XYfaAdFSMIhvhf9dP61Zn9jGitZH94poxc3UF+nmus/vqgwz19iIAI1pgAAAA==
+X-Change-ID: 20261219-perf-rcpufreq-static-supply-67ba1c735fc4
+To: "Rafael J. Wysocki" <rafael@kernel.org>, 
+ Viresh Kumar <viresh.kumar@linaro.org>
+Cc: linux-pm@vger.kernel.org, rust-for-linux@vger.kernel.org, 
+ linux-kernel@vger.kernel.org
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797668999; l=2394;
+ i=peder.bergan@gmail.com; s=kernel-contributions; h=from:subject:message-id;
+ bh=+tTMP7hPDp1UwAj31zKvYVK+Rlxfvd8GgAoIPqDjsEU=;
+ b=qtzpWxH2JdBU6EN6Kl33NZ0gFjx2VAXXA3aIPZPVua8lKiOYp4xNkVfZfycFgDnJziO1Z0dR8
+ aAKGicVYBnNDFADqfBbpjdAWfY9u395HnutHcFKpNPAXDkE+IDjpxI5
+X-Developer-Key: i=peder.bergan@gmail.com; a=ed25519;
+ pk=39790pn1YZCulHBoUG1uiQI1Hm01EvhBEa2zVrS/yN0=
+X-Endpoint-Received: by B4 Relay for peder.bergan@gmail.com/kernel-contributions with auth_id=1395
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A connack can land between iucv_sock_wait() returning an error and the
-sever at the end of iucv_sock_connect(): iucv_callback_connack() writes
-IUCV_CONNECTED from the iucv tasklet with no socket lock, and
-lock_sock() does not exclude it. The sever clears iucv->path and leaves
-the state, so connect() fails on a socket still claiming a connection
-it no longer has. A later sendmsg() or poll() reads iucv->path->msglim
-through the NULL pointer in iucv_below_msglim(). The sever runs on
-every failed classic connect that set up a path, O_NONBLOCK included.
+The driver only looks for "cpu0-supply" and "cpu-supply". Formatting
+each property name into a CString requires a temporary allocation
+even when the property is absent. CPU0 can try both names during
+policy initialization.
 
-Reconcile the state only if it is IUCV_CONNECTED after the sever, so
-an ordinary failed connect still returns the socket to its pre-connect
-state. Once the sever has returned, the iucv tasklet runs no callback
-for the path: iucv_path_sever() takes it out of iucv_path_table[] under
-iucv_table_lock, which iucv_tasklet_fn() holds across dispatch.
+Pass C string literals directly to property_present() and copy the
+matching supply name into the CString required by the OPP API.
+Keep the copy inside each lookup so that a failed "cpu0" allocation
+still falls back to "cpu".
 
-Fixes: 18becbc5479f ("af_iucv: avoid left over IUCV connections from failing connects")
-Cc: stable@vger.kernel.org
-Signed-off-by: Bryam Vargas <hexlabsecurity@proton.me>
+This saves one temporary allocation per property checked, up to two
+during CPU0 policy initialization. Copying the matching name also
+avoids formatting it and scanning it for embedded NUL bytes.
+
+Signed-off-by: Peder Bergan <peder.bergan@gmail.com>
 ---
-v2: commit message only. The sentence on the sever is limited to the
-iucv tasklet's callbacks (AI review of v1 [1]), poll() is named, and
-the sever is said to run only on a failed connect that set up a path.
-v1: https://lore.kernel.org/all/20260815-b4-disp-e1faf4b7-v1-1-2a8a143a0055@proton.me/
-
-Run on s390x under QEMU TCG (two vCPUs, -icount) with a model of the
-z/VM side of IUCV and two emulated HiperSockets devices, not on z/VM
-or hardware. Kernels: net at 9287b6bb221d with and without this patch,
-KASAN and lockdep on; neither reported anything. For the cases below,
-both carry test-only delays that open each window every time, and
-test-only prints.
-
-I made connect() fail with the connack in the window four ways, two
-boots per kernel: O_NONBLOCK, a signal, SO_SNDTIMEO, and O_NONBLOCK with
-the connack held in the iucv tasklet. Without the patch, each left the
-socket IUCV_CONNECTED with iucv->path NULL. poll() and send() then read
-msglim through NULL; here that lands in lowcore and does not fault.
-shutdown(SHUT_WR) read the path id the same way and sent an IUCV SEND on
-path 0. No path 0 was open, so CP answered rc 1. With the patch the
-socket was IUCV_DISCONN, with no read through NULL and no SEND. With the
-connack held, the sever waited for the callback, which set
-IUCV_CONNECTED before the sever returned. No callback ran for the path
-after that. An ordinary failed connect() ended IUCV_BOUND on both.
-
-A SYN|ACK aimed at a bound classic socket left it IUCV_BOUND with and
-without this patch, one boot each: since 80230a18c164, the lookup in
-afiucv_hs_rcv() skips it. With that commit's check taken out, the same
-frame made it IUCV_CONNECTED with no path. Without the test-only
-changes, my 17 other tests of the z/VM transport end the same on both.
-
-No NULL check of iucv->path is added: by inspection, a reader can still
-load the path before a sever clears it and use it after the free; a
-check would not stop that.
-
-[1] https://lore.kernel.org/all/20260820193752.1074271-2-kuba@kernel.org/
+OpenAI Codex assisted with coding and testing.
 ---
- net/iucv/af_iucv.c | 10 +++++++++-
- 1 file changed, 9 insertions(+), 1 deletion(-)
+ drivers/cpufreq/rcpufreq_dt.rs | 22 +++++++++++-----------
+ 1 file changed, 11 insertions(+), 11 deletions(-)
 
-diff --git a/net/iucv/af_iucv.c b/net/iucv/af_iucv.c
-index ce13fe3c85b5..654056c6a05c 100644
---- a/net/iucv/af_iucv.c
-+++ b/net/iucv/af_iucv.c
-@@ -789,8 +789,16 @@ static int iucv_sock_connect(struct socket *sock, struct sockaddr_unsized *addr,
- 	if (sk->sk_state == IUCV_DISCONN || sk->sk_state == IUCV_CLOSED)
- 		err = -ECONNREFUSED;
+diff --git a/drivers/cpufreq/rcpufreq_dt.rs b/drivers/cpufreq/rcpufreq_dt.rs
+index 656bc960f5418f..7a0df179cefcd8 100644
+--- a/drivers/cpufreq/rcpufreq_dt.rs
++++ b/drivers/cpufreq/rcpufreq_dt.rs
+@@ -22,22 +22,22 @@
+     sync::Arc,
+ };
  
--	if (err && iucv->transport == AF_IUCV_TRANS_IUCV)
-+	if (err && iucv->transport == AF_IUCV_TRANS_IUCV) {
- 		iucv_sever_path(sk, 0);
-+		/* A connack may have landed while the wait was unwinding; the
-+		 * path is gone, so the socket must not still claim it.
-+		 */
-+		if (sk->sk_state == IUCV_CONNECTED) {
-+			sk->sk_state = IUCV_DISCONN;
-+			sk->sk_state_change(sk);
-+		}
-+	}
+-/// Finds exact supply name from the OF node.
+-fn find_supply_name_exact(dev: &Device, name: &str) -> Option<CString> {
+-    let prop_name = CString::try_from_fmt(fmt!("{name}-supply")).ok()?;
+-    dev.fwnode()?
+-        .property_present(&prop_name)
+-        .then(|| CString::try_from_fmt(fmt!("{name}")).ok())
+-        .flatten()
+-}
+-
+ /// Finds supply name for the CPU from DT.
+ fn find_supply_names(dev: &Device, cpu: cpu::CpuId) -> Option<KVec<CString>> {
++    let node = dev.fwnode()?;
++    let find = |prop: &CStr, name: &CStr| {
++        if node.property_present(prop) {
++            CString::try_from(name).ok()
++        } else {
++            None
++        }
++    };
++
+     // Try "cpu0" for older DTs, fallback to "cpu".
+     (cpu.as_u32() == 0)
+-        .then(|| find_supply_name_exact(dev, "cpu0"))
++        .then(|| find(c"cpu0-supply", c"cpu0"))
+         .flatten()
+-        .or_else(|| find_supply_name_exact(dev, "cpu"))
++        .or_else(|| find(c"cpu-supply", c"cpu"))
+         .and_then(|name| kernel::kvec![name].ok())
+ }
  
- done:
- 	release_sock(sk);
 
 ---
-base-commit: 9287b6bb221d039c444faf4176187fcbf09e8bf8
-change-id: 20261219-b4-disp-2c508754-ccc0480e059f
+base-commit: 579ff0cb0937741c6cc2202f0bd5372ec4389865
+change-id: 20261219-perf-rcpufreq-static-supply-67ba1c735fc4
 
 Best regards,
 --  
-Bryam Vargas <hexlabsecurity@proton.me>
+Peder Bergan <peder.bergan@gmail.com>
 
