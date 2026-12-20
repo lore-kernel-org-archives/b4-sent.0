@@ -1,85 +1,72 @@
-From: Flaviu Tamas <me@flaviutamas.com>
-Date: Sun, 20 Dec 2026 17:29:44 -0500
-Subject: [PATCH] usb: xhci: Fix USB 2 root port disable
+From: Zijie Zhao <zzjas98@gmail.com>
+Date: Sun, 20 Dec 2026 16:37:31 -0600
+Subject: [PATCH] drbd: Free unused csums/verify tfm in drbd_adm_net_opts()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261220-b4-xhci-usb2-disable-v1-1-269887b5647f@flaviutamas.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQ6CMBBFr0Jm7URoTFO9inHRaad2jFTSAUJCu
- Lugy/fz31tBuQor3JoVKs+i8ik7dKcGQvblyShxZzCtsZ0xLdIFlxwEJyWDUdTTmzGSS45sSu5
- qYVeHykmWX/b++LNO9OIwHq3jQV4ZqfoS8jFNg46VfX/uvRTYti/kemp5mAAAAA==
-X-Change-ID: 20261220-b4-xhci-usb2-disable-db8f8b6ff896
-To: u-boot@lists.u-boot-project.org
-Cc: Bin Meng <bmeng.cn@gmail.com>, 
- Marek Vasut <marek.vasut+usb@mailbox.org>, Tom Rini <trini@konsulko.com>, 
- Flaviu Tamas <me@flaviutamas.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797805785; l=2257;
- i=me@flaviutamas.com; s=uboot; h=from:subject:message-id;
- bh=GHlFdqK1eQGqYe3N3hYkRFJ5mG9RpRpWECfFI7wnsIU=;
- b=jy+IW7zHBf1EHcrq8avYcZuPBUI+Ue95GgQjScYnjFzXTXVYd8EC8QbLnr2TIz85p/LlGWWLY
- 6+u8AIFookLCbyhmGMQZ4wW4PzUSU67EXPMtpkTPEwgWcfdQpBt/eYn
-X-Developer-Key: i=me@flaviutamas.com; a=ed25519;
- pk=E+RiP065PkYvLT/t/cb0UFAD+xR4Qqcs6OLoYcQXMoc=
-X-Endpoint-Received: by B4 Relay for me@flaviutamas.com/uboot with auth_id=1944
+Message-Id: <20261220-kbug-l3346-v1-1-fc81d0684e8c@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAKpYKGsC/yXMTQ5AMBBA4avIrDVh/MZVxKJlyiBIqyIRd1csv
+ 8V7F1gyTBaq4AJDB1teF484DKAd5NKT4M4bMMI8RozEpFwv5iRJc1FKqbKs1FoXCD7YDGk+v1n
+ d/LZOjdTu7wHu+wH0L586bgAAAA==
+X-Change-ID: 20261220-kbug-l3346-8aab558fff72
+To: Philipp Reisner <philipp.reisner@linbit.com>, 
+ Lars Ellenberg <lars.ellenberg@linbit.com>, 
+ =?utf-8?q?Christoph_B=C3=B6hmwalder?= <christoph.boehmwalder@linbit.com>, 
+ Jens Axboe <axboe@kernel.dk>
+Cc: drbd-dev@lists.linux.dev, linux-block@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, Zijie Zhao <zzjas98@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797806252; l=1608;
+ i=zzjas98@gmail.com; s=20261209; h=from:subject:message-id;
+ bh=+BsGMQ9JtPKPK2UD/4w9mIR0I4muog7tUL/vvTi7e9M=;
+ b=LYCns5soaTKkkblNaPVukwlUMFQJy46/0nDJMomgEE43vieXahJ+m1yRhBetQIT38IhVzlv3Q
+ 2XrcFG2JaI2DKRt6cGB3KFHX1oNcQlMXyG9Rb+ZhCzhKJoNSqSXeQQy
+X-Developer-Key: i=zzjas98@gmail.com; a=ed25519;
+ pk=HjBxYGLAafapgD/ZkFAPuZPQft4Em3KsG+24pbfhdm4=
+X-Endpoint-Received: by B4 Relay for zzjas98@gmail.com/20261209 with auth_id=1816
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When enumeration fails, usb_hub_port_connect_change() sends
-CLEAR_FEATURE(PORT_ENABLE). The xHCI root hub reports success but
-leaves the port enabled because it writes zero to PORTSC.PED, a
-write-one-to-clear bit (XHCI_PORT_RW1CS in include/usb/xhci.h).
+A net-options update can allocate a new csums or verify transform that
+it then does not install because a resync or online verify is running.
+The success path does not free that transform, so it is leaked. Free it.
 
-Tested on a MacBook Pro M1 Pro (J314s) with a Raspberry Pi Pico
-connected directly to a root port. The Pico firmware deliberately
-stalls the configuration descriptor request. With Fedora U-Boot
-2026.07, GRUB read PORTSC as 0x603 (connected and enabled). With
-only this patch applied, GRUB read 0x6e1 (connected and disabled).
+Found by a static analysis tool.
 
-Write one to PED to disable a USB 2 port. A successful reset enables
-the port. Reject SET_FEATURE(PORT_ENABLE) as unsupported instead of
-writing one to PED and disabling the port.
-
-Leave SuperSpeed ports alone to preserve unplug detection. See
-xhci_disable_port() and hub_port_disable() in Linux v6.12.
-
-Signed-off-by: Flaviu Tamas <me@flaviutamas.com>
+Fixes: 0fd0ea064c30 ("drbd: Consider all crypto options in connect and in net-options")
+Fixes: 4e54202c982a ("drbd: rework the netlink core for DRBD 9")
+Signed-off-by: Zijie Zhao <zzjas98@gmail.com>
 ---
- drivers/usb/host/xhci.c | 9 ++++-----
- 1 file changed, 4 insertions(+), 5 deletions(-)
+The fix and the changelog were drafted with AI assistance (Claude Code,
+with a second review by OpenAI Codex), then reviewed by the submitter.
 
-diff --git a/drivers/usb/host/xhci.c b/drivers/usb/host/xhci.c
-index c3986dac3e..0c7d78b34e 100644
---- a/drivers/usb/host/xhci.c
-+++ b/drivers/usb/host/xhci.c
-@@ -1065,10 +1065,6 @@ static int xhci_submit_root(struct usb_device *udev, unsigned long pipe,
- 		reg = xhci_readl(status_reg);
- 		reg = xhci_port_state_to_neutral(reg);
- 		switch (le16_to_cpu(req->value)) {
--		case USB_PORT_FEAT_ENABLE:
--			reg |= PORT_PE;
--			xhci_writel(status_reg, reg);
--			break;
- 		case USB_PORT_FEAT_POWER:
- 			reg |= PORT_POWER;
- 			xhci_writel(status_reg, reg);
-@@ -1087,7 +1083,10 @@ static int xhci_submit_root(struct usb_device *udev, unsigned long pipe,
- 		reg = xhci_port_state_to_neutral(reg);
- 		switch (le16_to_cpu(req->value)) {
- 		case USB_PORT_FEAT_ENABLE:
--			reg &= ~PORT_PE;
-+			/* PED is write-one-to-disable. Leave USB 3 ports alone. */
-+			if (DEV_LOWSPEED(reg) || DEV_FULLSPEED(reg) ||
-+			    DEV_HIGHSPEED(reg))
-+				reg |= PORT_PE;
- 			break;
- 		case USB_PORT_FEAT_POWER:
- 			reg &= ~PORT_POWER;
+Testing:
+- Compile-tested on x86_64 (allmodconfig, W=1):
+  drivers/block/drbd/drbd_nl.o; no new warnings.
+- checkpatch.pl --strict: no errors or warnings.
+---
+ drivers/block/drbd/drbd_nl.c | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/drivers/block/drbd/drbd_nl.c b/drivers/block/drbd/drbd_nl.c
+index a1db06d6e0b9..97f9d013fa0f 100644
+--- a/drivers/block/drbd/drbd_nl.c
++++ b/drivers/block/drbd/drbd_nl.c
+@@ -4632,6 +4632,9 @@ int drbd_adm_net_opts(struct drbd_adm_ctx *adm_ctx)
+ 		connection->verify_tfm = crypto.verify_tfm;
+ 		crypto.verify_tfm = NULL;
+ 	}
++	/* Not installed while a resync or online verify is running */
++	crypto_free_shash(crypto.csums_tfm);
++	crypto_free_shash(crypto.verify_tfm);
+ 
+ 	crypto_free_shash(connection->integrity_tfm);
+ 	connection->integrity_tfm = crypto.integrity_tfm;
 
 ---
-base-commit: 901903cd41243df6d3c0a724cfe50d504e87ec3b
-change-id: 20261220-b4-xhci-usb2-disable-db8f8b6ff896
+base-commit: 28528f9c58dca69b99afa308e9e0f5b64693d7a2
+change-id: 20261220-kbug-l3346-8aab558fff72
 
 Best regards,
 --  
-Flaviu Tamas <me@flaviutamas.com>
+Zijie Zhao <zzjas98@gmail.com>
 
