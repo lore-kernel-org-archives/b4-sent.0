@@ -1,179 +1,88 @@
-From: Ahmed Abdelfattah <me@ahmedabdelfattah.dev>
-Date: Sun, 20 Dec 2026 13:04:09 +0200
-Subject: [PATCH 3/3] KVM: selftests: Test emulated MOV from a segment
- register, SLDT and STR
+From: Peder Bergan <peder.bergan@gmail.com>
+Subject: [PATCH 0/3] btrfs: send: avoid repeated clone source lookups
+Date: Sun, 20 Dec 2026 12:30:54 +0100
+Message-Id: <20261220-perf-btrfs-send-clone-source-v1-0-471cfc8a64a4@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261220-kvm-emulate-store-sreg-v1-3-60d4c67cf162@ahmedabdelfattah.dev>
-References: <20261220-kvm-emulate-store-sreg-v1-0-60d4c67cf162@ahmedabdelfattah.dev>
-In-Reply-To: <20261220-kvm-emulate-store-sreg-v1-0-60d4c67cf162@ahmedabdelfattah.dev>
-To: Sean Christopherson <seanjc@google.com>, 
- Paolo Bonzini <pbonzini@redhat.com>
-Cc: Nadav Amit <nadav.amit@gmail.com>, kvm@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Ahmed Abdelfattah <me@ahmedabdelfattah.dev>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797764648; l=5309;
- i=me@ahmedabdelfattah.dev; s=20261106; h=from:subject:message-id;
- bh=ZBUBrWUIvL5tjsW1CiUSU1IhAaaf2b5DDCAHA3nrnR8=;
- b=vojZ3QbZE4tz/iZUXf5Lz5OQ4tgN5uk2gW0EIXTOnidxUrDELQ2i+5DyOVaMRWOi6JSY0gbe1
- QLisJUnmCW+C8ojbG/HqvDHHSSDwo4KAev04OBWnFSDcMcKnDWS3kyT
-X-Developer-Key: i=me@ahmedabdelfattah.dev; a=ed25519;
- pk=DHEHKU4PddrkJ/iYMZpwyyXsFyIQ6ySjTttKLrt9YqI=
-X-Endpoint-Received: by B4 Relay for me@ahmedabdelfattah.dev/20261106 with auth_id=1438
+X-B4-Tracking: v=1; b=H4sIAG68J2sC/03MQQ6CQAyF4auQrm2EwTjBqxgXM0ORGiykBWNCu
+ LuMblz+Ly/fCkbKZHApVlB6sfEoe1SHAlIf5E7I7d7gSneuXNXgRNphnLUzNJIW0zAKoY2LJsI
+ 21b4Mzcn72sNOTEodv7/89fZrW+KD0pzN/IjBCKMGSX2ech7/9GdgGVgItu0DAQ1MUKsAAAA=
+X-Change-ID: 20261219-perf-btrfs-send-clone-source-dc370a947737
+To: David Sterba <dsterba@suse.com>
+Cc: Chris Mason <mason@kernel.org>, linux-btrfs@vger.kernel.org
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797766259; l=3016;
+ i=peder.bergan@gmail.com; s=kernel-contributions; h=from:subject:message-id;
+ bh=FAA1ecoe6rPtHoHndLmLTeMfpymo5einVqXRZCwYy4U=;
+ b=goQNcHhlOa9OMeNfDTFobHnCgzU5ZJ1gXrqJ14r9zM84aY7xOFyULN0zXJYvBbXauVHR8weVV
+ NQ1tZ8h+QJmDxXos9l6D5lpmu/t/WECaiWX1dT623MHoAe8QaSOKRfZ
+X-Developer-Key: i=peder.bergan@gmail.com; a=ed25519;
+ pk=39790pn1YZCulHBoUG1uiQI1Hm01EvhBEa2zVrS/yN0=
+X-Endpoint-Received: by B4 Relay for peder.bergan@gmail.com/kernel-contributions with auth_id=1395
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add a test that executes MOV from a segment register, SLDT and STR with
-16-, 32- and 64-bit operand size, to memory and to a register, natively
-and with forced emulation, and checks that the emulator writes the same
-value as the CPU.  Also check that a store to the last two bytes of a page,
-with the next page not present, doesn't fault when emulated, as it doesn't
-on the CPU.
+This series cut the time to send a fragmented file with one matching
+clone source by 55% with warm caches and 50% with cold caches. With
+2048 sources and the match last in root ID order, the warm send took
+45 ms instead of 77 ms. These times include fsync of the output file.
 
-Signed-off-by: Ahmed Abdelfattah <me@ahmedabdelfattah.dev>
+                                      Mainline   Patched   Time saved
+  One source, warm                    50.56 ms   22.92 ms      54.7%
+  One source, cold                    57.57 ms   29.03 ms      49.6%
+  2048 sources, match last, warm      77.30 ms   44.62 ms      42.3%
+  2048 sources, match last, cold     353.67 ms  317.72 ms      10.2%
+  Clones within the send root, warm   65.81 ms   46.71 ms      29.0%
+
+A file can share thousands of extents with a single inode. For each
+extent, send resets the candidates in all clone roots, walks the
+backrefs and scans the roots for the best match. Even with just one
+source, send repeatedly looks up the same inode and path and often
+searches the same leaf for consecutive file extent items.
+
+Patch 1 picks the best source during the backref walk.
+
+Patch 2 keeps the last source inode's size and generation and reuses
+the path for external sources. Within the send root we still resolve
+the path for each clone to account for renames on the receiver.
+
+Patch 3 keeps one private copy of the source leaf per send and uses
+the next slot if its key matches exactly. Otherwise we search the
+tree as before.
+
+I wrote 4096 runs of 8 KiB separated by 4 KiB holes. For incremental
+sends I used an empty parent and either one or 2048 explicit clone
+sources (-c). One source shared all the data. For the last row I
+sent a full snapshot containing the file and a reflink of it, with
+no external sources.
+
+Both kernels issued 4109 clones in the full send. In a separate
+profile of that workload, calls to get_inode_info() fell from 8231
+to 14 and calls to btrfs_clone_extent_buffer() from 12393 to 88.
+
+I ran btrfs send in a two-vCPU KVM guest with input and output on
+separate virtual disks backed by the same NVMe drive. Cold runs
+started after dropping guest caches and remounting. The table shows
+geometric means of the per-boot medians of three runs. I used 12
+paired rounds for incremental sends and 16 for full sends.
+
+All 81 tests in the btrfs send group passed, including btrfs/277
+with experimental stream v3 support. The benchmark streams had the
+same sizes and SHA-256 digests as on mainline.
+
 ---
- tools/testing/selftests/kvm/Makefile.kvm          |   1 +
- tools/testing/selftests/kvm/x86/store_sreg_test.c | 119 ++++++++++++++++++++++
- 2 files changed, 120 insertions(+)
+Peder Bergan (3):
+      btrfs: send: select the clone source during backref walking
+      btrfs: send: reuse the last clone source inode and path
+      btrfs: send: reuse the clone source leaf for consecutive extents
 
-diff --git a/tools/testing/selftests/kvm/Makefile.kvm b/tools/testing/selftests/kvm/Makefile.kvm
-index 68da5c6cdc43..71e54af7f95f 100644
---- a/tools/testing/selftests/kvm/Makefile.kvm
-+++ b/tools/testing/selftests/kvm/Makefile.kvm
-@@ -127,6 +127,7 @@ TEST_GEN_PROGS_x86 += x86/set_sregs_test
- TEST_GEN_PROGS_x86 += x86/smaller_maxphyaddr_emulation_test
- TEST_GEN_PROGS_x86 += x86/smm_test
- TEST_GEN_PROGS_x86 += x86/state_test
-+TEST_GEN_PROGS_x86 += x86/store_sreg_test
- TEST_GEN_PROGS_x86 += x86/vmx_preemption_timer_test
- TEST_GEN_PROGS_x86 += x86/svm_vmcall_test
- TEST_GEN_PROGS_x86 += x86/svm_int_ctl_test
-diff --git a/tools/testing/selftests/kvm/x86/store_sreg_test.c b/tools/testing/selftests/kvm/x86/store_sreg_test.c
-new file mode 100644
-index 000000000000..a9ec418e1990
---- /dev/null
-+++ b/tools/testing/selftests/kvm/x86/store_sreg_test.c
-@@ -0,0 +1,119 @@
-+// SPDX-License-Identifier: GPL-2.0-only
-+/*
-+ * Verify that KVM's emulator writes what the CPU writes for MOV from a segment
-+ * register, SLDT and STR, with every operand size and with both register and
-+ * memory destinations, and that it doesn't access memory beyond the 16-bit
-+ * memory operand.
-+ */
-+#include "test_util.h"
-+#include "kvm_util.h"
-+#include "processor.h"
-+
-+/* ModRM 0x00 and 0x08 encode (%rax), 0xc0 and 0xc8 encode %rax/%eax/%ax. */
-+#define MOV_ES_MEM	".byte 0x8c, 0x00"
-+#define MOV_ES_REG	".byte 0x8c, 0xc0"
-+#define SLDT_MEM	".byte 0x0f, 0x00, 0x00"
-+#define SLDT_REG	".byte 0x0f, 0x00, 0xc0"
-+#define STR_MEM		".byte 0x0f, 0x00, 0x08"
-+#define STR_REG		".byte 0x0f, 0x00, 0xc8"
-+
-+#define OSZ16		".byte 0x66\n\t"
-+#define OSZ32		""
-+#define OSZ64		".byte 0x48\n\t"
-+
-+/* A memory destination only ever gets the 16-bit selector. */
-+#define guest_test_mem(name, insn)					\
-+({									\
-+	u64 val = -1ull, ex_val = -1ull;				\
-+									\
-+	asm volatile(insn :: "a"(&ex_val) : "memory");			\
-+	__GUEST_ASSERT(ex_val >> 16 == 0xffffffffffffull,		\
-+		       "CPU wrote 0x%lx for %s", ex_val, name);		\
-+	asm volatile(KVM_FEP insn :: "a"(&val) : "memory");		\
-+	__GUEST_ASSERT(val == ex_val, "Wanted 0x%lx for %s, got 0x%lx",	\
-+		       ex_val, name, val);				\
-+})
-+
-+#define guest_test_reg(name, insn)					\
-+({									\
-+	u64 val = -1ull, ex_val = -1ull;				\
-+									\
-+	asm volatile(insn : "+a"(ex_val));				\
-+	asm volatile(KVM_FEP insn : "+a"(val));				\
-+	__GUEST_ASSERT(val == ex_val, "Wanted 0x%lx for %s, got 0x%lx",	\
-+		       ex_val, name, val);				\
-+})
-+
-+/*
-+ * Store to the last two bytes of a page whose next page isn't present.  The
-+ * CPU doesn't fault, so the emulator must not access the next page either.
-+ */
-+#define guest_test_page_end(name, insn, p)				\
-+({									\
-+	u16 ex_val;							\
-+	u8 vector;							\
-+									\
-+	WRITE_ONCE(*(p), 0xffff);					\
-+	asm volatile(insn :: "a"(p) : "memory");			\
-+	ex_val = READ_ONCE(*(p));					\
-+									\
-+	WRITE_ONCE(*(p), 0xffff);					\
-+	vector = kvm_asm_safe_fep(insn, "a"(p));			\
-+	barrier();							\
-+	__GUEST_ASSERT(!vector, "Wanted no exception for %s, got %u",	\
-+		       name, vector);					\
-+	__GUEST_ASSERT(READ_ONCE(*(p)) == ex_val,			\
-+		       "Wanted 0x%x for %s, got 0x%x",			\
-+		       ex_val, name, READ_ONCE(*(p)));			\
-+})
-+
-+#define guest_test(osz, p)						\
-+do {									\
-+	guest_test_mem(#osz " MOV_ES", osz MOV_ES_MEM);			\
-+	guest_test_mem(#osz " SLDT", osz SLDT_MEM);			\
-+	guest_test_mem(#osz " STR", osz STR_MEM);			\
-+	guest_test_reg(#osz " MOV_ES", osz MOV_ES_REG);			\
-+	guest_test_reg(#osz " SLDT", osz SLDT_REG);			\
-+	guest_test_reg(#osz " STR", osz STR_REG);			\
-+	guest_test_page_end(#osz " MOV_ES", osz MOV_ES_MEM, p);		\
-+	guest_test_page_end(#osz " SLDT", osz SLDT_MEM, p);		\
-+	guest_test_page_end(#osz " STR", osz STR_MEM, p);		\
-+} while (0)
-+
-+static void guest_code(u16 *page_end)
-+{
-+	guest_test(OSZ16, page_end);
-+	guest_test(OSZ32, page_end);
-+	guest_test(OSZ64, page_end);
-+	GUEST_DONE();
-+}
-+
-+int main(int argc, char *argv[])
-+{
-+	struct kvm_vcpu *vcpu;
-+	struct kvm_vm *vm;
-+	struct ucall uc;
-+	gva_t gva;
-+
-+	TEST_REQUIRE(is_forced_emulation_enabled);
-+
-+	vm = vm_create_with_one_vcpu(&vcpu, guest_code);
-+
-+	gva = vm_alloc_pages(vm, 2);
-+	*vm_get_pte(vm, gva + PAGE_SIZE) &= ~PTE_PRESENT_MASK(&vm->mmu);
-+	vcpu_args_set(vcpu, 1, gva + PAGE_SIZE - 2);
-+
-+	vcpu_run(vcpu);
-+	switch (get_ucall(vcpu, &uc)) {
-+	case UCALL_DONE:
-+		break;
-+	case UCALL_ABORT:
-+		REPORT_GUEST_ASSERT(uc);
-+		break;
-+	default:
-+		TEST_FAIL("Unexpected ucall: %lu", uc.cmd);
-+	}
-+
-+	kvm_vm_free(vm);
-+	return 0;
-+}
+ fs/btrfs/send.c | 248 +++++++++++++++++++++++++++++++++-----------------------
+ 1 file changed, 145 insertions(+), 103 deletions(-)
+---
+base-commit: 1e61db4fe7c354e8414e0ea90424301678ab0d41
+change-id: 20261219-perf-btrfs-send-clone-source-dc370a947737
 
--- 
-2.55.0
+Best regards,
+--  
+Peder Bergan <peder.bergan@gmail.com>
 
