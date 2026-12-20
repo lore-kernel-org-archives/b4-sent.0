@@ -1,11 +1,11 @@
 From: Bryam Vargas <hexlabsecurity@proton.me>
-Date: Sun, 20 Dec 2026 03:39:24 -0500
-Subject: [PATCH RFC net v6 09/10] net/iucv: decrement pendings when a
- pending frame's transmit fails
+Date: Sun, 20 Dec 2026 03:39:25 -0500
+Subject: [PATCH RFC net v6 10/10] net/iucv: forget a SYN that the device
+ reports unreachable
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261220-b4-disp-d4e86ca3-v6-9-fdf21043a3b3@proton.me>
+Message-Id: <20261220-b4-disp-d4e86ca3-v6-10-fdf21043a3b3@proton.me>
 References: <20261220-b4-disp-d4e86ca3-v6-0-fdf21043a3b3@proton.me>
 In-Reply-To: <20261220-b4-disp-d4e86ca3-v6-0-fdf21043a3b3@proton.me>
 To: Willem de Bruijn <willemb@google.com>, 
@@ -17,125 +17,151 @@ Cc: linux-kernel@vger.kernel.org, Nagamani PV <nagamani@linux.ibm.com>,
  Thorsten Winkler <twinkler@linux.ibm.com>, Simon Horman <horms@kernel.org>, 
  linux-s390@vger.kernel.org, netdev@vger.kernel.org
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797755956; l=5881;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797755956; l=6683;
  i=hexlabsecurity@proton.me; s=default; h=from:subject:message-id;
- bh=jnAu2xyiO8UCwpFbItjbXE8ed2f5BCzjGOuvGb0PX+g=;
- b=mbjZSno956M3UftgRqU4Xp54I2vDt3wbirBoIGTc5/XF02whRNPPGXkrCNELHL6XROJvvlMdX
- z5R/RmBVhEVCifY775K39AdcXDnIHLSGwiwxgXVPKHrZQv8e+ASqus3
+ bh=wgArP5A33jmUPNmf4+XOS9RSl8AfbZGll/FjrWNmqBM=;
+ b=YyD/DRZMD/1Y8rIX8X13t8RwEHwAWhw139iUusWeTvd0b+6RN95hl5vfM2wvmQp4s01OG/Zmd
+ Eo1nwDa0w6vDwtawkHa8t+XpaYrTsrs716dqfVx1aveCm/jN6VziFH7
 X-Developer-Key: i=hexlabsecurity@proton.me; a=ed25519;
  pk=xw1AhCtQdvuoQc+bOQIYy9o8G++cp4/VniI2G/tc3G8=
 X-Endpoint-Received: by B4 Relay for hexlabsecurity@proton.me/default with auth_id=893
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When the HiperSockets device keeps a frame for later, qeth reports
-TX_NOTIFY_PENDING and af_iucv counts the frame in iucv->pendings:
-sendmsg() sends nothing while that count is above zero. Only
-TX_NOTIFY_DELAYED_OK takes the count down, so a pending frame that then
-fails leaves it up. A connected socket is disconnected by the error
-anyway. But a failed SYN leaves the socket IUCV_BOUND: once a later
-connect() connects it, sendmsg() returns -EAGAIN, at once or after the
-send timeout, or blocks without one, and poll() reports no EPOLLOUT.
+When a HiperSockets device cannot reach the target of a frame, qeth
+reports TX_NOTIFY_UNREACHABLE, or its delayed form. af_iucv acts on it
+only for a connected socket: for a SYN, connect() waits at least until
+its timeout and returns -EAGAIN. And since a HiperSockets socket now
+sends only one SYN ("net/iucv: record that a HiperSockets socket sent
+its SYN"), a later connect() on it sends nothing and waits again.
 
-Take the count down for the two delayed error notifications as well,
-and wake a sender that waits for it, as TX_NOTIFY_DELAYED_OK does. Do
-both after the state change, so that a sender woken there finds the
-socket already disconnected and sends nothing behind the failed frame.
-A pending frame that qeth gives up on when it drains its queues is
-reported as TX_NOTIFY_GENERALERROR and is still not counted down.
+Clear syn_sent when the SYN is reported unreachable: a socket in
+IUCV_BOUND has sent no other frame. The next connect() sends a new SYN,
+and SO_MSGLIMIT can be set before it; the connect() that sent the first
+one still waits at least until its timeout. Other transmit errors
+leave the flag set: they do not say whether the peer got the SYN, and a
+second SYN could make a second child. The flag is now written outside
+the socket lock too: read it with READ_ONCE() where the owner reads it.
 
-Fixes: 3881ac441f64 ("af_iucv: add HiperSockets transport")
-Fixes: 800c5eb7b5eb ("af_iucv: change net_device handling for HS transport")
-Cc: stable@vger.kernel.org # 6.18.x
+Cc: stable@vger.kernel.org # 6.18.x, with the whole series
+Tested-by: Hidayath Khan <hidayath@linux.ibm.com>
 Signed-off-by: Bryam Vargas <hexlabsecurity@proton.me>
 ---
 v6:
-- once the count reaches zero, the two delayed error notifications wake
-  a sender that waits for it, as TX_NOTIFY_DELAYED_OK does. Hidayath
-  asked for this [4] after the AI review of v5. v5 took the count down
-  with no wake, so such a sender slept until its send timeout or another
-  wake-up
-- the count goes down after the state change, not before it. In v5 a
-  sender that came in between found the socket still connected and
-  sent behind the frame that failed (shown below with a delay held
-  there)
-- the commit message now says that the count-down wakes a sender and
-  follows the state change; its first paragraph is shorter
-- Hidayath's Tested-by is not carried, since the code changed
-v5: https://lore.kernel.org/netdev/20261203-b4-disp-8029c32d-v5-9-0bce531e20d0@proton.me/
-AI review of v5 9/10: https://lore.kernel.org/all/sashiko-outbox-250970@kernel.org/
+- no code change; Tested-by from Hidayath, who ran a connect() to a
+  user ID that does not exist [8]. The device reported the target
+  unreachable, and in 12 of 12 cycles, across two builds, SO_MSGLIMIT
+  was accepted again right after the connect() timed out. The same
+  socket connected again once the peer was back
+- v5's notes said that the connect() that sent the SYN is not woken by
+  the notification. It is: by the free of the SYN on every kernel,
+  through sk_write_space(), and with this series, for a SYN first
+  reported as pending, by 9/10's wake too. After that wake-up,
+  __iucv_sock_wait() no longer sleeps, as it prepares its wait only
+  once (Hidayath's report [15]), so the call polls until its timeout
+  and comes back late. With a 1 s send timeout and the SYN failing
+  during the call, connect() returned -EAGAIN after about 1.3 to 1.4 s
+  on v5 and v6, and 2.3 s on net, busy for most of that time. So the
+  commit message now says that connect() waits "at least" until its
+  timeout, and it is shorter
+v5: https://lore.kernel.org/netdev/20261203-b4-disp-8029c32d-v5-10-0bce531e20d0@proton.me/
+AI review of v5 10/10: https://lore.kernel.org/all/sashiko-outbox-250971@kernel.org/
 
-Tested on the emulated setup in the cover letter. The adapter is told
-to report a frame as pending and to end it later with completion code
-16 or 1, which qeth turns into TX_NOTIFY_DELAYED_UNREACHABLE or
-TX_NOTIFY_DELAYED_GENERALERROR.
+checkpatch asks for a Fixes: tag because of the stable line. There is
+none to give: what this patch repairs comes with 1/10, and on net
+without 1/10 it changes nothing a caller can see.
 
-- The count. The SYN is reported pending, connect() times out, the SYN
-  then fails with code 16, and a second connect() connects the socket.
-  A byte sent with a 1 s send timeout goes out on v5 and v6. On net,
-  and on v6 without the count-down, send() returns -EAGAIN at the
-  timeout. No delay is added to the kernel for this one.
-- The wake. The SYN is held pending, and a SYN|ACK sent by the test
-  connects the socket meanwhile. A sender then waits on the count with
-  3000 bytes and a 2 s send timeout, and the SYN fails with code 16. A
-  test kernel makes the notification read the socket's state from
-  before it connected, the stale read the AI review describes. v6 sends
-  well before the timeout. v5, and v6 without the wake, send only when
-  the timeout ends. net, and v6 without the count-down, return -EAGAIN.
-  This shows the wake on that test kernel only, not on a real
-  interleaving.
-- The order. A data frame is pending and then fails with code 1, and a
-  test kernel holds the notification for 300 ms right after the count
-  goes down. On v6 the socket is already disconnected during the hold:
-  a sender that was parked returns -ECONNRESET, one that starts during
-  the hold -ENOTCONN, and the peer gets nothing. v5 does the same for
-  the parked sender, but one that starts during the hold sends its
-  record, and the peer reads it without the failed one. With the
-  count-down and the wake moved ahead of the state change, v6 does that
-  for both senders.
-- The filter. v6 with the count-down on every error notification, not
-  only on the two delayed ones, takes the count below zero after an
-  immediate error on a SYN. When a data frame is pending later, poll()
-  then reports EPOLLOUT and the next send() returns before that frame
-  completes. v6 reports no EPOLLOUT there, and that send() waits.
-- A pending frame that completes with TX_NOTIFY_DELAYED_OK: the parked
-  sender is woken and sends after it, on every kernel.
+The code of this patch is the same in v6. In the tests run for v6 it
+runs as part of the series: two tests in the 9/10 notes connect the same
+socket again after a delayed or an immediate unreachable report on its
+SYN, with one child at the listener. v6 gives v5's result in v5's
+default, z/VM and opt-in tests (cover letter). v5's notes (link above)
+have the tests of this patch.
 
-By inspection, not in the tests run for v6: on net, after a failed
-pending SYN, sendmsg() on the connected socket returns -EAGAIN at once
-when non-blocking and blocks with no send timeout, and poll() reports
-no EPOLLOUT. The last sentence of the commit message, on the frames qeth
-drains, is by inspection too. v6 gives v5's result in the test of that
-case, a device recovery (cover letter), which v5's notes describe.
+By inspection: a socket in IUCV_BOUND has sent no frame but its SYN, so
+the report is about the SYN. Every other frame goes out only on a
+socket that is or was connected, and no socket goes back to IUCV_BOUND.
 
-I can't tell whether a real device reports a SYN as pending and then
-fails it. If it does not, the patch changes nothing that can be seen:
-a SYN that fails is then never counted, and on a connected socket the
-error disconnects it and the count is not read again.
+The AI review of v5 raised four races on this patch. They stay as they
+are: by inspection, each gives a peer on the LAN nothing it cannot
+already do on net with frames of its own [6].
+
+Not changed: a SYN that the device delivered and nobody answered, or
+one lost with no report, still leaves a socket that cannot connect
+again [9][10].
 
 [n]: the references of the cover letter.
 ---
- net/iucv/af_iucv.c | 8 ++++++++
- 1 file changed, 8 insertions(+)
+ net/iucv/af_iucv.c | 22 +++++++++++++++-------
+ 1 file changed, 15 insertions(+), 7 deletions(-)
 
 diff --git a/net/iucv/af_iucv.c b/net/iucv/af_iucv.c
-index 60e3f73109f4..4b1bf00cf2cd 100644
+index 4b1bf00cf2cd..f65c7d110f8b 100644
 --- a/net/iucv/af_iucv.c
 +++ b/net/iucv/af_iucv.c
-@@ -2744,6 +2744,14 @@ static void afiucv_hs_callback_txnotify(struct sock *sk, enum iucv_tx_notify n)
+@@ -93,8 +93,8 @@ static void afiucv_hs_fin(struct sock *sk)
+  * @mask:	the AF_IUCV_PEND_* bits to apply
+  *
+  * A socket closed meanwhile takes none. The test is SOCK_ZAPPED, since
+- * __iucv_sock_close() leaves IUCV_BOUND as it is. A socket whose SYN could
+- * not be sent after all takes no reply to it.
++ * __iucv_sock_close() leaves IUCV_BOUND as it is. A socket that has no SYN
++ * out takes no reply to one.
+  *
+  * Context: Process context, under sk_lock.slock.
+  */
+@@ -106,7 +106,7 @@ static void afiucv_hs_apply(struct sock *sk, u8 mask)
+ 	iucv->hs_pending &= ~pending;
+ 	if (sock_flag(sk, SOCK_ZAPPED))
+ 		return;
+-	if (!iucv->syn_sent)
++	if (!READ_ONCE(iucv->syn_sent))
+ 		pending &= ~AF_IUCV_PEND_SYNREPLY;
+ 	if ((pending & AF_IUCV_PEND_SYNACK) && sk->sk_state == IUCV_BOUND)
+ 		afiucv_hs_synack(sk, iucv->hs_pending_window);
+@@ -930,8 +930,8 @@ static int iucv_sock_connect(struct socket *sock, struct sockaddr_unsized *addr,
+ 
+ 	lock_sock(sk);
+ 
+-	/* A HiperSockets socket sends one SYN: wait for the reply to it */
+-	if (iucv->syn_sent) {
++	/* The SYN is out: wait for the reply to it */
++	if (READ_ONCE(iucv->syn_sent)) {
+ 		err = 0;
+ 		if (memcmp(iucv->dst_user_id, sa->siucv_user_id, 8) ||
+ 		    memcmp(iucv->dst_name, sa->siucv_name, 8))
+@@ -1819,7 +1819,7 @@ static int iucv_sock_setsockopt(struct socket *sock, int level, int optname,
+ 		switch (sk->sk_state) {
+ 		case IUCV_BOUND:
+ 			/* the SYN gave the peer msglimit as its window */
+-			if (iucv->syn_sent) {
++			if (READ_ONCE(iucv->syn_sent)) {
+ 				rc = -EINVAL;
+ 				break;
+ 			}
+@@ -2339,7 +2339,7 @@ static int afiucv_hs_callback_rx(struct sock *sk, struct sk_buff *skb)
+  * as it is. A frame finds such a socket only if it was looked up before
+  * close() cleared hs_dev. A SYN is one outside IUCV_LISTEN; a full accept
+  * queue is not tested here. A SYN|ACK or SYN|FIN is one outside IUCV_BOUND
+- * or for a socket that sent no SYN.
++ * or for a socket that has no SYN out.
+  * A FIN, data, SHT or WIN frame is one unless the socket is connected or a
+  * recorded SYN|ACK is about to connect it. Data, SHT and WIN are strays too
+  * once the peer's FIN is recorded: the socket stays IUCV_CONNECTED until
+@@ -2743,6 +2743,14 @@ static void afiucv_hs_callback_txnotify(struct sock *sk, enum iucv_tx_notify n)
+ 		if (sk->sk_state == IUCV_CONNECTED) {
  			sk->sk_state = IUCV_DISCONN;
  			sk->sk_state_change(sk);
++		} else if ((n == TX_NOTIFY_UNREACHABLE ||
++			    n == TX_NOTIFY_DELAYED_UNREACHABLE) &&
++			   sk->sk_state == IUCV_BOUND) {
++			/* An IUCV_BOUND socket has sent nothing but its SYN.
++			 * Forget a SYN that is reported unreachable: the next
++			 * connect() sends another.
++			 */
++			WRITE_ONCE(iucv->syn_sent, false);
  		}
-+		/* Counted when the device reported the frame as pending.
-+		 * Taken down after the state change: a sender woken here
-+		 * must not send behind the frame that failed.
-+		 */
-+		if ((n == TX_NOTIFY_DELAYED_UNREACHABLE ||
-+		     n == TX_NOTIFY_DELAYED_GENERALERROR) &&
-+		    atomic_dec_return(&iucv->pendings) <= 0)
-+			iucv_sock_wake_msglim(sk);
- 	}
- 
- 	if (sk->sk_state == IUCV_CLOSING) {
+ 		/* Counted when the device reported the frame as pending.
+ 		 * Taken down after the state change: a sender woken here
 
 -- 
 2.56.1
