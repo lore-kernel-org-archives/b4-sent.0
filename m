@@ -1,14 +1,13 @@
 From: Alexandre Hamamdjian <azkali.limited@gmail.com>
-Subject: [PATCH 0/4] drm/panel: Dedicated driver for the LG LH500WX1-SD03
-Date: Sun, 20 Dec 2026 11:55:12 +0700
-Message-Id: <20261220-lg-lh500wx1-panel-v1-0-e4a5719727f0@gmail.com>
+Date: Sun, 20 Dec 2026 11:55:13 +0700
+Subject: [PATCH 1/4] dt-bindings: display: panel: Document LG LH500WX1-SD03
+ properly
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yXMTQrCMBAG0KuEWXdgMlTRXEVcxPi1HQmxJP4US
- u8u6vJt3koN1dAouJUqXtbsXig43zlKUywj2K4UHKno3qsK55HztBN5L57nWJD5CPSHAUkl9tQ
- 5misGW37n6fx3e15uSI9vRNv2AWUCIq51AAAA
-X-Change-ID: 20261220-lg-lh500wx1-panel-9ee48fec20a4
+Content-Transfer-Encoding: 8bit
+Message-Id: <20261220-lg-lh500wx1-panel-v1-1-e4a5719727f0@gmail.com>
+References: <20261220-lg-lh500wx1-panel-v1-0-e4a5719727f0@gmail.com>
+In-Reply-To: <20261220-lg-lh500wx1-panel-v1-0-e4a5719727f0@gmail.com>
 To: Neil Armstrong <neil.armstrong@linaro.org>, 
  Jessica Zhang <jesszhan0024@gmail.com>, 
  Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
@@ -24,48 +23,114 @@ Cc: Svyatoslav Ryhel <clamor95@gmail.com>, dri-devel@lists.freedesktop.org,
  linux-tegra@vger.kernel.org, 
  Alexandre Hamamdjian <azkali.limited@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797742513; l=1526;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797742513; l=2930;
  i=azkali.limited@gmail.com; s=20260510; h=from:subject:message-id;
- bh=a7DcSDfrXNFB7AlD6o88EqCfBE1fvC5QlquhbXir4VA=;
- b=xRs3gKoeU48usSExXH/F14weMCFOuaGu7cQQDZOsi1FKYAVZ+s5ZrUeOr7oosqMbEpWoMCMey
- gFkOuvyeNa3CyIaPprNGTZZiSwLbmwFSd/Hrw4Z4bqoqSHCSHiWZqKn
+ bh=72QIE+AMrMAWyk2lXvXmxknHfKQAPALNIJ/b5PznC7g=;
+ b=4CwmJwufOPmLYOEAU/RjrnojqB/bIIrM5aojWWa51EdzLYxksjvkD9JITdFVakfNvA6mC+A5m
+ onjQIGimbiWBy5mJtTennAtY62zB9OUWVshQ5KZyCdRhhBdQL9OA9rv
 X-Developer-Key: i=azkali.limited@gmail.com; a=ed25519;
  pk=I0Z0IdCdQJqNGX+FQUnXhrHg950u3cM6Xzz3YT6JOyQ=
 X-Endpoint-Received: by B4 Relay for azkali.limited@gmail.com/20260510 with auth_id=774
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The LG LH500WX1-SD03 of the NVIDIA SHIELD Portable (roth) is handled by
-panel-simple, which only works while the bootloader setup lasts: after
-a reset or a power cycle the picture is smeared.
+The LG LH500WX1-SD03 is documented as a simple DSI panel, but it needs
+an init sequence, a reset line and two supplies. Give it its own schema.
 
-Same approach as for the LG LD070WX3-SL01 (88a18859791e, 02349a513683):
-own binding with both supplies, a driver with the downstream init
-sequence, and the 2.8 V rail handed to the panel instead of always-on.
-
-Tested on a SHIELD Portable over panel off/on cycles. Patches 3 and 4
-are for the Tegra tree.
+power-supply becomes vdd-supply (2.8 V) and vcc-supply (1.8 V). The
+only user is the NVIDIA SHIELD Portable, updated in this series.
 
 Signed-off-by: Alexandre Hamamdjian <azkali.limited@gmail.com>
 ---
-Alexandre Hamamdjian (4):
-      dt-bindings: display: panel: Document LG LH500WX1-SD03 properly
-      drm/panel: Add LG LH500WX1-SD03 panel driver
-      ARM: tegra: roth: Add the panel reset GPIO
-      ARM: tegra: roth: Hook up both panel supplies
+ .../bindings/display/panel/lg,lh500wx1-sd03.yaml   | 66 ++++++++++++++++++++++
+ .../bindings/display/panel/panel-simple-dsi.yaml   |  2 -
+ 2 files changed, 66 insertions(+), 2 deletions(-)
 
- .../bindings/display/panel/lg,lh500wx1-sd03.yaml   |  66 ++++++
- .../bindings/display/panel/panel-simple-dsi.yaml   |   2 -
- arch/arm/boot/dts/nvidia/tegra114-roth.dts         |   9 +-
- drivers/gpu/drm/panel/Kconfig                      |  12 +
- drivers/gpu/drm/panel/Makefile                     |   1 +
- drivers/gpu/drm/panel/panel-lg-lh500wx1-sd03.c     | 241 +++++++++++++++++++++
- drivers/gpu/drm/panel/panel-simple.c               |  31 ---
- 7 files changed, 325 insertions(+), 37 deletions(-)
----
-base-commit: 4ec6bc80cce1534fe02ad10f031a47952b7affa7
-change-id: 20261220-lg-lh500wx1-panel-9ee48fec20a4
+diff --git a/Documentation/devicetree/bindings/display/panel/lg,lh500wx1-sd03.yaml b/Documentation/devicetree/bindings/display/panel/lg,lh500wx1-sd03.yaml
+new file mode 100644
+index 000000000000..ab56fbab6366
+--- /dev/null
++++ b/Documentation/devicetree/bindings/display/panel/lg,lh500wx1-sd03.yaml
+@@ -0,0 +1,66 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/display/panel/lg,lh500wx1-sd03.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: LG Corporation 5" HD TFT LCD panel
++
++maintainers:
++  - Alexandre Hamamdjian <azkali.limited@gmail.com>
++
++allOf:
++  - $ref: panel-common.yaml#
++
++properties:
++  compatible:
++    items:
++      - const: lg,lh500wx1-sd03
++
++  reg:
++    maxItems: 1
++
++  vdd-supply:
++    description: 2.8 V analog supply
++
++  vcc-supply:
++    description: 1.8 V logic supply
++
++  backlight: true
++  port: true
++
++  reset-gpios: true
++
++required:
++  - compatible
++  - vdd-supply
++  - vcc-supply
++
++additionalProperties: false
++
++examples:
++  - |
++    #include <dt-bindings/gpio/gpio.h>
++
++    dsi {
++        #address-cells = <1>;
++        #size-cells = <0>;
++
++        panel@0 {
++            compatible = "lg,lh500wx1-sd03";
++            reg = <0>;
++
++            vdd-supply = <&vdd_2v8_lcd>;
++            vcc-supply = <&vcc_1v8_lcd>;
++
++            backlight = <&backlight>;
++            reset-gpios = <&gpio 59 GPIO_ACTIVE_LOW>;
++
++            port {
++                endpoint {
++                    remote-endpoint = <&dsi0_out>;
++                };
++            };
++        };
++    };
++...
+diff --git a/Documentation/devicetree/bindings/display/panel/panel-simple-dsi.yaml b/Documentation/devicetree/bindings/display/panel/panel-simple-dsi.yaml
+index ae191bca494a..9e70fc990822 100644
+--- a/Documentation/devicetree/bindings/display/panel/panel-simple-dsi.yaml
++++ b/Documentation/devicetree/bindings/display/panel/panel-simple-dsi.yaml
+@@ -45,8 +45,6 @@ properties:
+       - khadas,ts050v2
+         # LG ACX467AKM-7 4.95" 1080×1920 LCD Panel
+       - lg,acx467akm-7
+-        # LG Corporation 5" HD TFT LCD panel
+-      - lg,lh500wx1-sd03
+         # Lincoln LCD197 5" 1080x1920 LCD panel
+       - lincolntech,lcd197
+         # Novatek NT37700F 1080x2160 AMOLED panel
 
-Best regards,
---  
-Alexandre Hamamdjian <azkali.limited@gmail.com>
+-- 
+2.56.1
 
