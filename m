@@ -1,14 +1,12 @@
 From: Mayank Raut <msingh2127@gmail.com>
-Subject: [PATCH 0/2] soc: amlogic: Add Amlogic SC2 identification
-Date: Sun, 20 Dec 2026 13:22:38 +0000
-Message-Id: <20261220-sc2-soc-v1-0-0aa7688ec65a@gmail.com>
+Date: Sun, 20 Dec 2026 13:22:39 +0000
+Subject: [PATCH 1/2] soc: amlogic: meson-gx-socinfo: Add SC2 and S905X4
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAJ7WJ2sC/yWMQQ6CMBBFr0Jm7STtUCF6FeOiUwcpi2I6YEgId
- 7eV5ft5/+2gkqMo3JsdsnyjxjkVsJcGwujTWzC+CgMZ6iyRQQ2EOgfszdVR6288tA6K/ckyxO1
- fejxP1pUnCUu9V4O9CnL2KYx1qiF2mGRb8KzbHo7jB3d6s1uSAAAA
-X-Change-ID: 20261220-sc2-soc-705423a9bf34
+Message-Id: <20261220-sc2-soc-v1-1-0aa7688ec65a@gmail.com>
+References: <20261220-sc2-soc-v1-0-0aa7688ec65a@gmail.com>
+In-Reply-To: <20261220-sc2-soc-v1-0-0aa7688ec65a@gmail.com>
 To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
  Conor Dooley <conor+dt@kernel.org>, 
  Neil Armstrong <neil.armstrong@linaro.org>
@@ -18,45 +16,45 @@ Cc: Kevin Hilman <khilman@baylibre.com>,
  devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
  linux-amlogic@lists.infradead.org, linux-kernel@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797772960; l=1270;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797772960; l=1003;
  i=msingh2127@gmail.com; s=20261216; h=from:subject:message-id;
- bh=qJrfqrn7besRW5ha5C/KH2jtxkRVKXwB5THMiH8HS8U=;
- b=zzrDI86TIJSC6uf9K2cx1r4bqHxk5T7+sbT3n5eTOvhjIwTaTl+6s6RJVeRz7fnuoKFuNjPer
- E9YKa23Xf1rD59jJohu44DDWiZwgqzz9k1ONQNbitCkv5zh0UsrPkI8
+ bh=bushgg75THjJhrIEXysTPF87zV9h7uLtHZqMGktZpXU=;
+ b=xfN1xKl0I8s8HSo8UDU2tvWVoxyJD0pcw7iKD3B25sDwGJW1bg5pcwz5aH7pC3daMylZVAoWR
+ 7B65gK3kRmcBXEt/paZgygbqfVlJrMUpWapZ9AjIYd95wEHv3WIQPg4
 X-Developer-Key: i=msingh2127@gmail.com; a=ed25519;
  pk=ovdfAebwOSneWpC4XMCc7d3WfD6+yQ/WxX4HXjHzoWc=
 X-Endpoint-Received: by B4 Relay for msingh2127@gmail.com/20261216 with auth_id=1898
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The Amlogic SC2 (S905X4) is a sibling of the S4 (S905Y4/S805X2) with the
-same peripheral register map for most blocks. Mainline has no SC2
-support yet; this is part of a set of small series adding it, ending
-with the SC2 SoC and Jio JMSC200A board device trees.
+Add the SC2 SoC family (major id 0x32) and its S905X4 package
+(package id 0x2), as reported by the chip: "Revision 32:d (2:a)".
 
-Identify the SC2 family and S905X4 package in socinfo and document
-the SC2 AO secure syscon with the existing Meson GX fallback.
-
-Testing: Built on next-20261217 with the combined SC2 series.
-The revised device tree has not yet been booted on the board.
-On an earlier build with these socinfo changes, a Jio JMSC200A
-reported SC2 (S905X4), revision 32:d - 2:a.
-
-Tool use: Claude (Anthropic) and GPT (OpenAI) assisted with porting,
-builds, hardware tests and drafting these notes.
-
+Signed-off-by: Mayank Raut <msingh2127@gmail.com>
 ---
-Mayank Raut (2):
-      soc: amlogic: meson-gx-socinfo: Add SC2 and S905X4
-      dt-bindings: arm: amlogic: meson-gx-ao-secure: Add Amlogic SC2
+ drivers/soc/amlogic/meson-gx-socinfo.c | 2 ++
+ 1 file changed, 2 insertions(+)
 
- .../devicetree/bindings/arm/amlogic/amlogic,meson-gx-ao-secure.yaml     | 1 +
- drivers/soc/amlogic/meson-gx-socinfo.c                                  | 2 ++
- 2 files changed, 3 insertions(+)
----
-base-commit: 4ec6bc80cce1534fe02ad10f031a47952b7affa7
-change-id: 20261220-sc2-soc-705423a9bf34
+diff --git a/drivers/soc/amlogic/meson-gx-socinfo.c b/drivers/soc/amlogic/meson-gx-socinfo.c
+index c20f685e56f9..5e85690c60a6 100644
+--- a/drivers/soc/amlogic/meson-gx-socinfo.c
++++ b/drivers/soc/amlogic/meson-gx-socinfo.c
+@@ -41,6 +41,7 @@ static const struct meson_gx_soc_id {
+ 	{ "G12B", 0x29 },
+ 	{ "SM1", 0x2b },
+ 	{ "A1", 0x2c },
++	{ "SC2", 0x32 },
+ 	{ "T7", 0x36 },
+ 	{ "S4", 0x37 },
+ 	{ "A5", 0x3c },
+@@ -84,6 +85,7 @@ static const struct meson_gx_package_id {
+ 	{ "S905X3", 0x2b, 0x10, 0x3f },
+ 	{ "S905D3", 0x2b, 0x30, 0x3f },
+ 	{ "A113L", 0x2c, 0x0, 0xf8 },
++	{ "S905X4", 0x32, 0x2, 0xf },
+ 	{ "S805X2", 0x37, 0x2, 0xf },
+ 	{ "S905Y4", 0x37, 0x3, 0xf },
+ 	{ "C308L", 0x3d, 0x1, 0xf },
 
-Best regards,
---  
-Mayank Raut <msingh2127@gmail.com>
+-- 
+2.43.0
 
