@@ -1,75 +1,76 @@
 From: Qianyou Wu <qianywu@gmail.com>
-To: intel-gfx@lists.freedesktop.org, intel-xe@lists.freedesktop.org
-Cc: Luca Coelho <luciano.coelho@intel.com>, 
- =?utf-8?q?Jouni_H=C3=B6gander?= <jouni.hogander@intel.com>, 
- Jani Nikula <jani.nikula@linux.intel.com>, 
- Rodrigo Vivi <rodrigo.vivi@intel.com>, Qianyou Wu <qianywu@gmail.com>
-Subject: [PATCH v2 4/4] drm/i915/wa: Fix logical operator for
- Wa_16025596647
-Date: Sun, 20 Dec 2026 09:18:51 +0800
-Message-Id: <20261220-i915-wa16025596647-v2-4-1797729526@gmail.com>
-In-Reply-To: <20261220-i915-wa16025596647-v2-0-1797729526@gmail.com>
-References: <20261220-i915-wa16025596647-v2-0-1797729526@gmail.com>
+To: Hans de Goede <hansg@kernel.org>, 
+ =?utf-8?q?Ilpo_J=C3=A4rvinen?= <ilpo.jarvinen@linux.intel.com>, 
+ platform-driver-x86@vger.kernel.org
+Cc: Mingyou Chen <qby140326@gmail.com>, Chris <chris@miget.com>, 
+ Qianyou Wu <qianywu@gmail.com>
+Subject: [PATCH v2 0/3] platform/x86: bitland-mifs-wmi: Add MIFS v2 support
+ for Xiaomi TM2424
+Date: Sun, 20 Dec 2026 09:18:54 +0800
+Message-Id: <20261220-bitland-mifs-v2-v2-0-1797729526@gmail.com>
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
 MIME-Version: 1.0
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797729531; l=2032;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797729534; l=2559;
  i=qianywu@gmail.com; s=20261217; h=from:subject:message-id;
- bh=iWRdg77pkaTpPvG5YDpSJnBi+rGl05yxdw7PAodcO+A=;
- b=i5QicOJIFSKpfhZa2efLwFXZ4MojCNTGdz/N6w23wnkGhDYWn4r0+XmS9Go1KRE1wmWtgVvYx
- jeogn3xrOCmCTH/8prrjdvVQzLdtHg2pbl2Pikm9eM1udCpgyzaEpGd
+ bh=XmtJ5vvIsZdXv6LfjrNJA8KqBBYJpIpo4Nb2y6C7BXg=;
+ b=KJeHmQI4T54gSRyy/8dYoYJgSRPDn5IlLS2zYju3Zh/+FU8gv4YLHKrrDrHZcW1PJpYDUe/9r
+ Em9Q2mDLleWCQ/ZknOBn+Q5Dja11XSLRyQKQKGhEC6VADScX0foUL7n
 X-Developer-Key: i=qianywu@gmail.com; a=ed25519;
  pk=Nthg+JDZMJ66YGVlWLzIr5xCrxmmrALxLFo1e+2MFcg=
 X-Endpoint-Received: by B4 Relay for qianywu@gmail.com/20261217 with auth_id=1905
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Commit bbcf7efbd1b6 ("drm/i915/display: convert W/As in intel_psr.c to
-new framework") inverted the negative guard:
+On the Xiaomi Book Pro 14 2026 (board TM2424, BIOS XMAPT4B0P0A0A), the
+Bitland MIFS (MiInterface) WMI interface uses MIFS v2 firmware semantics:
+several MIFS v1 functions (GPU mode, fan speeds, RGB keyboard backlight,
+max fan switch, CPU temperature) are unimplemented (0xE000 /
+-EOPNOTSUPP), while function 0x1000 sub-command 0x02 manages battery
+charging end thresholds and 0x0A00 sub-command 0x05 controls the
+microphone mute LED.
 
-  if (DISPLAY_VER(display) != 20 &&
-      !IS_DISPLAY_VERx100_STEP(display, 3000, STEP_A0, STEP_B0))
-      return;
+This 3-patch series adds full MIFS v2 support on top of pdx86/for-next
+without altering legacy models:
 
-into:
+1. Quirk-gate unsupported MIFS v1 sysfs attributes, hwmon, and keyboard
+   backlight registration under tm2424_quirks (and hide control sysfs
+   attributes on the event WMI device), while marking CapsLock events as
+   KE_IGNORE and letting WMI_EVENT_KBD_BRIGHTNESS reach the keymap.
+2. Add native battery charge_control_end_threshold support (40%..100%)
+   via devm_battery_hook_register() and power_supply_register_extension(),
+   plus depends on ACPI_BATTERY in Kconfig.
+3. Add native "platform::micmute" LED support with default_trigger set to
+   "audio-micmute", suppressing the synthetic 0x21 echo emitted ~150 ms
+   after WMAA updates.
 
-  return DISPLAY_VER(display) == 20 &&
-         IS_DISPLAY_VERx100_STEP(display, 3000, STEP_A0, STEP_B0);
+Note: This series targets pdx86/for-next, where include/acpi/battery.h
+still declares devm_battery_hook_register() (renamed to
+devm_acpi_battery_hook_register() in the ACPI tree / linux-next).
 
-Because DISPLAY_VER(display) cannot simultaneously be 20 and 30,
-INTEL_DISPLAY_WA_16025596647 always evaluates to false, leaving the
-workaround half-applied on Lunar Lake and Panther Lake A0 (e.g.,
-intel_psr_dc5_dc6_wa_init() skips INIT_WORK() while inline checks in
-intel_psr.c still use ||).
+Changes in v2:
+- Patch 2: Serialize bitland_charge_limit_get() under data->battery_lock
+  across the 80 ms threshold latch sleep in bitland_charge_limit_set().
+- Patch 2: Round valid 0..100 percentages to the nearest supported
+  threshold (40%..100% in 10% steps) per sysfs-class-power ABI instead of
+  returning -EINVAL on intermediate values.
+- Patch 3: Replace jiffies with a 64-bit monotonic ktime_get_ns()
+  deadline stored in atomic64_t (0 = inactive) and gate echo suppression
+  on data->quirks->has_micmute_led to eliminate 32-bit INITIAL_JIFFIES /
+  wraparound issues.
+- Patch 3: Arm the echo suppression deadline inside data->lock right
+  before wmidev_invoke_method() and clear it on WMI call failure.
 
-Fix the operator to ||. The preceding patches fix the latent
-psr_dc5_dc6_wa_work lifecycle, pkg_c_latency_used check, and pipe-change
-tracking bugs before re-enabling the workaround.
+Qianyou Wu (3):
+  platform/x86: bitland-mifs-wmi: Quirk-gate unsupported MIFS v1
+    features
+  platform/x86: bitland-mifs-wmi: Support battery charge end threshold
+  platform/x86: bitland-mifs-wmi: Support mic-mute LED on MIFS v2
 
-Fixes: bbcf7efbd1b6 ("drm/i915/display: convert W/As in intel_psr.c to new framework")
-Cc: Luca Coelho <luciano.coelho@intel.com>
-Cc: Jouni Högander <jouni.hogander@intel.com>
-Cc: Jani Nikula <jani.nikula@linux.intel.com>
-Cc: Rodrigo Vivi <rodrigo.vivi@intel.com>
-Cc: <stable@vger.kernel.org> # v7.1+
-Signed-off-by: Qianyou Wu <qianywu@gmail.com>
----
- drivers/gpu/drm/i915/display/intel_display_wa.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+ drivers/platform/x86/Kconfig            |   1 +
+ drivers/platform/x86/bitland-mifs-wmi.c | 398 ++++++++++++++++++++++--
+ 2 files changed, 367 insertions(+), 32 deletions(-)
 
-diff --git a/drivers/gpu/drm/i915/display/intel_display_wa.c b/drivers/gpu/drm/i915/display/intel_display_wa.c
-index cc0b28d..2b85dc1 100644
---- a/drivers/gpu/drm/i915/display/intel_display_wa.c
-+++ b/drivers/gpu/drm/i915/display/intel_display_wa.c
-@@ -137,7 +137,7 @@ bool __intel_display_wa(struct intel_display *display, enum intel_display_wa wa,
- 		/* This is a GT workaround. */
- 		return display->parent->wa && display->parent->wa->wa_16023588340(display->drm);
- 	case INTEL_DISPLAY_WA_16025596647:
--		return DISPLAY_VER(display) == 20 &&
-+		return DISPLAY_VER(display) == 20 ||
- 			IS_DISPLAY_VERx100_STEP(display, 3000,
- 						STEP_A0, STEP_B0);
- 	case INTEL_DISPLAY_WA_16029024088:
 -- 
 2.56.1
 
