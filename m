@@ -1,59 +1,75 @@
 From: Jiang Tianyou <jiangtianyou189@gmail.com>
-Subject: [PATCH 0/2] power: supply: Add Maxim MAX77843 battery charger
- support
-Date: Sun, 20 Dec 2026 09:10:55 +0000
-Message-Id: <20261220-power-supply-max77843-charger-v1-0-693fe7c64583@gmail.com>
+Date: Sun, 20 Dec 2026 09:10:56 +0000
+Subject: [PATCH 1/2] dt-bindings: mfd: maxim,max77843: Describe the charger
+ child
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/y2OXQ7CIBAGr9LssyRAaSG9iunDAlvF2B+h1Zqmd
- xetj7OZzLcbJIqBEjTFBpGeIYVxyCBOBbgrDhdiwWcGyWUtpORsGl8UWVqm6f5mPa5aG1Wy7MZ
- LvhsU5ARiZY2A3JgidWH99c/twWmxN3LzN/o3Ij2WPDwfGlhMxNzY92FuCu6kdZq07gyq/EHla
- 4+lRq5Mpo6098qSVNDu+wd8dgTpzQAAAA==
-X-Change-ID: 20261220-power-supply-max77843-charger-8a1ec1aa5b81
+Message-Id: <20261220-power-supply-max77843-charger-v1-1-693fe7c64583@gmail.com>
+References: <20261220-power-supply-max77843-charger-v1-0-693fe7c64583@gmail.com>
+In-Reply-To: <20261220-power-supply-max77843-charger-v1-0-693fe7c64583@gmail.com>
 To: lee@kernel.org, sre@kernel.org, conor+dt@kernel.org, 
  cw00.choi@samsung.com, robh@kernel.org, krzk@kernel.org
 Cc: linux-pm@vger.kernel.org, devicetree@vger.kernel.org, 
  linux-samsung-soc@vger.kernel.org, linux-kernel@vger.kernel.org, 
  mfd@lists.linux.dev
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797757855; l=1300;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797757855; l=1391;
  i=jiangtianyou189@gmail.com; s=default; h=from:subject:message-id;
- bh=xWYtt1JTwkFf02FaPcykL1wmBuoTGPdr9MhvkfMDbkM=;
- b=2A/SW9xskBWwCmdCNHttHyT0+lUNTVHcjMGM2/S1giDqx9hhXnPUPu1atTUCQBOWNMpEy3Dwc
- FO02La93gP1DIv+dm6Vc9wy7HiIeQGs398YogR2g/IknONA0UWVHxWJ
+ bh=Ha00IH0mQY62h16OW8amV8NlZ2wrnk3QIs9qsLciMzs=;
+ b=rLGC+pR6dzoSfmZwzdgvRU5hbCAuH2VgMASdgG+r2pqR5kYwRG3w3knPagpU9Uzp5UaNh2Fqe
+ 1Va29aRtRXxDmsvqqceYmUk7DttLe493MeQunMNfrYgE+YT4Il4IogL
 X-Developer-Key: i=jiangtianyou189@gmail.com; a=ed25519;
  pk=4uLehdKTyYvyZDq7e33C2k5cY7Jo95krjI//yU5NOKo=
 X-Endpoint-Received: by B4 Relay for jiangtianyou189@gmail.com/default with auth_id=1914
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The MAX77843 MFD already provides the charger regmap. These changes
-add an optional charger child and a read-only wired power supply.
-Boards without the child keep their existing behavior. Polling reports
-status changes without modifying charger configuration or IRQ state.
-
-OpenAI Codex (GPT-6) assisted with a review of kernel conflicts,
-matching, error paths and submission rules, then revised the code,
-bindings and commit messages. Checks included git apply, checkpatch,
-arm64 W=1 object builds and targeted DT schema validation. These
-revisions have not been tested on hardware.
+Document the optional wired charger node separately from the CHARGER
+current regulator. Use the existing MFD cell compatible and common power
+supply binding.
 
 Signed-off-by: Jiang Tianyou <jiangtianyou189@gmail.com>
 ---
-Jiang Tianyou (2):
-      dt-bindings: mfd: maxim,max77843: Describe the charger child
-      power: supply: max77843: Report wired charger state
+ .../devicetree/bindings/mfd/maxim,max77843.yaml        | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
 
- .../devicetree/bindings/mfd/maxim,max77843.yaml    |  18 +
- drivers/power/supply/Kconfig                       |  11 +
- drivers/power/supply/Makefile                      |   1 +
- drivers/power/supply/max77843-charger.c            | 390 +++++++++++++++++++++
- 4 files changed, 420 insertions(+)
----
-base-commit: 0c2bc7e77f8a46125d6da37a048612fe7dd4be24
-change-id: 20261220-power-supply-max77843-charger-8a1ec1aa5b81
+diff --git a/Documentation/devicetree/bindings/mfd/maxim,max77843.yaml b/Documentation/devicetree/bindings/mfd/maxim,max77843.yaml
+index 2e2a2a8..d38a5f0 100644
+--- a/Documentation/devicetree/bindings/mfd/maxim,max77843.yaml
++++ b/Documentation/devicetree/bindings/mfd/maxim,max77843.yaml
+@@ -27,6 +27,20 @@ properties:
+   reg:
+     maxItems: 1
+ 
++  charger:
++    type: object
++    $ref: /schemas/power/supply/power-supply.yaml#
++    unevaluatedProperties: false
++    description:
++      Wired charger sub-device of the MAX77843 PMIC.
++
++    properties:
++      compatible:
++        const: maxim,max77843-charger
++
++    required:
++      - compatible
++
+   extcon:
+     $ref: /schemas/extcon/maxim,max77843.yaml
+ 
+@@ -72,6 +86,10 @@ examples:
+             interrupts = <5 IRQ_TYPE_EDGE_FALLING>;
+             reg = <0x66>;
+ 
++            charger {
++                compatible = "maxim,max77843-charger";
++            };
++
+             extcon {
+                 compatible = "maxim,max77843-muic";
+ 
 
-Best regards,
---  
-Jiang Tianyou <jiangtianyou189@gmail.com>
+-- 
+2.56.1
 
