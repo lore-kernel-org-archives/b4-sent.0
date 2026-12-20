@@ -1,117 +1,64 @@
-From: =?utf-8?q?Krzysztof_Soko=C5=82owski?= <krzysiek.sokolowski@gmail.com>
-Date: Sun, 20 Dec 2026 15:19:15 +0100
-Subject: [PATCH v2] wifi: rtl8xxxu: keep group keys in the default key
- slots
+From: Jiang Tianyou <jiangtianyou189@gmail.com>
+Subject: [PATCH v2 0/3] clk: samsung: exynos7: Keep peripheral buses
+ accessible and expose MCT and AUD
+Date: Sun, 20 Dec 2026 14:54:01 +0000
+Message-Id: <20261220-clk-exynos7-peric-mct-aud-v2-0-391eae0b2f32@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261220-rtw-next-v2-1-cd1e04506a1b@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/22NQQ6CMBBFr0JmbQ1TVMSV9zAs2mGAMVJMWxFDu
- LuAW5cvef/9CQJ74QCXZALPgwTp3QJ6lwC1xjWspFoYdKpPqLFQPr6V4zEqi4YyPKTWFBks+tN
- zLeOWupU/Di97Z4rrfjVaCbH3n+1rwNX7kx1QoaL8WBFZa/JzfW06I4899R2U8zx/AfGhKiiyA
- AAA
-X-Change-ID: 20261219-rtw-next-b1ac3140ba93
-To: Ping-Ke Shih <pkshih@realtek.com>, 
- Jes Sorensen <Jes.Sorensen@gmail.com>
-Cc: linux-wireless@vger.kernel.org, 
- =?utf-8?q?Krzysztof_Soko=C5=82owski?= <krzysiek.sokolowski@gmail.com>
+Content-Transfer-Encoding: 7bit
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42PQY7CMAxFr1JljVEaSlNYcY8RC9txIUBbJkkrE
+ OrdCWUOMMsnfb///VJRgpeo9sVLBZl89EOfwawKxWfsTwLeZVZGm7o0RgPfriCPZz9EC/d8y9B
+ xAhwdOKqRmHe0JVH5/h6k9Y/F/XP8chzpIpw+wr9EkN8xl6ZvTBFGAR66zqd9odkQW7G2bbDK7
+ VtXO9xY1FWTqRXrXEViKvWxn31MQ3guj0zlIvvH5qkEDbgh07rG1Vzy4dShv63zBHWc5/kN/47
+ tIyABAAA=
+X-Change-ID: 20261220-clk-exynos7-peric-mct-aud-db6abcc9b5be
+To: cw00.choi@samsung.com, krzk@kernel.org, sboyd@kernel.org, 
+ s.nawrocki@samsung.com, conor+dt@kernel.org, bmasney+clk@redhat.com, 
+ jbrunet+clk@baylibre.com, robh@kernel.org, peter.griffin@linaro.org
+Cc: devicetree@vger.kernel.org, alim.akhtar@samsung.com, 
+ linux-samsung-soc@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ linux-kernel@vger.kernel.org, linux-clk@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797776363; l=3646;
- i=krzysiek.sokolowski@gmail.com; s=20261028; h=from:subject:message-id;
- bh=cuHxJN1pZfdYiGrCeOu6cMseOGW5Nakrx5xyNDxfirE=;
- b=dt5YxXnBoclXdGX6R6tRaH8w23Ol1XEieJVssJZOw0AfXHxY4NSXbi7kY6osu5XhxivDv39N3
- LlJnnWkStquAgXtJmxl58Zy+qOfmYByfpVbpHS9GnIZUXVwDqCMGNZ0
-X-Developer-Key: i=krzysiek.sokolowski@gmail.com; a=ed25519;
- pk=qeeCHf+lXP5Q+6LakjbiVVxxcDVYb7Op1WMfhoaK2T0=
-X-Endpoint-Received: by B4 Relay for krzysiek.sokolowski@gmail.com/20261028 with auth_id=1343
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797778441; l=1431;
+ i=jiangtianyou189@gmail.com; s=default; h=from:subject:message-id;
+ bh=SWx1xJWzVUmds2IsAXaB2hb/wWT9HYUELmtsLwmAedw=;
+ b=9AI6S3+iw+QjjcbMzYLFyaMWjZEHxjxAjpkW3nPW70nUR0Qbt7ExVyMaPHIjrOkJnFn8ZBMUP
+ JZv2yimmVXnCtpkxk6LxjZz/sBaVT8YZODw8zf/FwYOFkB63LC/wSn9
+X-Developer-Key: i=jiangtianyou189@gmail.com; a=ed25519;
+ pk=4uLehdKTyYvyZDq7e33C2k5cY7Jo95krjI//yU5NOKo=
+X-Endpoint-Received: by B4 Relay for jiangtianyou189@gmail.com/default with auth_id=1914
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-rtl8xxxu_set_key() puts every key into the first free security CAM
-entry. REG_SECURITY_CFG still sets SEC_CFG_RXBC_USE_DEFKEY,
-so the chip decrypts broadcast and multicast frames with the default
-key in the entry that matches the key index.
+The first patch fixes the PERIC bus clocks independently. The next
+two patches add the MCT and audio clocks. ACLK_SRAMC and ACLK_ADMA
+supply the SRAM and DMA clocks used by Exynos7420 LPASS [1].
 
-In station mode the group key (index 1) usually arrives first and lands
-in entry 0, and the pairwise key then takes entry 1. Group-addressed
-frames are decrypted with the pairwise key and dropped. Unicast still
-works, but the station never sees broadcast ARP requests, so other
-hosts can reach it only through a static ARP entry.
+[1] https://lore.kernel.org/r/20261220-mfd-exynos-lpass-exynos7420-v1-0-76a3c0d303cf@gmail.com
 
-In station mode, store group keys in the entry of their key index, as
-the driver did before commit b837f78fbffa, and allocate the other keys
-from entry 4 upwards so they cannot take a default key entry. If the
-entry is already in use, return -EOPNOTSUPP so mac80211 handles that key
-in software.
+Changes in v2
+- Register PCLK_MCT only after the binding defines its ID.
+- Keep the PERIS bus clock enabled and save its gate on suspend.
+- Size PERIS and AUD clock tables locally, preserving existing macros.
+- Link to v1: https://lore.kernel.org/r/20261220-clk-exynos7-peric-mct-aud-v1-0-a3b2fd8d6c1c@gmail.com
 
-Tested with an RTL8192EU (0bda:818b) in station mode on WPA2-PSK/CCMP:
-the key debug output showed the group key in entry 0 and the pairwise
-key in entry 1, and the station answered no broadcast ARP request.
-With this change it answers them; reloading the unpatched module brings
-the failure back.
+OpenAI Codex (GPT-6) assisted with review, code, commit messages and
+local validation. These revisions have not been tested on hardware.
 
-Fixes: b837f78fbffa ("wifi: rtl8xxxu: add hw crypto support for AP mode")
-Signed-off-by: Krzysztof Sokołowski <krzysiek.sokolowski@gmail.com>
+Signed-off-by: Jiang Tianyou <jiangtianyou189@gmail.com>
 ---
-Changes in v2:
-- Check invalid cases separately in the group and pairwise key branches (Ping-Ke)
-- Link to v1: https://patch.msgid.link/20261219-rtw-next-v1-1-c75dccbba78f@gmail.com
----
- drivers/net/wireless/realtek/rtl8xxxu/core.c     | 16 ++++++++++++----
- drivers/net/wireless/realtek/rtl8xxxu/rtl8xxxu.h |  1 +
- 2 files changed, 13 insertions(+), 4 deletions(-)
+Jiang Tianyou (3):
+      clk: samsung: exynos7: Keep the PERIC bus clocks enabled
+      dt-bindings: clock: exynos7: Add MCT, AUD UART and SRAM clock IDs
+      clk: samsung: exynos7: Keep PERIS accessible and expose MCT and AUD clocks
 
-diff --git a/drivers/net/wireless/realtek/rtl8xxxu/core.c b/drivers/net/wireless/realtek/rtl8xxxu/core.c
-index b332d281..7ad96ee5 100644
---- a/drivers/net/wireless/realtek/rtl8xxxu/core.c
-+++ b/drivers/net/wireless/realtek/rtl8xxxu/core.c
-@@ -7181,7 +7181,8 @@ static int rtl8xxxu_get_free_sec_cam(struct ieee80211_hw *hw)
- {
- 	struct rtl8xxxu_priv *priv = hw->priv;
- 
--	return find_first_zero_bit(priv->cam_map, priv->fops->max_sec_cam_num);
-+	return find_next_zero_bit(priv->cam_map, priv->fops->max_sec_cam_num,
-+				  RTL8XXXU_NUM_DEFAULT_KEYS);
- }
- 
- static int rtl8xxxu_set_key(struct ieee80211_hw *hw, enum set_key_cmd cmd,
-@@ -7239,9 +7240,16 @@ static int rtl8xxxu_set_key(struct ieee80211_hw *hw, enum set_key_cmd cmd,
- 	switch (cmd) {
- 	case SET_KEY:
- 
--		retval = rtl8xxxu_get_free_sec_cam(hw);
--		if (retval < 0)
--			return -EOPNOTSUPP;
-+		if (vif->type == NL80211_IFTYPE_STATION &&
-+		    !(key->flags & IEEE80211_KEY_FLAG_PAIRWISE)) {
-+			retval = key->keyidx;
-+			if (test_bit(retval, priv->cam_map))
-+				return -EOPNOTSUPP;
-+		} else {
-+			retval = rtl8xxxu_get_free_sec_cam(hw);
-+			if (retval >= priv->fops->max_sec_cam_num)
-+				return -EOPNOTSUPP;
-+		}
- 
- 		key->hw_key_idx = retval;
- 
-diff --git a/drivers/net/wireless/realtek/rtl8xxxu/rtl8xxxu.h b/drivers/net/wireless/realtek/rtl8xxxu/rtl8xxxu.h
-index 293cd5df..0ef3cfc5 100644
---- a/drivers/net/wireless/realtek/rtl8xxxu/rtl8xxxu.h
-+++ b/drivers/net/wireless/realtek/rtl8xxxu/rtl8xxxu.h
-@@ -1789,6 +1789,7 @@ struct rtl8xxxu_cfo_tracking {
- #define RTL8XXXU_BC_MC_MACID	0
- #define RTL8XXXU_BC_MC_MACID1	1
- #define RTL8XXXU_MAX_SEC_CAM_NUM	64
-+#define RTL8XXXU_NUM_DEFAULT_KEYS	4
- 
- struct rtl8xxxu_hw_feature {
- 	u8 max_bw;
-
+ drivers/clk/samsung/clk-exynos7.c       | 29 ++++++++++++++++++++++-------
+ include/dt-bindings/clock/exynos7-clk.h |  6 ++++++
+ 2 files changed, 28 insertions(+), 7 deletions(-)
 ---
-base-commit: efc24ec80017ce5a8566aedcf2bb67d2b5d8c4ea
-change-id: 20261219-rtw-next-b1ac3140ba93
+base-commit: 0c2bc7e77f8a46125d6da37a048612fe7dd4be24
+change-id: 20261220-clk-exynos7-peric-mct-aud-db6abcc9b5be
 
 Best regards,
 --  
-Krzysztof Sokołowski <krzysiek.sokolowski@gmail.com>
+Jiang Tianyou <jiangtianyou189@gmail.com>
 
