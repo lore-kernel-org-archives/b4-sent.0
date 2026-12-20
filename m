@@ -1,477 +1,99 @@
-From: Jiang Tianyou <jiangtianyou189@gmail.com>
-Date: Sun, 20 Dec 2026 09:10:57 +0000
-Subject: [PATCH 2/2] power: supply: max77843: Report wired charger state
+From: Minase Ray <nemu1.2500.o.o@gmail.com>
+Date: Sun, 20 Dec 2026 19:01:45 +0900
+Subject: [PATCH v2] ASoC: simple-card: Remove additional devices on driver
+ unbind
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261220-power-supply-max77843-charger-v1-2-693fe7c64583@gmail.com>
-References: <20261220-power-supply-max77843-charger-v1-0-693fe7c64583@gmail.com>
-In-Reply-To: <20261220-power-supply-max77843-charger-v1-0-693fe7c64583@gmail.com>
-To: lee@kernel.org, sre@kernel.org, conor+dt@kernel.org, 
- cw00.choi@samsung.com, robh@kernel.org, krzk@kernel.org
-Cc: linux-pm@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-samsung-soc@vger.kernel.org, linux-kernel@vger.kernel.org, 
- mfd@lists.linux.dev
+Message-Id: <20261220-simple-card-aux-remove-v2-1-ab937099b31a@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4WNQQqDMBBFryJZd4qJJUpXvYe4iOOoU4yRRINFv
+ HvVHqDLB++/v4lAnimIZ7IJT5EDu/EAdUsE9mbsCLg5WKhUaalkAYHtNBCg8Q2YZQVP1kWCVmd
+ aN1hkuURxjCdPLa9XuKx+HJb6TTiftdPoOczOf67nKE/v70mUIEE/aqwpp5S0fnXW8HBHZ0W17
+ /sXsldqaM4AAAA=
+X-Change-ID: 20261218-simple-card-aux-remove-f6366dc8371c
+To: Mark Brown <broonie@kernel.org>, 
+ Kuninori Morimoto <kuninori.morimoto.gx@renesas.com>, 
+ Liam Girdwood <lgirdwood@gmail.com>, Jaroslav Kysela <perex@perex.cz>, 
+ Takashi Iwai <tiwai@suse.com>
+Cc: linux-sound@vger.kernel.org, stable@vger.kernel.org, 
+ Minase Ray <nemu1.2500.o.o@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797757855; l=13599;
- i=jiangtianyou189@gmail.com; s=default; h=from:subject:message-id;
- bh=izycL0wqhL9nRqJ2V7skeDveWVTd0oEEdz0H9eA8QBo=;
- b=5ycAItlOlm7Q5dqDGKDwCLzk7V3ttEMI38nrvWCeAd7f9V2fNNUPLo9J7OHPGl8H0FgBsz0wy
- 23IqJ9EMo9gBc10AjsrsF3nveJk/hXXWzO+x75cSj1LG7dV8NqOF4DE
-X-Developer-Key: i=jiangtianyou189@gmail.com; a=ed25519;
- pk=4uLehdKTyYvyZDq7e33C2k5cY7Jo95krjI//yU5NOKo=
-X-Endpoint-Received: by B4 Relay for jiangtianyou189@gmail.com/default with auth_id=1914
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797760904; l=2944;
+ i=nemu1.2500.o.o@gmail.com; s=20261215; h=from:subject:message-id;
+ bh=a39MGP3XXXB/NqhGXsB+J+QlCs2FQ+p7J6BCsyEMai8=;
+ b=pvwQ3+I4VKWtBX6ka2KwsDjgmNLeynog437GruVW0mmVVVteVmI8gFyTdnkqSmOuuqK/gM8un
+ eLdjp2tM/UiAll8MLPZ0OzcfIXsKnxpkdgJ9aQpqhgQjdQ24GnNeL7+
+X-Developer-Key: i=nemu1.2500.o.o@gmail.com; a=ed25519;
+ pk=9wd0CUTSeF6wZ8XfZxKudI3ko8o+Fe2XFmlv3pc3Q4M=
+X-Endpoint-Received: by B4 Relay for nemu1.2500.o.o@gmail.com/20261215 with auth_id=1884
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The MFD already provides a charger regmap. Register a read-only supply
-only when an enabled charger child is present, keeping the existing
-behavior of boards with just a CHARGER regulator.
+The additional devices are created from the additional-devs subnode,
+with the card as their parent. of_platform_depopulate() only removes the
+children if the parent's own node is marked as a populated bus. Here the
+subnode is marked instead, so the call does nothing and the devices stay
+registered after the card driver is unbound.
 
-Report wired CHGIN status, battery presence and health, programmed
-fast-charge current and input current limit. Use the MAX77843 top-off
-and temperature states from the Samsung driver. Poll status on a
-freezable workqueue and notify consumers on changes without
-acknowledging interrupts or writing registers shared with extcon and
-regulator drivers.
+Remove the children directly, and then clear the mark of the subnode as
+of_platform_depopulate() would. Otherwise a node that an overlay adds
+under the subnode while the card is unbound still gets a device, which
+has no parent and is not removed by a later unbind.
 
-Signed-off-by: Jiang Tianyou <jiangtianyou189@gmail.com>
+Do not backport this without commit 42d99857d6f0 ("ASoC: core: Move all
+users to deferrable card binding"). Before it, the card probe can return
+-EPROBE_DEFER after it has created the devices, and would then remove
+and create them again on every retry.
+
+Found by code inspection.
+
+Tested in User Mode Linux with the audio-iio-aux driver and an emulated
+I/O channel: its device is now removed on unbind and created again on
+bind, and a node added under the subnode while the card is unbound no
+longer gets a device. Not tested on hardware.
+
+Fixes: 6d8ad35d119c ("ASoC: simple-card: Handle additional devices")
+Cc: stable@vger.kernel.org # 7.2.x
+Signed-off-by: Minase Ray <nemu1.2500.o.o@gmail.com>
 ---
- drivers/power/supply/Kconfig            |  11 +
- drivers/power/supply/Makefile           |   1 +
- drivers/power/supply/max77843-charger.c | 390 ++++++++++++++++++++++++++++++++
- 3 files changed, 402 insertions(+)
+Changes in v2:
+- Also clear OF_POPULATED_BUS of the additional-devs subnode after
+  removing the devices, as of_platform_depopulate() does for its own
+  node. Otherwise a node that an overlay adds under the subnode while the
+  card is unbound still gets a device without a parent (Sashiko).
+- Link to v1: https://patch.msgid.link/20261218-simple-card-aux-remove-v1-1-64bcbe7e0e66@gmail.com
+---
+ sound/soc/generic/simple-card.c | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
-index ee7dc5f..92d8dc9 100644
---- a/drivers/power/supply/Kconfig
-+++ b/drivers/power/supply/Kconfig
-@@ -653,6 +653,17 @@ config CHARGER_MAX77759
+diff --git a/sound/soc/generic/simple-card.c b/sound/soc/generic/simple-card.c
+index a033ab6e2..555d66203 100644
+--- a/sound/soc/generic/simple-card.c
++++ b/sound/soc/generic/simple-card.c
+@@ -495,8 +495,17 @@ static int simple_for_each_link(struct simple_util_priv *priv,
+ static void simple_depopulate_aux(void *data)
+ {
+ 	struct simple_util_priv *priv = data;
++	struct device *dev = simple_priv_to_dev(priv);
++	struct device_node *node __free(device_node) =
++		of_get_child_by_name(dev->of_node, PREFIX "additional-devs");
  
- 	  If built as a module, it will be called max77759_charger.
+-	of_platform_depopulate(simple_priv_to_dev(priv));
++	/*
++	 * The devices were created from the additional-devs subnode, so
++	 * of_platform_depopulate() would not find them.
++	 */
++	device_for_each_child_reverse(dev, NULL, of_platform_device_destroy);
++	if (node)
++		of_node_clear_flag(node, OF_POPULATED_BUS);
+ }
  
-+config CHARGER_MAX77843
-+	tristate "Maxim MAX77843 battery charger driver"
-+	depends on MFD_MAX77843
-+	help
-+	  Say Y or M here to enable support for the battery charger block of
-+	  the Maxim MAX77843 companion PMIC. With a charger child node, the
-+	  driver reports wired input status, battery health, charge state
-+	  and programmed charge and input currents. It never writes settings.
-+
-+	  If built as a module, it will be called max77843-charger.
-+
- config CHARGER_MAX77976
- 	tristate "Maxim MAX77976 battery charger driver"
- 	depends on I2C
-diff --git a/drivers/power/supply/Makefile b/drivers/power/supply/Makefile
-index f3c0d10..991bc9b 100644
---- a/drivers/power/supply/Makefile
-+++ b/drivers/power/supply/Makefile
-@@ -87,6 +87,7 @@ obj-$(CONFIG_CHARGER_DETECTOR_MAX14656)	+= max14656_charger_detector.o
- obj-$(CONFIG_CHARGER_MAX77650)	+= max77650-charger.o
- obj-$(CONFIG_CHARGER_MAX77693)	+= max77693_charger.o
- obj-$(CONFIG_CHARGER_MAX77705)	+= max77705_charger.o
-+obj-$(CONFIG_CHARGER_MAX77843)	+= max77843-charger.o
- obj-$(CONFIG_CHARGER_MAX77976)	+= max77976_charger.o
- obj-$(CONFIG_CHARGER_MAX8971)	+= max8971_charger.o
- obj-$(CONFIG_CHARGER_MAX8997)	+= max8997_charger.o
-diff --git a/drivers/power/supply/max77843-charger.c b/drivers/power/supply/max77843-charger.c
-new file mode 100644
-index 0000000..94be5cb
---- /dev/null
-+++ b/drivers/power/supply/max77843-charger.c
-@@ -0,0 +1,390 @@
-+// SPDX-License-Identifier: GPL-2.0-or-later
-+/*
-+ * Battery charger driver for the Maxim MAX77843 companion PMIC
-+ *
-+ * Copyright (C) 2026 Jiang Tianyou <jiangtianyou189@gmail.com>
-+ */
-+
-+#include <linux/bitfield.h>
-+#include <linux/bits.h>
-+#include <linux/dev_printk.h>
-+#include <linux/devm-helpers.h>
-+#include <linux/err.h>
-+#include <linux/mfd/max77693-common.h>
-+#include <linux/mfd/max77843-private.h>
-+#include <linux/mod_devicetable.h>
-+#include <linux/module.h>
-+#include <linux/of.h>
-+#include <linux/platform_device.h>
-+#include <linux/power_supply.h>
-+#include <linux/property.h>
-+#include <linux/regmap.h>
-+#include <linux/workqueue.h>
-+
-+#define MAX77843_CHARGER_NAME			"max77843-charger"
-+
-+/* CHG_DTLS_00 (0xB3) */
-+#define MAX77843_CHG_CHGIN_DTLS_MASK		GENMASK(6, 5)
-+#define MAX77843_CHG_CHGIN_DTLS_UVLO		0x00
-+#define MAX77843_CHG_CHGIN_DTLS_WEAK		0x01
-+#define MAX77843_CHG_CHGIN_DTLS_OVP		0x02
-+#define MAX77843_CHG_CHGIN_DTLS_VALID		0x03
-+
-+/* CHG_DTLS_01 (0xB4) */
-+#define MAX77843_CHG_OVER_TEMP_MODE		0x0a
-+#define MAX77843_CHG_WDT_EXPIRED_MODE		0x0b
-+#define MAX77843_CHG_BAT_STATE_MASK		GENMASK(6, 4)
-+
-+/* CHG_CNFG_09 (0xC0) */
-+#define MAX77843_CHG_CHGIN_ILIM_MASK		GENMASK(6, 0)
-+#define MAX77843_CHG_CHGIN_ILIM_MAX_CODE	0x78
-+
-+static const char max77843_charger_model[] = "MAX77843";
-+static const char max77843_charger_manufacturer[] = "Maxim Integrated";
-+
-+struct max77843_charger {
-+	struct delayed_work poll;
-+	u8 status[3];
-+	struct regmap *regmap;
-+	struct power_supply *psy;
-+};
-+
-+static int max77843_chg_get_online(struct max77843_charger *chg, int *val)
-+{
-+	unsigned int reg;
-+	int ret;
-+
-+	ret = regmap_read(chg->regmap, MAX77843_CHG_REG_CHG_DTLS_00, &reg);
-+	if (ret)
-+		return ret;
-+
-+	*val = FIELD_GET(MAX77843_CHG_CHGIN_DTLS_MASK, reg) ==
-+	       MAX77843_CHG_CHGIN_DTLS_VALID;
-+
-+	return 0;
-+}
-+
-+static int max77843_chg_get_present(struct max77843_charger *chg, int *val)
-+{
-+	unsigned int int_ok, dtls;
-+	int ret;
-+
-+	ret = regmap_read(chg->regmap, MAX77843_CHG_REG_CHG_INT_OK, &int_ok);
-+	if (ret)
-+		return ret;
-+
-+	ret = regmap_read(chg->regmap, MAX77843_CHG_REG_CHG_DTLS_00, &dtls);
-+	if (ret)
-+		return ret;
-+
-+	*val = (int_ok & MAX77843_CHG_BATP_OK) ||
-+	       !(dtls & MAX77843_CHG_BAT_DTLS);
-+
-+	return 0;
-+}
-+
-+static int max77843_chg_get_status(struct max77843_charger *chg, int *val)
-+{
-+	unsigned int reg;
-+	int ret, online;
-+
-+	ret = regmap_read(chg->regmap, MAX77843_CHG_REG_CHG_DTLS_01, &reg);
-+	if (ret)
-+		return ret;
-+
-+	switch (reg & MAX77843_CHG_DTLS_MASK) {
-+	case MAX77843_CHG_PQ_MODE:
-+	case MAX77843_CHG_CC_MODE:
-+	case MAX77843_CHG_CV_MODE:
-+		*val = POWER_SUPPLY_STATUS_CHARGING;
-+		break;
-+	case MAX77843_CHG_TO_MODE:
-+	case MAX77843_CHG_DO_MODE:
-+		*val = POWER_SUPPLY_STATUS_FULL;
-+		break;
-+	case MAX77843_CHG_HT_MODE:
-+	case MAX77843_CHG_TF_MODE:
-+	case MAX77843_CHG_TS_MODE:
-+		*val = POWER_SUPPLY_STATUS_NOT_CHARGING;
-+		break;
-+	case MAX77843_CHG_OFF_MODE:
-+	case MAX77843_CHG_OVER_TEMP_MODE:
-+	case MAX77843_CHG_WDT_EXPIRED_MODE:
-+		*val = POWER_SUPPLY_STATUS_DISCHARGING;
-+		break;
-+	default:
-+		*val = POWER_SUPPLY_STATUS_UNKNOWN;
-+		break;
-+	}
-+
-+	if (*val == POWER_SUPPLY_STATUS_NOT_CHARGING) {
-+		ret = max77843_chg_get_online(chg, &online);
-+		if (ret)
-+			return ret;
-+		if (!online)
-+			*val = POWER_SUPPLY_STATUS_DISCHARGING;
-+	}
-+
-+	return 0;
-+}
-+
-+static int max77843_chg_get_charge_type(struct max77843_charger *chg, int *val)
-+{
-+	unsigned int reg;
-+	int ret;
-+
-+	ret = regmap_read(chg->regmap, MAX77843_CHG_REG_CHG_DTLS_01, &reg);
-+	if (ret)
-+		return ret;
-+
-+	switch (reg & MAX77843_CHG_DTLS_MASK) {
-+	case MAX77843_CHG_PQ_MODE:
-+		*val = POWER_SUPPLY_CHARGE_TYPE_TRICKLE;
-+		break;
-+	case MAX77843_CHG_CC_MODE:
-+	case MAX77843_CHG_CV_MODE:
-+		*val = POWER_SUPPLY_CHARGE_TYPE_FAST;
-+		break;
-+	case MAX77843_CHG_TO_MODE:
-+	case MAX77843_CHG_DO_MODE:
-+	case MAX77843_CHG_HT_MODE:
-+	case MAX77843_CHG_TF_MODE:
-+	case MAX77843_CHG_TS_MODE:
-+	case MAX77843_CHG_OFF_MODE:
-+	case MAX77843_CHG_OVER_TEMP_MODE:
-+	case MAX77843_CHG_WDT_EXPIRED_MODE:
-+		*val = POWER_SUPPLY_CHARGE_TYPE_NONE;
-+		break;
-+	default:
-+		*val = POWER_SUPPLY_CHARGE_TYPE_UNKNOWN;
-+		break;
-+	}
-+
-+	return 0;
-+}
-+
-+static int max77843_chg_get_health(struct max77843_charger *chg, int *val)
-+{
-+	unsigned int dtls00, dtls01;
-+	int ret;
-+
-+	ret = regmap_read(chg->regmap, MAX77843_CHG_REG_CHG_DTLS_00, &dtls00);
-+	if (ret)
-+		return ret;
-+
-+	if (FIELD_GET(MAX77843_CHG_CHGIN_DTLS_MASK, dtls00) ==
-+	    MAX77843_CHG_CHGIN_DTLS_OVP) {
-+		*val = POWER_SUPPLY_HEALTH_OVERVOLTAGE;
-+		return 0;
-+	}
-+
-+	ret = regmap_read(chg->regmap, MAX77843_CHG_REG_CHG_DTLS_01, &dtls01);
-+	if (ret)
-+		return ret;
-+
-+	switch (dtls01 & MAX77843_CHG_BAT_STATE_MASK) {
-+	case MAX77843_CHG_NO_BAT:
-+		*val = POWER_SUPPLY_HEALTH_NO_BATTERY;
-+		break;
-+	case MAX77843_CHG_LOW_VOLT_BAT:
-+	case MAX77843_CHG_OK_BAT:
-+	case MAX77843_CHG_OK_LOW_VOLT_BAT:
-+		*val = POWER_SUPPLY_HEALTH_GOOD;
-+		break;
-+	case MAX77843_CHG_LONG_BAT_TIME:
-+		*val = POWER_SUPPLY_HEALTH_SAFETY_TIMER_EXPIRE;
-+		break;
-+	case MAX77843_CHG_OVER_VOLT_BAT:
-+		*val = POWER_SUPPLY_HEALTH_OVERVOLTAGE;
-+		break;
-+	case MAX77843_CHG_OVER_CURRENT_BAT:
-+		*val = POWER_SUPPLY_HEALTH_OVERCURRENT;
-+		break;
-+	default:
-+		*val = POWER_SUPPLY_HEALTH_UNKNOWN;
-+		break;
-+	}
-+
-+	return 0;
-+}
-+
-+static int max77843_chg_get_fast_chg_current(struct max77843_charger *chg,
-+					     int *val)
-+{
-+	unsigned int reg, code;
-+	int ret;
-+
-+	ret = regmap_read(chg->regmap, MAX77843_CHG_REG_CHG_CNFG_02, &reg);
-+	if (ret)
-+		return ret;
-+
-+	code = reg & MAX77843_CHG_FAST_CHG_CURRENT_MASK;
-+	if (code <= 2)
-+		*val = MAX77843_CHG_FAST_CHG_CURRENT_MIN;
-+	else
-+		*val = code * MAX77843_CHG_FAST_CHG_CURRENT_STEP;
-+
-+	return 0;
-+}
-+
-+static int max77843_chg_get_input_current_limit(struct max77843_charger *chg,
-+						int *val)
-+{
-+	unsigned int reg, code;
-+	int ret;
-+
-+	ret = regmap_read(chg->regmap, MAX77843_CHG_REG_CHG_CNFG_09, &reg);
-+	if (ret)
-+		return ret;
-+
-+	code = FIELD_GET(MAX77843_CHG_CHGIN_ILIM_MASK, reg);
-+	if (code <= 3) {
-+		*val = MAX77843_CHG_INPUT_CURRENT_LIMIT_MIN;
-+	} else if (code >= MAX77843_CHG_CHGIN_ILIM_MAX_CODE) {
-+		*val = MAX77843_CHG_INPUT_CURRENT_LIMIT_MAX;
-+	} else {
-+		unsigned int quotient = code / 3;
-+		unsigned int remainder = code % 3;
-+
-+		*val = quotient * 100000;
-+		if (remainder == 1)
-+			*val += 33000;
-+		else if (remainder == 2)
-+			*val += 67000;
-+	}
-+
-+	return 0;
-+}
-+
-+static int max77843_chg_get_property(struct power_supply *psy,
-+				     enum power_supply_property psp,
-+				     union power_supply_propval *val)
-+{
-+	struct max77843_charger *chg = power_supply_get_drvdata(psy);
-+
-+	switch (psp) {
-+	case POWER_SUPPLY_PROP_STATUS:
-+		return max77843_chg_get_status(chg, &val->intval);
-+	case POWER_SUPPLY_PROP_ONLINE:
-+		return max77843_chg_get_online(chg, &val->intval);
-+	case POWER_SUPPLY_PROP_PRESENT:
-+		return max77843_chg_get_present(chg, &val->intval);
-+	case POWER_SUPPLY_PROP_CHARGE_TYPE:
-+		return max77843_chg_get_charge_type(chg, &val->intval);
-+	case POWER_SUPPLY_PROP_HEALTH:
-+		return max77843_chg_get_health(chg, &val->intval);
-+	case POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT:
-+		return max77843_chg_get_fast_chg_current(chg, &val->intval);
-+	case POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT:
-+		return max77843_chg_get_input_current_limit(chg, &val->intval);
-+	case POWER_SUPPLY_PROP_MODEL_NAME:
-+		val->strval = max77843_charger_model;
-+		return 0;
-+	case POWER_SUPPLY_PROP_MANUFACTURER:
-+		val->strval = max77843_charger_manufacturer;
-+		return 0;
-+	default:
-+		return -EINVAL;
-+	}
-+}
-+
-+static enum power_supply_property max77843_chg_props[] = {
-+	POWER_SUPPLY_PROP_STATUS,
-+	POWER_SUPPLY_PROP_ONLINE,
-+	POWER_SUPPLY_PROP_PRESENT,
-+	POWER_SUPPLY_PROP_CHARGE_TYPE,
-+	POWER_SUPPLY_PROP_HEALTH,
-+	POWER_SUPPLY_PROP_CONSTANT_CHARGE_CURRENT,
-+	POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT,
-+	POWER_SUPPLY_PROP_MODEL_NAME,
-+	POWER_SUPPLY_PROP_MANUFACTURER,
-+};
-+
-+static const struct power_supply_desc max77843_chg_desc = {
-+	.name = MAX77843_CHARGER_NAME,
-+	.type = POWER_SUPPLY_TYPE_USB,
-+	.properties = max77843_chg_props,
-+	.num_properties = ARRAY_SIZE(max77843_chg_props),
-+	.get_property = max77843_chg_get_property,
-+};
-+
-+/* Read INT_OK and DTLS_00/01 without acknowledging the parent's IRQs. */
-+static void max77843_chg_poll(struct work_struct *work)
-+{
-+	struct max77843_charger *chg = container_of(to_delayed_work(work),
-+						    struct max77843_charger, poll);
-+	u8 status[ARRAY_SIZE(chg->status)];
-+	int ret;
-+
-+	ret = regmap_bulk_read(chg->regmap, MAX77843_CHG_REG_CHG_INT_OK,
-+			       status, sizeof(status));
-+	if (!ret && memcmp(status, chg->status, sizeof(status))) {
-+		memcpy(chg->status, status, sizeof(status));
-+		power_supply_changed(chg->psy);
-+	}
-+
-+	queue_delayed_work(system_freezable_wq, &chg->poll, 5 * HZ);
-+}
-+
-+static int max77843_chg_probe(struct platform_device *pdev)
-+{
-+	struct max77693_dev *max77843 = dev_get_drvdata(pdev->dev.parent);
-+	struct power_supply_config psy_cfg = {};
-+	struct device *dev = &pdev->dev;
-+	struct max77843_charger *chg;
-+	int ret;
-+
-+	/* The MFD also creates a platform cell for boards without a node. */
-+	if (!of_device_is_compatible(dev->of_node, "maxim,max77843-charger"))
-+		return -ENODEV;
-+
-+	if (!max77843 || !max77843->regmap_chg)
-+		return -ENODEV;
-+
-+	chg = devm_kzalloc_obj(dev, *chg);
-+	if (!chg)
-+		return -ENOMEM;
-+
-+	chg->regmap = max77843->regmap_chg;
-+
-+	ret = regmap_bulk_read(chg->regmap, MAX77843_CHG_REG_CHG_INT_OK,
-+			       chg->status, sizeof(chg->status));
-+	if (ret)
-+		return dev_err_probe(dev, ret,
-+				     "failed to read charger status register\n");
-+
-+	psy_cfg.fwnode = dev_fwnode(dev);
-+	psy_cfg.drv_data = chg;
-+
-+	chg->psy = devm_power_supply_register(dev, &max77843_chg_desc,
-+					      &psy_cfg);
-+	if (IS_ERR(chg->psy))
-+		return dev_err_probe(dev, PTR_ERR(chg->psy),
-+				     "failed to register power supply\n");
-+
-+	ret = devm_delayed_work_autocancel(dev, &chg->poll, max77843_chg_poll);
-+	if (ret)
-+		return ret;
-+
-+	queue_delayed_work(system_freezable_wq, &chg->poll, 5 * HZ);
-+	return 0;
-+}
-+
-+static const struct of_device_id max77843_chg_of_match[] = {
-+	{ .compatible = "maxim,max77843-charger" },
-+	{ }
-+};
-+MODULE_DEVICE_TABLE(of, max77843_chg_of_match);
-+
-+static struct platform_driver max77843_chg_driver = {
-+	.driver = {
-+		.name = MAX77843_CHARGER_NAME,
-+		.of_match_table = max77843_chg_of_match,
-+	},
-+	.probe = max77843_chg_probe,
-+};
-+module_platform_driver(max77843_chg_driver);
-+
-+MODULE_AUTHOR("Jiang Tianyou <jiangtianyou189@gmail.com>");
-+MODULE_DESCRIPTION("Maxim MAX77843 battery charger driver");
-+MODULE_LICENSE("GPL");
+ static int simple_populate_aux(struct simple_util_priv *priv)
 
--- 
-2.56.1
+---
+base-commit: 18bc3012f24ca15c0650f707cbaf55e49d3d64f8
+change-id: 20261218-simple-card-aux-remove-f6366dc8371c
+
+Best regards,
+--  
+Minase Ray <nemu1.2500.o.o@gmail.com>
 
