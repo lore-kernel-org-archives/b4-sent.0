@@ -1,77 +1,83 @@
-From: Andrei-Lucian Bogza <andreilucianbogza@gmail.com>
-Date: Sun, 20 Dec 2026 18:55:52 +0200
-Subject: [PATCH] power: supply: qcom_battmgr: Report charge capacity on
- SM8350 and SM8550
-MIME-Version: 1.0
+From: Jialin Yang <zeshimengxin71453@gmail.com>
+To: Sakari Ailus <sakari.ailus@linux.intel.com>, 
+ Arec Kao <arec.kao@intel.com>, Mauro Carvalho Chehab <mchehab@kernel.org>, 
+ linux-media@vger.kernel.org, linux-kernel@vger.kernel.org
+Cc: Jialin Yang <zeshimengxin71453@gmail.com>
+Subject: [PATCH v3 0/2] media: i2c: ov13b10/ov8856: implement get_selection
+ pad op
+Date: Mon, 21 Dec 2026 01:54:59 +0800
+Message-Id: <20261220-ov13b10-ov8856-get-selection-v3-0-4ac935296ce1@gmail.com>
+X-Mailer: b4 0.16.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261220-fix-battmgr-units-v1-1-91214a32205f@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMSwqEMBBF0a1IjbsgBnHgVqQH+VS0BGOTio0Q3
- LtRhwfeuwWEEpPA0BRI9GfhLVa0nwbcbOJEyL4atNJ9q7XCwAdak/M6JdwjZ0FrQxe8603wCur
- vl6iOnub4fS27XcjlOwTneQGsDafvdQAAAA==
-X-Change-ID: 20261220-fix-battmgr-units-bbf4fdc6afd0
-To: Sebastian Reichel <sre@kernel.org>, 
- Bjorn Andersson <andersson@kernel.org>, 
- Neil Armstrong <neil.armstrong@linaro.org>
-Cc: Sebastian Reichel <sebastian.reichel@collabora.com>, 
- linux-arm-msm@vger.kernel.org, linux-pm@vger.kernel.org, 
- Andrei-Lucian Bogza <andreilucianbogza@gmail.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797785755; l=1984;
- i=andreilucianbogza@gmail.com; s=20261220; h=from:subject:message-id;
- bh=vBX3ZihRs2A4xyw5F6+wpSfHTvCPKzPGT/wU9BxExPA=;
- b=xt/Y8d82nae5Dws1/cxEtExGK2yistjURG2Xg17J6/bgBLHMd1QoHahPADqpTDVF5lF6gKCun
- +iEAU9cm7coBNxG6At5uBxcctW95x19H6OUNmhcLn5lSDOpJ8QGR1ZV
-X-Developer-Key: i=andreilucianbogza@gmail.com; a=ed25519;
- pk=gSjsIM/k6grqTsVb+qCdydHCwYH5Q8QbPmETmkF3BvE=
-X-Endpoint-Received: by B4 Relay for andreilucianbogza@gmail.com/20261220 with auth_id=1941
+MIME-Version: 1.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797789299; l=2592;
+ i=zeshimengxin71453@gmail.com; s=20261218; h=from:subject:message-id;
+ bh=5eTXCGtwl1XCu9FyNzrDjoBkw3KCqyqLcYouMRfJxYQ=;
+ b=mBdMfC6dpOmwdXlzIQL1O7b10xlxhKzPaTzYX7yz6TEn5XKljpVlVxAd64uahVOmYDzs9bdp8
+ 1ouS4dsu8OiAnOUsBJok9Xf3In52kI1U4urUGyMx9pIViZeYs51Adp0
+X-Developer-Key: i=zeshimengxin71453@gmail.com; a=ed25519;
+ pk=xGA/zC6CKBm/ULj4hGbl9eLGeKlmdx5kfHaEtEOCjVI=
+X-Endpoint-Received: by B4 Relay for zeshimengxin71453@gmail.com/20261218 with auth_id=1923
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The SM8350 and SM8550 firmware reports the battery capacity in uAh
-through the BATT_CHG_FULL and BATT_CHG_FULL_DESIGN properties, and both
-variants list POWER_SUPPLY_PROP_CHARGE_FULL{,_DESIGN}. The unit is only
-ever set from the BATTMGR_BAT_INFO response, which is used on SC8280XP
-and X1E80100 alone, so on the other variants it stays at its zero value,
-QCOM_BATTMGR_UNIT_mWh. Reading charge_full or charge_full_design then
-always fails with -ENODATA.
+Both the OV13B10 and OV8856 sensor drivers lack the V4L2 subdev
+get_selection pad operation.  libcamera consequently logs ENOTTY for
+targets CROP_BOUNDS (2), CROP_DEFAULT (1) and CROP (0) and falls back
+to guessed pixel array dimensions.
 
-Set the unit to mAh for these variants at probe.
+Patch 1 implements ov13b10_get_selection() and per-mode crop data for
+OV13B10.  Patch 2 does the same for OV8856.  Each driver reports
+V4L2_SEL_TGT_NATIVE_SIZE, V4L2_SEL_TGT_CROP_BOUNDS,
+V4L2_SEL_TGT_CROP_DEFAULT and per-mode V4L2_SEL_TGT_CROP for active and
+try states.  Crop rectangles are derived from the sensor window
+registers (0x3800..0x3814) in native array coordinates, and try crop is
+initialized on open and updated on V4L2_SUBDEV_FORMAT_TRY.
 
-Fixes: 29e8142b5623 ("power: supply: Introduce Qualcomm PMIC GLINK power supply")
-Signed-off-by: Andrei-Lucian Bogza <andreilucianbogza@gmail.com>
----
-This patch was prepared with the help of an AI coding assistant
-(Claude, from Anthropic), which wrote the change and the commit
-message and ran a W=1 build and checkpatch. Tested on the Motorola Edge
-50 Pro (SM7550, SM8550 battmgr variant): charge_full and
-charge_full_design report 4365000 uAh with it, and fail with -ENODATA
-without it. The SM8350 variant takes the same path but is not tested,
-I have no such device.
----
- drivers/power/supply/qcom_battmgr.c | 4 ++++
- 1 file changed, 4 insertions(+)
+The patches are based on the media-committers.git next branch at
+<fe39b5f0500489dd8ee38ba4ad149ce3d081f4fa> and compile-tested with W=1
+(both clang and gcc) against its updated 4-argument get_selection
+v4l2_subdev_pad_ops signature.
 
-diff --git a/drivers/power/supply/qcom_battmgr.c b/drivers/power/supply/qcom_battmgr.c
-index 58e238e6fb2a..69dd4dabcbfa 100644
---- a/drivers/power/supply/qcom_battmgr.c
-+++ b/drivers/power/supply/qcom_battmgr.c
-@@ -1685,6 +1685,10 @@ static int qcom_battmgr_probe(struct auxiliary_device *adev,
- 	else
- 		battmgr->variant = QCOM_BATTMGR_SM8350;
- 
-+	if (battmgr->variant == QCOM_BATTMGR_SM8350 ||
-+	    battmgr->variant == QCOM_BATTMGR_SM8550)
-+		battmgr->unit = QCOM_BATTMGR_UNIT_mAh;
-+
- 	ret = qcom_battmgr_charge_control_thresholds_init(battmgr);
- 	if (ret < 0)
- 		return dev_err_probe(dev, ret,
+The corresponding downstream implementation was tested on Xiaomi Mi Pad
+5 Pro (xiaomi-elish, SM8250, CSOT panel):
+- libcamera 0.7.2 no longer logs "Unable to get rectangle 2/1/0 ...
+  Inappropriate ioctl for device" for either sensor and no longer falls
+  back to uncalibrated.yaml.
+- cam -c1 -p reports OV13B10 PixelArrayActiveAreas=(16,16)/4208x3120;
+  cam -c2 -p reports OV8856 active area (8,8)/3280x2464.
+- Camera enumeration and PipeWire video capture paths were exercised on
+  the device.
 
----
-base-commit: fe6ff8d5d675c01793b9f051d16055dd4aa75244
-change-id: 20261220-fix-battmgr-units-bbf4fdc6afd0
+Changes in v3:
+- Updated ov13b10_get_selection() and ov8856_get_selection() to accept
+  the new const struct v4l2_subdev_client_info *ci parameter in
+  media-committers.git next, fixing the build errors reported by kernel
+  test robot on v2.
+- v2:
+  https://lore.kernel.org/r/20261218-ov13b10-ov8856-get-selection-v2-0-c137ffb247a5@gmail.com/
 
-Best regards,
---  
-Andrei-Lucian Bogza <andreilucianbogza@gmail.com>
+Changes in v2:
+- Rebased onto media-committers.git next at
+  <fe39b5f0500489dd8ee38ba4ad149ce3d081f4fa>, as requested by the media
+  CI robot.
+- Resent without mail-client line wrapping; no functional changes from v1.
+- v1:
+  https://lore.kernel.org/r/CAJ5MVFJB=-uNBm2gErKXbzoZgoEpFV14bJtzFVdc+F=o8RUSAA@mail.gmail.com/
+
+Signed-off-by: Jialin Yang <zeshimengxin71453@gmail.com>
+
+Jialin Yang (2):
+  media: i2c: ov13b10: implement get_selection pad op
+  media: i2c: ov8856: implement get_selection pad op
+
+ drivers/media/i2c/ov13b10.c | 92 ++++++++++++++++++++++++++++++++++++-
+ drivers/media/i2c/ov8856.c  | 89 ++++++++++++++++++++++++++++++++++-
+ 2 files changed, 179 insertions(+), 2 deletions(-)
+
+
+base-commit: fe39b5f0500489dd8ee38ba4ad149ce3d081f4fa
+-- 
+2.56.1
+
 
