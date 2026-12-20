@@ -1,188 +1,144 @@
-From: Matt Place <matt.d.place@gmail.com>
-Date: Sat, 19 Dec 2026 21:37:02 -0500
-Subject: [PATCH net] net: dsa: qca: ar9331: write MDIO_CTRL lower half
- first
+From: Athira Palliprath <palliprath@chromium.org>
+Subject: [PATCH v4 0/4] mmc: cqe: Improve CQHCI error logging and recovery
+ reset handling
+Date: Sun, 20 Dec 2026 03:25:42 +0000
+Message-Id: <20261220-cqe-recovery-fix-v4-0-2515595659a4@chromium.org>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-ar9331-mdio-ctrl-v1-1-e0de10fdace7@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/x3MWwrCMBAF0K0M97sDTlIkzVbEjz4mOqCpTIoIp
- XsveBZwdjR104ZMO1y/1mytyCQdYX6O9aFsCzIhXMJVggw8+hCj8HuxlefNX5xKTKmX0utU0BE
- +rsV+//KGqhvux3ECX7E6umcAAAA=
-X-Change-ID: 20261219-ar9331-mdio-ctrl-8f38841f4ebf
-To: Andrew Lunn <andrew@lunn.ch>, Vladimir Oltean <olteanv@gmail.com>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- netdev@vger.kernel.org
-Cc: Oleksij Rempel <o.rempel@pengutronix.de>, 
- Florian Fainelli <f.fainelli@gmail.com>, stable@vger.kernel.org, 
- Matt Place <matt.d.place@gmail.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797734270; l=6793;
- i=matt.d.place@gmail.com; s=20261219; h=from:subject:message-id;
- bh=t6iCQbq0xPi+CoN55zk//V2ttqw3UBO5b6+E3wzKxGc=;
- b=cigfQG0eo5nFFNiK5Xk1uCL7PtnevjQZK8Tmn7o897FjlDKSnyv+2FXDmdKADEekmzfidUFZr
- cZ3+4qD7v2zDqwU7n8sZuTrB9n2Vn3lgaPZdIv53FnfCjezx8uQfwjm
-X-Developer-Key: i=matt.d.place@gmail.com; a=ed25519;
- pk=bTvDh5s6bkrWEIucLVVoXdrR7cFHVKF9WTnYkD1x5LU=
-X-Endpoint-Received: by B4 Relay for matt.d.place@gmail.com/20261219 with auth_id=1935
+X-B4-Tracking: v=1; b=H4sIALZKJ2sC/33OTQ6DIBAF4KsY1qXhT9Cueo+mC4RRWSgttKTGe
+ PeiK9OYLt/LzDczowjBQUSXYkYBkovOjzmIU4FMr8cOsLM5I0aYpIxQbJ6AAxifIEy4dR/cNFZ
+ IIoSqCEV57REg1xt5u+fcu/jyYdouJLq2f7BEMcGCiKayTLbWmKvpgx/cezj70KHVS2xvqAODZ
+ QPKFirBSVlpfWDwnUHrA4Nno+ZS2zIPKfX7x7IsX+cU3CA7AQAA
+X-Change-ID: 20261201-cqe-recovery-fix-bbd460447801
+To: Adrian Hunter <adrian.hunter@intel.com>, 
+ Ritesh Harjani <ritesh.list@gmail.com>, Ulf Hansson <ulfh@kernel.org>
+Cc: linux-mmc@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Athira Palliprath <palliprath@chromium.org>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797737146; l=5942;
+ i=palliprath@chromium.org; h=from:subject:message-id;
+ bh=S5ss0Rw+BXbC8DDWBTd4m3v50/WqKKj/cC/JLaoBSeE=;
+ b=Y9wujinPx1ThtzI3qYLFpmczlWM6f0EoqErO6wwsCbWGCQV5EOO1r4I7BEP2ESyJw1OWX1WkU
+ jlbtwm6ywq4AHzguUWkVi+0U3DhTxpcbFzLUBsARphr/7T4YOQFG0aG
+X-Developer-Key: i=palliprath@chromium.org; a=ed25519;
+ pk=tumKET4w5oWCmHTf0TugEzwRThbeZ+jP/wMfBOM/w9U=
+X-Endpoint-Received: by B4 Relay for palliprath@chromium.org/default with auth_id=1651
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Commit d1a58c013a58 ("net: dsa: qca: ar9331: reorder MDIO write
-sequence") made ar9331_mdio_write() write the upper 16 bits of every
-32-bit register before the lower 16 bits. That is right for registers
-with the trigger bit in the lower half, such as the forwarding database
-ones it was written for.
+This 4-patch series addresses diagnostics and recovery gaps in the eMMC
+CQE / CQHCI error handling path observed in field crash logs:
 
-AR9331_SW_REG_MDIO_CTRL is the opposite: its trigger,
-AR9331_SW_MDIO_CTRL_BUSY (bit 31), is in the upper half and the PHY
-data is in the lower half. Writing the upper half first starts the PHY
-access before the lower half is written. When a PHY read completes
-before the lower half arrives, that write (zeros, for a read)
-overwrites the result. MDIO_CTRL then reads back with BUSY clear, the
-address fields intact and the data field 0, and no error is reported.
-For BMSR, ar9331_sw_mbus_read() returns 0x10000 (the data mask also
-covers the low bit of the register number), genphy_update_link() sees
-no link, and phylib logs "Link is Down", then "Link is Up" on the next
-poll about one second later.
+1. cqhci_error_irq() currently logs status/cmd_error/data_error/TERRI
+   only at pr_debug() level and never reads CQHCI_CRI or CQHCI_CRA,
+   making bus CRC errors, host timeouts, and card NAND ECC errors
+   indistinguishable in production crash logs.
+2. mmc_mq_recovery_handler() claims the card with &mq->ctx without
+   waiting for an already-in-progress mmc_mq_queue_rq() to finish,
+   allowing cqe_request() to race with CQE recovery and card reset.
+3. cqhci_recovery_finish() discards failures from its final cqhci_halt()
+   and cqhci_clear_all_tasks() calls, leaving CQHCI wedged when CMD48
+   succeeds.
+4. Unlike non-CQE recovery, CQE never performs mmc_blk_reset() before a
+   failing data request's final retry as long as CMD48 (which ignores
+   CRC) succeeds.
 
-By inspection, a PHY write has the same window, as the access can
-start before its data is written. That has not been observed.
+Patch 1 logs the error IRQ details along with CQHCI_CRI and CQHCI_CRA
+via pr_err_ratelimited() once per recovery trigger.
 
-Write the lower half of MDIO_CTRL first, as before d1a58c013a58, and
-keep the order of all other registers. ar9331_mdio_write() only sees
-the offset in the regmap page window, and offset 0x98 is MDIO_CTRL
-only in page 0; in pages 0x100 to 0x102 it is a MIB counter. The
-driver only reads those counters, so the page check is defensive, but
-it limits the exception to the one register. Track the page last
-written for it.
+Patch 2 waits for any in-progress mmc_mq_queue_rq() (mq->busy) to finish
+before starting CQE recovery.
 
-The issue was observed on a device in real use: a Logitech Harmony
-Pro 2400 hub (AR9331 SoC, ag71xx, built-in switch PHYs polled by the
-Generic PHY driver) running 6.18.65 with out-of-tree board support
-(none of it touching ar9331.c) lost the link of its only connected
-port for about one second at irregular intervals. The cause was then
-found by code inspection with an AI assistant (see below).
+Patch 3 changes struct mmc_cqe_ops::cqe_recovery_finish() to return int
+so final halt/task-clear failures deactivate CQHCI cleanly and propagate
+-EIO to mmc_cqe_recovery().
 
-It was validated on that device in three ways:
+Patch 4 triggers mmc_blk_reset() before dispatching a failing data
+request's final CQE retry while preserving mandatory err != 0 resets,
+flush durability, and reset throttling.
 
-- Unmodified kernel: 3 link drops in 24 minutes.
-- With an out-of-tree test PHY driver that counts and repeats BMSR
-  reads that have no capability bit set: 46 such reads in 82 minutes,
-  logged as 0x10000, and no link drop.
-- With a modified ar9331.c in which the write order and a udelay()
-  between the two half-writes can be set at runtime. The delay was
-  applied to reads of PHYs 1-4 (no link) and not to PHY 0, which has
-  the link and makes about 1 in 9 of the BMSR reads. BMSR reads, and
-  those with a data field of 0:
-
-    order        delay     reads  empty
-    upper first  none       1062      3
-    upper first  5 us        531      1
-    upper first  20 us       525    466
-    upper first  200 us     1053    937
-    lower first  none       1584      0
-    lower first  200 us     1053      0
-    lower first  2000 us     531      0
-
-  From 20 us up, the number of non-empty reads matches the number of
-  PHY 0 reads, so every delayed read was empty. A raw MDIO_CTRL value
-  of an empty read: 0x48410000.
-
-Testing on the same device: on 6.18.65 with this patch and the
-Generic PHY driver, no link drop in 90 minutes. ar9331.c in 6.18.65
-differs from mainline in one unrelated line.
-
-On net (7.4.0-rc7, booted from RAM with a minimal initramfs, all
-switch drivers built in): this patch alone ran 85 minutes with no link
-drop. The delay build, ported to net (four PHYs polled there, delay on
-PHYs 1-3, PHY 0 making 1 in 7 of the BMSR reads), behaved the same
-way: with the upper half first, 174 of 203 reads were empty at 20 us
-and 264 of 308 at 200 us, the rest matching the number of PHY 0 reads;
-with the lower half first, no empty read with no delay or with 200 us
-or 2000 us. Without a delay no empty read occurred on net in a 2 minute
-run (0 of 819), so the failure on an unmodified kernel was only
-observed on 6.18.65. No selftests were run.
-
-An AI coding assistant (Claude Code with Claude Opus 5.5) was used for
-this work: it found the cause from the symptom and the code, wrote the
-change, the test code and the first version of this changelog, and
-ran the tests on my device over SSH. I reported the symptom, ruled
-out the cabling and network hardware, and reviewed the change, the
-results and this text.
-
-Fixes: d1a58c013a58 ("net: dsa: qca: ar9331: reorder MDIO write sequence")
-Cc: stable@vger.kernel.org
-Signed-off-by: Matt Place <matt.d.place@gmail.com>
+Signed-off-by: Athira Palliprath <palliprath@chromium.org>
 ---
-A revert of d1a58c013a58 would also fix this, since no register the
-driver writes today has its trigger in the lower half. This patch
-keeps the order that commit introduced for the registers it was meant
-for.
+Changes in v4:
+- Sending v4 early to address edge cases found after posting v3:
+- Patch 1: Unchanged; retains Acked-by from Adrian Hunter.
+- Patch 2 (new): Wait for any in-progress mmc_mq_queue_rq() (mq->busy)
+  before entering mmc_blk_cqe_recovery() so a preempted cqhci_request()
+  cannot race with cqhci_recovery_finish() or mmc_blk_reset().
+- Patch 3 (was Patch 2):
+  - Clear CQHCI_IS_HAC | CQHCI_IS_TCL along with CQHCI_IS_MASK on error
+    so stale HAC/TCL bits do not survive CQHCI re-enable.
+  - Read back CQHCI_CFG after __cqhci_disable() and CQHCI_IS clear to
+    flush posted MMIO writes before cqhci_recover_mrqs() unmaps DMA.
+  - Add Fixes tags.
+- Patch 4 (was Patch 3):
+  - Keep mmc_blk_reset_success(MMC_BLK_CQE_RECOVERY) after
+    mmc_blk_reset() in mmc_blk_cqe_recovery() so mandatory err != 0
+    resets are never blocked by -EEXIST and softirq completions never
+    race with synchronous erase paths on md->reset_done or dirty md's
+    read-mostly cacheline.
+  - Track speculative retry-reset throttling under mq->lock using
+    mq->cqe_reset_done and a generation counter (cqe_reset_gen) stamped
+    at dispatch so stale pre-recovery softirq completions cannot clear
+    the throttle prematurely.
+  - Snapshot mq->in_flight[MMC_ISSUE_DCMD] before recovery and skip
+    speculative retry reset when a REQ_OP_FLUSH DCMD is in flight.
+- Link to v3: https://lore.kernel.org/r/20261219-cqe-recovery-fix-v3-0-936ad520277c@chromium.org
 
-The patch builds without new warnings with W=1 (gcc, clang), sparse
-and kernel-doc on x86_64, i386 and MIPS.
+Changes in v3:
+- Patch 1: Unchanged; picked up Acked-by from Adrian Hunter.
+- Patch 2: On -EIO in cqhci_recovery_finish(), call __cqhci_disable()
+  and clear/keep CQHCI interrupts masked so legacy commands during
+  _mmc_hw_reset()/mmc_init_card() do not run against an enabled,
+  unhalted CQHCI, and cqhci_request() cleanly re-enables CQHCI even on
+  MMC_CAP_HW_RESET hosts that do not power-cycle.
+- Patch 3:
+  - Only set mq->cqe_reset_needed for data requests (mrq->data != NULL)
+    so a failing REQ_OP_FLUSH DCMD never triggers a reset that could
+    drop volatile write cache and complete with BLK_STS_OK.
+  - Move mmc_blk_reset_success(MMC_BLK_CQE_RECOVERY) out of
+    mmc_blk_cqe_recovery() to successful non-recovery CQE completions
+    (under mq->lock) so reset throttling is preserved.
+  - Pass an explicit `bool in_recovery` parameter to
+    mmc_blk_cqe_complete_rq() to eliminate the race between softirq
+    completions and recovery work on mq->in_recovery/cqe_reset_needed.
+- Link to v2: https://lore.kernel.org/r/20261207-cqe-recovery-fix-v2-0-e5fe843058aa@chromium.org
 
-The delay build and the test PHY driver are test code only:
-https://gist.github.com/SlyBlueFox/6f4b7ce8aed91a9ae89cf63baae2857f
-With the delay build, "echo 0 > exp_lower_first; echo 200 >
-exp_read_delay_us" under /sys/module/ar9331/parameters/ makes every
-delayed read (all PHYs but PHY 0) return 0 in the data field.
-
-AR9331_SW_MDIO_CTRL_DATA_M being one bit too wide is not part of the
-bug; a cleanup for net-next will follow separately.
----
- drivers/net/dsa/qca/ar9331.c | 24 ++++++++++++++++++++++++
- 1 file changed, 24 insertions(+)
-
-diff --git a/drivers/net/dsa/qca/ar9331.c b/drivers/net/dsa/qca/ar9331.c
-index 0222cba5b..ddaef3b77 100644
---- a/drivers/net/dsa/qca/ar9331.c
-+++ b/drivers/net/dsa/qca/ar9331.c
-@@ -236,6 +236,8 @@ struct ar9331_sw_port {
- };
- 
- struct ar9331_sw_priv {
-+	/* last value written to AR9331_SW_REG_PAGE, under sbus->mdio_lock */
-+	u32 page;
- 	struct device *dev;
- 	struct dsa_switch ds;
- 	struct dsa_switch_ops ops;
-@@ -908,6 +910,28 @@ static int ar9331_mdio_write(void *ctx, u32 reg, u32 val)
- 		if (ret < 0)
- 			goto error;
- 
-+		priv->page = val;
-+		mutex_unlock(&sbus->mdio_lock);
-+
-+		return 0;
-+	}
-+
-+	/* Unlike the registers described below, MDIO_CTRL (offset 0x98 of
-+	 * page 0) has its trigger bit, BUSY, in the upper half. Write its
-+	 * lower half first, or the PHY access starts before the lower half is
-+	 * written and a read result is overwritten by it.
-+	 */
-+	if (priv->page == 0 && reg == AR9331_SW_REG_MDIO_CTRL) {
-+		ret = __ar9331_mdio_write(sbus, AR9331_SW_MDIO_PHY_MODE_REG,
-+					  reg, val);
-+		if (ret < 0)
-+			goto error;
-+
-+		ret = __ar9331_mdio_write(sbus, AR9331_SW_MDIO_PHY_MODE_REG,
-+					  reg + 2, val >> 16);
-+		if (ret < 0)
-+			goto error;
-+
- 		mutex_unlock(&sbus->mdio_lock);
- 
- 		return 0;
+Changes in v2:
+- Patch 1: Document why debugfs err_stats is not sufficient for panic /
+  pstore crash logs, drop the redundant pr_debug() and CQHCI_IS_RED
+  branch, and inline cqhci_readl() for CQHCI_CRI/CQHCI_CRA into a single
+  pr_err_ratelimited() call (Adrian Hunter).
+- Split v1 patch 2 into separate patches 2 and 3 (Adrian Hunter).
+- Patch 2: Rename local `ret` to `finish_err` and use
+  `return err ?: finish_err;` in mmc_cqe_recovery(); order local
+  declarations by descending line length in cqhci_recovery_finish()
+  (Adrian Hunter).
+- Patch 3: Rename `cqe_recovery_reset` to `cqe_reset_needed` and remove
+  the unnecessary pre-clear before mmc_cqe_recovery() (Adrian Hunter).
+- Drop bouncing address quic_asutoshd@quicinc.com from To:.
+- Link to v1: https://lore.kernel.org/r/20261201-cqe-recovery-fix-v1-0-404b8d26fdcc@chromium.org
 
 ---
-base-commit: f9586e5537ad77b981cc3d4647fe3de68c49c69c
-change-id: 20261219-ar9331-mdio-ctrl-8f38841f4ebf
+Athira Palliprath (4):
+      mmc: cqhci: Log error IRQ details and card R1 status on recovery
+      mmc: queue: Wait for in-flight queue_rq before CQE recovery
+      mmc: cqe: Propagate error from cqe_recovery_finish()
+      mmc: block: Reset card before final CQE recovery retry
+
+ drivers/mmc/core/block.c      | 37 ++++++++++++++++++++++++++++++-------
+ drivers/mmc/core/core.c       |  8 ++++----
+ drivers/mmc/core/queue.c      | 38 ++++++++++++++++++++++++++++++++------
+ drivers/mmc/core/queue.h      |  4 ++++
+ drivers/mmc/host/cqhci-core.c | 36 ++++++++++++++++++++++++++----------
+ drivers/mmc/host/mmc_hsq.c    |  4 +++-
+ include/linux/mmc/host.h      |  2 +-
+ 7 files changed, 100 insertions(+), 29 deletions(-)
+---
+base-commit: d2616724e01132376c78872b8324f38659af9f28
+change-id: 20261201-cqe-recovery-fix-bbd460447801
 
 Best regards,
--- 
-Matt Place <matt.d.place@gmail.com>
+--  
+Athira Palliprath <palliprath@chromium.org>
 
