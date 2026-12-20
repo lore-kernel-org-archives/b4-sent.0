@@ -4,225 +4,314 @@ To: Hans de Goede <hansg@kernel.org>,
  platform-driver-x86@vger.kernel.org
 Cc: Mingyou Chen <qby140326@gmail.com>, Chris <chris@miget.com>, 
  Qianyou Wu <qianywu@gmail.com>
-Subject: [PATCH v2 1/3] platform/x86: bitland-mifs-wmi: Quirk-gate
- unsupported MIFS v1 features
+Subject: [PATCH v2 2/3] platform/x86: bitland-mifs-wmi: Support battery
+ charge end threshold
 Date: Sun, 20 Dec 2026 09:18:54 +0800
-Message-Id: <20261220-bitland-mifs-v2-v2-1-1797729526@gmail.com>
+Message-Id: <20261220-bitland-mifs-v2-v2-2-1797729526@gmail.com>
 In-Reply-To: <20261220-bitland-mifs-v2-v2-0-1797729526@gmail.com>
 References: <20261220-bitland-mifs-v2-v2-0-1797729526@gmail.com>
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
 MIME-Version: 1.0
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797729534; l=7436;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797729534; l=9328;
  i=qianywu@gmail.com; s=20261217; h=from:subject:message-id;
- bh=21idHlzGggli5lMGvgAFk4534CgKf8a4omP3hTOwvh8=;
- b=idvBoZweSgMLj++YE/8gUSTyJ7dDJqH8HzIzSxNjT5h78Ms1Cz0aLUCLlf0JTgNCvJ2BDm0Zc
- 2XbnQ/DxkE3AFVBJBbsjnUpW+FNoNb4sVAkdYeSUmg+ze/z+NKCFI92
+ bh=pYGZNyxiz4dWmhZLwIovB306E67aJq29d6zurdoBK3M=;
+ b=Rq+2OGQuu96YKggg4TMQszu0fWowi9Wp7mPC6JLqmH6bNxKuyFKpxw3BgcXzV+bNI9BX5jR4O
+ 4LB6yQZIwc8DHlTbjNDRLy4HUxK6miEqpzN6B5tdnNboRhxoTtteXdl
 X-Developer-Key: i=qianywu@gmail.com; a=ed25519;
  pk=Nthg+JDZMJ66YGVlWLzIr5xCrxmmrALxLFo1e+2MFcg=
 X-Endpoint-Received: by B4 Relay for qianywu@gmail.com/20261217 with auth_id=1905
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On Xiaomi Book Pro 14 2026 (TM2424, MIFS v2 firmware), several legacy
-MIFS v1 functions (GPU mode 0x0900, fan speeds 0x0D00, keyboard backlight
-0x1200, max fan 0x1400, and CPU temperature 0x1600) are not implemented
-and return 0xE000 (-EOPNOTSUPP), while 0x1000 is reassigned from RGB
-keyboard mode to battery/power control. Additionally, sysfs control
-attributes are currently exposed on the BITLAND_WMI_EVENT device where
-no control methods exist.
+MIFS v2 firmware on Xiaomi Book Pro 14 2026 (TM2424) exposes battery
+charging limits through WMI function 0x1000, sub-command 0x02,
+supporting discrete end thresholds of 40%, 50%, 60%, 70%, 80%, 90%,
+and 100%.
 
-Add per-model capability flags to struct bitland_mifs_quirks (enabled
-for tm2424_quirks):
-- Hide unsupported control sysfs attributes via .is_visible_const (and
-  hide them on the event WMI device).
-- Skip registering non-functional hwmon and kbd_backlight LED devices,
-  and guard notifier callbacks accordingly.
-- Let WMI_EVENT_KBD_BRIGHTNESS fall through to the keymap when
-  no_kbd_led is set, and mark CapsLock state events as KE_IGNORE.
+Hook into the ACPI battery via devm_battery_hook_register() and
+power_supply_register_extension() to expose the standard sysfs
+charge_control_end_threshold property when has_charge_limit is enabled
+in model quirks, and enable it on tm2424_quirks. Per the power_supply
+ABI, accept values in 0..100 and round them to the nearest supported
+threshold, and serialize get/set accesses under battery_lock across the
+80 ms threshold latch delay. Add depends on ACPI_BATTERY to Kconfig.
 
 Signed-off-by: Qianyou Wu <qianywu@gmail.com>
 ---
- drivers/platform/x86/bitland-mifs-wmi.c | 104 +++++++++++++++++-------
- 1 file changed, 76 insertions(+), 28 deletions(-)
+ drivers/platform/x86/Kconfig            |   1 +
+ drivers/platform/x86/bitland-mifs-wmi.c | 175 ++++++++++++++++++++++++
+ 2 files changed, 176 insertions(+)
 
+diff --git a/drivers/platform/x86/Kconfig b/drivers/platform/x86/Kconfig
+index 9947be8..b9725ae 100644
+--- a/drivers/platform/x86/Kconfig
++++ b/drivers/platform/x86/Kconfig
+@@ -111,6 +111,7 @@ config GIGABYTE_WMI
+ 
+ config BITLAND_MIFS_WMI
+ 	tristate "Bitland MIFS (MiInterface) WMI driver"
++	depends on ACPI_BATTERY
+ 	depends on ACPI_WMI
+ 	depends on HWMON
+ 	depends on INPUT
 diff --git a/drivers/platform/x86/bitland-mifs-wmi.c b/drivers/platform/x86/bitland-mifs-wmi.c
-index e0f7911..dc0a79e 100644
+index dc0a79e..c35db31 100644
 --- a/drivers/platform/x86/bitland-mifs-wmi.c
 +++ b/drivers/platform/x86/bitland-mifs-wmi.c
-@@ -100,6 +100,11 @@ struct bitland_mifs_quirks {
+@@ -11,6 +11,7 @@
+ #include <linux/array_size.h>
+ #include <linux/bits.h>
+ #include <linux/container_of.h>
++#include <linux/delay.h>
+ #include <linux/dev_printk.h>
+ #include <linux/dmi.h>
+ #include <linux/device.h>
+@@ -23,6 +24,8 @@
+ #include <linux/input/sparse-keymap.h>
+ #include <linux/kernel.h>
+ #include <linux/leds.h>
++#include <linux/math.h>
++#include <linux/minmax.h>
+ #include <linux/module.h>
+ #include <linux/notifier.h>
+ #include <linux/platform_profile.h>
+@@ -35,6 +38,7 @@
+ #include <linux/unaligned.h>
+ #include <linux/units.h>
+ #include <linux/wmi.h>
++#include <acpi/battery.h>
  
- 	bool return_code_at_end;
- 	bool skip_ac_type_check;
-+	bool no_hwmon;
-+	bool no_kbd_led;
-+	bool no_gpu_mode;
-+	bool no_kb_mode;
-+	bool no_fan_boost;
+ #define BI_HOTKEY_CODE(id, low, high) \
+ 	(((u32)(high) << 24) | ((u32)(low) << 16) | ((u32)(id) << 8) | WMI_EVENT_TYPE_HOTKEY)
+@@ -58,6 +62,7 @@ enum bitland_mifs_function {
+ 	WMI_FN_TP_LOCK			= 0x0C00,
+ 	WMI_FN_FAN_SPEEDS		= 0x0D00,
+ 	WMI_FN_RGB_KB_MODE		= 0x1000,
++	WMI_FN_BATTERY			= 0x1000,
+ 	WMI_FN_RGB_KB_COLOR		= 0x1100,
+ 	WMI_FN_RGB_KB_BRIGHTNESS	= 0x1200,
+ 	WMI_FN_SYSTEM_AC_TYPE		= 0x1300,
+@@ -67,6 +72,10 @@ enum bitland_mifs_function {
+ 	WMI_FN_CPU_POWER		= 0x1700,
+ };
+ 
++enum bitland_mifs_battery_subcmd {
++	WMI_BAT_CHARGE_LIMIT	= 0x02,
++};
++
+ enum bitland_mifs_return_code {
+ 	WMI_RETURN_CODE_SUCCESS			= 0x8000,
+ 	WMI_RETURN_CODE_UNKNOWN_FUNCTION	= 0xE000,
+@@ -105,6 +114,7 @@ struct bitland_mifs_quirks {
+ 	bool no_gpu_mode;
+ 	bool no_kb_mode;
+ 	bool no_fan_boost;
++	bool has_charge_limit;
  };
  
  static const struct bitland_profile_entry default_profile_entries[] = {
-@@ -167,6 +172,11 @@ static const struct bitland_mifs_quirks tm2424_quirks = {
- 	.profile_entries = tm2424_profile_entries,
- 	.num_profile_entries = ARRAY_SIZE(tm2424_profile_entries),
- 	.skip_ac_type_check = true,
-+	.no_hwmon = true,
-+	.no_kbd_led = true,
-+	.no_gpu_mode = true,
-+	.no_kb_mode = true,
-+	.no_fan_boost = true,
+@@ -177,6 +187,7 @@ static const struct bitland_mifs_quirks tm2424_quirks = {
+ 	.no_gpu_mode = true,
+ 	.no_kb_mode = true,
+ 	.no_fan_boost = true,
++	.has_charge_limit = true,
  };
  
  static const struct dmi_system_id bitland_mifs_dmi_table[] = {
-@@ -847,13 +857,37 @@ static const DEVICE_ATTR_RW(gpu_mode);
+@@ -304,7 +315,9 @@ struct bitland_mifs_wmi_data {
+ 	struct wmi_device *wdev;
+ 	struct mutex lock;		/* Protects WMI calls */
+ 	struct mutex profile_lock;	/* Serializes profile changes */
++	struct mutex battery_lock;	/* Serializes charge threshold updates */
+ 	struct led_classdev kbd_led;
++	struct acpi_battery_hook battery_hook;
+ 	struct notifier_block notifier;
+ 	struct notifier_block ac_notifier;
+ 	struct input_dev *input_dev;
+@@ -857,6 +870,155 @@ static const DEVICE_ATTR_RW(gpu_mode);
  static const DEVICE_ATTR_RW(kb_mode);
  static const DEVICE_ATTR_WO(fan_boost);
  
-+static umode_t laptop_attr_is_visible(struct kobject *kobj,
-+				      const struct attribute *attr, int idx)
++struct bitland_charge_limit_entry {
++	u8 wmi_val;
++	u8 percent;
++};
++
++static const struct bitland_charge_limit_entry bitland_charge_limit_map[] = {
++	{ 0x00, 100 },
++	{ 0x04, 90 },
++	{ 0x01, 80 },
++	{ 0x05, 70 },
++	{ 0x06, 60 },
++	{ 0x07, 50 },
++	{ 0x08, 40 },
++};
++
++static int bitland_charge_limit_get(struct bitland_mifs_wmi_data *data, int *pct)
 +{
-+	struct device *dev = kobj_to_dev(kobj);
-+	struct bitland_mifs_wmi_data *data = dev_get_drvdata(dev);
++	struct bitland_mifs_input input = {
++		.operation = cpu_to_le16(WMI_METHOD_GET),
++		.function = cpu_to_le16(WMI_FN_BATTERY),
++	};
++	struct bitland_mifs_output_head_rc res;
++	u32 code;
++	size_t i;
++	int ret;
 +
-+	if (!data || !data->pp_dev)
-+		return 0;
++	guard(mutex)(&data->battery_lock);
 +
-+	if (attr == &dev_attr_gpu_mode.attr && data->quirks->no_gpu_mode)
-+		return 0;
-+	if (attr == &dev_attr_kb_mode.attr && data->quirks->no_kb_mode)
-+		return 0;
-+	if (attr == &dev_attr_fan_boost.attr && data->quirks->no_fan_boost)
-+		return 0;
++	put_unaligned_le16(WMI_BAT_CHARGE_LIMIT, &input.payload[0]);
++	ret = bitland_mifs_wmi_call(data, &input, &res);
++	if (ret)
++		return ret;
 +
-+	return attr->mode;
++	code = get_unaligned_le32(&res.data[2]);
++	for (i = 0; i < ARRAY_SIZE(bitland_charge_limit_map); i++) {
++		if (bitland_charge_limit_map[i].wmi_val == code) {
++			*pct = bitland_charge_limit_map[i].percent;
++			return 0;
++		}
++	}
++
++	return -EPROTO;
 +}
 +
- static const struct attribute *const laptop_attrs[] = {
- 	&dev_attr_gpu_mode.attr,
- 	&dev_attr_kb_mode.attr,
- 	&dev_attr_fan_boost.attr,
- 	NULL,
- };
--ATTRIBUTE_GROUPS(laptop);
++static int bitland_charge_limit_set(struct bitland_mifs_wmi_data *data, int pct)
++{
++	struct bitland_mifs_input input = {
++		.operation = cpu_to_le16(WMI_METHOD_SET),
++		.function = cpu_to_le16(WMI_FN_BATTERY),
++	};
++	int rounded, code = -EINVAL;
++	size_t i;
++	int ret;
 +
-+static const struct attribute_group laptop_group = {
-+	.is_visible_const = laptop_attr_is_visible,
-+	.attrs_const = laptop_attrs,
++	if (pct < 0 || pct > 100)
++		return -EINVAL;
++
++	/* Round 0..100 to the nearest supported threshold (40%..100% in 10% steps) */
++	rounded = clamp(DIV_ROUND_CLOSEST(pct, 10) * 10, 40, 100);
++	for (i = 0; i < ARRAY_SIZE(bitland_charge_limit_map); i++) {
++		if (bitland_charge_limit_map[i].percent == rounded) {
++			code = bitland_charge_limit_map[i].wmi_val;
++			break;
++		}
++	}
++	if (code < 0)
++		return -EINVAL;
++
++	guard(mutex)(&data->battery_lock);
++
++	put_unaligned_le16(WMI_BAT_CHARGE_LIMIT, &input.payload[0]);
++
++	/* Reset to 100% (0x00) first so Q_EC.LONL latches when switching thresholds */
++	put_unaligned_le32(0, &input.payload[2]);
++	ret = bitland_mifs_wmi_call(data, &input, NULL);
++	if (ret || code == 0)
++		return ret;
++
++	msleep(80);
++	put_unaligned_le32(code, &input.payload[2]);
++	return bitland_mifs_wmi_call(data, &input, NULL);
++}
++
++static int bitland_psy_ext_get_prop(struct power_supply *psy,
++				    const struct power_supply_ext *ext,
++				    void *drv_data,
++				    enum power_supply_property psp,
++				    union power_supply_propval *val)
++{
++	struct bitland_mifs_wmi_data *data = drv_data;
++
++	if (psp != POWER_SUPPLY_PROP_CHARGE_CONTROL_END_THRESHOLD)
++		return -EINVAL;
++
++	return bitland_charge_limit_get(data, &val->intval);
++}
++
++static int bitland_psy_ext_set_prop(struct power_supply *psy,
++				    const struct power_supply_ext *ext,
++				    void *drv_data,
++				    enum power_supply_property psp,
++				    const union power_supply_propval *val)
++{
++	struct bitland_mifs_wmi_data *data = drv_data;
++
++	if (psp != POWER_SUPPLY_PROP_CHARGE_CONTROL_END_THRESHOLD)
++		return -EINVAL;
++
++	return bitland_charge_limit_set(data, val->intval);
++}
++
++static int bitland_psy_prop_is_writeable(struct power_supply *psy,
++					 const struct power_supply_ext *ext,
++					 void *drv_data,
++					 enum power_supply_property psp)
++{
++	return psp == POWER_SUPPLY_PROP_CHARGE_CONTROL_END_THRESHOLD;
++}
++
++static const enum power_supply_property bitland_psy_ext_props[] = {
++	POWER_SUPPLY_PROP_CHARGE_CONTROL_END_THRESHOLD,
 +};
-+__ATTRIBUTE_GROUPS(laptop);
- 
- static const struct key_entry bitland_mifs_wmi_keymap[] = {
- 	{ KE_KEY, BI_HOTKEY_CODE(WMI_EVENT_OPEN_APP, 1, 0), { KEY_PROG1 } },
-@@ -879,6 +913,9 @@ static const struct key_entry bitland_mifs_wmi_keymap[] = {
- 	{ KE_KEY, BI_HOTKEY_CODE(WMI_EVENT_SWITCHVIDEOMODE, 0, 0), { KEY_SWITCHVIDEOMODE } },
- 	{ KE_KEY, BI_HOTKEY_CODE(WMI_EVENT_REFRESH_RATE, 0, 0), { KEY_REFRESH_RATE_TOGGLE } },
- 
-+	{ KE_IGNORE, BI_HOTKEY_CODE(WMI_EVENT_CAPSLOCK_STATE, 0, 0), {} },
-+	{ KE_IGNORE, BI_HOTKEY_CODE(WMI_EVENT_CAPSLOCK_STATE, 1, 0), {} },
 +
- 	/* Mic-mute key */
- 	{ KE_KEY,    BI_HOTKEY_CODE(WMI_EVENT_MIC_MUTE, 0, 0), { KEY_MICMUTE } },
- 	{ KE_KEY,    BI_HOTKEY_CODE(WMI_EVENT_MIC_MUTE, 1, 0), { KEY_MICMUTE } },
-@@ -920,9 +957,11 @@ static int bitland_notifier_callback(struct notifier_block *nb,
++static const struct power_supply_ext bitland_battery_ext = {
++	.name			= DRV_NAME,
++	.properties		= bitland_psy_ext_props,
++	.num_properties		= ARRAY_SIZE(bitland_psy_ext_props),
++	.get_property		= bitland_psy_ext_get_prop,
++	.set_property		= bitland_psy_ext_set_prop,
++	.property_is_writeable	= bitland_psy_prop_is_writeable,
++};
++
++static int bitland_battery_add(struct power_supply *battery,
++			       struct acpi_battery_hook *hook)
++{
++	struct bitland_mifs_wmi_data *data =
++		container_of(hook, struct bitland_mifs_wmi_data, battery_hook);
++
++	return power_supply_register_extension(battery, &bitland_battery_ext,
++					       &data->wdev->dev, data);
++}
++
++static int bitland_battery_remove(struct power_supply *battery,
++				  struct acpi_battery_hook *hook)
++{
++	power_supply_unregister_extension(battery, &bitland_battery_ext);
++	return 0;
++}
++
+ static umode_t laptop_attr_is_visible(struct kobject *kobj,
+ 				      const struct attribute *attr, int idx)
+ {
+@@ -1009,6 +1171,10 @@ static int bitland_mifs_wmi_probe(struct wmi_device *wdev, const void *context)
+ 	if (ret)
+ 		return ret;
  
- 	switch (action) {
- 	case BITLAND_NOTIFY_KBD_BRIGHTNESS:
--		brightness = data;
--		led_classdev_notify_brightness_hw_changed(&data_ctx->kbd_led,
--							  *brightness);
-+		if (!data_ctx->quirks->no_kbd_led) {
-+			brightness = data;
-+			led_classdev_notify_brightness_hw_changed(&data_ctx->kbd_led,
-+								  *brightness);
-+		}
- 		break;
- 	case BITLAND_NOTIFY_PLATFORM_PROFILE:
- 		platform_profile_notify(data_ctx->pp_dev);
-@@ -932,10 +971,11 @@ static int bitland_notifier_callback(struct notifier_block *nb,
- 			platform_profile_cycle();
- 		break;
- 	case BITLAND_NOTIFY_HWMON:
--		fan_info = data;
--
--		hwmon_notify_event(data_ctx->hwmon_dev, hwmon_fan,
--				   hwmon_fan_input, fan_info->channel);
-+		if (data_ctx->hwmon_dev) {
-+			fan_info = data;
-+			hwmon_notify_event(data_ctx->hwmon_dev, hwmon_fan,
-+					   hwmon_fan_input, fan_info->channel);
-+		}
- 		break;
- 	}
++	ret = devm_mutex_init(&wdev->dev, &drv_data->battery_lock);
++	if (ret)
++		return ret;
++
+ 	dev_set_drvdata(&wdev->dev, drv_data);
  
-@@ -1014,26 +1054,31 @@ static int bitland_mifs_wmi_probe(struct wmi_device *wdev, const void *context)
+ 	drv_data->quirks = &default_quirks;
+@@ -1080,6 +1246,15 @@ static int bitland_mifs_wmi_probe(struct wmi_device *wdev, const void *context)
  			return ret;
  	}
  
--	/* Register hwmon */
--	drv_data->hwmon_dev = devm_hwmon_device_register_with_info(&wdev->dev,
--								   "bitland_mifs",
--								   drv_data,
--								   &laptop_chip_info,
--								   NULL);
--	if (IS_ERR(drv_data->hwmon_dev))
--		return PTR_ERR(drv_data->hwmon_dev);
--
--	/* Register keyboard LED */
--	drv_data->kbd_led.max_brightness = 3;
--	drv_data->kbd_led.brightness_set_blocking = laptop_kbd_led_set;
--	drv_data->kbd_led.brightness_get = laptop_kbd_led_get;
--	drv_data->kbd_led.brightness = laptop_kbd_led_get(&drv_data->kbd_led);
--	drv_data->kbd_led.flags = LED_CORE_SUSPENDRESUME |
--				  LED_BRIGHT_HW_CHANGED |
--				  LED_REJECT_NAME_CONFLICT;
--	ret = devm_led_classdev_register_ext(&wdev->dev, &drv_data->kbd_led, &init_data);
--	if (ret)
--		return ret;
-+	if (!drv_data->quirks->no_hwmon) {
-+		drv_data->hwmon_dev =
-+			devm_hwmon_device_register_with_info(&wdev->dev,
-+							     "bitland_mifs",
-+							     drv_data,
-+							     &laptop_chip_info,
-+							     NULL);
-+		if (IS_ERR(drv_data->hwmon_dev))
-+			return PTR_ERR(drv_data->hwmon_dev);
-+	}
-+
-+	if (!drv_data->quirks->no_kbd_led) {
-+		drv_data->kbd_led.max_brightness = 3;
-+		drv_data->kbd_led.brightness_set_blocking = laptop_kbd_led_set;
-+		drv_data->kbd_led.brightness_get = laptop_kbd_led_get;
-+		drv_data->kbd_led.brightness = laptop_kbd_led_get(&drv_data->kbd_led);
-+		drv_data->kbd_led.flags = LED_CORE_SUSPENDRESUME |
-+					  LED_BRIGHT_HW_CHANGED |
-+					  LED_REJECT_NAME_CONFLICT;
-+		ret = devm_led_classdev_register_ext(&wdev->dev,
-+						     &drv_data->kbd_led,
-+						     &init_data);
++	if (drv_data->quirks->has_charge_limit) {
++		drv_data->battery_hook.name = "Bitland MIFS Battery Hook";
++		drv_data->battery_hook.add_battery = bitland_battery_add;
++		drv_data->battery_hook.remove_battery = bitland_battery_remove;
++		ret = devm_battery_hook_register(&wdev->dev, &drv_data->battery_hook);
 +		if (ret)
 +			return ret;
 +	}
- 
++
  	drv_data->notifier.notifier_call = bitland_notifier_callback;
  	return devm_blocking_notifier_chain_register(&wdev->dev,
-@@ -1073,6 +1118,7 @@ static void bitland_mifs_wmi_report_key(struct wmi_device *wdev, u32 payload)
- static void bitland_mifs_wmi_notify(struct wmi_device *wdev,
- 				    const struct wmi_buffer *buffer)
- {
-+	struct bitland_mifs_wmi_data *data = dev_get_drvdata(&wdev->dev);
- 	const struct bitland_mifs_event *event = buffer->data;
- 	struct bitland_fan_notify_data fan_data;
- 	u8 brightness;
-@@ -1088,6 +1134,8 @@ static void bitland_mifs_wmi_notify(struct wmi_device *wdev,
- 
- 	switch (event->event_id) {
- 	case WMI_EVENT_KBD_BRIGHTNESS:
-+		if (data->quirks->no_kbd_led)
-+			break;
- 		brightness = event->value_low;
- 		blocking_notifier_call_chain(&bitland_notifier_list,
- 					     BITLAND_NOTIFY_KBD_BRIGHTNESS,
+ 						     &bitland_notifier_list,
 -- 
 2.56.1
 
