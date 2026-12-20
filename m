@@ -6,118 +6,414 @@ To: Srinivas Kandagatla <srini@kernel.org>,
 Cc: Ekansh Gupta <ekansh.gupta@oss.qualcomm.com>, 
  Arnd Bergmann <arnd@arndb.de>, Jianping Li <jianping.li@oss.qualcomm.com>, 
  Markus Elfring <Markus.Elfring@web.de>, 
- Jialin Yang <zeshimengxin71453@gmail.com>
-Subject: [PATCH v3 0/2] misc: fastrpc: fix Audio PD remote heap allocation
- and warm reboot
-Date: Mon, 21 Dec 2026 01:55:01 +0800
-Message-Id: <20261220-fastrpc-reusable-cma-v3-0-7eae4da1d12b@gmail.com>
+ Jialin Yang <zeshimengxin71453@gmail.com>, stable@vger.kernel.org
+Subject: [PATCH v3 1/2] misc: fastrpc: allocate reusable CMA heap before
+ SCM assign
+Date: Mon, 21 Dec 2026 01:55:02 +0800
+Message-Id: <20261220-fastrpc-reusable-cma-v3-1-7eae4da1d12b@gmail.com>
+In-Reply-To: <20261220-fastrpc-reusable-cma-v3-0-7eae4da1d12b@gmail.com>
+References: <20261220-fastrpc-reusable-cma-v3-0-7eae4da1d12b@gmail.com>
 X-Mailer: b4 0.16.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
 MIME-Version: 1.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797789301; l=5083;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797789301; l=13520;
  i=zeshimengxin71453@gmail.com; s=20261218; h=from:subject:message-id;
- bh=vSbBUufp54DxjqXUU4ghdxZYM1i8YnXsCxPe2SO0kvg=;
- b=pEYlrBUaqCWepA9bAvTys9vsc3fMX6zI5T/1xWJkC6ZWQDGrSKdTuQfhpKKzcxADm5Ad858Kk
- xpCHXbRuqB+AT15J3+wKjyObOAhmCNOLlbzoMW0QQAIyF8pgdDv/oz3
+ bh=305z1T0uuP3O7JG1yz/oyjBG1JZ3yDtntMpwyQN4w1g=;
+ b=V/lUtGL16uLDG5j/q+/KXVhnvlS4lLWlUzOn3T/VIhdlWpijeTeo9L+B3FRYi4pbC5l+ymWLw
+ mFfN+M03woQDxd4EQBoiJUh4Hcd+9oqcHppz5IC9HIvlCNueTaPsEfX
 X-Developer-Key: i=zeshimengxin71453@gmail.com; a=ed25519;
  pk=xGA/zC6CKBm/ULj4hGbl9eLGeKlmdx5kfHaEtEOCjVI=
 X-Endpoint-Received: by B4 Relay for zeshimengxin71453@gmail.com/20261218 with auth_id=1923
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
 Since commit 9e47ad9c562e ("misc: fastrpc: Allocate entire reserved
-memory for Audio PD in probe"), the FastRPC driver assigns the Audio PD
-reserved-memory region to the DSP during rpmsg probe without allocating
-it from the device's CMA pool.  For reusable shared-dma-pool regions
-backed by CMA, the pages remain in the buddy allocator as MIGRATE_CMA
-while the DSP owns them; any HLOS access through CMA, dma-heap or page
-migration then touches XPU-protected memory and can hard-lock a CPU.
+memory for Audio PD in probe"), fastrpc assigns the Audio PD
+reserved-memory region to the DSP at probe time without allocating it
+from the device's CMA pool.  For a reusable shared-dma-pool region, the
+pages remain free in the buddy allocator as MIGRATE_CMA while ownership
+has already been transferred to the DSP.  The HLOS can then allocate,
+migrate or map those pages through CMA, dma-heap or page migration and
+touch XPU-protected memory, which hangs the CPU.
 
-Patch 1 handles reusable CMA regions for ADSP_DOMAIN_ID channels: when
-the channel's DT memory-region carries the "reusable" property, probe
-requires devm_of_reserved_mem_device_init() to succeed, allocates and
-zeroes the entire region with dma_alloc_coherent() before calling
-qcom_scm_assign_mem(), and verifies that the returned DMA address
-matches the reserved-memory range.  The region and coherent pointer are
-cached for ADSP_DOMAIN_ID only after SCM assignment succeeds and
-released on probe errors and remove.  no-map regions (including
-non-power-of-two shared-dma-pool regions) and SDSP channels are left
-untouched.  Reads of remote_heap_addr/remote_heap_size in
-fastrpc_init_create_static_process() are guarded under cctx->lock.
+For ADSP_DOMAIN_ID channels whose memory-region carries the DT
+"reusable" property, require devm_of_reserved_mem_device_init() to have
+succeeded (failing probe rather than SCM-assigning unallocated buddy
+pages on transient errors or when CONFIG_DMA_CMA is disabled), allocate
+and zero the entire region with dma_alloc_coherent() before calling
+qcom_scm_assign_mem(), and verify that the returned DMA address matches
+the reserved-memory range.  Cache the region and its coherent pointer
+only after the SCM assignment succeeds, and release them via a shared
+helper on probe errors and remove after returning the region to HLOS.
 
-Patch 2 handles warm reboot: driver remove does not run during reboot,
-so a probe-time SCM assignment stays in place if the Audio PD never
-received the heap.  A reboot notifier registered only for ADSP_DOMAIN_ID
-channels with a cached remote heap returns the unused region to HLOS and
-frees the coherent CMA allocation.  A monotonic remote_heap_sent latch
-(placed in the existing padding after audio_init_mem) ensures that an
-invoke failure after delivering the address cannot cause reboot to
-revoke XPU permissions from a live Audio PD, and cctx->lock serializes
-reboot against concurrent static-process initialization.
+Restrict the full-region allocation, caching and teardown strictly to
+ADSP_DOMAIN_ID and reusable CMA regions: no-map regions (including
+non-power-of-two shared-dma-pool regions whose size would fail
+__dma_alloc_from_coherent()'s get_order() rounding) keep their existing
+handling, and SDSP channels keep their per-invocation CMA pools for
+sid == 0 and shared-VMID lifetime untouched.
 
-Base: char-misc-linus at <0c2bc7e77f8a46125d6da37a048612fe7dd4be24>.
+Also guard reads of remote_heap_addr and remote_heap_size in
+fastrpc_init_create_static_process() with scoped_guard(spinlock_irqsave,
+&cctx->lock) so teardown cannot race with an open file descriptor, and
+set the DMA mask and channel lock before reserved-memory init.
 
-Compatibility with char-misc-next: commit 5bdab8e3f765 ("misc: fastrpc:
-map ADSP remote heap into remoteproc IOMMU domain") adds an IOMMU
-mapping path and fastrpc_remote_heap_release(), and later char-misc-next
-commits replace of_platform_populate() in probe, so this series does not
-apply textually on top of char-misc-next.  When rebased, the
-dma_alloc_coherent() allocation must happen before
-fastrpc_remote_heap_map() as well, and the buffer must be freed after
-fastrpc_remote_heap_release().
-
-Compile-tested with CONFIG_QCOM_FASTRPC=m and W=1 on arm64 (clang) and
-x86_64 (gcc), with CONFIG_DMA_CMA enabled and disabled, both after patch
-1 alone and with the full series applied.
-
-The corresponding downstream fix was tested on Xiaomi Mi Pad 5 Pro
-(xiaomi-elish, SM8250, CSOT panel) with Linux 7.3.8:
-- Before the fix, accessing the 8 MiB reusable CMA adsp-rpc-remote-heap
-  region hung CPUs; bisect narrowed it to commit 9e47ad9c562e.
-- With the fix, the 8 MiB region at 0xff800000 is allocated from the
-  reusable CMA pool with zero allocation failures and clean stress runs.
-- Consecutive warm reboots succeeded cleanly (tested both with lockup
-  detectors/netconsole enabled and with default boot parameters).
-
+Fixes: 9e47ad9c562e ("misc: fastrpc: Allocate entire reserved memory for Audio PD in probe")
+Cc: stable@vger.kernel.org
+Signed-off-by: Jialin Yang <zeshimengxin71453@gmail.com>
+---
 Changes in v3:
-- Addressed cross-SoC and race issues flagged by Sashiko AI review on v2:
-  - Restricted full-region allocation, caching, teardown and reboot
-    notifier registration strictly to ADSP_DOMAIN_ID channels, and
-    restricted coherent DMA allocation strictly to DT "reusable" CMA
-    regions (avoiding non-power-of-two no-map shared-dma-pool failures
-    and leaving SDSP sid == 0 pools and shared VMIDs untouched).
-  - Fail probe instead of SCM-assigning free CMA pages when
-    devm_of_reserved_mem_device_init() fails on a reusable ADSP region.
-  - Switched from dma_alloc_attrs(..., DMA_ATTR_NO_KERNEL_MAPPING) to
-    dma_alloc_coherent()/dma_free_coherent() so CMA pages are zeroed
-    before crossing the VMID boundary.
-  - Guarded all remote_heap_addr/remote_heap_size reads in
-    fastrpc_init_create_static_process() under cctx->lock, and added a
-    monotonic remote_heap_sent latch (in existing padding, 0 extra bytes)
-    to close the audio_init_mem reset/reboot race.
-- Adopted scoped_guard(spinlock_irqsave, &cctx->lock) as suggested by
-  Markus Elfring.
-- v2:
-  https://lore.kernel.org/r/20261218-fastrpc-reusable-cma-v2-0-e7a1a8d46eef@gmail.com/
+- Restricted full-region allocation, caching and teardown strictly to
+  ADSP_DOMAIN_ID channels whose DT memory-region has the "reusable"
+  property: no-map regions (including non-power-of-two shared-dma-pool
+  regions) and SDSP pools (used by sid == 0 per-invocation RPCs and
+  shared across subsystems) are left untouched.
+- Fail probe when devm_of_reserved_mem_device_init() returned an error
+  on a reusable ADSP region instead of SCM-assigning unallocated CMA
+  pages.
+- Switched from dma_alloc_attrs(..., DMA_ATTR_NO_KERNEL_MAPPING) to
+  dma_alloc_coherent()/dma_free_coherent() so CMA pages are zeroed
+  before being assigned across the VMID boundary.
+- Guarded remote_heap_addr/remote_heap_size checks in
+  fastrpc_init_create_static_process() and fastrpc_release_reserved_mem()
+  with scoped_guard(spinlock_irqsave, &cctx->lock).
+- v2: https://lore.kernel.org/r/20261218-fastrpc-reusable-cma-v2-0-e7a1a8d46eef@gmail.com/
 
 Changes in v2:
-- Resent without mail-client line wrapping; addressed Greg's v1 review
-  comments (removed redundant bool and all #ifdefs, kept Fixes tags on a
-  single unbroken line).
-- v1:
-  https://lore.kernel.org/r/CAJ5MVFLC4jO_y3jLg2GEfLiUfBrrajr1hdxc_zKnzdx+v8UNPA@mail.gmail.com/
+- Removed the redundant bool and all #ifdef guards; kept the Fixes tag
+  on a single line.
+- v1: https://lore.kernel.org/r/CAJ5MVFLC4jO_y3jLg2GEfLiUfBrrajr1hdxc_zKnzdx+v8UNPA@mail.gmail.com/
 
-Signed-off-by: Jialin Yang <zeshimengxin71453@gmail.com>
+ drivers/misc/fastrpc.c | 207 +++++++++++++++++++++++++++++------------
+ 1 file changed, 150 insertions(+), 57 deletions(-)
 
-Jialin Yang (2):
-  misc: fastrpc: allocate reusable CMA heap before SCM assign
-  misc: fastrpc: release unused remote heap on reboot
-
- drivers/misc/fastrpc.c | 250 +++++++++++++++++++++++++++++++----------
- 1 file changed, 193 insertions(+), 57 deletions(-)
-
-
-base-commit: 0c2bc7e77f8a46125d6da37a048612fe7dd4be24
+diff --git a/drivers/misc/fastrpc.c b/drivers/misc/fastrpc.c
+index ca5af64..a91c311 100644
+--- a/drivers/misc/fastrpc.c
++++ b/drivers/misc/fastrpc.c
+@@ -2,6 +2,7 @@
+ // Copyright (c) 2011-2018, The Linux Foundation. All rights reserved.
+ // Copyright (c) 2018, Linaro Limited
+ 
++#include <linux/cleanup.h>
+ #include <linux/completion.h>
+ #include <linux/device.h>
+ #include <linux/dma-buf.h>
+@@ -324,6 +325,7 @@ struct fastrpc_channel_ctx {
+ 	/* Audio PD reserved remote heap region */
+ 	phys_addr_t remote_heap_addr;
+ 	u64 remote_heap_size;
++	void *remote_heap_virt;
+ 	u32 dsp_attributes[FASTRPC_MAX_DSP_ATTRIBUTES];
+ 	struct fastrpc_device *secure_fdevice;
+ 	struct fastrpc_device *fdevice;
+@@ -1571,14 +1573,14 @@ static int fastrpc_init_create_static_process(struct fastrpc_user *fl,
+ 		u32 pageslen;
+ 	} inbuf;
+ 	u32 sc;
+-	unsigned long flags;
+ 	bool sent_heap = false;
+ 
+-	if (!cctx->remote_heap_addr || !cctx->remote_heap_size) {
+-		err = -ENOMEM;
+-		dev_err(fl->sctx->dev,
+-			"remote heap memory region is not added\n");
+-		return err;
++	scoped_guard(spinlock_irqsave, &cctx->lock) {
++		if (!cctx->remote_heap_addr || !cctx->remote_heap_size) {
++			dev_err(fl->sctx->dev,
++				"remote heap memory region is not added\n");
++			return -ENOMEM;
++		}
+ 	}
+ 
+ 	args = kzalloc_objs(*args, FASTRPC_CREATE_STATIC_PROCESS_NARGS);
+@@ -1621,18 +1623,22 @@ static int fastrpc_init_create_static_process(struct fastrpc_user *fl,
+ 	 * DSP. Subsequent attaches reuse the previously
+ 	 * initialized memory pool.
+ 	 */
+-	spin_lock_irqsave(&cctx->lock, flags);
+-	if (!cctx->audio_init_mem) {
+-		pages[0].addr = cctx->remote_heap_addr;
+-		pages[0].size = cctx->remote_heap_size;
+-		cctx->audio_init_mem = true;
+-		inbuf.pageslen = 1;
+-		sent_heap = true;
+-	} else {
+-		pages[0].addr = 0;
+-		pages[0].size = 0;
++	scoped_guard(spinlock_irqsave, &cctx->lock) {
++		if (!cctx->remote_heap_addr || !cctx->remote_heap_size) {
++			err = -ENOMEM;
++			goto err_invoke;
++		}
++		if (!cctx->audio_init_mem) {
++			pages[0].addr = cctx->remote_heap_addr;
++			pages[0].size = cctx->remote_heap_size;
++			cctx->audio_init_mem = true;
++			inbuf.pageslen = 1;
++			sent_heap = true;
++		} else {
++			pages[0].addr = 0;
++			pages[0].size = 0;
++		}
+ 	}
+-	spin_unlock_irqrestore(&cctx->lock, flags);
+ 
+ 	args[2].ptr = (u64)(uintptr_t) pages;
+ 	args[2].length = sizeof(*pages);
+@@ -1651,9 +1657,8 @@ static int fastrpc_init_create_static_process(struct fastrpc_user *fl,
+ 	return 0;
+ err_invoke:
+ 	if (sent_heap) {
+-		spin_lock_irqsave(&cctx->lock, flags);
+-		cctx->audio_init_mem = false;
+-		spin_unlock_irqrestore(&cctx->lock, flags);
++		scoped_guard(spinlock_irqsave, &cctx->lock)
++			cctx->audio_init_mem = false;
+ 	}
+ 	kfree(name);
+ err:
+@@ -2625,11 +2630,62 @@ static const struct of_device_id fastrpc_poll_supported_machines[] __maybe_unuse
+ 	{},
+ };
+ 
++static void fastrpc_release_reserved_mem(struct fastrpc_channel_ctx *cctx,
++					 struct device *rdev)
++{
++	void *virt;
++	phys_addr_t addr;
++	u64 size;
++
++	scoped_guard(spinlock_irqsave, &cctx->lock) {
++		addr = cctx->remote_heap_addr;
++		size = cctx->remote_heap_size;
++		virt = cctx->remote_heap_virt;
++		cctx->remote_heap_addr = 0;
++		cctx->remote_heap_size = 0;
++		cctx->remote_heap_virt = NULL;
++	}
++
++	if (!size)
++		return;
++
++	if (cctx->vmcount) {
++		u64 src_perms = 0;
++		struct qcom_scm_vmperm dst_perms;
++		int err, i;
++
++		for (i = 0; i < cctx->vmcount; i++)
++			src_perms |= BIT(cctx->vmperms[i].vmid);
++
++		dst_perms.vmid = QCOM_SCM_VMID_HLOS;
++		dst_perms.perm = QCOM_SCM_PERM_RWX;
++
++		err = qcom_scm_assign_mem(addr, size, &src_perms,
++					  &dst_perms, 1);
++		if (err) {
++			/*
++			 * Leave the allocation unreleased: returning pages the
++			 * DSP still owns to the buddy allocator can hang the CPU.
++			 */
++			dev_err(rdev,
++				"Failed to assign memory back to HLOS: addr %pa size %#llx err %d\n",
++				&addr, size, err);
++			return;
++		}
++	}
++
++	if (virt)
++		dma_free_coherent(rdev, size, virt, addr);
++}
++
+ static int fastrpc_init_reserved_mem(struct fastrpc_channel_ctx *cctx,
+-				     struct device *rdev, u32 domain_id)
++				     struct device *rdev, u32 domain_id,
++				     int rmem_init_err)
+ {
++	struct device_node *rmem_np __free(device_node) = NULL;
+ 	struct resource res;
+ 	u64 src_perms;
++	void *virt = NULL;
+ 	int err;
+ 
+ 	/* Only SDSP and ADSP domains use a reserved remote heap region */
+@@ -2647,21 +2703,69 @@ static int fastrpc_init_reserved_mem(struct fastrpc_channel_ctx *cctx,
+ 	}
+ 
+ 	/*
+-	 * Audio PD (ADSP) is a static PD: cache the region so its lifetime
+-	 * is tied to the rpmsg channel instead of being controlled by
+-	 * userspace.
++	 * Audio PD (ADSP) takes the entire reserved region at probe time. If
++	 * the region is a reusable CMA pool, its pages remain in the buddy
++	 * allocator as MIGRATE_CMA until allocated; assigning them to another
++	 * VMID while still allocatable lets the HLOS touch DSP-owned memory
++	 * and hangs the CPU. Allocate and zero the pool before SCM assignment.
++	 *
++	 * Leave no-map regions (including non-power-of-two shared-dma-pool
++	 * regions) and SDSP pools (which allocate per invocation for sid == 0)
++	 * untouched.
++	 */
++	if (domain_id == ADSP_DOMAIN_ID) {
++		rmem_np = of_parse_phandle(rdev->of_node, "memory-region", 0);
++		if (rmem_np && of_property_read_bool(rmem_np, "reusable")) {
++			dma_addr_t dma_addr;
++
++			if (rmem_init_err) {
++				dev_err(rdev,
++					"reusable reserved heap %pR has no DMA pool (%d)\n",
++					&res, rmem_init_err);
++				return rmem_init_err;
++			}
++
++			virt = dma_alloc_coherent(rdev, resource_size(&res),
++						  &dma_addr, GFP_KERNEL);
++			if (!virt)
++				return -ENOMEM;
++
++			if (dma_addr != res.start) {
++				dev_err(rdev,
++					"reserved heap allocated at %pad, expected %pa\n",
++					&dma_addr, &res.start);
++				dma_free_coherent(rdev, resource_size(&res),
++						  virt, dma_addr);
++				return -ENOMEM;
++			}
++		}
++	}
++
++	if (cctx->vmcount) {
++		src_perms = BIT(QCOM_SCM_VMID_HLOS);
++		err = qcom_scm_assign_mem(res.start, resource_size(&res),
++					  &src_perms, cctx->vmperms,
++					  cctx->vmcount);
++		if (err) {
++			if (virt)
++				dma_free_coherent(rdev, resource_size(&res),
++						  virt, res.start);
++			return err;
++		}
++	}
++
++	/*
++	 * Audio PD (ADSP) is a static PD: cache the region only after SCM
++	 * assignment succeeds so its lifetime is tied to the rpmsg channel
++	 * instead of being controlled by userspace.
+ 	 */
+ 	if (domain_id == ADSP_DOMAIN_ID) {
+ 		cctx->remote_heap_addr = res.start;
+ 		cctx->remote_heap_size = resource_size(&res);
++		cctx->remote_heap_virt = virt;
+ 	}
+ 
+-	if (!cctx->vmcount)
+-		return 0;
+-
+-	src_perms = BIT(QCOM_SCM_VMID_HLOS);
+-	return qcom_scm_assign_mem(res.start, resource_size(&res), &src_perms,
+-				  cctx->vmperms, cctx->vmcount);
++	return 0;
+ }
+ 
+ static void fastrpc_notify_users(struct fastrpc_user *user)
+@@ -2690,7 +2794,7 @@ static int fastrpc_rpmsg_probe(struct rpmsg_device *rpdev)
+ {
+ 	struct device *rdev = &rpdev->dev;
+ 	struct fastrpc_channel_ctx *data;
+-	int i, err, domain_id = -1, vmcount;
++	int i, err, rmem_init_err, domain_id = -1, vmcount;
+ 	const char *domain;
+ 	bool secure_dsp;
+ 	unsigned int vmids[FASTRPC_MAX_VMIDS];
+@@ -2713,9 +2817,6 @@ static int fastrpc_rpmsg_probe(struct rpmsg_device *rpdev)
+ 		return -EINVAL;
+ 	}
+ 
+-	if (devm_of_reserved_mem_device_init(rdev))
+-		dev_dbg(rdev, "no reserved DMA memory for FASTRPC\n");
+-
+ 	vmcount = of_property_read_variable_u32_array(rdev->of_node,
+ 				"qcom,vmids", &vmids[0], 0, FASTRPC_MAX_VMIDS);
+ 	if (vmcount < 0)
+@@ -2727,6 +2828,14 @@ static int fastrpc_rpmsg_probe(struct rpmsg_device *rpdev)
+ 	if (!data)
+ 		return -ENOMEM;
+ 
++	rdev->dma_mask = &data->dma_mask;
++	dma_set_mask_and_coherent(rdev, DMA_BIT_MASK(32));
++	spin_lock_init(&data->lock);
++
++	rmem_init_err = devm_of_reserved_mem_device_init(rdev);
++	if (rmem_init_err)
++		dev_dbg(rdev, "no reserved DMA memory for FASTRPC\n");
++
+ 	if (vmcount) {
+ 		data->vmcount = vmcount;
+ 		for (i = 0; i < data->vmcount; i++) {
+@@ -2735,7 +2844,7 @@ static int fastrpc_rpmsg_probe(struct rpmsg_device *rpdev)
+ 		}
+ 	}
+ 
+-	err = fastrpc_init_reserved_mem(data, rdev, domain_id);
++	err = fastrpc_init_reserved_mem(data, rdev, domain_id, rmem_init_err);
+ 	if (err)
+ 		goto err_free_data;
+ 
+@@ -2748,10 +2857,7 @@ static int fastrpc_rpmsg_probe(struct rpmsg_device *rpdev)
+ 	kref_init(&data->refcount);
+ 	atomic_set(&data->ctx_seq, 0);
+ 
+-	rdev->dma_mask = &data->dma_mask;
+-	dma_set_mask_and_coherent(rdev, DMA_BIT_MASK(32));
+ 	INIT_LIST_HEAD(&data->users);
+-	spin_lock_init(&data->lock);
+ 	idr_init(&data->ctx_idr);
+ 	data->domain_id = domain_id;
+ 	data->rpdev = rpdev;
+@@ -2809,10 +2915,15 @@ err_depopulate:
+ 	spin_unlock_irqrestore(&data->lock, flags);
+ 
+ 	of_platform_depopulate(rdev);
++	fastrpc_release_reserved_mem(data, rdev);
++	rdev->dma_mask = NULL;
+ 	fastrpc_channel_ctx_put(data);
+ 	return err;
+ 
+ err_free_data:
++	fastrpc_release_reserved_mem(data, rdev);
++	rdev->dma_mask = NULL;
++	dev_set_drvdata(&rpdev->dev, NULL);
+ 	kfree(data);
+ 	return err;
+ }
+@@ -2836,25 +2947,7 @@ static void fastrpc_rpmsg_remove(struct rpmsg_device *rpdev)
+ 		fastrpc_notify_users(user);
+ 	spin_unlock_irqrestore(&cctx->lock, flags);
+ 
+-	if (cctx->remote_heap_size && cctx->vmcount) {
+-		u64 src_perms = 0;
+-		int err, i;
+-		struct qcom_scm_vmperm dst_perms;
+-
+-		for (i = 0; i < cctx->vmcount; i++)
+-			src_perms |= BIT(cctx->vmperms[i].vmid);
+-
+-		dst_perms.vmid = QCOM_SCM_VMID_HLOS;
+-		dst_perms.perm = QCOM_SCM_PERM_RWX;
+-
+-		err = qcom_scm_assign_mem(cctx->remote_heap_addr,
+-					  cctx->remote_heap_size, &src_perms,
+-					  &dst_perms, 1);
+-		if (err)
+-			dev_err(&rpdev->dev,
+-				"Failed to assign memory back to HLOS: addr %pa size %#llx err %d\n",
+-				&cctx->remote_heap_addr, cctx->remote_heap_size, err);
+-	}
++	fastrpc_release_reserved_mem(cctx, &rpdev->dev);
+ 
+ 	of_platform_depopulate(&rpdev->dev);
+ 
 -- 
 2.56.1
 
