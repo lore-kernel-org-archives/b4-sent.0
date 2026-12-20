@@ -1,11 +1,11 @@
 From: Xiubo Li <xiubo.li@clyso.com>
-Date: Sun, 20 Dec 2026 11:12:28 +0100
-Subject: [PATCH 2/6] ceph: reject fragtree splits whose width wraps the
- depth check
+Date: Sun, 20 Dec 2026 11:12:29 +0100
+Subject: [PATCH 3/6] ceph: compute the child frag directly in
+ __ceph_choose_frag()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261220-ceph-fragtree-leaf-v1-2-4e07e45bd766@clyso.com>
+Message-Id: <20261220-ceph-fragtree-leaf-v1-3-4e07e45bd766@clyso.com>
 References: <20261220-ceph-fragtree-leaf-v1-0-4e07e45bd766@clyso.com>
 In-Reply-To: <20261220-ceph-fragtree-leaf-v1-0-4e07e45bd766@clyso.com>
 To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
@@ -13,67 +13,79 @@ To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>,
 Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Xiubo Li <xiubo.li@clyso.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797761553; l=2374;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797761553; l=2372;
  i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
- bh=Kceufny2IYrOH34Uvhk8AHGQXLvo+8FX9sMYo/wfWA4=;
- b=8UqpYPdEco19LHFJhgdtUWtn3AE5ERX+DmlVGXBTqU0aW7rsnpkkjQxamTjnX5LtW05q6Nhge
- gwjwnP13I28Dztkab8/CyBXXGAoKDu+myeu8QiOoAI+PkywC24Jmo6f
+ bh=oUM+/n7nI1Zt4yOyDBpux5kP/XJokyR42YDJZimw7ko=;
+ b=jdtuk1K5OydSXznHoFt/MtYd59CnZhwo6lUcGe81/IHh7ueDwWoRMTc/1h8Ol6rRnEZ/qs1KY
+ vFFvYRvYtNPBieBLDiY2NgCYBk8vmTESd9VWYlsVuHgIz7qp2cbUSx8
 X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
  pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
 X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ceph_fill_fragtree() checks a split from the MDS with
-"ceph_frag_bits(id) + split_by > 24".  Both are unsigned, so a split
-by 0xffffffff of a frag of depth 1 adds up to 0 and is accepted.  It
-is stored in the int split_by of the node as -1, and walking the tree
-through it never ends: __ceph_choose_frag() goes from the frag to a
-"child" of depth 0, the root, and from the root back to the frag,
-under i_fragtree_mutex, from the reply handler and from every request
-in that directory.
+__ceph_choose_frag() finds the child of a split that contains a value
+by trying every child in turn, 1 << split_by of them.
+ceph_fill_fragtree() accepts any split with bits + split_by <= 24, so
+an MDS that sends a split by 24 makes every walk through it try up to
+16M children under i_fragtree_mutex.  The walk runs for every request
+in the directory, and keeping the delegated leaves when the fragtree is
+rebuilt will walk the tree once per cached leaf.
 
-A split whose id has value bits below its depth is accepted too, and
-is never reached by __ceph_choose_frag(), which only looks up the
-canonical id of each frag.
+Split nodes are only added with bits + split_by <= 24, and the value
+lies inside the split frag, so the child is the value masked to the
+new depth: ceph_frag_make(bits + split_by, v).  Use that.
 
-Check split_by on its own before adding it to the depth, and reject an
-id that is not canonical.  A real MDS sends neither: frag_t::split()
-asserts nb > 0 and frags are always made canonical.
+Checked in userspace against the old loop: 491100 random (bits,
+split_by, value) cases over every depth and split width give the same
+child; walking the rightmost child of a root split by 24 takes 24 ms
+with the loop and well under 1 us without it.
 
-Tested with a kernel client whose reply handler rewrites the split of
-"0*" to a split by 0xffffffff: the getattr never returns and a
-ceph-msgr kworker spins at ~97% CPU for over 12 minutes, until the VM
-is reset.  With this patch the split is reported as invalid, the
-getattr returns and lookups in the directory keep working.
-
-Fixes: 1b1bc16d66a7 ("ceph: improve fragtree change detection")
 Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
 ---
- fs/ceph/inode.c | 11 ++++++++++-
- 1 file changed, 10 insertions(+), 1 deletion(-)
+ fs/ceph/inode.c | 23 +++++++++--------------
+ 1 file changed, 9 insertions(+), 14 deletions(-)
 
 diff --git a/fs/ceph/inode.c b/fs/ceph/inode.c
-index a81598a7f76e..02679ae841cb 100644
+index 02679ae841cb..ef9a357fac6c 100644
 --- a/fs/ceph/inode.c
 +++ b/fs/ceph/inode.c
-@@ -566,7 +566,16 @@ static int ceph_fill_fragtree(struct inode *inode,
- 	for (i = 0; i < nsplits; i++) {
- 		id = le32_to_cpu(fragtree->splits[i].frag);
- 		split_by = le32_to_cpu(fragtree->splits[i].by);
--		if (split_by == 0 || ceph_frag_bits(id) + split_by > 24) {
+@@ -384,8 +384,6 @@ static u32 __ceph_choose_frag(struct ceph_inode_info *ci, u32 v,
+ 	struct ceph_client *cl = ceph_inode_to_client(&ci->netfs.inode);
+ 	u32 t = ceph_frag_make(0, 0);
+ 	struct ceph_inode_frag *frag;
+-	unsigned nway, i;
+-	u32 n;
+ 
+ 	if (found)
+ 		*found = 0;
+@@ -403,18 +401,15 @@ static u32 __ceph_choose_frag(struct ceph_inode_info *ci, u32 v,
+ 			break;
+ 		}
+ 
+-		/* choose child */
+-		nway = 1 << frag->split_by;
+-		doutc(cl, "frag(%x) %x splits by %d (%d ways)\n", v, t,
+-		      frag->split_by, nway);
+-		for (i = 0; i < nway; i++) {
+-			n = ceph_frag_make_child(t, frag->split_by, i);
+-			if (ceph_frag_contains_value(n, v)) {
+-				t = n;
+-				break;
+-			}
+-		}
+-		BUG_ON(i == nway);
 +		/*
-+		 * split_by is unsigned: check it on its own first, or a
-+		 * huge value wraps the sum below.  A split whose id has
-+		 * value bits below its depth would never be reached by
-+		 * __ceph_choose_frag().
++		 * Choose the child that contains @v.  Split nodes are
++		 * only added with bits + split_by <= 24, so the child is
++		 * @v masked to the new depth; do not try every child, a
++		 * split by 24 has 16M of them.
 +		 */
-+		if (split_by == 0 || split_by > 24 ||
-+		    ceph_frag_bits(id) + split_by > 24 ||
-+		    id != ceph_frag_make(ceph_frag_bits(id),
-+					 ceph_frag_value(id))) {
- 			pr_err_client(cl, "%p %llx.%llx invalid split %d/%u, "
- 			       "frag %x split by %d\n", inode,
- 			       ceph_vinop(inode), i, nsplits, id, split_by);
++		doutc(cl, "frag(%x) %x splits by %d\n", v, t,
++		      frag->split_by);
++		t = ceph_frag_make(ceph_frag_bits(t) + frag->split_by, v);
+ 	}
+ 	doutc(cl, "frag(%x) = %x\n", v, t);
+ 
 
 -- 
 2.53.0
