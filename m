@@ -1,73 +1,56 @@
-From: Maoyi Xie <maoyixie.tju@gmail.com>
-Date: Sun, 20 Dec 2026 17:07:07 +0800
-Subject: [PATCH] Input: hideep - check the reported key index
+From: Jiang Tianyou <jiangtianyou189@gmail.com>
+Subject: [PATCH 0/2] regulator: Add Samsung S2MPB02 PMIC regulator support
+Date: Sun, 20 Dec 2026 09:10:37 +0000
+Message-Id: <20261220-regulator-s2mpb02-v1-0-5159300e96fa@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261220-hideep-key-index-v1-1-d8ffed26162b@gmail.com>
-X-B4-Tracking: v=1; b=H4sIALqaJ2sC/2WMywrCMBBFf6XM2oE0ohB/RVwkk6sZhVgSlUrpv
- 5vo0uW5j7NQRVFUOgwLFby06j03GDcDSfL5AtbYmKyx+9Faw0kjMPENb9YcMbPbua0zgmjEUbt
- NBWedv8rj6cf1Ga6QR/f0RfAVHIrPknr0Z+w9resH9RDGRpwAAAA=
-X-Change-ID: 20261220-hideep-key-index-959390ced0c9
-To: Dmitry Torokhov <dmitry.torokhov@gmail.com>
-Cc: Maoyi Xie <maoyixie.tju@gmail.com>, linux-input@vger.kernel.org
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797757626; l=1702;
- i=maoyixie.tju@gmail.com; s=20261205; h=from:subject:message-id;
- bh=B8idosf1MSABSEt2ak8L9wjRakGJviFkGQ3Zq5L4Rpk=;
- b=8OD5lWBAMFCRwc4exyFV2x5G21IwUrreGSvl5yq2+/UWL9X3A180xpAQrOEMwDKpnJsl0UCXK
- XyoU+aRJvZOD2uTFGRdPLpg+5wDHvcmLv726ZkLHGG8En+X3bQmATQR
-X-Developer-Key: i=maoyixie.tju@gmail.com; a=ed25519;
- pk=ydzJ0f1uQvj5L6EhJ06HNQgqdJc9AbK3VpVFt+TW8R8=
-X-Endpoint-Received: by B4 Relay for maoyixie.tju@gmail.com/20261205 with auth_id=1755
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/y2Nyw6CMBBFf4XM2ibDWCnhVwyLPqZYIw/bYkwI/
+ 24Vlyc599wNEsfACbpqg8ivkMI8FahPFdibngYWwRUGQmpqIhSRh/Wh8xxFonExSKJGyRZt3aD
+ xUHZLZB/ev+a1Pzit5s42f0N/I/JzLWf50MDoxMLO4xhyV6ElYxUr5Vsty+vFNU6flUbZFvKsn
+ JOGSUK/7x/iSGfEwQAAAA==
+X-Change-ID: 20261220-regulator-s2mpb02-104ec0c160bf
+To: lgirdwood@gmail.com, robh@kernel.org, krzk+dt@kernel.org, 
+ broonie@kernel.org, conor+dt@kernel.org, andre.draszik@linaro.org
+Cc: devicetree@vger.kernel.org, linux-samsung-soc@vger.kernel.org, 
+ linux-kernel@vger.kernel.org
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797757837; l=1196;
+ i=jiangtianyou189@gmail.com; s=default; h=from:subject:message-id;
+ bh=UBfKqE3oXIJDHrm9xUiA5gr24fkISFeXz2mVcaLB934=;
+ b=R/bFM3H2ABa6/joNovkuQh5Bg7KXk3lFSIFnYrsewGRS75/c57ACfg098N15pk+Nd8PW9WeqU
+ sLawXbd/Y9QCwfmzIruMWtZ2rZE+WAVezktkG4BvESN144TyBIAWxXc
+X-Developer-Key: i=jiangtianyou189@gmail.com; a=ed25519;
+ pk=4uLehdKTyYvyZDq7e33C2k5cY7Jo95krjI//yU5NOKo=
+X-Endpoint-Received: by B4 Relay for jiangtianyou189@gmail.com/default with auth_id=1914
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A key index of 3 or more, from a faulty controller or a corrupted I2C
-read, makes hideep_parse_and_report() read past ts->key_codes[] and take
-the key code from dwz_info. If that value matches a declared key, user
-space sees a key press that did not happen.
+Describe the S2MPB02 buck and LDO supplies and preserve the boot
+selection of externally controlled buck rails. BB1 and the other
+functions of the companion PMIC are outside this series.
 
-The index is the low nibble of the key byte, and key_codes[] has
-HIDEEP_KEY_MAX (3) entries.
+OpenAI Codex (GPT-6) assisted with a review of kernel conflicts,
+matching, error paths and submission rules, then revised the code,
+bindings and commit messages. Checks included git apply, checkpatch,
+arm64 W=1 object builds and targeted DT schema validation. These
+revisions have not been tested on hardware.
 
-Skip key events whose index has no configured key code.
-
-Found with a CodeQL-based static analysis tool that we are developing.
-Reproduced in a userspace harness under UBSAN. Not tested on hardware.
-
-Fixes: 842ff286166e ("Input: add support for HiDeep touchscreen")
-Signed-off-by: Maoyi Xie <maoyixie.tju@gmail.com>
+Signed-off-by: Jiang Tianyou <jiangtianyou189@gmail.com>
 ---
-I used an LLM to help write the harness and this patch.
----
- drivers/input/touchscreen/hideep.c | 6 +++++-
- 1 file changed, 5 insertions(+), 1 deletion(-)
+Jiang Tianyou (2):
+      regulator: dt-bindings: Describe Samsung S2MPB02 regulators
+      regulator: Add support for Samsung S2MPB02
 
-diff --git a/drivers/input/touchscreen/hideep.c b/drivers/input/touchscreen/hideep.c
-index 9384657ece7e..adcd4cb126d1 100644
---- a/drivers/input/touchscreen/hideep.c
-+++ b/drivers/input/touchscreen/hideep.c
-@@ -741,9 +741,13 @@ static void hideep_parse_and_report(struct hideep_ts *ts)
- 	key_count = min(key_count, HIDEEP_KEY_MAX);
- 	for (i = 0; i < key_count; i++) {
- 		u8 key_data = keys[i * 2];
-+		u8 key_idx = key_data & HIDEEP_KEY_IDX_MASK;
-+
-+		if (key_idx >= ts->key_num)
-+			continue;
- 
- 		input_report_key(ts->input_dev,
--				 ts->key_codes[key_data & HIDEEP_KEY_IDX_MASK],
-+				 ts->key_codes[key_idx],
- 				 key_data & HIDEEP_KEY_PRESSED_MASK);
- 	}
- 
-
+ .../bindings/regulator/samsung,s2mpb02.yaml        |  75 +++++++
+ drivers/regulator/Kconfig                          |  11 +
+ drivers/regulator/Makefile                         |   1 +
+ drivers/regulator/s2mpb02-regulator.c              | 230 +++++++++++++++++++++
+ 4 files changed, 317 insertions(+)
 ---
-base-commit: d8988f220cfd6574aeb34153ddaf561434866e4b
-change-id: 20261220-hideep-key-index-959390ced0c9
+base-commit: 0c2bc7e77f8a46125d6da37a048612fe7dd4be24
+change-id: 20261220-regulator-s2mpb02-104ec0c160bf
 
 Best regards,
--- 
-Maoyi Xie <maoyixie.tju@gmail.com>
+--  
+Jiang Tianyou <jiangtianyou189@gmail.com>
 
