@@ -1,75 +1,90 @@
-From: Alexandre Hamamdjian <azkali.limited@gmail.com>
-Date: Sun, 20 Dec 2026 11:55:16 +0700
-Subject: [PATCH 4/4] ARM: tegra: roth: Hook up both panel supplies
+From: Miao Tianzhong <3514767322@qq.com>
+Subject: [PATCH v5 0/6] hwmon: (ds1621) convert to hwmon info API and add
+ DT support
+Date: Sun, 20 Dec 2026 14:05:27 +0800
+Message-Id: <20261220-ds1621-v1-v5-0-fedbd9ed7771@qq.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261220-lg-lh500wx1-panel-v1-4-e4a5719727f0@gmail.com>
-References: <20261220-lg-lh500wx1-panel-v1-0-e4a5719727f0@gmail.com>
-In-Reply-To: <20261220-lg-lh500wx1-panel-v1-0-e4a5719727f0@gmail.com>
-To: Neil Armstrong <neil.armstrong@linaro.org>, 
- Jessica Zhang <jesszhan0024@gmail.com>, 
- Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
- Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/23OQQrCMBAF0KtI1kY602TauvIe4qJNJhpBq40WR
+ Xp3EwVJQcjmw39/8hKBB89BrBcvMfDog+/PMejlQphDe96z9DZmgQUSIGhpAxCCHEGCBmMJbMF
+ Kidi/DOz847O13X1zuHdHNrc0kBoHH2798PwcGyH1/u3GV0hmx6iw1a6rN9fryvQnkUZHzBnlD
+ CMDC21DxnVlgzNW5qzKWRmZ0+So1hYrp2ZM5azJmUqfrDXXRdkQOftj0zS9AWt+4J9WAQAA
+X-Change-ID: 20261215-ds1621-v1-151cd61d0e44
+To: Guenter Roeck <linux@roeck-us.net>
+Cc: linux-hwmon@vger.kernel.org, devicetree@vger.kernel.org, 
  Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
  Conor Dooley <conor+dt@kernel.org>, 
- Thierry Reding <thierry.reding@gmail.com>, Sam Ravnborg <sam@ravnborg.org>, 
- Thierry Reding <thierry.reding@kernel.org>, 
- Jonathan Hunter <jonathanh@nvidia.com>
-Cc: Svyatoslav Ryhel <clamor95@gmail.com>, dri-devel@lists.freedesktop.org, 
- devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
- linux-tegra@vger.kernel.org, 
- Alexandre Hamamdjian <azkali.limited@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797742513; l=1194;
- i=azkali.limited@gmail.com; s=20260510; h=from:subject:message-id;
- bh=Z+NEZRZFvyRfOUxsQHnHifsBymlYxROl6u7dtLVGy5U=;
- b=5MYMJRlHM+5qhREL4r6RhGazMtFLXSVFeiXnYgrSy6oRDLL3xVOb5RFTzm1gvBquqO5wUni7e
- FJdCT+fmaX4AAnJA73uw5/STy3asTDs63q0BBpnyzb2OL8cvyCbs1HS
-X-Developer-Key: i=azkali.limited@gmail.com; a=ed25519;
- pk=I0Z0IdCdQJqNGX+FQUnXhrHg950u3cM6Xzz3YT6JOyQ=
-X-Endpoint-Received: by B4 Relay for azkali.limited@gmail.com/20260510 with auth_id=774
+ Krzysztof Kozlowski <krzysztof.kozlowski@oss.qualcomm.com>, 
+ Miao Tianzhong <3514767322@qq.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797746730; l=2487;
+ i=3514767322@qq.com; s=default; h=from:subject:message-id;
+ bh=5tthGASZc8EppN4Iv+pm2TjsMz8kJnSUEE1d0ri3vwg=;
+ b=2MGnVD1NS05wb82hdkZ6Wb3YLZOqc0hPxz7L5Ff/bGsRlMAZS39k6yenrdtX3cIBIOdWw/Nku
+ absbkM6NrfSALdPKnSWUG/y71aY78iTpkf9y1KtwzajBIZ6WjmgMOWd
+X-Developer-Key: i=3514767322@qq.com; a=ed25519;
+ pk=VaXiL+9MRiErF9XrJB+1t1IDrfFIVne11twJP7ImNgY=
+X-Endpoint-Received: by B4 Relay for 3514767322@qq.com/default with auth_id=1791
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Hand the 2.8 V rail to the panel instead of keeping it always on, so
-it is switched off with the display.
+The DS1621 is a digital thermometer and thermostat with a thermal alarm
+output and nonvolatile TH/TL thresholds; the DS1625, DS1631, DS1721 and
+DS1731 are compatible variants.
 
-Signed-off-by: Alexandre Hamamdjian <azkali.limited@gmail.com>
+The first patch adds the compatible strings. The next three fix alarm
+flag handling, I2C error handling and the wait for nonvolatile writes on
+the existing driver. The last two convert the driver to the hwmon info
+API and regmap, and add devicetree support.
+
+I tested the driver on an Orange Pi Zero 2 (Allwinner H616) with a DS1621
+on i2c3, including the thermostat output on a GPIO input.
+
+Changes in v5:
+- Keep the reported alarm when the NVB wait after clearing it fails: the
+  flag is already cleared in hardware, so returning an error would make
+  the next read report 0 and lose the transient alarm. The NVB wait before
+  the write is still checked.
+
+Changes in v4:
+- Wait for NVB before nonvolatile writes as well, not only after them.
+- Invalidate the cached threshold on a failed write, so later reads do not
+  return an unwritten value.
+- Propagate errors from clearing alarm flags and keep the chip and
+  temperature attribute namespaces separate.
+- Drop the inaccurate temp_store() locking claim from the patch 3 commit
+  message.
+
+Changes in v3:
+- Move the alarm, I2C error and EEPROM write fixes into separate patches
+  before the conversion.
+- Select REGMAP in Kconfig, clear only the changed alarm bits and check
+  the match data in the conversion.
+- Add Krzysztof's Acked-by to the binding patch.
+
+Changes in v2:
+- Convert the driver to regmap and standard hwmon chip attributes.
+- Add devicetree support in a separate patch.
+
 ---
- arch/arm/boot/dts/nvidia/tegra114-roth.dts | 8 ++++----
- 1 file changed, 4 insertions(+), 4 deletions(-)
+Miao Tianzhong (6):
+      dt-bindings: hwmon: add DS1621 family to trivial-devices
+      hwmon: (ds1621) fix alarm flag handling
+      hwmon: (ds1621) check I2C access errors
+      hwmon: (ds1621) wait for nonvolatile writes
+      hwmon: (ds1621) convert to hwmon info API and regmap
+      hwmon: (ds1621) add device tree support
 
-diff --git a/arch/arm/boot/dts/nvidia/tegra114-roth.dts b/arch/arm/boot/dts/nvidia/tegra114-roth.dts
-index c73894b3e830..dcae5bc66911 100644
---- a/arch/arm/boot/dts/nvidia/tegra114-roth.dts
-+++ b/arch/arm/boot/dts/nvidia/tegra114-roth.dts
-@@ -43,7 +43,9 @@ panel@0 {
- 				compatible = "lg,lh500wx1-sd03";
- 				reg = <0>;
- 
--				power-supply = <&vdd_lcd>;
-+				vcc-supply = <&vdd_lcd>;
-+				vdd-supply = <&vdd_2v8_display>;
-+
- 				backlight = <&backlight>;
- 				reset-gpios = <&gpio TEGRA_GPIO(H, 3) GPIO_ACTIVE_LOW>;
- 			};
-@@ -877,12 +879,10 @@ smps10_out2 {
- 						regulator-boot-on;
- 					};
- 
--					ldo2 {
-+					vdd_2v8_display: ldo2 {
- 						regulator-name = "vdd-2v8-display";
- 						regulator-min-microvolt = <2800000>;
- 						regulator-max-microvolt = <2800000>;
--						regulator-always-on;
--						regulator-boot-on;
- 					};
- 
- 					vdd_1v2_ap: ldo3 {
+ .../devicetree/bindings/trivial-devices.yaml       |   8 +
+ Documentation/hwmon/ds1621.rst                     |   7 +-
+ drivers/hwmon/Kconfig                              |   1 +
+ drivers/hwmon/ds1621.c                             | 586 ++++++++++++++-------
+ 4 files changed, 418 insertions(+), 184 deletions(-)
+---
+base-commit: 36727e33dc6a7655d52370afb22696a0b418d70c
+change-id: 20261215-ds1621-v1-151cd61d0e44
 
--- 
-2.56.1
+Best regards,
+--  
+Miao Tianzhong <3514767322@qq.com>
 
