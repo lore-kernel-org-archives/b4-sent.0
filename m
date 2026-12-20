@@ -1,10 +1,10 @@
 From: Alexandre Hamamdjian <azkali.limited@gmail.com>
-Date: Sun, 20 Dec 2026 11:55:14 +0700
-Subject: [PATCH 2/4] drm/panel: Add LG LH500WX1-SD03 panel driver
+Date: Sun, 20 Dec 2026 11:55:15 +0700
+Subject: [PATCH 3/4] ARM: tegra: roth: Add the panel reset GPIO
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261220-lg-lh500wx1-panel-v1-2-e4a5719727f0@gmail.com>
+Message-Id: <20261220-lg-lh500wx1-panel-v1-3-e4a5719727f0@gmail.com>
 References: <20261220-lg-lh500wx1-panel-v1-0-e4a5719727f0@gmail.com>
 In-Reply-To: <20261220-lg-lh500wx1-panel-v1-0-e4a5719727f0@gmail.com>
 To: Neil Armstrong <neil.armstrong@linaro.org>, 
@@ -22,365 +22,37 @@ Cc: Svyatoslav Ryhel <clamor95@gmail.com>, dri-devel@lists.freedesktop.org,
  linux-tegra@vger.kernel.org, 
  Alexandre Hamamdjian <azkali.limited@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797742513; l=11535;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797742513; l=770;
  i=azkali.limited@gmail.com; s=20260510; h=from:subject:message-id;
- bh=xipbkvKsITs54uGZ5FVTVHY0s/r1NASq9NMJk4fdnZw=;
- b=08QRUiXH9oiJQYU2pug0iW5NkEm1YB+LL88mIojPHEiOJJ4Ow/+GuCrZzdzqjN7yWbTfcbBoP
- 4iI+eT2OA53BlQM4bkrdEzSeCz32TWzMu9pr7YiJ7b29xYHvQJ3e07n
+ bh=arcgl584GL5zFlfOvsvFsSzbXrwJDKZxLTpymoKH5fU=;
+ b=7Ih81TBTUIynmGu0wZwZ77Z85HTscxEm39uTBiqHCQPcZpLwxX3XsDApzVP77ObYz9YjxjFHv
+ QYO4oa/p/nQDPMnn2vhqQl2b1BIGXc3iPFNMGCpFnNgB0S7GZBRHRFW
 X-Developer-Key: i=azkali.limited@gmail.com; a=ed25519;
  pk=I0Z0IdCdQJqNGX+FQUnXhrHg950u3cM6Xzz3YT6JOyQ=
 X-Endpoint-Received: by B4 Relay for azkali.limited@gmail.com/20260510 with auth_id=774
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The LG LH500WX1-SD03 is the 5" 720x1280 DSI panel of the NVIDIA SHIELD
-Portable. panel-simple only powers it up and relies on the bootloader
-setup, so the picture is smeared after a reset or power cycle.
-
-Add a driver with the init sequence from the NVIDIA downstream kernel,
-both supplies and the reset line. The reset line is left as the
-bootloader set it until prepare(), so the boot splash stays up.
-
-Remove the panel-simple entry, the SHIELD Portable is its only user.
+The LH500WX1-SD03 reset line is wired to PH3, as in the NVIDIA
+downstream board file. Describe it so the panel driver can reset the
+panel before running its init sequence.
 
 Signed-off-by: Alexandre Hamamdjian <azkali.limited@gmail.com>
 ---
- drivers/gpu/drm/panel/Kconfig                  |  12 ++
- drivers/gpu/drm/panel/Makefile                 |   1 +
- drivers/gpu/drm/panel/panel-lg-lh500wx1-sd03.c | 241 +++++++++++++++++++++++++
- drivers/gpu/drm/panel/panel-simple.c           |  31 ----
- 4 files changed, 254 insertions(+), 31 deletions(-)
+ arch/arm/boot/dts/nvidia/tegra114-roth.dts | 1 +
+ 1 file changed, 1 insertion(+)
 
-diff --git a/drivers/gpu/drm/panel/Kconfig b/drivers/gpu/drm/panel/Kconfig
-index 40d186d41eae..30e62f70ff15 100644
---- a/drivers/gpu/drm/panel/Kconfig
-+++ b/drivers/gpu/drm/panel/Kconfig
-@@ -598,6 +598,18 @@ config DRM_PANEL_LG_LH400WV3
- 	  To compile this driver as a module, choose M here: the module will
- 	  be called panel-lg-lh400wv3.
+diff --git a/arch/arm/boot/dts/nvidia/tegra114-roth.dts b/arch/arm/boot/dts/nvidia/tegra114-roth.dts
+index f48d5c37e848..c73894b3e830 100644
+--- a/arch/arm/boot/dts/nvidia/tegra114-roth.dts
++++ b/arch/arm/boot/dts/nvidia/tegra114-roth.dts
+@@ -45,6 +45,7 @@ panel@0 {
  
-+config DRM_PANEL_LG_LH500WX1_SD03
-+	tristate "LG LH500WX1-SD03 DSI panel"
-+	depends on OF
-+	depends on DRM_MIPI_DSI
-+	depends on BACKLIGHT_CLASS_DEVICE
-+	help
-+	  Say Y here if you want to enable support for the LG LH500WX1-SD03
-+	  5.0" 720x1280 MIPI DSI panel found in the NVIDIA SHIELD Portable.
-+
-+	  To compile this driver as a module, choose M here: the module will
-+	  be called panel-lg-lh500wx1-sd03.
-+
- config DRM_PANEL_LG_SW43408
- 	tristate "LG SW43408 panel"
- 	depends on GPIOLIB
-diff --git a/drivers/gpu/drm/panel/Makefile b/drivers/gpu/drm/panel/Makefile
-index 964d7c889c63..a73fe18cb7f9 100644
---- a/drivers/gpu/drm/panel/Makefile
-+++ b/drivers/gpu/drm/panel/Makefile
-@@ -57,6 +57,7 @@ obj-$(CONFIG_DRM_PANEL_LG_LB035Q02) += panel-lg-lb035q02.o
- obj-$(CONFIG_DRM_PANEL_LG_LD070WX3) += panel-lg-ld070wx3.o
- obj-$(CONFIG_DRM_PANEL_LG_LG4573) += panel-lg-lg4573.o
- obj-$(CONFIG_DRM_PANEL_LG_LH400WV3) += panel-lg-lh400wv3.o
-+obj-$(CONFIG_DRM_PANEL_LG_LH500WX1_SD03) += panel-lg-lh500wx1-sd03.o
- obj-$(CONFIG_DRM_PANEL_LG_SW43408) += panel-lg-sw43408.o
- obj-$(CONFIG_DRM_PANEL_LXD_M9189A) += panel-lxd-m9189a.o
- obj-$(CONFIG_DRM_PANEL_MAGNACHIP_D53E6EA8966) += panel-magnachip-d53e6ea8966.o
-diff --git a/drivers/gpu/drm/panel/panel-lg-lh500wx1-sd03.c b/drivers/gpu/drm/panel/panel-lg-lh500wx1-sd03.c
-new file mode 100644
-index 000000000000..cd889b344180
---- /dev/null
-+++ b/drivers/gpu/drm/panel/panel-lg-lh500wx1-sd03.c
-@@ -0,0 +1,241 @@
-+// SPDX-License-Identifier: GPL-2.0-only
-+/*
-+ * LG LH500WX1-SD03 5.0" 720x1280 DSI panel, found in the NVIDIA SHIELD
-+ * Portable. The initialization sequence comes from the NVIDIA downstream
-+ * kernel (arch/arm/mach-tegra/board-roth-panel.c).
-+ */
-+
-+#include <linux/delay.h>
-+#include <linux/gpio/consumer.h>
-+#include <linux/mod_devicetable.h>
-+#include <linux/module.h>
-+#include <linux/regulator/consumer.h>
-+
-+#include <video/mipi_display.h>
-+
-+#include <drm/drm_mipi_dsi.h>
-+#include <drm/drm_modes.h>
-+#include <drm/drm_panel.h>
-+#include <drm/drm_probe_helper.h>
-+
-+static const struct regulator_bulk_data lg_lh500wx1_supplies[] = {
-+	{ .supply = "vdd" }, { .supply = "vcc" },
-+};
-+
-+struct lg_lh500wx1 {
-+	struct drm_panel panel;
-+	struct mipi_dsi_device *dsi;
-+	struct gpio_desc *reset_gpio;
-+	struct regulator_bulk_data *supplies;
-+};
-+
-+static inline struct lg_lh500wx1 *to_lg_lh500wx1(struct drm_panel *panel)
-+{
-+	return container_of(panel, struct lg_lh500wx1, panel);
-+}
-+
-+static int lg_lh500wx1_init(struct lg_lh500wx1 *priv)
-+{
-+	struct mipi_dsi_multi_context ctx = { .dsi = priv->dsi };
-+
-+	/* DSI interface configuration */
-+	mipi_dsi_generic_write_seq_multi(&ctx, 0xe0, 0x43, 0x00, 0x80, 0x00, 0x00);
-+
-+	/* display control 1 and 2 */
-+	mipi_dsi_generic_write_seq_multi(&ctx, 0xb5, 0x34, 0x20, 0x40, 0x00, 0x20);
-+	mipi_dsi_generic_write_seq_multi(&ctx, 0xb6, 0x04, 0x74, 0x0f, 0x16, 0x13);
-+
-+	/* internal clock */
-+	mipi_dsi_generic_write_seq_multi(&ctx, 0xc0, 0x01, 0x08);
-+
-+	/* power control 1, 3 and 4 */
-+	mipi_dsi_generic_write_seq_multi(&ctx, 0xc1, 0x00);
-+	mipi_dsi_generic_write_seq_multi(&ctx, 0xc3, 0x00, 0x09, 0x10, 0x02, 0x00,
-+					 0x66, 0x00, 0x13, 0x00);
-+	mipi_dsi_generic_write_seq_multi(&ctx, 0xc4, 0x23, 0x24, 0x12, 0x12, 0x60);
-+
-+	/* positive and negative gamma for red, green and blue */
-+	mipi_dsi_generic_write_seq_multi(&ctx, 0xd0, 0x21, 0x25, 0x67, 0x36, 0x0a,
-+					 0x06, 0x61, 0x23, 0x03);
-+	mipi_dsi_generic_write_seq_multi(&ctx, 0xd1, 0x31, 0x25, 0x66, 0x36, 0x05,
-+					 0x06, 0x61, 0x23, 0x03);
-+	mipi_dsi_generic_write_seq_multi(&ctx, 0xd2, 0x41, 0x26, 0x56, 0x36, 0x0a,
-+					 0x06, 0x61, 0x23, 0x03);
-+	mipi_dsi_generic_write_seq_multi(&ctx, 0xd3, 0x51, 0x26, 0x55, 0x36, 0x05,
-+					 0x06, 0x61, 0x23, 0x03);
-+	mipi_dsi_generic_write_seq_multi(&ctx, 0xd4, 0x41, 0x26, 0x56, 0x36, 0x0a,
-+					 0x06, 0x61, 0x23, 0x03);
-+	mipi_dsi_generic_write_seq_multi(&ctx, 0xd5, 0x51, 0x26, 0x55, 0x36, 0x05,
-+					 0x06, 0x61, 0x23, 0x03);
-+
-+	/* horizontal and vertical flip, BGR order */
-+	mipi_dsi_dcs_write_seq_multi(&ctx, MIPI_DCS_SET_ADDRESS_MODE, 0x0b);
-+
-+	/* OTP 2 */
-+	mipi_dsi_generic_write_seq_multi(&ctx, 0xf9, 0x00);
-+
-+	/* power control 2, stepped up */
-+	mipi_dsi_generic_write_seq_multi(&ctx, 0xc2, 0x02);
-+	mipi_dsi_msleep(&ctx, 20);
-+	mipi_dsi_generic_write_seq_multi(&ctx, 0xc2, 0x06);
-+	mipi_dsi_msleep(&ctx, 20);
-+	mipi_dsi_generic_write_seq_multi(&ctx, 0xc2, 0x4e);
-+	mipi_dsi_msleep(&ctx, 100);
-+
-+	mipi_dsi_dcs_exit_sleep_mode_multi(&ctx);
-+	mipi_dsi_msleep(&ctx, 140);
-+
-+	mipi_dsi_generic_write_seq_multi(&ctx, 0xf9, 0x80);
-+	mipi_dsi_msleep(&ctx, 20);
-+
-+	mipi_dsi_dcs_set_display_on_multi(&ctx);
-+
-+	return ctx.accum_err;
-+}
-+
-+static int lg_lh500wx1_prepare(struct drm_panel *panel)
-+{
-+	struct lg_lh500wx1 *priv = to_lg_lh500wx1(panel);
-+	int ret;
-+	struct device *dev = panel->dev;
-+
-+	ret = regulator_bulk_enable(ARRAY_SIZE(lg_lh500wx1_supplies), priv->supplies);
-+	if (ret < 0) {
-+		dev_err(dev, "failed to enable power supplies: %d\n", ret);
-+		return ret;
-+	}
-+
-+	msleep(20);
-+
-+	gpiod_direction_output(priv->reset_gpio, 1);
-+	msleep(20);
-+
-+	gpiod_set_value_cansleep(priv->reset_gpio, 0);
-+	msleep(20);
-+
-+	ret = lg_lh500wx1_init(priv);
-+	if (ret) {
-+		gpiod_set_value_cansleep(priv->reset_gpio, 1);
-+		regulator_bulk_disable(ARRAY_SIZE(lg_lh500wx1_supplies), priv->supplies);
-+		return ret;
-+	}
-+
-+	return 0;
-+}
-+
-+static int lg_lh500wx1_unprepare(struct drm_panel *panel)
-+{
-+	struct lg_lh500wx1 *priv = to_lg_lh500wx1(panel);
-+	struct mipi_dsi_multi_context ctx = { .dsi = priv->dsi };
-+
-+	mipi_dsi_dcs_set_display_off_multi(&ctx);
-+	mipi_dsi_dcs_enter_sleep_mode_multi(&ctx);
-+	msleep(100);
-+
-+	gpiod_set_value_cansleep(priv->reset_gpio, 1);
-+	regulator_bulk_disable(ARRAY_SIZE(lg_lh500wx1_supplies), priv->supplies);
-+
-+	return 0;
-+}
-+
-+static const struct drm_display_mode lg_lh500wx1_mode = {
-+	.clock = 67000,
-+	.hdisplay = 720,
-+	.hsync_start = 720 + 12,
-+	.hsync_end = 720 + 12 + 4,
-+	.htotal = 720 + 12 + 4 + 112,
-+	.vdisplay = 1280,
-+	.vsync_start = 1280 + 8,
-+	.vsync_end = 1280 + 8 + 4,
-+	.vtotal = 1280 + 8 + 4 + 12,
-+	.width_mm = 62,
-+	.height_mm = 110,
-+	.type = DRM_MODE_TYPE_DRIVER | DRM_MODE_TYPE_PREFERRED,
-+};
-+
-+static int lg_lh500wx1_get_modes(struct drm_panel *panel,
-+				 struct drm_connector *connector)
-+{
-+	connector->display_info.bpc = 8;
-+
-+	return drm_connector_helper_get_modes_fixed(connector, &lg_lh500wx1_mode);
-+}
-+
-+static const struct drm_panel_funcs lg_lh500wx1_panel_funcs = {
-+	.prepare = lg_lh500wx1_prepare,
-+	.unprepare = lg_lh500wx1_unprepare,
-+	.get_modes = lg_lh500wx1_get_modes,
-+};
-+
-+static int lg_lh500wx1_probe(struct mipi_dsi_device *dsi)
-+{
-+	struct device *dev = &dsi->dev;
-+	struct lg_lh500wx1 *priv;
-+	int ret;
-+
-+	priv = devm_drm_panel_alloc(dev, struct lg_lh500wx1, panel,
-+				    &lg_lh500wx1_panel_funcs,
-+				    DRM_MODE_CONNECTOR_DSI);
-+	if (IS_ERR(priv))
-+		return PTR_ERR(priv);
-+
-+	ret = devm_regulator_bulk_get_const(dev, ARRAY_SIZE(lg_lh500wx1_supplies),
-+					    lg_lh500wx1_supplies, &priv->supplies);
-+	if (ret < 0)
-+		return dev_err_probe(dev, ret, "failed to get supplies\n");
-+
-+	ret = drm_panel_of_backlight(&priv->panel);
-+	if (ret)
-+		return dev_err_probe(dev, ret, "failed to get backlight\n");
-+
-+	/* keep the panel the bootloader left running until prepare() */
-+	priv->reset_gpio = devm_gpiod_get_optional(dev, "reset", GPIOD_ASIS);
-+	if (IS_ERR(priv->reset_gpio))
-+		return dev_err_probe(dev, PTR_ERR(priv->reset_gpio),
-+				     "failed to get reset gpio\n");
-+
-+	priv->dsi = dsi;
-+	mipi_dsi_set_drvdata(dsi, priv);
-+
-+	dsi->lanes = 4;
-+	dsi->format = MIPI_DSI_FMT_RGB888;
-+	dsi->mode_flags = MIPI_DSI_MODE_VIDEO;
-+
-+	drm_panel_add(&priv->panel);
-+
-+	ret = mipi_dsi_attach(dsi);
-+	if (ret < 0) {
-+		drm_panel_remove(&priv->panel);
-+		return dev_err_probe(dev, ret, "failed to attach to DSI host\n");
-+	}
-+
-+	return 0;
-+}
-+
-+static void lg_lh500wx1_remove(struct mipi_dsi_device *dsi)
-+{
-+	struct lg_lh500wx1 *priv = mipi_dsi_get_drvdata(dsi);
-+
-+	mipi_dsi_detach(dsi);
-+	drm_panel_remove(&priv->panel);
-+}
-+
-+static const struct of_device_id lg_lh500wx1_of_match[] = {
-+	{ .compatible = "lg,lh500wx1-sd03" },
-+	{ /* sentinel */ }
-+};
-+MODULE_DEVICE_TABLE(of, lg_lh500wx1_of_match);
-+
-+static struct mipi_dsi_driver lg_lh500wx1_driver = {
-+	.probe = lg_lh500wx1_probe,
-+	.remove = lg_lh500wx1_remove,
-+	.driver = {
-+		.name = "panel-lg-lh500wx1",
-+		.of_match_table = lg_lh500wx1_of_match,
-+	},
-+};
-+module_mipi_dsi_driver(lg_lh500wx1_driver);
-+
-+MODULE_AUTHOR("Alexandre Hamamdjian <azkali.limited@gmail.com>");
-+MODULE_DESCRIPTION("LG LH500WX1-SD03 DSI panel driver");
-+MODULE_LICENSE("GPL");
-diff --git a/drivers/gpu/drm/panel/panel-simple.c b/drivers/gpu/drm/panel/panel-simple.c
-index 4455de340c34..00a8d51e888d 100644
---- a/drivers/gpu/drm/panel/panel-simple.c
-+++ b/drivers/gpu/drm/panel/panel-simple.c
-@@ -6424,34 +6424,6 @@ static const struct panel_desc_dsi boe_tv080wum_nl0 = {
- 	.lanes = 4,
- };
- 
--static const struct drm_display_mode lg_lh500wx1_sd03_mode = {
--	.clock = 67000,
--	.hdisplay = 720,
--	.hsync_start = 720 + 12,
--	.hsync_end = 720 + 12 + 4,
--	.htotal = 720 + 12 + 4 + 112,
--	.vdisplay = 1280,
--	.vsync_start = 1280 + 8,
--	.vsync_end = 1280 + 8 + 4,
--	.vtotal = 1280 + 8 + 4 + 12,
--};
--
--static const struct panel_desc_dsi lg_lh500wx1_sd03 = {
--	.desc = {
--		.modes = &lg_lh500wx1_sd03_mode,
--		.num_modes = 1,
--		.bpc = 8,
--		.size = {
--			.width = 62,
--			.height = 110,
--		},
--		.connector_type = DRM_MODE_CONNECTOR_DSI,
--	},
--	.flags = MIPI_DSI_MODE_VIDEO,
--	.format = MIPI_DSI_FMT_RGB888,
--	.lanes = 4,
--};
--
- static const struct drm_display_mode panasonic_vvx10f004b00_mode = {
- 	.clock = 157200,
- 	.hdisplay = 1920,
-@@ -6583,9 +6555,6 @@ static const struct of_device_id dsi_of_match[] = {
- 	}, {
- 		.compatible = "boe,tv080wum-nl0",
- 		.data = &boe_tv080wum_nl0
--	}, {
--		.compatible = "lg,lh500wx1-sd03",
--		.data = &lg_lh500wx1_sd03
- 	}, {
- 		.compatible = "panasonic,vvx10f004b00",
- 		.data = &panasonic_vvx10f004b00
+ 				power-supply = <&vdd_lcd>;
+ 				backlight = <&backlight>;
++				reset-gpios = <&gpio TEGRA_GPIO(H, 3) GPIO_ACTIVE_LOW>;
+ 			};
+ 		};
+ 	};
 
 -- 
 2.56.1
