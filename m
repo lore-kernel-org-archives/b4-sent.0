@@ -1,58 +1,111 @@
 From: Jiang Tianyou <jiangtianyou189@gmail.com>
-Subject: [PATCH v2 0/2] ASoC: Add Maxim MAX98505 speaker amplifier support
-Date: Sun, 20 Dec 2026 14:54:13 +0000
-Message-Id: <20261220-asoc-max98505-v2-0-a411258c5f93@gmail.com>
+Date: Sun, 20 Dec 2026 14:54:14 +0000
+Subject: [PATCH v2 1/2] ASoC: dt-bindings: maxim,max98505: Describe the
+ speaker amplifier
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WOQQ6CMBREr0L+2prSAgVX3sO4+G1/oUZEWyQaw
- 90t4NblS2bezAciBU8RDtkHAk0++uGWQOwyMB3eWmLeJgbBRZULwRnGwbAeX01d8pJVsnEVaU5
- WO0ideyDnX6vvdN44PvWFzLhIfolAj2caGrcYaIzEzND3fjxk3AhtFCnlaizSYmkri1IhL+pEj
- pS1hSZRwGLvfByH8F7PT/kq+/NzyhlntcFSSulMI/HY9uiv+zQL53mevxtl1cwIAQAA
-X-Change-ID: 20261220-asoc-max98505-639f6eb0edbf
+Message-Id: <20261220-asoc-max98505-v2-1-a411258c5f93@gmail.com>
+References: <20261220-asoc-max98505-v2-0-a411258c5f93@gmail.com>
+In-Reply-To: <20261220-asoc-max98505-v2-0-a411258c5f93@gmail.com>
 To: broonie@kernel.org, krzk+dt@kernel.org, conor+dt@kernel.org, 
  lgirdwood@gmail.com, robh@kernel.org
 Cc: perex@perex.cz, tiwai@suse.com, linux-sound@vger.kernel.org, 
  devicetree@vger.kernel.org, linux-kernel@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797778453; l=1264;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797778453; l=2137;
  i=jiangtianyou189@gmail.com; s=default; h=from:subject:message-id;
- bh=fSUpYvL9DyXZRUCNh/GRKIzsPbfUB6kxfQ1bjHzXq+s=;
- b=+KHW2aynRqVlKuYMdszqnFkHN8h9K4YMpXA2ywlaPeAdCiw4u8dAViszqxUi8OHgGA0/dWN5v
- v0mx48pj2ZxA+sd+DERXY/xFVjsfyViYmvSkORO6TP5A3LGA+ceZ3AG
+ bh=gJWKI24g0X6OjaVTduGrojfdPJlQ9T0OAZUaM/Mvb5A=;
+ b=GAPLDBWQvqK/unrz8fZcpIrrvC/fn8QskeW6Q5bDUvPa4cq9VdELXFHmOYFIQcjwpeMZbWpWq
+ AEv2c3mH1JPBLRuPpxJjlh5mB+o1vJRynpI6+bjnq4aP5ke5VGXbgS4
 X-Developer-Key: i=jiangtianyou189@gmail.com; a=ed25519;
  pk=4uLehdKTyYvyZDq7e33C2k5cY7Jo95krjI//yU5NOKo=
 X-Endpoint-Received: by B4 Relay for jiangtianyou189@gmail.com/default with auth_id=1914
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add an I2S playback driver for the MAX98505 with a DAPM-controlled
-mono output and speaker gain control.
-
-Changes in v2
-- Describe the supplies, optional MCLK and interrupt.
-- Validate the signed volume before conversion and accept clock release.
-- Separate DAPM locking from power-up rollback and name the I2C ID field.
-- Link to v1: https://lore.kernel.org/r/20261220-asoc-max98505-v1-0-8ca5333fc93a@gmail.com
-
-OpenAI Codex (GPT-6) assisted with review, code, commit messages and
-local validation. These revisions have not been tested on hardware.
+Describe the MAX98505 mono amplifier, its supplies, interrupt and
+optional external reference clock. Boards using the serial bit clock
+do not need to provide MCLK.
 
 Signed-off-by: Jiang Tianyou <jiangtianyou189@gmail.com>
 ---
-Jiang Tianyou (2):
-      ASoC: dt-bindings: maxim,max98505: Describe the speaker amplifier
-      ASoC: codecs: Add Maxim MAX98505 speaker amplifier support
+ .../devicetree/bindings/sound/maxim,max98505.yaml  | 67 ++++++++++++++++++++++
+ 1 file changed, 67 insertions(+)
 
- .../devicetree/bindings/sound/maxim,max98505.yaml  |  67 +++
- sound/soc/codecs/Kconfig                           |  12 +
- sound/soc/codecs/Makefile                          |   2 +
- sound/soc/codecs/max98505.c                        | 598 +++++++++++++++++++++
- 4 files changed, 679 insertions(+)
----
-base-commit: 0c2bc7e77f8a46125d6da37a048612fe7dd4be24
-change-id: 20261220-asoc-max98505-639f6eb0edbf
+diff --git a/Documentation/devicetree/bindings/sound/maxim,max98505.yaml b/Documentation/devicetree/bindings/sound/maxim,max98505.yaml
+new file mode 100644
+index 0000000..f25e1ab
+--- /dev/null
++++ b/Documentation/devicetree/bindings/sound/maxim,max98505.yaml
+@@ -0,0 +1,67 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/sound/maxim,max98505.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: Maxim Integrated MAX98505 Class-D speaker amplifier
++
++maintainers:
++  - Jiang Tianyou <jiangtianyou189@gmail.com>
++
++description:
++  Maxim Integrated MAX98505 is an I2C-controlled Class-D mono speaker
++  amplifier with an integrated boost converter. A single digital audio
++  interface receives stereo samples for the mono output.
++
++allOf:
++  - $ref: dai-common.yaml#
++
++properties:
++  compatible:
++    const: maxim,max98505
++
++  reg:
++    maxItems: 1
++
++  clocks:
++    maxItems: 1
++    description: Optional external MCLK input. BCLK can be used instead.
++
++  vbat-supply:
++    description: Battery supply for the boost converter.
++
++  dvdd-supply:
++    description: Digital supply.
++
++  pvdd-supply:
++    description: Power amplifier supply.
++
++  vioc-supply:
++    description: Digital interface supply.
++
++  interrupts:
++    maxItems: 1
++
++  "#sound-dai-cells":
++    const: 0
++
++required:
++  - compatible
++  - reg
++  - "#sound-dai-cells"
++
++unevaluatedProperties: false
++
++examples:
++  - |
++    i2c {
++        #address-cells = <1>;
++        #size-cells = <0>;
++
++        amplifier@31 {
++            compatible = "maxim,max98505";
++            reg = <0x31>;
++            #sound-dai-cells = <0>;
++        };
++    };
 
-Best regards,
---  
-Jiang Tianyou <jiangtianyou189@gmail.com>
+-- 
+2.56.1
 
