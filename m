@@ -1,116 +1,85 @@
-From: Rayen Elafrit <rayenelafrit2004@gmail.com>
-Date: Sun, 20 Dec 2026 22:18:44 +0100
-Subject: [PATCH] ASoC: amd: acp: add ACP70 SoundWire machine entry for ASUS
- UX3480KA
+From: Flaviu Tamas <me@flaviutamas.com>
+Date: Sun, 20 Dec 2026 17:29:44 -0500
+Subject: [PATCH] usb: xhci: Fix USB 2 root port disable
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261220-ux3480ka-link0-v1-1-bdfd0b2bf78c@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/x3MQQqDMBAF0KsMf21gMrVFcxXpIsSpDpYoCYog3
- r3Qd4B3oWoxrQh0oehh1daMQL4hpDnmSZ2NCARheXkRdvv5aDteovtaXtjJs1Vh9qnrExrCVvR
- j5z8c3vf9AwzHsaFgAAAA
-X-Change-ID: 20261220-ux3480ka-link0-254e2001c89c
-To: Vijendar Mukunda <Vijendar.Mukunda@amd.com>, 
- Venkata Prasad Potturu <venkataprasad.potturu@amd.com>, 
- Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
- Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>
-Cc: linux-sound@vger.kernel.org, Rayen Elafrit <rayenelafrit2004@gmail.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797801525; l=2823;
- i=rayenelafrit2004@gmail.com; s=20261220; h=from:subject:message-id;
- bh=pJ/1xCSMiKBUgGGYf88KJU1RjC5/XPPKBSfBAA2d2/g=;
- b=qriBXiRYbkdkFfEFfnaAcSj/DTg4Ux1a/JC83zXrrMM5EVHE9vfoptQJGTyruMcFQDRhwl28N
- bghYCOXalBbCbLpDPEzH/AiqwUqaklBcASiGyOHsX2kWlkcoujREE0p
-X-Developer-Key: i=rayenelafrit2004@gmail.com; a=ed25519;
- pk=CbstSRn6X96OfrPtdJJb2OeFe5OAvNBf69buLvYvrvw=
-X-Endpoint-Received: by B4 Relay for rayenelafrit2004@gmail.com/20261220 with auth_id=1942
+Message-Id: <20261220-b4-xhci-usb2-disable-v1-1-269887b5647f@flaviutamas.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQ6CMBBFr0Jm7URoTFO9inHRaad2jFTSAUJCu
+ Lugy/fz31tBuQor3JoVKs+i8ik7dKcGQvblyShxZzCtsZ0xLdIFlxwEJyWDUdTTmzGSS45sSu5
+ qYVeHykmWX/b++LNO9OIwHq3jQV4ZqfoS8jFNg46VfX/uvRTYti/kemp5mAAAAA==
+X-Change-ID: 20261220-b4-xhci-usb2-disable-db8f8b6ff896
+To: u-boot@lists.u-boot-project.org
+Cc: Bin Meng <bmeng.cn@gmail.com>, 
+ Marek Vasut <marek.vasut+usb@mailbox.org>, Tom Rini <trini@konsulko.com>, 
+ Flaviu Tamas <me@flaviutamas.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797805785; l=2257;
+ i=me@flaviutamas.com; s=uboot; h=from:subject:message-id;
+ bh=GHlFdqK1eQGqYe3N3hYkRFJ5mG9RpRpWECfFI7wnsIU=;
+ b=jy+IW7zHBf1EHcrq8avYcZuPBUI+Ue95GgQjScYnjFzXTXVYd8EC8QbLnr2TIz85p/LlGWWLY
+ 6+u8AIFookLCbyhmGMQZ4wW4PzUSU67EXPMtpkTPEwgWcfdQpBt/eYn
+X-Developer-Key: i=me@flaviutamas.com; a=ed25519;
+ pk=E+RiP065PkYvLT/t/cb0UFAD+xR4Qqcs6OLoYcQXMoc=
+X-Endpoint-Received: by B4 Relay for me@flaviutamas.com/uboot with auth_id=1944
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The ASUS Zenbook 14 (UX3480KA) has an RT721 and two TAS2783 amps on
-link 0 with unique IDs 0x8 and 0xB. The existing RT721 and TAS2783
-entries only describe this layout on link 1, so no machine matches and
-no sound card is created.
+When enumeration fails, usb_hub_port_connect_change() sends
+CLEAR_FEATURE(PORT_ENABLE). The xHCI root hub reports success but
+leaves the port enabled because it writes zero to PORTSC.PED, a
+write-one-to-clear bit (XHCI_PORT_RW1CS in include/usb/xhci.h).
 
-Add a link 0 entry with the RT721 limited to its jack and DMIC
-endpoints and the two TAS2783 amps providing the left and right
-speakers.
+Tested on a MacBook Pro M1 Pro (J314s) with a Raspberry Pi Pico
+connected directly to a root port. The Pico firmware deliberately
+stalls the configuration descriptor request. With Fedora U-Boot
+2026.07, GRUB read PORTSC as 0x603 (connected and enabled). With
+only this patch applied, GRUB read 0x6e1 (connected and disabled).
 
-Tested on a Zenbook 14 UX3480KA (BIOS UX3480KA.303) with this entry on
-top of v7.3.9. The amd-soundwire card is created, both speakers play
-with correct left and right channels and the internal microphone is
-listed by PipeWire. Headphone jack insertion is not detected yet, which
-looks like a separate issue.
+Write one to PED to disable a USB 2 port. A successful reset enables
+the port. Reject SET_FEATURE(PORT_ENABLE) as unsupported instead of
+writing one to PED and disabling the port.
 
-Link: https://github.com/omacom/omarchy/issues/22972
-Signed-off-by: Rayen Elafrit <rayenelafrit2004@gmail.com>
+Leave SuperSpeed ports alone to preserve unplug detection. See
+xhci_disable_port() and hub_port_disable() in Linux v6.12.
+
+Signed-off-by: Flaviu Tamas <me@flaviutamas.com>
 ---
- sound/soc/amd/acp/amd-acp70-acpi-match.c | 40 ++++++++++++++++++++++++++++++++
- 1 file changed, 40 insertions(+)
+ drivers/usb/host/xhci.c | 9 ++++-----
+ 1 file changed, 4 insertions(+), 5 deletions(-)
 
-diff --git a/sound/soc/amd/acp/amd-acp70-acpi-match.c b/sound/soc/amd/acp/amd-acp70-acpi-match.c
-index 951d582d8e2c..0fd225765b4a 100644
---- a/sound/soc/amd/acp/amd-acp70-acpi-match.c
-+++ b/sound/soc/amd/acp/amd-acp70-acpi-match.c
-@@ -761,6 +761,41 @@ static const struct snd_soc_acpi_link_adr acp70_rt721_l1u0_tas2783x2_l1u8b[] = {
- 	{}
- };
- 
-+static const struct snd_soc_acpi_adr_device rt721_l0u0_tas2783x2_l0u8b_adr[] = {
-+	{
-+		.adr = 0x000030025D072101ull,
-+		/*
-+		 * On this platform speakers are provided by two TAS2783 amps.
-+		 * Keep rt721 as UAJ + DMIC only.
-+		 */
-+		.num_endpoints = ARRAY_SIZE(jack_dmic_endpoints),
-+		.endpoints = jack_dmic_endpoints,
-+		.name_prefix = "rt721",
-+	},
-+	{
-+		.adr = 0x0000380102000001ull,
-+		.num_endpoints = 1,
-+		.endpoints = &spk_l_endpoint,
-+		.name_prefix = "tas2783-1",
-+	},
-+	{
-+		.adr = 0x00003B0102000001ull,
-+		.num_endpoints = 1,
-+		.endpoints = &spk_r_endpoint,
-+		.name_prefix = "tas2783-2",
-+	},
-+};
-+
-+/* ASUS Zenbook 14 UX3480KA */
-+static const struct snd_soc_acpi_link_adr acp70_rt721_l0u0_tas2783x2_l0u8b[] = {
-+	{
-+		.mask = BIT(0),
-+		.num_adr = ARRAY_SIZE(rt721_l0u0_tas2783x2_l0u8b_adr),
-+		.adr_d = rt721_l0u0_tas2783x2_l0u8b_adr,
-+	},
-+	{}
-+};
-+
- static const struct snd_soc_acpi_adr_device rt712_vb_l1u0_adr[] = {
- 	{
- 		.adr = 0x000130025D071201ull,
-@@ -1063,6 +1098,11 @@ struct snd_soc_acpi_mach snd_soc_acpi_amd_acp70_sdw_machines[] = {
- 		.links = acp70_tas2783x2_l0u8b_rt721_l1u0,
- 		.drv_name = "amd_sdw",
- 	},
-+	{
-+		.link_mask = BIT(0),
-+		.links = acp70_rt721_l0u0_tas2783x2_l0u8b,
-+		.drv_name = "amd_sdw",
-+	},
- 	{
- 		.link_mask = BIT(1),
- 		.links = acp70_rt721_only,
+diff --git a/drivers/usb/host/xhci.c b/drivers/usb/host/xhci.c
+index c3986dac3e..0c7d78b34e 100644
+--- a/drivers/usb/host/xhci.c
++++ b/drivers/usb/host/xhci.c
+@@ -1065,10 +1065,6 @@ static int xhci_submit_root(struct usb_device *udev, unsigned long pipe,
+ 		reg = xhci_readl(status_reg);
+ 		reg = xhci_port_state_to_neutral(reg);
+ 		switch (le16_to_cpu(req->value)) {
+-		case USB_PORT_FEAT_ENABLE:
+-			reg |= PORT_PE;
+-			xhci_writel(status_reg, reg);
+-			break;
+ 		case USB_PORT_FEAT_POWER:
+ 			reg |= PORT_POWER;
+ 			xhci_writel(status_reg, reg);
+@@ -1087,7 +1083,10 @@ static int xhci_submit_root(struct usb_device *udev, unsigned long pipe,
+ 		reg = xhci_port_state_to_neutral(reg);
+ 		switch (le16_to_cpu(req->value)) {
+ 		case USB_PORT_FEAT_ENABLE:
+-			reg &= ~PORT_PE;
++			/* PED is write-one-to-disable. Leave USB 3 ports alone. */
++			if (DEV_LOWSPEED(reg) || DEV_FULLSPEED(reg) ||
++			    DEV_HIGHSPEED(reg))
++				reg |= PORT_PE;
+ 			break;
+ 		case USB_PORT_FEAT_POWER:
+ 			reg &= ~PORT_POWER;
 
 ---
-base-commit: 649e54c0362dfeaec1a2cd8d41331ffc93a471d4
-change-id: 20261220-ux3480ka-link0-254e2001c89c
+base-commit: 901903cd41243df6d3c0a724cfe50d504e87ec3b
+change-id: 20261220-b4-xhci-usb2-disable-db8f8b6ff896
 
 Best regards,
--- 
-Rayen Elafrit <rayenelafrit2004@gmail.com>
+--  
+Flaviu Tamas <me@flaviutamas.com>
 
