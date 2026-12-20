@@ -1,190 +1,82 @@
-From: Alireza Haghdoost <haghdoost@uber.com>
-Date: Sat, 19 Dec 2026 19:36:14 -0800
-Subject: [PATCH 5/5] perf test: Add shell test for perf data convert
- --to-pprof
+From: Cunhao Lu <1579567540@qq.com>
+Subject: [PATCH v2 0/2] gpio: rockchip: Add RK3572 support
+Date: Sun, 20 Dec 2026 03:45:09 +0000
+Message-Id: <20261220-add-board-ok3572-c-gpio-2-v2-0-7a10394f32d8@qq.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261219-perf-data-pprof-v1-5-c5c33b07f64d@uber.com>
-References: <20261219-perf-data-pprof-v1-0-c5c33b07f64d@uber.com>
-In-Reply-To: <20261219-perf-data-pprof-v1-0-c5c33b07f64d@uber.com>
-To: Arnaldo Carvalho de Melo <acme@kernel.org>, 
- Namhyung Kim <namhyung@kernel.org>
-Cc: Peter Zijlstra <peterz@infradead.org>, Ingo Molnar <mingo@redhat.com>, 
- Mark Rutland <mark.rutland@arm.com>, 
- Alexander Shishkin <alexander.shishkin@linux.intel.com>, 
- Jiri Olsa <jolsa@kernel.org>, Ian Rogers <irogers@google.com>, 
- Adrian Hunter <adrian.hunter@intel.com>, 
- James Clark <james.clark@linaro.org>, linux-perf-users@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Alireza Haghdoost <haghdoost@uber.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=4427; i=haghdoost@uber.com;
- h=from:subject:message-id; bh=qs6yrSN43AvSM/QUTAr7DxCF4cg04E40mT0b/MiC1yc=;
- b=owEBiQJ2/ZANAwAIAVNlBDxl2ALYAcsmYgBrJ0435+nA2/u1251BtsMgBQBsDJji/PJoCrNy9
- 70EYjbe/deJAk8EAAEIADkWIQS5+sFL3gX/8PrA0S1TZQQ8ZdgC2AUCaydONxsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwwLDMACgkQU2UEPGXYAtiSAQ//Yk8f6v7r00FaTolj/nnilT9F72f/Tg3
- mxFY32Gb6uNazOpycXQqEFZ3V8v1IeA2Op90S7LSxlmBPuxyfiFvu0GG+xK2EDfXujIwdGytZvi
- vR9g8zoKxTla5MG8UakbeIcE+S+WBFK5r0dLbjdEjvx3dlqUX81fQpnhGsr63+TELnwfqchV7id
- ZoRdzgQfABpnTXTB3YfEI8rYG6BSXEk6o6gnq8qoo4vhjKrGOF8NZhwiImQT0M/vemOFQ0yAMxz
- kPhinmitljPFoUB6qN9ScQrzmGbcnW5soTYzEseM+eZkO5XVF9GUSNo7dlvrLAI1B/hj939F9vO
- jYW7/Dt+V/icya6C3lxfEdyF+JiVn3DQ3iSUSsJg8vf82QGu78f97pu94v39j/Tn1+M+YXzXSEG
- dtRWeiVt84G1tQcYr9nnWNnNqvtm/M2/BHcIyariC+3GDhqYO5rcGVvrbpctDNjgk3GypFB4253
- a+uQvyfDFqx3/CQB7A4AgcujitNY2VUTEwHHO4Q08dAPAGwH2Y0fBGzlPFqsnUCrSw0cKcCCrJ5
- 7kb9UyCNww8hcscVfO0jtRJHE3h2LFy9Zgt0gdFDenG+HLlrmjOTK1z4dN9jeNhWvfXt0vDjXuU
- IE2p/qb9VtLaeOmywSJWVbzMQ8sVsN+aelBLEIRXpl4CO+TIkz+o=
-X-Developer-Key: i=haghdoost@uber.com; a=openpgp;
- fpr=B9FAC14BDE05FFF0FAC0D12D5365043C65D802D8
-X-Endpoint-Received: by B4 Relay for haghdoost@uber.com/default with auth_id=764
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMTQqDMBBA4avIrB0wozXFq0gX+Rl1LBhJ2iKId
+ zfa5bd4b4fEUThBV+wQ+SdJwpJBZQFuMsvIKD4bqKJWkXqi8R5tMNFjeNcPTehwXCUgYWPJDrr
+ WShuC3K+RB9nud//6O33tzO5zDeE4TiXb2599AAAA
+X-Change-ID: 20261218-add-board-ok3572-c-gpio-2-4b2bf73717a2
+To: Bartosz Golaszewski <brgl@kernel.org>, 
+ Linus Walleij <linusw@kernel.org>, Heiko Stuebner <heiko@sntech.de>
+Cc: Ye Zhang <ye.zhang@rock-chips.com>, linux-gpio@vger.kernel.org, 
+ linux-rockchip@lists.infradead.org, linux-arm-kernel@lists.infradead.org, 
+ Cunhao Lu <1579567540@qq.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797738406; l=1931;
+ i=1579567540@qq.com; s=20261015; h=from:subject:message-id;
+ bh=6DMv3Mkkv8s+pzN3yUCw7bl4W0SlPZi3RemDkhAVM2Q=;
+ b=pLb/3MNG1hfzdJsL6IfOyp2lhtsh320FkWAR14ncvanMNE2xtSglpHSEHSF47O3/vwmczyU0L
+ MMx/Y3AGQxyDbNPNDdyGGBFuC7deqsJ68n/a/vW4J6jO9ng4CcEQViO
+X-Developer-Key: i=1579567540@qq.com; a=ed25519;
+ pk=sUTWrzlIwT4C7ctjNfVZAzzg0G7QUn2XxRGpYsw4RtM=
+X-Endpoint-Received: by B4 Relay for 1579567540@qq.com/20261015 with auth_id=1177
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add `test_perf_data_converter_pprof.sh` covering:
-- File-mode `perf data convert --to-pprof` conversion of a recorded
-  callchain workload, checking gzip validity and running `go tool pprof`
-  (`-top` and `-traces`) when `go` is available.
-- `--lazy-load-symbols` byte-for-byte parity against eager symbol
-  loading.
-- DWARF call-graph (`--call-graph dwarf`) conversion (gated on DWARF
-  unwind support) verifying multi-frame user-space stacks are preserved.
-- Pipe-mode end-to-end streaming with both explicit `-i -` and implicit
-  FIFO stdin.
-- Clean SKIP (exit 2) when perf is built without zlib support.
+This is one of the subsystem submissions for RK3572 support.
 
-Signed-off-by: Alireza Haghdoost <haghdoost@uber.com>
+This series adds support for the GPIO V2.7 controller on RK3572.
+It uses the hardware version ID to select the debounce divider
+calculation and supports interrupts routed to the primary IRQ
+(group 0).
+
+The GPIO binding [1] is in gpio/for-next. The RK3572 pinctrl
+driver [2] is in the pinctrl tree.
+
+GPIO testing was performed on the OK3572-C with Linux 7.4-rc7.
+
+Passed functionality:
+
+- All five GPIO banks probe successfully.
+- GPIO0_B4 generates interrupts on both edges through the primary IRQ.
+
+Parts of this series are derived from the Forlinx OK3572-C BSP Alpha1.
+Thanks to Forlinx for their support.
+
+Thanks also to Rockchip's David Wu, Elaine Zhang, Finley Xiao, Frank
+Wang, William Wu, and Ye Zhang for providing the driver source files.
+
+[1] https://lore.kernel.org/all/20261203-add-board-ok3572-c-gpio-v2-1-8198accf4fe8@qq.com/
+[2] https://lore.kernel.org/all/20261022-add-board-ok3572-c-v1-8-0b0fd85a31ee@qq.com/
+
 ---
- .../tests/shell/test_perf_data_converter_pprof.sh  | 124 +++++++++++++++++++++
- 1 file changed, 124 insertions(+)
+Changes in v2:
+- Split GPIO support out of the original RK3572 series and move
+  the shared bank structure change to a separate patch.
+- Drop firmware queries and multiple parent IRQ support.
+- Select the debounce calculation by hardware version ID and use
+  64-bit division for the maximum interval.
+- Link to v1:
+  https://patch.msgid.link/20261022-add-board-ok3572-c-v1-0-0b0fd85a31ee@qq.com
 
-diff --git a/tools/perf/tests/shell/test_perf_data_converter_pprof.sh b/tools/perf/tests/shell/test_perf_data_converter_pprof.sh
-new file mode 100755
-index 000000000000..c2762a1c6f10
---- /dev/null
-+++ b/tools/perf/tests/shell/test_perf_data_converter_pprof.sh
-@@ -0,0 +1,124 @@
-+#!/bin/sh
-+# SPDX-License-Identifier: GPL-2.0
-+# 'perf data convert --to-pprof' command test
-+
-+set -e
-+
-+if ! perf check feature -q zlib; then
-+	echo "SKIP: perf built without zlib support"
-+	exit 2
-+fi
-+
-+err=0
-+perfdata=$(mktemp /tmp/__perf_test.perf.data.XXXXXX)
-+result=$(mktemp /tmp/__perf_test.output.pprof.XXXXXX)
-+result_lazy=$(mktemp /tmp/__perf_test.output.pprof.lazy.XXXXXX)
-+
-+cleanup()
-+{
-+	rm -f "${perfdata}" "${result}" "${result_lazy}"
-+	trap - EXIT TERM INT
-+}
-+trap cleanup EXIT TERM INT
-+
-+validate_pprof()
-+{
-+	file="$1"
-+	label="$2"
-+
-+	if ! gzip -t "$file" 2>/dev/null; then
-+		echo "$label: invalid gzip stream [FAILED]"
-+		err=1
-+		return
-+	fi
-+
-+	raw_size=$(gzip -dc "$file" | wc -c)
-+	if [ "$raw_size" -le 0 ]; then
-+		echo "$label: empty decompressed payload [FAILED]"
-+		err=1
-+		return
-+	fi
-+
-+	if command -v go >/dev/null 2>&1; then
-+		if ! go tool pprof -top "$file" >/dev/null 2>&1; then
-+			echo "$label: go tool pprof -top failed [FAILED]"
-+			err=1
-+			return
-+		fi
-+		if ! go tool pprof -traces "$file" >/dev/null 2>&1; then
-+			echo "$label: go tool pprof -traces failed [FAILED]"
-+			err=1
-+			return
-+		fi
-+	fi
-+
-+	echo "$label [SUCCESS]"
-+}
-+
-+test_pprof_convert()
-+{
-+	perf record -o "$perfdata" -F 99 -g -- perf test -w noploop
-+	perf data convert --to-pprof "$result" --force -i "$perfdata"
-+	validate_pprof "$result" "pprof file conversion"
-+}
-+
-+test_pprof_lazy_parity()
-+{
-+	perf data convert --to-pprof "$result_lazy" --lazy-load-symbols \
-+		--force -i "$perfdata"
-+	validate_pprof "$result_lazy" "pprof --lazy-load-symbols conversion"
-+
-+	if ! cmp -s "$result" "$result_lazy"; then
-+		echo "pprof eager vs --lazy-load-symbols mismatch [FAILED]"
-+		err=1
-+		return
-+	fi
-+	echo "pprof eager vs --lazy-load-symbols parity [SUCCESS]"
-+}
-+
-+test_pprof_dwarf()
-+{
-+	if ! perf check feature -q libdw-dwarf-unwind &&
-+	   ! perf check feature -q libunwind; then
-+		echo "pprof DWARF call-graph skipped (no DWARF unwind support)"
-+		return
-+	fi
-+	if ! perf record -o "$perfdata" -F 99 --call-graph dwarf -- \
-+	     perf test -w noploop >/dev/null 2>&1; then
-+		echo "pprof DWARF call-graph skipped (record unsupported)"
-+		return
-+	fi
-+	perf data convert --to-pprof "$result" --force -i "$perfdata"
-+	validate_pprof "$result" "pprof DWARF call-graph conversion"
-+
-+	if command -v go >/dev/null 2>&1; then
-+		# Verify DWARF unwinding produced multi-frame stacks (>1 frame).
-+		if ! go tool pprof -traces "$result" | awk '
-+			/^---/ { if (n > 1) ok = 1; n = 0; next }
-+			/^[[:space:]]+/ { n++ }
-+			END { exit !(ok || n > 1) }'; then
-+			echo "pprof DWARF call-graph: expected multi-frame stacks [FAILED]"
-+			err=1
-+			return
-+		fi
-+	fi
-+	echo "pprof DWARF call-graph multi-frame check [SUCCESS]"
-+}
-+
-+test_pprof_pipe()
-+{
-+	perf record -o - -F 99 -g -- perf test -w noploop | \
-+		perf data convert --to-pprof - -i - > "$result"
-+	validate_pprof "$result" "pprof pipe conversion"
-+
-+	perf record -o - -F 99 -g -- perf test -w noploop | \
-+		perf data convert --to-pprof "$result" --force
-+	validate_pprof "$result" "pprof pipe conversion (implicit stdin)"
-+}
-+
-+test_pprof_convert
-+test_pprof_lazy_parity
-+test_pprof_dwarf
-+test_pprof_pipe
-+
-+exit ${err}
+---
+Raw dmesg: see the v1 cover letter.
 
--- 
-Git-157)
+---
+Cunhao Lu (2):
+      pinctrl: rockchip: Add GPIO version ID to bank data
+      gpio: rockchip: Add RK3572 support
+
+ drivers/gpio/gpio-rockchip.c       | 24 +++++++++++++++++-------
+ drivers/pinctrl/pinctrl-rockchip.h |  2 ++
+ 2 files changed, 19 insertions(+), 7 deletions(-)
+---
+base-commit: 7744d7b5ca3e2db8d51101af766cf5dcffb75028
+change-id: 20261218-add-board-ok3572-c-gpio-2-4b2bf73717a2
+
+Best regards,
+--  
+Cunhao Lu <1579567540@qq.com>
 
