@@ -1,107 +1,76 @@
 From: Mayank Raut <msingh2127@gmail.com>
-Date: Sun, 20 Dec 2026 13:26:10 +0000
-Subject: [PATCH 2/2] phy: amlogic: phy-meson-g12a-usb2: Add SC2 support
+Date: Sun, 20 Dec 2026 13:30:37 +0000
+Subject: [PATCH] dt-bindings: usb: amlogic,meson-g12a-usb-ctrl: Add SC2
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261220-sc2-phy-v1-2-302c33ba949c@gmail.com>
-References: <20261220-sc2-phy-v1-0-302c33ba949c@gmail.com>
-In-Reply-To: <20261220-sc2-phy-v1-0-302c33ba949c@gmail.com>
-To: Neil Armstrong <neil.armstrong@linaro.org>, 
- Vinod Koul <vkoul@kernel.org>, Manivannan Sadhasivam <mani@kernel.org>, 
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261220-sc2-usb-v1-1-e87b05065763@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAHzYJ2sC/yWMQQ6CMBBFr0Jm7SRtg9h4FeOi0w4wLqrpgCEh3
+ N1Wlu/n/beDchFWuHc7FP6KyjtXsJcO4hzyxCipMjjjBuucQY0OVyX0qWdPw9X45KHan8KjbP/
+ S43myrvTiuLR7MygoI5WQ49ymFqIeM28LnnV7g+P4AYY9QC2SAAAA
+X-Change-ID: 20261220-sc2-usb-8d4e8b6508d8
+To: Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
  Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
  Conor Dooley <conor+dt@kernel.org>
-Cc: Kevin Hilman <khilman@baylibre.com>, 
- Jerome Brunet <jbrunet@baylibre.com>, 
+Cc: Neil Armstrong <neil.armstrong@linaro.org>, 
+ Kevin Hilman <khilman@baylibre.com>, Jerome Brunet <jbrunet@baylibre.com>, 
  Martin Blumenstingl <martin.blumenstingl@googlemail.com>, 
+ linux-usb@vger.kernel.org, devicetree@vger.kernel.org, 
  linux-arm-kernel@lists.infradead.org, linux-amlogic@lists.infradead.org, 
- linux-phy@lists.infradead.org, devicetree@vger.kernel.org, 
  linux-kernel@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797773170; l=3187;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797773438; l=1829;
  i=msingh2127@gmail.com; s=20261216; h=from:subject:message-id;
- bh=BdVKYCmbGkadElxvZk1yTAvd3SjpAus/SI4hoYo80Mo=;
- b=9jg/2u6LMjnW4Fwn+k82itqeqP7fxovi2DfeZN9pKXIKNH0lG9Bw8UdzfFeknCNW/Wl6CEEPG
- tRg+hQwDhl1APnsERRQAmzOMwT+KqVSXOQGgu6BBtlnR3sv5O6W4kVK
+ bh=rL2AlTMtHPA1i9Nkwt+FJpYzW7IKr24bNcSvoqFxYzU=;
+ b=s43XbMbYUywKB3/SMwCYZaKK66bUxFdMDE2fZe7dtIhbQQNPlQYPBne4jLc7zHO1v38FtmkVI
+ VUS8Ok7oh/mBwSSLJsHJjRbJmPm+L8xIlNI/Bfi0b29/Ij7GXe9gURt
 X-Developer-Key: i=msingh2127@gmail.com; a=ed25519;
  pk=ovdfAebwOSneWpC4XMCc7d3WfD6+yQ/WxX4HXjHzoWc=
 X-Endpoint-Received: by B4 Relay for msingh2127@gmail.com/20261216 with auth_id=1898
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The Amlogic SC2 (S905X4) USB2 PHY needs the PLL DCO clock select bit
-set in R18, as on A1 and S4. Amlogic's SC2 device tree specifies
-0xac5f69e5 for R18, edge-drive trim 3 in R20 and 0x78000 in R13.
-Use the G12A tuning path with the additional DCO bit rather than the
-S4 edge-drive trim and disconnect threshold.
+The USB glue of the Amlogic SC2 (S905X4) SoC has the G12A register
+layout (two USB2 ports, port 1 OTG capable, dwc2 for device mode and
+dwc3 for host mode) and works with the G12A driver data. Add it with
+the G12A compatible as fallback, like S4.
 
-Keep the G12A R4 calibration setting (0x080f0f0f) used during USB
-peripheral testing. The vendor DT lists 0x08000fff for pll-setting-5;
-the two values are not identical.
-
-Extend the S4 support added by Christian Stefan Kövér-Draxl.
-
-Link: https://nest-open-source.googlesource.com/manifest_repos/kernel/+/3826944a9160b6e9b8cc883d9696bc516f4cf019/arch/arm64/boot/dts/amlogic/meson-sc2.dtsi#704
 Signed-off-by: Mayank Raut <msingh2127@gmail.com>
 ---
- drivers/phy/amlogic/phy-meson-g12a-usb2.c | 15 +++++++++++----
- 1 file changed, 11 insertions(+), 4 deletions(-)
+The Amlogic SC2 (S905X4) is a sibling of the S4 (S905Y4/S805X2) with the
+same peripheral register map for most blocks. Mainline has no SC2
+support yet; this is part of a set of small series adding it, ending
+with the SC2 SoC and Jio JMSC200A board device trees.
 
-diff --git a/drivers/phy/amlogic/phy-meson-g12a-usb2.c b/drivers/phy/amlogic/phy-meson-g12a-usb2.c
-index 5fe9d484d349..349859c2cbce 100644
---- a/drivers/phy/amlogic/phy-meson-g12a-usb2.c
-+++ b/drivers/phy/amlogic/phy-meson-g12a-usb2.c
-@@ -151,6 +151,7 @@ enum meson_soc_id {
- 	MESON_SOC_G12A  = 0,
- 	MESON_SOC_A1,
- 	MESON_SOC_S4,
-+	MESON_SOC_SC2,
- };
- 
- struct phy_meson_g12a_usb2_priv {
-@@ -222,9 +223,11 @@ static int phy_meson_g12a_usb2_init(struct phy *phy)
- 	/*
- 	 * The S4 shares the A1's MPLL programming: its stock "pll-setting-3"
- 	 * (0xac5f69e5) is the G12A R18 value with MPLL_DCO_CLK_SEL (bit 13)
--	 * set, which is exactly what the A1 path adds here.
-+	 * set, which is exactly what the A1 path adds here. The SC2 uses the
-+	 * same value.
- 	 */
--	if (priv->soc_id == MESON_SOC_A1 || priv->soc_id == MESON_SOC_S4)
-+	if (priv->soc_id == MESON_SOC_A1 || priv->soc_id == MESON_SOC_S4 ||
-+	    priv->soc_id == MESON_SOC_SC2)
- 		value |= PHY_CTRL_R18_MPLL_DCO_CLK_SEL;
- 
- 	regmap_write(priv->regmap, PHY_CTRL_R18, value);
-@@ -255,7 +258,7 @@ static int phy_meson_g12a_usb2_init(struct phy *phy)
- 		value |= FIELD_PREP(PHY_CTRL_R20_USB2_EDGE_DRV_TRIM_1_0, 3);
- 	regmap_write(priv->regmap, PHY_CTRL_R20, value);
- 
--	if (priv->soc_id == MESON_SOC_G12A)
-+	if (priv->soc_id == MESON_SOC_G12A || priv->soc_id == MESON_SOC_SC2)
- 		regmap_write(priv->regmap, PHY_CTRL_R4,
- 			     FIELD_PREP(PHY_CTRL_R4_CALIB_CODE_7_0, 0xf) |
- 			     FIELD_PREP(PHY_CTRL_R4_CALIB_CODE_15_8, 0xf) |
-@@ -296,7 +299,7 @@ static int phy_meson_g12a_usb2_init(struct phy *phy)
- 		value |= FIELD_PREP(PHY_CTRL_R3_HSDIC_REF, 1);
- 	regmap_write(priv->regmap, PHY_CTRL_R3, value);
- 
--	if (priv->soc_id == MESON_SOC_G12A) {
-+	if (priv->soc_id == MESON_SOC_G12A || priv->soc_id == MESON_SOC_SC2) {
- 		/* Analog Settings */
- 		regmap_write(priv->regmap, PHY_CTRL_R14, 0);
- 		regmap_write(priv->regmap, PHY_CTRL_R13,
-@@ -391,6 +394,10 @@ static const struct of_device_id phy_meson_g12a_usb2_of_match[] = {
- 		.compatible = "amlogic,s4-usb2-phy",
- 		.data = (void *)MESON_SOC_S4,
- 	},
-+	{
-+		.compatible = "amlogic,sc2-usb2-phy",
-+		.data = (void *)MESON_SOC_SC2,
-+	},
- 	{ /* Sentinel */ }
- };
- MODULE_DEVICE_TABLE(of, phy_meson_g12a_usb2_of_match);
+Testing: Built on next-20261217 with the combined SC2 series.
+The revised device tree has not yet been booted on the board.
 
--- 
-2.43.0
+Tool use: Claude (Anthropic) and GPT (OpenAI) assisted with porting,
+builds, hardware tests and drafting these notes.
+---
+ .../devicetree/bindings/usb/amlogic,meson-g12a-usb-ctrl.yaml          | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/Documentation/devicetree/bindings/usb/amlogic,meson-g12a-usb-ctrl.yaml b/Documentation/devicetree/bindings/usb/amlogic,meson-g12a-usb-ctrl.yaml
+index 336ed64170c6..4ed59e02f80e 100644
+--- a/Documentation/devicetree/bindings/usb/amlogic,meson-g12a-usb-ctrl.yaml
++++ b/Documentation/devicetree/bindings/usb/amlogic,meson-g12a-usb-ctrl.yaml
+@@ -40,7 +40,9 @@ properties:
+           - amlogic,meson-g12a-usb-ctrl
+           - amlogic,meson-a1-usb-ctrl
+       - items:
+-          - const: amlogic,meson-s4-usb-ctrl
++          - enum:
++              - amlogic,meson-s4-usb-ctrl
++              - amlogic,sc2-usb-ctrl
+           - const: amlogic,meson-g12a-usb-ctrl
+ 
+   ranges: true
+
+---
+base-commit: 4ec6bc80cce1534fe02ad10f031a47952b7affa7
+change-id: 20261220-sc2-usb-8d4e8b6508d8
+
+Best regards,
+--  
+Mayank Raut <msingh2127@gmail.com>
 
