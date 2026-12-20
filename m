@@ -1,263 +1,69 @@
-From: Qianyou Wu <qianywu@gmail.com>
-To: Hans de Goede <hansg@kernel.org>, 
- =?utf-8?q?Ilpo_J=C3=A4rvinen?= <ilpo.jarvinen@linux.intel.com>, 
- platform-driver-x86@vger.kernel.org
-Cc: Mingyou Chen <qby140326@gmail.com>, Chris <chris@miget.com>, 
- Qianyou Wu <qianywu@gmail.com>
-Subject: [PATCH v2 3/3] platform/x86: bitland-mifs-wmi: Support mic-mute
- LED on MIFS v2
-Date: Sun, 20 Dec 2026 09:18:54 +0800
-Message-Id: <20261220-bitland-mifs-v2-v2-3-1797729526@gmail.com>
-In-Reply-To: <20261220-bitland-mifs-v2-v2-0-1797729526@gmail.com>
-References: <20261220-bitland-mifs-v2-v2-0-1797729526@gmail.com>
-Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
+From: Joshua Warren <joshua.s.warren@gmail.com>
+Date: Sat, 19 Dec 2026 19:47:20 -0600
+Subject: [PATCH] ALSA: usb-audio: add a quirk for the Apple Studio Display
+ USB microphone
 MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261219-alsa-studio-display-mic-quirk-v1-1-6641beea0f7e@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAKczJ2sC/yXMOw7CMAwA0KtUnrFUB7UCroIYnMSAofQTNwhU9
+ e4EGN/yFjBJKgaHaoEkTzUd+gLaVBCu3F8ENRaDq11LjvbInTHanKMOGNXGjt/40IBT1nRHT7u
+ WXd00W/JQjjHJWV+//3j627K/SZi/KazrB80NBvOBAAAA
+X-Change-ID: 20261219-alsa-studio-display-mic-quirk-b186a205531b
+To: Takashi Iwai <tiwai@suse.com>, Jaroslav Kysela <perex@perex.cz>
+Cc: linux-sound@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Joshua Warren <joshua.s.warren@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797729534; l=7801;
- i=qianywu@gmail.com; s=20261217; h=from:subject:message-id;
- bh=c0ROn6E4tF+gKMesbHAcsrTPLG9mpDDn9nkQ96eCycs=;
- b=aXXYoGnxzPhoT5lHB1DMpRBpD+a7ugVS6vCPdOkEWckAADn5/T0ZqZfhzbWjQHxXGVC4Wx4OE
- jP5keOuHEjzAK7Be1ou9LQS2gD18SYBvKPJnEXRPTEX3Gao79M2Iyoe
-X-Developer-Key: i=qianywu@gmail.com; a=ed25519;
- pk=Nthg+JDZMJ66YGVlWLzIr5xCrxmmrALxLFo1e+2MFcg=
-X-Endpoint-Received: by B4 Relay for qianywu@gmail.com/20261217 with auth_id=1905
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797731240; l=1863;
+ i=joshua.s.warren@gmail.com; s=20261219; h=from:subject:message-id;
+ bh=3hWk34Kbd+t1QMExqbDUYL5dJBaWoQKg7EGcbnVcD4A=;
+ b=w4vuYHboXo5G0U7I+Pzw1ZJa739PgD08DygEPzzC0GkxLCFtLIhwvtVcnyNKlnc2+SaZL03oi
+ VhK+GKLH8ZWDR9kkBH+yLZYlSobKkUUK23N8zk0WZjdMK1faN1HWZM4
+X-Developer-Key: i=joshua.s.warren@gmail.com; a=ed25519;
+ pk=gWXk6dgJENx57crDiv+dwLFKB9yZU9q6+oi/N54jOuo=
+X-Endpoint-Received: by B4 Relay for joshua.s.warren@gmail.com/20261219 with auth_id=1933
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-MIFS v2 firmware on Xiaomi Book Pro 14 2026 (TM2424) controls the
-microphone mute indicator LED through WMI function 0x0A00, sub-command
-0x05. Setting the LED via WMAA executes a 150 ms sleep followed by a
-synthetic WMI event (0x21 / KEY_MICMUTE).
+The Apple Studio Display USB microphone (05ac:1114, interface 3, S24_3LE
+mono) stalls on the second ALSA capture open after the stream has been
+suspended or paused by the desktop audio server: the capture opens
+cleanly but delivers zero frames (hw_ptr stuck at 0, reads return only
+the 44-byte WAV header) until the USB device is re-plugged. The device
+keeps its previous alternate-setting state across the suspend cycle and
+does not re-arm the capture endpoint on the next open.
 
-Register the standard "platform::micmute" LED with default_trigger set
-to "audio-micmute" when has_micmute_led is enabled on tm2424_quirks, and
-suppress the synthetic 0x21 echo emitted immediately after LED updates so
-the trigger cannot oscillate with userspace mute toggles. Use a 64-bit
-monotonic ktime deadline gated on has_micmute_led, armed under data->lock
-and cleared on WMI error, avoiding 32-bit jiffies wraparound or
-mutex-wait skew.
+Select the interface before the rest of the endpoint setup on every
+open (QUIRK_FLAG_SET_IFACE_FIRST), and keep the device out of runtime
+autosuspend (QUIRK_FLAG_DISABLE_AUTOSUSPEND) so the desktop idle pause
+cannot put it into the state that loses the endpoint.
 
-Signed-off-by: Qianyou Wu <qianywu@gmail.com>
+Selection is by the USB device ID, so the entry applies on any host the
+display is attached to and to every function the device exposes.
+
+Signed-off-by: Joshua Warren <joshua.s.warren@gmail.com>
 ---
- drivers/platform/x86/bitland-mifs-wmi.c | 119 +++++++++++++++++++++++-
- 1 file changed, 115 insertions(+), 4 deletions(-)
+ sound/usb/quirks.c | 2 ++
+ 1 file changed, 2 insertions(+)
 
-diff --git a/drivers/platform/x86/bitland-mifs-wmi.c b/drivers/platform/x86/bitland-mifs-wmi.c
-index c35db31..8002b6e 100644
---- a/drivers/platform/x86/bitland-mifs-wmi.c
-+++ b/drivers/platform/x86/bitland-mifs-wmi.c
-@@ -9,6 +9,7 @@
- 
- #include <linux/acpi.h>
- #include <linux/array_size.h>
-+#include <linux/atomic.h>
- #include <linux/bits.h>
- #include <linux/container_of.h>
- #include <linux/delay.h>
-@@ -22,8 +23,10 @@
- #include <linux/input-event-codes.h>
- #include <linux/input.h>
- #include <linux/input/sparse-keymap.h>
-+#include <linux/ktime.h>
- #include <linux/kernel.h>
- #include <linux/leds.h>
-+#include <linux/lockdep.h>
- #include <linux/math.h>
- #include <linux/minmax.h>
- #include <linux/module.h>
-@@ -72,6 +75,10 @@ enum bitland_mifs_function {
- 	WMI_FN_CPU_POWER		= 0x1700,
- };
- 
-+enum bitland_mifs_kbd_subcmd {
-+	WMI_KBD_MIC_MUTE_LED	= 0x05,
-+};
-+
- enum bitland_mifs_battery_subcmd {
- 	WMI_BAT_CHARGE_LIMIT	= 0x02,
- };
-@@ -115,6 +122,7 @@ struct bitland_mifs_quirks {
- 	bool no_kb_mode;
- 	bool no_fan_boost;
- 	bool has_charge_limit;
-+	bool has_micmute_led;
- };
- 
- static const struct bitland_profile_entry default_profile_entries[] = {
-@@ -188,6 +196,7 @@ static const struct bitland_mifs_quirks tm2424_quirks = {
- 	.no_kb_mode = true,
- 	.no_fan_boost = true,
- 	.has_charge_limit = true,
-+	.has_micmute_led = true,
- };
- 
- static const struct dmi_system_id bitland_mifs_dmi_table[] = {
-@@ -311,12 +320,16 @@ struct bitland_fan_notify_data {
- 	u16 speed;
- };
- 
-+/* Suppresses synthetic WMI 0x21 echo emitted after WMAA sets mic-mute LED */
-+static atomic64_t bitland_micmute_ignore_until = ATOMIC64_INIT(0);
-+
- struct bitland_mifs_wmi_data {
- 	struct wmi_device *wdev;
- 	struct mutex lock;		/* Protects WMI calls */
- 	struct mutex profile_lock;	/* Serializes profile changes */
- 	struct mutex battery_lock;	/* Serializes charge threshold updates */
- 	struct led_classdev kbd_led;
-+	struct led_classdev micmute_led;
- 	struct acpi_battery_hook battery_hook;
- 	struct notifier_block notifier;
- 	struct notifier_block ac_notifier;
-@@ -328,9 +341,9 @@ struct bitland_mifs_wmi_data {
- 	bool profile_saved;
- };
- 
--static int bitland_mifs_wmi_call(struct bitland_mifs_wmi_data *data,
--				 const struct bitland_mifs_input *input,
--				 struct bitland_mifs_output_head_rc *output)
-+static int bitland_mifs_wmi_call_locked(struct bitland_mifs_wmi_data *data,
-+					const struct bitland_mifs_input *input,
-+					struct bitland_mifs_output_head_rc *output)
- {
- 	struct wmi_buffer in_buf = { .length = sizeof(*input), .data = (void *)input };
- 	struct wmi_buffer out_buf = { 0 };
-@@ -339,7 +352,7 @@ static int bitland_mifs_wmi_call(struct bitland_mifs_wmi_data *data,
- 	__le16 function;
- 	int ret;
- 
--	guard(mutex)(&data->lock);
-+	lockdep_assert_held(&data->lock);
- 
- 	ret = wmidev_invoke_method(data->wdev, 0, 1, &in_buf, &out_buf,
- 				   sizeof(union bitland_mifs_output_buf));
-@@ -384,6 +397,15 @@ fn_ok:
- 	return 0;
- }
- 
-+static int bitland_mifs_wmi_call(struct bitland_mifs_wmi_data *data,
-+				 const struct bitland_mifs_input *input,
-+				 struct bitland_mifs_output_head_rc *output)
-+{
-+	guard(mutex)(&data->lock);
-+
-+	return bitland_mifs_wmi_call_locked(data, input, output);
-+}
-+
- static int laptop_profile_get(struct device *dev,
- 			      enum platform_profile_option *profile)
- {
-@@ -1019,6 +1041,70 @@ static int bitland_battery_remove(struct power_supply *battery,
- 	return 0;
- }
- 
-+static int laptop_micmute_led_get_raw(struct bitland_mifs_wmi_data *data, bool *on)
-+{
-+	struct bitland_mifs_input input = {
-+		.operation = cpu_to_le16(WMI_METHOD_GET),
-+		.function = cpu_to_le16(WMI_FN_KBD_TYPE),
-+	};
-+	struct bitland_mifs_output_head_rc res;
-+	int ret;
-+
-+	put_unaligned_le16(WMI_KBD_MIC_MUTE_LED, &input.payload[0]);
-+	ret = bitland_mifs_wmi_call(data, &input, &res);
-+	if (ret)
-+		return ret;
-+
-+	*on = !!get_unaligned_le32(&res.data[2]);
-+	return 0;
-+}
-+
-+static enum led_brightness laptop_micmute_led_get(struct led_classdev *led_cdev)
-+{
-+	struct bitland_mifs_wmi_data *data =
-+		container_of(led_cdev, struct bitland_mifs_wmi_data, micmute_led);
-+	bool on = false;
-+	int ret;
-+
-+	ret = laptop_micmute_led_get_raw(data, &on);
-+	if (ret)
-+		return ret;
-+
-+	return on ? LED_ON : LED_OFF;
-+}
-+
-+static int laptop_micmute_led_set(struct led_classdev *led_cdev,
-+				  enum led_brightness value)
-+{
-+	struct bitland_mifs_wmi_data *data =
-+		container_of(led_cdev, struct bitland_mifs_wmi_data, micmute_led);
-+	struct bitland_mifs_input input = {
-+		.operation = cpu_to_le16(WMI_METHOD_SET),
-+		.function = cpu_to_le16(WMI_FN_KBD_TYPE),
-+	};
-+	bool target = !!value;
-+	bool cur;
-+	int ret;
-+
-+	if (!laptop_micmute_led_get_raw(data, &cur) && cur == target)
-+		return 0;
-+
-+	put_unaligned_le16(WMI_KBD_MIC_MUTE_LED, &input.payload[0]);
-+	put_unaligned_le32(target ? 1 : 0, &input.payload[2]);
-+
-+	guard(mutex)(&data->lock);
-+
-+	/* Suppress synthetic QV20(1, 0x21) generated after WMAA Sleep(150ms) */
-+	atomic64_set(&bitland_micmute_ignore_until,
-+		     ktime_get_ns() + 500 * NSEC_PER_MSEC);
-+
-+	ret = bitland_mifs_wmi_call_locked(data, &input, NULL);
-+	if (ret)
-+		atomic64_set(&bitland_micmute_ignore_until, 0);
-+
-+	return ret;
-+}
-+
- static umode_t laptop_attr_is_visible(struct kobject *kobj,
- 				      const struct attribute *attr, int idx)
- {
-@@ -1246,6 +1332,22 @@ static int bitland_mifs_wmi_probe(struct wmi_device *wdev, const void *context)
- 			return ret;
- 	}
- 
-+	if (drv_data->quirks->has_micmute_led) {
-+		bool cur_micmute = false;
-+
-+		drv_data->micmute_led.name = "platform::micmute";
-+		drv_data->micmute_led.max_brightness = LED_ON;
-+		drv_data->micmute_led.default_trigger = "audio-micmute";
-+		drv_data->micmute_led.brightness_set_blocking = laptop_micmute_led_set;
-+		drv_data->micmute_led.brightness_get = laptop_micmute_led_get;
-+		drv_data->micmute_led.flags = LED_CORE_SUSPENDRESUME;
-+		if (!laptop_micmute_led_get_raw(drv_data, &cur_micmute))
-+			drv_data->micmute_led.brightness = cur_micmute ? LED_ON : LED_OFF;
-+		ret = devm_led_classdev_register(&wdev->dev, &drv_data->micmute_led);
-+		if (ret)
-+			return ret;
-+	}
-+
- 	if (drv_data->quirks->has_charge_limit) {
- 		drv_data->battery_hook.name = "Bitland MIFS Battery Hook";
- 		drv_data->battery_hook.add_battery = bitland_battery_add;
-@@ -1317,6 +1419,15 @@ static void bitland_mifs_wmi_notify(struct wmi_device *wdev,
- 					     &brightness);
- 		return;
- 
-+	case WMI_EVENT_MIC_MUTE:
-+		if (data->quirks->has_micmute_led) {
-+			u64 until = atomic64_read(&bitland_micmute_ignore_until);
-+
-+			if (until && ktime_get_ns() < until)
-+				return;
-+		}
-+		break;
-+
- 	case WMI_EVENT_PERFORMANCE_PLAN:
- 	case WMI_EVENT_PERFORMANCE_PLAN_ALT:
- 		blocking_notifier_call_chain(&bitland_notifier_list,
--- 
-2.56.1
+diff --git a/sound/usb/quirks.c b/sound/usb/quirks.c
+index c6dbe5457e7f..fe86085d1039 100644
+--- a/sound/usb/quirks.c
++++ b/sound/usb/quirks.c
+@@ -2604,6 +2604,8 @@ static const struct usb_audio_quirk_flags_table quirk_flags_table[] = {
+ 		   QUIRK_FLAG_GET_SAMPLE_RATE),
+ 	DEVICE_FLG(0x05a7, 0x1020, /* Bose Companion 5 */
+ 		   QUIRK_FLAG_GET_SAMPLE_RATE),
++	DEVICE_FLG(0x05ac, 0x1114, /* Apple Studio Display microphone */
++		   QUIRK_FLAG_SET_IFACE_FIRST | QUIRK_FLAG_DISABLE_AUTOSUSPEND),
+ 	DEVICE_FLG(0x05e1, 0x0408, /* Syntek STK1160 */
+ 		   QUIRK_FLAG_ALIGN_TRANSFER),
+ 	DEVICE_FLG(0x05e1, 0x0480, /* Hauppauge Woodbury */
 
+---
+base-commit: e98de5351ed1f153c653cd434b09554201607764
+change-id: 20261219-alsa-studio-display-mic-quirk-b186a205531b
+
+Best regards,
+--  
+Joshua Warren <joshua.s.warren@gmail.com>
 
