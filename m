@@ -1,99 +1,82 @@
-From: Minase Ray <nemu1.2500.o.o@gmail.com>
-Date: Sun, 20 Dec 2026 19:01:45 +0900
-Subject: [PATCH v2] ASoC: simple-card: Remove additional devices on driver
- unbind
+From: Xiubo Li <xiubo.li@clyso.com>
+Subject: [PATCH 0/6] ceph: fix fragtree rebuilds that drop delegated
+ dirfrags
+Date: Sun, 20 Dec 2026 11:12:26 +0100
+Message-Id: <20261220-ceph-fragtree-leaf-v1-0-4e07e45bd766@clyso.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261220-simple-card-aux-remove-v2-1-ab937099b31a@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4WNQQqDMBBFryJZd4qJJUpXvYe4iOOoU4yRRINFv
- HvVHqDLB++/v4lAnimIZ7IJT5EDu/EAdUsE9mbsCLg5WKhUaalkAYHtNBCg8Q2YZQVP1kWCVmd
- aN1hkuURxjCdPLa9XuKx+HJb6TTiftdPoOczOf67nKE/v70mUIEE/aqwpp5S0fnXW8HBHZ0W17
- /sXsldqaM4AAAA=
-X-Change-ID: 20261218-simple-card-aux-remove-f6366dc8371c
-To: Mark Brown <broonie@kernel.org>, 
- Kuninori Morimoto <kuninori.morimoto.gx@renesas.com>, 
- Liam Girdwood <lgirdwood@gmail.com>, Jaroslav Kysela <perex@perex.cz>, 
- Takashi Iwai <tiwai@suse.com>
-Cc: linux-sound@vger.kernel.org, stable@vger.kernel.org, 
- Minase Ray <nemu1.2500.o.o@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797760904; l=2944;
- i=nemu1.2500.o.o@gmail.com; s=20261215; h=from:subject:message-id;
- bh=a39MGP3XXXB/NqhGXsB+J+QlCs2FQ+p7J6BCsyEMai8=;
- b=pvwQ3+I4VKWtBX6ka2KwsDjgmNLeynog437GruVW0mmVVVteVmI8gFyTdnkqSmOuuqK/gM8un
- eLdjp2tM/UiAll8MLPZ0OzcfIXsKnxpkdgJ9aQpqhgQjdQ24GnNeL7+
-X-Developer-Key: i=nemu1.2500.o.o@gmail.com; a=ed25519;
- pk=9wd0CUTSeF6wZ8XfZxKudI3ko8o+Fe2XFmlv3pc3Q4M=
-X-Endpoint-Received: by B4 Relay for nemu1.2500.o.o@gmail.com/20261215 with auth_id=1884
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQrCMBBG4auUWTvQRAjWq4iLSfzTjkgtk7YUS
+ u9u1OW3eG+nAlMUujY7GVYt+h4r3KmhNMjYg/VRTb71wXnXccI0cDbpZwP4BcnsJOZ4kXNIEqi
+ GkyHr9pve7n+XJT6R5u+JjuMDWPwQinYAAAA=
+X-Change-ID: 20261219-ceph-fragtree-leaf-1abfb8a36ca6
+To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
+ Viacheslav Dubeyko <slava@dubeyko.com>
+Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Xiubo Li <xiubo.li@clyso.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797761553; l=2670;
+ i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
+ bh=xwflPkAV0nPPrYVqoZaY5+OOd5AXCUva+AuugEZwcsI=;
+ b=GnERyubRQKFZdKxrXdGjXju/6XcYLjl1a4EkpZnoggTjiVWbNsdIwVkUUrIKf3K5Ei6No4h4X
+ 5yn/hVajUZcA37C6w3prWFmpWzHmGKImZtPoJmqQEZAKNOHLXUsj2PY
+X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
+ pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
+X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The additional devices are created from the additional-devs subnode,
-with the card as their parent. of_platform_depopulate() only removes the
-children if the parent's own node is marked as a populated bus. Here the
-subnode is marked instead, so the call does nothing and the devices stay
-registered after the card driver is unbound.
+A kernel client keeps sending lookups for a directory spread over
+several MDSs to the directory's auth MDS, which forwards each one,
+when the directory's fragtree is uneven.  This was seen in the
+CephFS qa test test_dist_tree_lookups_not_forwarded: the fragtree
+was "*^3 001*^3 100*^3 111*^3", and about 435 of every ~1500 lookups
+were forwarded in each pass over the directory.
 
-Remove the children directly, and then clear the mark of the subnode as
-of_platform_depopulate() would. Otherwise a node that an overlay adds
-under the subnode while the card is unbound still gets a device, which
-has no parent and is not removed by a later unbind.
+Two bugs combine.  i_fragtree_nsplits is not initialized when the
+inode is allocated, so on a kernel without init_on_alloc it can start
+non-zero, never match the split count the MDS sends, and every reply
+rebuilds the fragtree (patch 1).  The rebuild then deletes a leaf
+unless it is a child of the split handled just before it.  In an
+uneven tree that is often not the leaf's parent, so the leaves that
+record a delegated dirfrag's auth MDS are lost (patch 4).
 
-Do not backport this without commit 42d99857d6f0 ("ASoC: core: Move all
-users to deferrable card binding"). Before it, the card probe can return
--EPROBE_DEFER after it has created the devices, and would then remove
-and create them again on every retry.
+The fix for the rebuild walks the fragtree once per cached leaf, so
+patches 2 and 3 first make that walk safe and cheap for any split the
+MDS sends.  A split whose width wraps the "bits + split_by > 24"
+check is accepted and makes every walk loop forever under
+i_fragtree_mutex (patch 2).  The walk tries every child of a split in
+turn, up to 16M for a split by 24; the child is computed directly
+instead (patch 3).
 
-Found by code inspection.
+Patch 5 fixes the same kind of gap as patch 1, found while checking
+the other fields of a new inode: the directory stats and the layout
+of the ".snap" inode, which is never filled from an MDS reply, keep
+the values of the inode that used the slab object before, yet
+getattr, the LSSNAP reply buffer sizing and the ceph.dir.* vxattrs
+read them.
 
-Tested in User Mode Linux with the audio-iio-aux driver and an emulated
-I/O channel: its device is now removed on unbind and created again on
-bind, and a node added under the subnode while the card is unbound no
-longer gets a device. Not tested on hardware.
-
-Fixes: 6d8ad35d119c ("ASoC: simple-card: Handle additional devices")
-Cc: stable@vger.kernel.org # 7.2.x
-Signed-off-by: Minase Ray <nemu1.2500.o.o@gmail.com>
----
-Changes in v2:
-- Also clear OF_POPULATED_BUS of the additional-devs subnode after
-  removing the devices, as of_platform_depopulate() does for its own
-  node. Otherwise a node that an overlay adds under the subnode while the
-  card is unbound still gets a device without a parent (Sashiko).
-- Link to v1: https://patch.msgid.link/20261218-simple-card-aux-remove-v1-1-64bcbe7e0e66@gmail.com
----
- sound/soc/generic/simple-card.c | 11 ++++++++++-
- 1 file changed, 10 insertions(+), 1 deletion(-)
-
-diff --git a/sound/soc/generic/simple-card.c b/sound/soc/generic/simple-card.c
-index a033ab6e2..555d66203 100644
---- a/sound/soc/generic/simple-card.c
-+++ b/sound/soc/generic/simple-card.c
-@@ -495,8 +495,17 @@ static int simple_for_each_link(struct simple_util_priv *priv,
- static void simple_depopulate_aux(void *data)
- {
- 	struct simple_util_priv *priv = data;
-+	struct device *dev = simple_priv_to_dev(priv);
-+	struct device_node *node __free(device_node) =
-+		of_get_child_by_name(dev->of_node, PREFIX "additional-devs");
- 
--	of_platform_depopulate(simple_priv_to_dev(priv));
-+	/*
-+	 * The devices were created from the additional-devs subnode, so
-+	 * of_platform_depopulate() would not find them.
-+	 */
-+	device_for_each_child_reverse(dev, NULL, of_platform_device_destroy);
-+	if (node)
-+		of_node_clear_flag(node, OF_POPULATED_BUS);
- }
- 
- static int simple_populate_aux(struct simple_util_priv *priv)
+Patch 6 fixes the check that keeps the cached fragtree: it compares
+only the number of splits and one split picked at random, so a
+fragment merged and another one split, or split again by another
+width, is missed and the stale tree stays until a reply carries a
+dirfrag.  Every split is compared now.
 
 ---
-base-commit: 18bc3012f24ca15c0650f707cbaf55e49d3d64f8
-change-id: 20261218-simple-card-aux-remove-f6366dc8371c
+Xiubo Li (6):
+      ceph: initialize i_fragtree_nsplits when allocating an inode
+      ceph: reject fragtree splits whose width wraps the depth check
+      ceph: compute the child frag directly in __ceph_choose_frag()
+      ceph: keep delegated dirfrag leaves when rebuilding the fragtree
+      ceph: initialize the stats and layout of a new inode
+      ceph: check every split before keeping the cached fragtree
+
+ fs/ceph/inode.c | 122 +++++++++++++++++++++++++++++++++++++-------------------
+ 1 file changed, 82 insertions(+), 40 deletions(-)
+---
+base-commit: 52117d176e394dade7c2ef9d39db3d623f0d92cc
+change-id: 20261219-ceph-fragtree-leaf-1abfb8a36ca6
 
 Best regards,
 --  
-Minase Ray <nemu1.2500.o.o@gmail.com>
+Xiubo Li <xiubo.li@clyso.com>
 
