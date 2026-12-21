@@ -1,15 +1,13 @@
 From: Erik Peterson <emcp@enser.io>
-Subject: [PATCH 0/3] media: i2c: dw9807-vcm: Add DW9808 support and
- optional supplies
-Date: Mon, 21 Dec 2026 07:48:44 +0000
-Message-Id: <20261221-b4-dw9808-v1-0-515c0f1545ce@enser.io>
+Date: Mon, 21 Dec 2026 07:48:45 +0000
+Subject: [PATCH 1/3] media: dt-bindings: dongwoon,dw9807-vcm: Add DW9808
+ and supplies
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/zWOSw4CIRAFrzLptR0Hog54FeOCTyu4YAygjplwd
- 2mNy3qpVN4KhXKkAsdhhUzPWOKcOojNAC6YdCWMvjPIUR6EFArtDv1Lq1GhVkJOk98LrSR0/57
- pEpdv63T+cXnYG7nKATasKYQ2m+QCT4zbREvFf52lEEud85sftdY+Mjeb86EAAAA=
-X-Change-ID: 20261218-b4-dw9808-981277d51982
+Message-Id: <20261221-b4-dw9808-v1-1-515c0f1545ce@enser.io>
+References: <20261221-b4-dw9808-v1-0-515c0f1545ce@enser.io>
+In-Reply-To: <20261221-b4-dw9808-v1-0-515c0f1545ce@enser.io>
 To: Sakari Ailus <sakari.ailus@linux.intel.com>, 
  Mauro Carvalho Chehab <mchehab@kernel.org>
 Cc: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
@@ -18,51 +16,86 @@ Cc: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>,
  devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Erik Peterson <emcp@enser.io>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797839327; l=1680;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797839327; l=2323;
  i=emcp@enser.io; s=ultron; h=from:subject:message-id;
- bh=jpktiUQcmRwZAYTtT6bLUViyGJ+ROcITi1z0zdKmYV0=;
- b=XU/TeUFJfU/eYMp0LQkgAvlZYV6NeeYwdQc2pumGM1akF7HcLrXD80JJptR1OibuAzZqLcszP
- WkXmuvklV7rCQyqiZNkmoXxrqh23T37IVJRmDW6+EmZvqTPYicjTumf
+ bh=Q+1E9CUh70dKVdGOfp4aQBTRljnWR41Iy6IBbukSW40=;
+ b=EGxqz0OrNjhuSj+naZ5ZDNuGKm1fY+BbqodVqH2tyP62FscKoiilw0iEugYeh0npPUfdDkcji
+ fBaZvycCnqIDph+9Q5QL9fH6vvk14y0eBheL/e8OcgBVFynfXCtAmgU
 X-Developer-Key: i=emcp@enser.io; a=ed25519;
  pk=5sG48Lul+Vn7OzXu3VZrCWk5uvEFPYMXYnAV0TZR/tY=
 X-Endpoint-Received: by B4 Relay for emcp@enser.io/ultron with auth_id=1598
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The Dongwoon DW9808 lens actuator in the rear cameras of the Samsung
-Galaxy Tab S6 (SM8150) and Tab S7+ (SM8250) uses the DW9807 register
-interface, plus a ring (SAC) drive mode that must be set up after every
-power-up. On both tablets its supplies are switched and shared with the
-camera sensor, and the driver never turns them on.
+The DW9808 is a lens driver with the DW9807 register interface plus a
+ring (SAC) drive mode. The driver has to know which part it is talking
+to, so give it its own compatible rather than a fallback.
 
-Patch 1 adds the compatible and the optional vdd and vio supplies to the
-binding, patch 2 lets the driver manage those supplies through runtime
-PM, and patch 3 adds the DW9808 ring-mode setup. Boards that describe
-neither the supplies nor the new compatible see no change.
+Also document the optional core and I/O supplies. On the Samsung Galaxy
+Tab S6 they are switched, and they are off whenever the camera sensor
+they are shared with is powered down.
 
-Tested on a Galaxy Tab S7+ with next-20261218 and this series: the lens
-binds with the cameras on and stays runtime-suspended with no I2C
-errors, focus_absolute values from 0 to 768 in steps of 128 read back,
-and the part suspends again after close. Not run on next: moving the
-lens against a target, system suspend, and a board without the
-supplies. On a Galaxy Tab S6 with the same driver changes on a
-downstream tree, a focus sweep moves the lens with a repeatable
-contrast peak.
+The code and this changelog were prepared with the help of an AI coding
+assistant. The submitter has reviewed both and takes responsibility for
+them.
 
+Signed-off-by: Erik Peterson <emcp@enser.io>
 ---
----
-Erik Peterson (3):
-      media: dt-bindings: dongwoon,dw9807-vcm: Add DW9808 and supplies
-      media: i2c: dw9807-vcm: Add optional power supplies
-      media: i2c: dw9807-vcm: Add DW9808 support
+ .../bindings/media/i2c/dongwoon,dw9807-vcm.yaml    | 22 +++++++++++++++++++---
+ 1 file changed, 19 insertions(+), 3 deletions(-)
 
- .../bindings/media/i2c/dongwoon,dw9807-vcm.yaml    |  22 ++-
- drivers/media/i2c/dw9807-vcm.c                     | 194 ++++++++++++++++++++-
- 2 files changed, 210 insertions(+), 6 deletions(-)
----
-base-commit: 1c7085b7b1c1af7a491a7c8275f02acb853e4045
-change-id: 20261218-b4-dw9808-981277d51982
+diff --git a/Documentation/devicetree/bindings/media/i2c/dongwoon,dw9807-vcm.yaml b/Documentation/devicetree/bindings/media/i2c/dongwoon,dw9807-vcm.yaml
+index aae246ca3fcf..44665a70fa81 100644
+--- a/Documentation/devicetree/bindings/media/i2c/dongwoon,dw9807-vcm.yaml
++++ b/Documentation/devicetree/bindings/media/i2c/dongwoon,dw9807-vcm.yaml
+@@ -5,22 +5,31 @@
+ $id: http://devicetree.org/schemas/media/i2c/dongwoon,dw9807-vcm.yaml#
+ $schema: http://devicetree.org/meta-schemas/core.yaml#
+ 
+-title: Dongwoon Anatech DW9807 voice coil lens driver
++title: Dongwoon Anatech DW9807 and DW9808 voice coil lens drivers
+ 
+ maintainers:
+   - Sakari Ailus <sakari.ailus@linux.intel.com>
+ 
+ description: |
+   DW9807 is a 10-bit DAC with current sink capability. It is intended for
+-  controlling voice coil lenses.
++  controlling voice coil lenses. DW9808 has the same register interface and
++  adds a ring (SAC) drive mode.
+ 
+ properties:
+   compatible:
+-    const: dongwoon,dw9807-vcm
++    enum:
++      - dongwoon,dw9807-vcm
++      - dongwoon,dw9808
+ 
+   reg:
+     maxItems: 1
+ 
++  vdd-supply:
++    description: Core supply.
++
++  vio-supply:
++    description: I2C I/O supply.
++
+ required:
+   - compatible
+   - reg
+@@ -37,5 +46,12 @@ examples:
+             compatible = "dongwoon,dw9807-vcm";
+             reg = <0x0e>;
+         };
++
++        lens@c {
++            compatible = "dongwoon,dw9808";
++            reg = <0x0c>;
++            vdd-supply = <&vreg_cam_vana>;
++            vio-supply = <&vreg_cam_vio>;
++        };
+     };
+ ...
 
-Best regards,
---  
-Erik Peterson <emcp@enser.io>
+-- 
+2.56.1
 
