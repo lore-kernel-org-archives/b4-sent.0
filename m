@@ -1,112 +1,118 @@
-From: Ernest Borowski <ernest.borowski.git@proton.me>
-Date: Mon, 21 Dec 2026 09:20:47 +0100
-Subject: [PATCH v12 21/21] ntfs: zero the clusters fallocate() adds before
- the runlist shows them
+From: Daejun Park <daejun7.park@samsung.com>
+Date: Mon, 21 Dec 2026 17:27:36 +0900
+Subject: [PATCH v2] xfs: punch delalloc blocks past EOF before mapping a
+ pNFS layout
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-b4-ntfs-delalloc-fixes-v12-21-a08e6c1855ee@proton.me>
-References: <20261221-b4-ntfs-delalloc-fixes-v12-0-a08e6c1855ee@proton.me>
-In-Reply-To: <20261221-b4-ntfs-delalloc-fixes-v12-0-a08e6c1855ee@proton.me>
-To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
- Baolin Liu <liubaolin12138@163.com>
-Cc: Christian Brauner <brauner@kernel.org>, Christoph Hellwig <hch@lst.de>, 
- "Darrick J. Wong" <djwong@kernel.org>, ntfs@lists.linux.dev, 
- linux-fsdevel@vger.kernel.org, linux-xfs@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Zhan Xusheng <zhanxusheng1024@gmail.com>, 
- stable@vger.kernel.org, Baolin Liu <liubaolin@kylinos.cn>, 
- Ernest Borowski <ernest.borowski.git@proton.me>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=3307;
- i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=1hJEurv6qtM6SYbpL+PixrDd2N6BI+CL2i9h1dnt0DU=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmyNh34NTVGfNKb/ezpJcdr3Obr3OReWLROZPWPSIrmTi
- ZunqJ2x7ShlYRDjYpAVU2Tp+H8jxCfk26dlcVp9MHNYmUCGMHBxCsBE2PoZGX62dfTG/zHsdTGW
- +KCa9djrl6d1Id/D8zJ/PBMSdhe0H2ZkmHol9tvriuQbu68apandmV134kbSK3uj+t0RVn6pVQ6
- H2QA=
-X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
- fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
-X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
+Message-Id: <20261221-xfs-pnfs-delalloc-eof-v2-1-a6448b23eb5d@samsung.com>
+X-B4-Tracking: v=1; b=H4sIAPfiKGsC/4WNQQqDMBBFryKz7hSTkohd9R7FRYwTDWgimTZYx
+ Ls39QLdfHgf/vs7MCVPDPdqh0TZs4+hgLxUYCcTRkI/FAZZSy2E1Lg5xjWUGGg28xwtUnTYqP4
+ mdW3I9hbKdk3k/HZ6n13hyfMrps95k8Wv/WfMAgWquh2ob1ojlXqwWfgdxquNC3THcXwB8TTei
+ bwAAAA=
+To: Carlos Maiolino <cem@kernel.org>, linux-xfs@vger.kernel.org
+Cc: "Darrick J. Wong" <djwong@kernel.org>, Dave Chinner <dgc@kernel.org>, 
+ Christoph Hellwig <hch@lst.de>, Chuck Lever <cel@kernel.org>, 
+ Jeff Layton <jlayton@kernel.org>, linux-nfs@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, pdaejun@gmail.com, stable@vger.kernel.org, 
+ Daejun Park <daejun7.park@samsung.com>
+X-Mailer: b4 0.13.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797841655; l=3390;
+ i=daejun7.park@samsung.com; s=20261006; h=from:subject:message-id;
+ bh=JsDPam6KvlaWJ30EOVIn/wJS6n26HTIVBJn4X+9JYKg=;
+ b=k4q18iFhZ5HqiCNFry7m8ZVRWZ/WtfqKmvV6Rs/xbiRA5Ds6cbvUZ1jcI+kNG1KcdpmHO86Vb
+ 7cKDJrI702fBF08muUc0kK6RnWsPfNpkPbI0pvOGVT6z67eNKh0GSA/
+X-Developer-Key: i=daejun7.park@samsung.com; a=ed25519;
+ pk=4yUfDqGRZTIj0Ik43z1GoMZRWCNm/rgX6uJuM9dtNIg=
+X-Endpoint-Received: by B4 Relay for daejun7.park@samsung.com/20261006 with auth_id=1122
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ntfs_attr_fallocate() fills the holes below initialized_size with
-ntfs_attr_map_cluster(). That puts the new clusters into the runlist,
-and ntfs_attr_fallocate() zeroes them on disk only afterwards. When
-ntfs_dio_zero_range() fails, fallocate() returns the error, but
-the clusters stay mapped, so reads of the former hole return what
-the clusters held before, data of deleted files.
+Writeback on fragmented free space can leave speculative preallocation
+past EOF as delalloc. A LAYOUTGET over it warns in nfsd and fails. A
+LAYOUTCOMMIT beyond it moves EOF past it. Reclaiming the inode then
+leaks the reservation, and the free block count on disk stays too low
+after a clean unmount. XFS_DEBUG kernels assert in both cases.
 
-Pass zero_new to ntfs_attr_map_cluster(), as write faults do. It zeroes
-the clusters before it merges them into the runlist, and frees them when
-the zeroing fails, so the range stays a hole. The zeroing now runs under
-mrec_lock and the runlist lock, so fill a large hole in steps of at most
-16 MiB, the limit writeback uses for one mapping.
+Wait for direct I/O to settle i_size, then punch these blocks before the
+lookup. Also clear the eofblocks tag of preallocated and append-only
+files, as xfs_free_eofblocks() does.
 
-Reproducer: fill the free space with a file of a marker pattern and
-delete that file, punch a hole of 896 KiB into a 1 MiB file, and make
-the device fail writes (dm-flakey) while fallocate() fills the hole.
-fallocate() fails with EIO, and then all 917504 bytes of the hole read
-as the marker with 4 KiB and 64 KiB clusters, and 506368 of them with
-512-byte clusters. With this patch the range reads as zeroes.
-
-Fixes: 495e90fa3348 ("ntfs: update attrib operations")
+Fixes: 527851124d10 ("xfs: implement pNFS export operations")
 Cc: stable@vger.kernel.org
-Reported-by: Baolin Liu <liubaolin@kylinos.cn>
-Closes: https://lore.kernel.org/all/ac9b6f2b-9edb-42d4-9a27-d22b2b65a44b@163.com/
-Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
+Signed-off-by: Daejun Park <daejun7.park@samsung.com>
 ---
- fs/ntfs/attrib.c | 18 ++++++------------
- 1 file changed, 6 insertions(+), 12 deletions(-)
+Changes in v2:
+ - Wait for direct I/O after taking the iolock (Christoph).
+ - Clear the eofblocks tag after the punch (Christoph), but only for
+   preallocated and append-only files. With the tag cleared for all
+   files, XFS_IOC_FREE_EOFBLOCKS left 512 KiB allocated past EOF.
+ - Rebase to for-next, and describe the effect without XFS_DEBUG.
 
-diff --git a/fs/ntfs/attrib.c b/fs/ntfs/attrib.c
-index 6dd61a70eaf..16f708bba79 100644
---- a/fs/ntfs/attrib.c
-+++ b/fs/ntfs/attrib.c
-@@ -6308,6 +6308,7 @@ int ntfs_attr_fallocate(struct ntfs_inode *ni, loff_t start, loff_t byte_len, bo
- 	s64 vcn_start, vcn_end, vcn_uninit, vcn, try_alloc_cnt;
- 	s64 lcn, alloc_cnt;
- 	s64 rl_lcn, rl_length, rl_vcn;
-+	s64 zero_max = max_t(s64, 1, ntfs_bytes_to_cluster(vol, SZ_16M));
- 	int err = 0;
- 	struct runlist_element *rl;
- 	bool balloc;
-@@ -6386,7 +6387,9 @@ int ntfs_attr_fallocate(struct ntfs_inode *ni, loff_t start, loff_t byte_len, bo
- 
- 	/*
- 	 * we have to allocate clusters for holes and delayed within initialized_size,
--	 * and zero out the clusters only for the holes.
-+	 * and zero out the clusters only for the holes.  They are zeroed
-+	 * before the runlist shows them, with the runlist locked, so a large
-+	 * hole is filled in steps.
+Tested with pynfs on XFS_DEBUG: a LAYOUTGET over the delalloc blocks no
+longer asserts, and xfs_repair -n no longer finds sb_fdblocks 132 blocks
+too low after a LAYOUTCOMMIT past them. pynfs and fstests over pNFS show
+no new failures. generic/075, 112 and 127 fail with NFSv4.2 either way,
+and pass with two NFS client fixes that are not in this tree.
+---
+ fs/xfs/xfs_pnfs.c | 25 +++++++++++++++++++++++++
+ 1 file changed, 25 insertions(+)
+
+diff --git a/fs/xfs/xfs_pnfs.c b/fs/xfs/xfs_pnfs.c
+index de7b8ac884f..e77c24ed69b 100644
+--- a/fs/xfs/xfs_pnfs.c
++++ b/fs/xfs/xfs_pnfs.c
+@@ -11,6 +11,8 @@
+ #include "xfs_inode.h"
+ #include "xfs_trans.h"
+ #include "xfs_bmap.h"
++#include "xfs_bmap_util.h"
++#include "xfs_icache.h"
+ #include "xfs_iomap.h"
+ #include "xfs_pnfs.h"
+ #include <linux/exportfs_block.h>
+@@ -159,6 +161,9 @@ xfs_fs_map_blocks(
  	 */
- 	vcn = vcn_start;
- 	while (vcn < vcn_uninit) {
-@@ -6418,22 +6421,13 @@ int ntfs_attr_fallocate(struct ntfs_inode *ni, loff_t start, loff_t byte_len, bo
- 						NTFS_INODE_MUTEX_NORMAL);
- 				down_write(&ni->runlist.lock);
- 				err = ntfs_attr_map_cluster(ni, vcn, &lcn, &alloc_cnt,
--							    try_alloc_cnt, &balloc, false, false,
--							    false);
-+							    min(try_alloc_cnt, zero_max),
-+							    &balloc, false, false, true);
- 				up_write(&ni->runlist.lock);
- 				mutex_unlock(&base_ni->mrec_lock);
- 				if (err)
- 					goto out;
+ 	xfs_ilock(ip, XFS_IOLOCK_EXCL | XFS_MMAPLOCK_EXCL);
  
--				if (balloc) {
--					err = ntfs_dio_zero_range(VFS_I(ni),
--								  lcn << vol->cluster_size_bits,
--								  alloc_cnt <<
--								  vol->cluster_size_bits);
--					if (err)
--						goto out;
--				}
--
- 				if (fatal_signal_pending(current))
- 					goto signal_out;
++	/* Wait on dio to ensure i_size has settled. */
++	inode_dio_wait(inode);
++
+ 	/*
+ 	 * We can't export inodes residing on the realtime device.  The realtime
+ 	 * device doesn't have a UUID to identify it, so the client has no way
+@@ -192,6 +197,26 @@ xfs_fs_map_blocks(
+ 	if (WARN_ON_ONCE(error))
+ 		goto out_unlock;
+ 
++	/*
++	 * Writeback stops allocating a delalloc extent once the page it writes
++	 * is covered, so speculative preallocation past EOF can stay delalloc.
++	 * Delalloc past EOF never holds data. Punch all of it, as
++	 * xfs_free_eofblocks() does for preallocated files, so that neither a
++	 * layout nor the LAYOUTCOMMIT of its blocks has to deal with it.
++	 */
++	if (ip->i_delayed_blks)
++		xfs_bmap_punch_delalloc_range(ip, XFS_DATA_FORK,
++				round_up(XFS_ISIZE(ip), mp->m_sb.sb_blocksize),
++				LLONG_MAX, NULL);
++
++	/*
++	 * Preallocated and append-only files keep their allocated blocks past
++	 * EOF, so blockgc has nothing left to free in them. In other files it
++	 * may.
++	 */
++	if (ip->i_diflags & (XFS_DIFLAG_PREALLOC | XFS_DIFLAG_APPEND))
++		xfs_inode_clear_eofblocks_tag(ip);
++
+ 	end_fsb = XFS_B_TO_FSB(mp, (xfs_ufsize_t)offset + length);
+ 	offset_fsb = XFS_B_TO_FSBT(mp, offset);
  
 
+---
+base-commit: 22d6f14a698a1c2d5cc96be523c466e928016272
+change-id: 20261126-xfs-pnfs-delalloc-eof-75b3260aecbc
+
+Best regards,
 -- 
-2.56.1
+Daejun Park <daejun7.park@samsung.com>
 
