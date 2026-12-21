@@ -1,395 +1,248 @@
-From: Pavee Zheng <pavee.zheng@gmail.com>
-Date: Mon, 21 Dec 2026 18:29:34 +0800
-Subject: [PATCH 2/2] sched_ext: Order scx_cgroup_lock() before
- scx_fork_rwsem
+From: Sihyeon Park <me@7xz.dev>
+Date: Mon, 21 Dec 2026 19:31:21 +0900
+Subject: [PATCH v3] nvmet: tie I/O queues to the admin queue's
+ authentication
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-patch-fix-kern4-scx-fork-hotplug-deadlock-v1-2-69cfb2ec7e8f@gmail.com>
-References: <20261221-patch-fix-kern4-scx-fork-hotplug-deadlock-v1-0-69cfb2ec7e8f@gmail.com>
-In-Reply-To: <20261221-patch-fix-kern4-scx-fork-hotplug-deadlock-v1-0-69cfb2ec7e8f@gmail.com>
-To: Tejun Heo <tj@kernel.org>, David Vernet <void@manifault.com>, 
- Andrea Righi <arighi@nvidia.com>, Changwoo Min <changwoo@igalia.com>, 
- Ingo Molnar <mingo@redhat.com>, Peter Zijlstra <peterz@infradead.org>
-Cc: Juri Lelli <juri.lelli@redhat.com>, 
- Vincent Guittot <vincent.guittot@linaro.org>, 
- Dietmar Eggemann <dietmar.eggemann@arm.com>, 
- Steven Rostedt <rostedt@goodmis.org>, Ben Segall <bsegall@google.com>, 
- Mel Gorman <mgorman@suse.de>, Valentin Schneider <vschneid@redhat.com>, 
- K Prateek Nayak <kprateek.nayak@amd.com>, 
- Cheng-Yang Chou <yphbchou0911@gmail.com>, 
- Andrew Morton <akpm@linux-foundation.org>, 
- David Hildenbrand <david@kernel.org>, Lorenzo Stoakes <ljs@kernel.org>, 
- "Liam R. Howlett" <liam@infradead.org>, Vlastimil Babka <vbabka@kernel.org>, 
- Mike Rapoport <rppt@kernel.org>, Suren Baghdasaryan <surenb@google.com>, 
- Michal Hocko <mhocko@suse.com>, Kees Cook <kees@kernel.org>, 
- sched-ext@lists.linux.dev, linux-kernel@vger.kernel.org, 
- bpf@vger.kernel.org, linux-mm@kvack.org, 
- Pavee Zheng <pavee.zheng@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797848976; l=13364;
- i=pavee.zheng@gmail.com; s=20261203; h=from:subject:message-id;
- bh=8xXl7VyfAf+HT+JFQSvtWNVnQi0SWXDiCDLTBdvvJA4=;
- b=ixqr0+9yOwXzQgf3GlDBqCP07m9NP4neGoLImpYavho5c5Qz0hzyG1NvPiByd9n8drlKVmQyz
- E8c/jd58QBuAR+mSYncgGHL9Uw9rGjMWGTjMFC9/fZk+BULST4hEpBu
-X-Developer-Key: i=pavee.zheng@gmail.com; a=ed25519;
- pk=tKWX/JHvHgKJscWsVefc3+t39eSysVDI8/ZkQl1Rlyo=
-X-Endpoint-Received: by B4 Relay for pavee.zheng@gmail.com/20261203 with auth_id=1729
+Message-Id: <20261221-nvmet-io-connect-fix-v3-1-eab7be900f15@7xz.dev>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4XOPQ7CMAwF4KtUmTGqE/rHxD0QQ5MYmoEEJVVUq
+ Hp33E5dEON7kr/nWSSKjpI4F7OIlF1ywXNQh0KYofcPAmc5C1nKGiW24POTRnABTPCezAh3N4G
+ qtUKrO41NJ/j0FYnrjb3eOA8ujSG+t5WMa/sHzAgIsifdKqzJnKpLM32OlrJYuSz3RPeDkExoX
+ TX8nEUsd8SyLF/XJ91D+QAAAA==
+X-Change-ID: 20261218-nvmet-io-connect-fix-36b31db9b179
+To: Hannes Reinecke <hare@suse.de>, Christoph Hellwig <hch@lst.de>, 
+ Sagi Grimberg <sagi@grimberg.me>, Chaitanya Kulkarni <kch@nvidia.com>, 
+ Keith Busch <kbusch@kernel.org>
+Cc: Hannes Reinecke <hare@kernel.org>, linux-nvme@lists.infradead.org, 
+ Mykola Marzhan <mykola@meshstor.io>, Josef Bacik <josef@toxicpanda.com>, 
+ Lee Seong Hyeon <ihopenre@gmail.com>, stable@vger.kernel.org, 
+ Sihyeon Park <me@7xz.dev>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797849083; l=8812;
+ i=me@7xz.dev; s=20261218; h=from:subject:message-id;
+ bh=k+PBcTfeMB2rYFOZ3DDU1y+j89t5rnkjCuheW38vfDY=;
+ b=iiNYqBlOC5ELrzKsEEwWGXjPunXUEc45G17z1rMYUdvIl5XNONJbL3lWAQAsBCrwodLq/2NY8
+ aAUqiAxUFIVAzllUtpXx+D7f3+3ge0Ut2HG8Ryb9Xy1BDp4pKsv3XgG
+X-Developer-Key: i=me@7xz.dev; a=ed25519;
+ pk=lYky2gsIcPW+uVpKPuhniUu5fxwShp/FaNs+A+fIzIQ=
+X-Endpoint-Received: by B4 Relay for me@7xz.dev/20261218 with auth_id=1924
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-scx_root_enable_workfn(), scx_root_disable(), scx_sub_enable_workfn(),
-and scx_sub_disable() acquire scx_cgroup_lock() (which takes
-cgroup_mutex whenever CONFIG_EXT_GROUP_SCHED or CONFIG_EXT_SUB_SCHED is
-enabled) while holding scx_fork_rwsem for write. This forms a
-lockdep-invisible 4-thread deadlock with cgroup operations and CPU
-hotplug:
+Since commit c91a20129185 ("nvmet-auth: authenticate on admin queue
+only") I/O queues do not run DH-HMAC-CHAP and rely on the admin queue
+having authenticated. nvmet_execute_io_connect() however attaches an I/O
+queue to an existing controller based only on the subsystem NQN, host NQN
+and controller ID from the Connect data, none of which is secret. Nothing
+ties the new queue to the connection that authenticated the admin queue,
+so a peer that does not hold the host's DH-HMAC-CHAP secret can add an
+I/O queue to an authenticated and enabled controller and access its
+namespaces.
 
-  SCX writer          cgroup.procs       _cpu_up()        kthreadd
-  ----------          ------------       ---------        --------
-  down_write(fork)    cgroup_lock()      cpus_write_lock()
-  scx_cgroup_lock()   cgroup_attach_lock kthread_create()
-    cgroup_lock()       cpus_read_lock()   wait_completion scx_pre_fork()
-    [blocks]            [blocks]                           down_read(fork)
-                                                           [blocks]
+The same holds for controllers whose admin queue uses TLS, which
+includes secure channel concatenation: nvmet_setup_auth() skips
+DH-HMAC-CHAP on a TLS admin queue, and on a port that does not require
+TLS (which secure channel concatenation needs) an I/O queue Connect over
+plain TCP is accepted for such a controller.
 
-Because _cpu_up() waits on kthreadd through a completion, lockdep does
-not detect this cycle.
+A TLS PSK alone does not tie an I/O queue to a controller either: a
+peer whose PSK the port accepts can attach I/O queues to a controller
+that another host created over TLS with a different PSK, with or
+without DH-HMAC-CHAP.
 
-Moving scx_cgroup_lock() outside scx_fork_rwsem on the write side alone
-would invert the lock order against CLONE_INTO_CGROUP, which previously
-acquired scx_fork_rwsem in sched_fork() before cgroup_can_fork() took
-cgroup_mutex.
+Record the admin queue's TLS PSK in the controller and accept an I/O
+queue Connect only over a connection using the same PSK, or using no TLS
+when the admin queue did not use TLS. I/O queues without TLS have to
+authenticate on their own again, as they did before that commit. I/O
+queues that use the admin queue's PSK keep relying on the admin queue's
+authentication, which secure channel concatenation needs because the
+host does not authenticate its I/O queues there.
 
-Defer scx_pre_fork() from sched_fork() to sched_cgroup_fork(), after
-cgroup_can_fork() has acquired cgroup_mutex (for CLONE_INTO_CGROUP) and
-cgroup_threadgroup_rwsem:
+Tested in QEMU on v7.4-rc7 with a Linux host using DH-HMAC-CHAP and
+with a Linux host using secure channel concatenation: the hosts connect
+and do I/O as before, and an I/O queue Connect from a peer without the
+secret, or over plain TCP to a TLS controller, can no longer be used for
+I/O.
 
-- Move sched_ext class selection out of sched_fork() and re-evaluate
-  p->sched_class with __setscheduler_class() inside sched_cgroup_fork()
-  under CONFIG_SCHED_CLASS_EXT, scx_fork_rwsem, and p->pi_lock before
-  __set_task_cpu() and task_fork(); call scx_cancel_fork() if scx_fork()
-  fails.
-- Update copy_process() error paths to call sched_cancel_fork() only
-  after sched_cgroup_fork() succeeds, before cgroup_cancel_fork() and
-  exit_files().
-- Reorder all four sched_ext writer paths (root/sub enable and disable)
-  to acquire scx_cgroup_lock() before percpu_down_write(&scx_fork_rwsem)
-  and release them in reverse order. In scx_root_disable(), acquire
-  scx_fork_rwsem before scx_cgroup_exit() so an in-flight fork cannot
-  call ops.init_task() after ops.cgroup_exit().
+This was found and fixed with AI assistance.
 
-This establishes the consistent lock order scx_enable_mutex ->
-cgroup_mutex -> cpu_hotplug_lock -> cgroup_threadgroup_rwsem /
-scx_cgroup_ops_rwsem -> scx_fork_rwsem, ensuring sched_ext writers never
-wait on cgroup_mutex while holding scx_fork_rwsem for write.
-
-Fixes: a5bd6ba30b33 ("sched_ext: Use cgroup_lock/unlock() to synchronize against cgroup operations")
-Fixes: ebeca1f930ea ("sched_ext: Introduce cgroup sub-sched support")
-Cc: stable@vger.kernel.org # v6.18+
-Signed-off-by: Pavee Zheng <pavee.zheng@gmail.com>
+Fixes: c91a20129185 ("nvmet-auth: authenticate on admin queue only")
+Fixes: fa2e0f8bbc68 ("nvmet-tcp: support secure channel concatenation")
+Fixes: 675b453e0241 ("nvmet-tcp: enable TLS handshake upcall")
+Cc: stable@vger.kernel.org
+Signed-off-by: Sihyeon Park <me@7xz.dev>
 ---
- kernel/fork.c          | 14 +++++++++-----
- kernel/sched/core.c    | 27 +++++++++++++++++----------
- kernel/sched/ext/ext.c | 47 ++++++++++++++++++++++++++---------------------
- kernel/sched/ext/sub.c | 10 +++++-----
- kernel/sched/ext/sub.h |  2 +-
- 5 files changed, 58 insertions(+), 42 deletions(-)
+Changes in v3:
+- Run nvmet_setup_auth() before the controller is added to
+  subsys->ctrls, so an I/O queue Connect cannot find it before its
+  host key is set (reported by Sashiko).
+- Say in the commit message that this also stops a peer with another
+  host's PSK from attaching I/O queues to a TLS controller, and add
+  the Fixes tag for that (suggested by Mykola Marzhan).
+- Mykola's Tested-by on v2 is not carried over, since
+  nvmet_alloc_ctrl() changed.
+- This does not depend on Lee Seong Hyeon's cross-queue authentication
+  fixes; those can go on top:
+  https://lore.kernel.org/linux-nvme/20261213013009.244493-1-ihopenre@gmail.com/
+- Link to v2: https://lore.kernel.org/r/20261219-nvmet-io-connect-fix-v2-1-bb5736bd1105@7xz.dev
 
-diff --git a/kernel/fork.c b/kernel/fork.c
-index 18b6dd851642..7282c6c57211 100644
---- a/kernel/fork.c
-+++ b/kernel/fork.c
-@@ -2291,7 +2291,7 @@ __latent_entropy struct task_struct *copy_process(
+Changes in v2:
+- Set ctrl->admin_tls_keyid before the controller is added to
+  subsys->ctrls, so an I/O queue Connect cannot see it unset
+  (reported by Sashiko).
+- Link to v1: https://lore.kernel.org/r/20261218-nvmet-io-connect-fix-v1-1-2aeb8316ec45@7xz.dev
+---
+ drivers/nvme/target/auth.c        |  6 +++++-
+ drivers/nvme/target/core.c        | 35 ++++++++++++++++++++---------------
+ drivers/nvme/target/fabrics-cmd.c | 16 ++++++++++++----
+ drivers/nvme/target/nvmet.h       |  1 +
+ 4 files changed, 38 insertions(+), 20 deletions(-)
+
+diff --git a/drivers/nvme/target/auth.c b/drivers/nvme/target/auth.c
+index a4a2a5cfd8..e1dba6338a 100644
+--- a/drivers/nvme/target/auth.c
++++ b/drivers/nvme/target/auth.c
+@@ -281,7 +281,11 @@ void nvmet_destroy_auth(struct nvmet_ctrl *ctrl)
+ bool nvmet_check_auth_status(struct nvmet_req *req)
+ {
+ 	if (req->sq->ctrl->host_key) {
+-		if (req->sq->qid > 0)
++		/*
++		 * An I/O queue that uses the admin queue's TLS PSK (checked at
++		 * Connect time) relies on the admin queue's authentication.
++		 */
++		if (req->sq->qid > 0 && nvmet_queue_tls_keyid(req->sq))
+ 			return true;
+ 		if (!req->sq->authenticated)
+ 			return false;
+diff --git a/drivers/nvme/target/core.c b/drivers/nvme/target/core.c
+index e31d65228c..52f9048036 100644
+--- a/drivers/nvme/target/core.c
++++ b/drivers/nvme/target/core.c
+@@ -1681,6 +1681,8 @@ struct nvmet_ctrl *nvmet_alloc_ctrl(struct nvmet_alloc_ctrl_args *args)
+ 	memcpy(ctrl->hostnqn, args->hostnqn, NVMF_NQN_SIZE);
+ 	if (args->hostid)
+ 		uuid_copy(&ctrl->hostid, args->hostid);
++	/* Set before the controller can be found by I/O queue Connect */
++	ctrl->admin_tls_keyid = nvmet_queue_tls_keyid(args->sq);
  
- 	retval = perf_event_init_task(p, clone_flags);
- 	if (retval)
--		goto bad_fork_sched_cancel_fork;
-+		goto bad_fork_cleanup_policy;
- 	retval = audit_alloc(p);
- 	if (retval)
- 		goto bad_fork_cleanup_perf;
-@@ -2442,7 +2442,7 @@ __latent_entropy struct task_struct *copy_process(
- 	if (need_futex_hash_allocate_default(clone_flags)) {
- 		retval = futex_hash_allocate_default();
- 		if (retval)
--			goto bad_fork_cancel_cgroup;
-+			goto bad_fork_cancel_sched;
- 		/*
- 		 * If we fail beyond this point we don't free the allocated
- 		 * futex hash map. We assume that another thread will be created
-@@ -2594,6 +2594,9 @@ __latent_entropy struct task_struct *copy_process(
- 	sched_core_free(p);
- 	spin_unlock(&current->sighand->siglock);
- 	write_unlock_irq(&tasklist_lock);
-+bad_fork_cancel_sched:
-+	/* Drop scx_fork_rwsem before cgroup_cancel_fork() and exit_files(). */
-+	sched_cancel_fork(p);
- bad_fork_cancel_cgroup:
- 	cgroup_cancel_fork(p, args);
- bad_fork_put_pidfd:
-@@ -2632,9 +2635,10 @@ __latent_entropy struct task_struct *copy_process(
- 	audit_free(p);
- bad_fork_cleanup_perf:
- 	perf_event_free_task(p);
--bad_fork_sched_cancel_fork:
--	sched_cancel_fork(p);
--	/* ->release() of a file may need scx_fork_rwsem for write. */
+ 	kref_init(&ctrl->ref);
+ 	ctrl->subsys = subsys;
+@@ -1706,6 +1708,20 @@ struct nvmet_ctrl *nvmet_alloc_ctrl(struct nvmet_alloc_ctrl_args *args)
+ 	ctrl->err_counter = 0;
+ 	spin_lock_init(&ctrl->error_lock);
+ 
 +	/*
-+	 * ->release() of a file may need cgroup_mutex and scx_fork_rwsem for
-+	 * write, so exit_files() must run after sched/cgroup_cancel_fork().
++	 * Set up authentication before the controller is added to
++	 * subsys->ctrls, where an I/O queue Connect can find it.
 +	 */
- 	exit_files(p); /* blocking */
- bad_fork_cleanup_policy:
- 	lockdep_free_task(p);
-diff --git a/kernel/sched/core.c b/kernel/sched/core.c
-index f7a452123ef5..0f53c93a7a29 100644
---- a/kernel/sched/core.c
-+++ b/kernel/sched/core.c
-@@ -4917,17 +4917,10 @@ int sched_fork(u64 clone_flags, struct task_struct *p)
- 	if (dl_prio(p->prio))
- 		return -EAGAIN;
++	dhchap_status = nvmet_setup_auth(ctrl, args->sq, false);
++	if (dhchap_status) {
++		pr_err("Failed to setup authentication, dhchap status %u\n",
++		       dhchap_status);
++		if (dhchap_status == NVME_AUTH_DHCHAP_FAILURE_FAILED)
++			args->status =
++				NVME_SC_CONNECT_INVALID_HOST | NVME_STATUS_DNR;
++		goto out_destroy_auth;
++	}
++
+ 	down_read(&nvmet_config_sem);
+ 	mutex_lock(&subsys->lock);
  
--	scx_pre_fork(p);
--
--	if (rt_prio(p->prio)) {
-+	if (rt_prio(p->prio))
- 		p->sched_class = &rt_sched_class;
--#ifdef CONFIG_SCHED_CLASS_EXT
--	} else if (task_should_scx(p->policy)) {
--		p->sched_class = &ext_sched_class;
--#endif
--	} else {
-+	else
- 		p->sched_class = &fair_sched_class;
+@@ -1714,7 +1730,7 @@ struct nvmet_ctrl *nvmet_alloc_ctrl(struct nvmet_alloc_ctrl_args *args)
+ 
+ 	ctrl->sqs = kzalloc_objs(struct nvmet_sq *, ctrl->max_qid + 1);
+ 	if (!ctrl->sqs)
+-		goto out_free_changed_ns_list;
++		goto out_unlock;
+ 
+ 	ctrl->cqs = kzalloc_objs(struct nvmet_cq *, ctrl->max_qid + 1);
+ 	if (!ctrl->cqs)
+@@ -1740,19 +1756,6 @@ struct nvmet_ctrl *nvmet_alloc_ctrl(struct nvmet_alloc_ctrl_args *args)
+ 
+ 	nvmet_start_keep_alive_timer(ctrl);
+ 
+-	dhchap_status = nvmet_setup_auth(ctrl, args->sq, false);
+-	if (dhchap_status) {
+-		pr_err("Failed to setup authentication, dhchap status %u\n",
+-		       dhchap_status);
+-		nvmet_ctrl_put(ctrl);
+-		if (dhchap_status == NVME_AUTH_DHCHAP_FAILURE_FAILED)
+-			args->status =
+-				NVME_SC_CONNECT_INVALID_HOST | NVME_STATUS_DNR;
+-		else
+-			args->status = NVME_SC_INTERNAL;
+-		return NULL;
 -	}
- 
- 	init_entity_runnable_average(&p->se);
- 
-@@ -4947,12 +4940,22 @@ int sched_fork(u64 clone_flags, struct task_struct *p)
- int sched_cgroup_fork(struct task_struct *p, struct kernel_clone_args *kargs)
- {
- 	unsigned long flags;
-+	int ret;
-+
-+	scx_pre_fork(p);
- 
- 	/*
- 	 * Because we're not yet on the pid-hash, p->pi_lock isn't strictly
- 	 * required yet, but lockdep gets upset if rules are violated.
- 	 */
- 	raw_spin_lock_irqsave(&p->pi_lock, flags);
-+#ifdef CONFIG_SCHED_CLASS_EXT
-+	/*
-+	 * Now that scx_fork_rwsem is held, re-evaluate p->sched_class under
-+	 * p->pi_lock before __set_task_cpu() and task_fork() run.
-+	 */
-+	p->sched_class = __setscheduler_class(p->policy, p->prio);
-+#endif
- #ifdef CONFIG_CGROUP_SCHED
- 	if (1) {
- 		struct task_group *tg;
-@@ -4971,7 +4974,11 @@ int sched_cgroup_fork(struct task_struct *p, struct kernel_clone_args *kargs)
- 		p->sched_class->task_fork(p);
- 	raw_spin_unlock_irqrestore(&p->pi_lock, flags);
- 
--	return scx_fork(p, kargs);
-+	ret = scx_fork(p, kargs);
-+	if (ret)
-+		scx_cancel_fork(p);
-+
-+	return ret;
- }
- 
- void sched_cancel_fork(struct task_struct *p)
-diff --git a/kernel/sched/ext/ext.c b/kernel/sched/ext/ext.c
-index 49a4ef6ab6b2..900baf412d43 100644
---- a/kernel/sched/ext/ext.c
-+++ b/kernel/sched/ext/ext.c
-@@ -6548,8 +6548,8 @@ static const struct kset_uevent_ops scx_uevent_ops = {
- };
- 
- /*
-- * Used by sched_fork() and __setscheduler_class() to pick the matching
-- * sched_class. dl/rt are already handled.
-+ * Used by __setscheduler_class() to pick the matching sched_class. dl/rt are
-+ * already handled.
-  */
- bool task_should_scx(int policy)
- {
-@@ -7657,19 +7657,22 @@ static void scx_root_disable(struct scx_sched *sch)
- 
- 	/*
- 	 * Shut down cgroup support before tasks so that the cgroup attach and
--	 * migration paths don't race against scx_disable_and_exit_task().
-+	 * migration paths don't race against scx_disable_and_exit_task(). Keep
-+	 * scx_cgroup_lock() outside scx_fork_rwsem so we never wait on
-+	 * cgroup_mutex while holding scx_fork_rwsem for write, and take
-+	 * scx_fork_rwsem before scx_cgroup_exit() so an in-flight fork cannot
-+	 * call ops.init_task() after ops.cgroup_exit().
- 	 */
- 	scx_cgroup_lock();
-+	percpu_down_write(&scx_fork_rwsem);
-+
- 	scx_cgroup_enabled = false;
- 	scx_cgroup_exit(sch);
--	scx_cgroup_unlock();
- 
- 	/*
- 	 * The BPF scheduler is going away. All tasks including %TASK_DEAD ones
- 	 * must be switched out and exited synchronously.
- 	 */
--	percpu_down_write(&scx_fork_rwsem);
 -
- 	scx_init_task_enabled = false;
+ 	args->status = NVME_SC_SUCCESS;
  
- 	scx_task_iter_start(&sti, NULL);
-@@ -7693,11 +7696,10 @@ static void scx_root_disable(struct scx_sched *sch)
+ 	pr_info("Created %s controller %d for subsystem %s for NQN %s%s%s%s.\n",
+@@ -1770,9 +1773,11 @@ struct nvmet_ctrl *nvmet_alloc_ctrl(struct nvmet_alloc_ctrl_args *args)
+ 	kfree(ctrl->cqs);
+ out_free_sqs:
+ 	kfree(ctrl->sqs);
+-out_free_changed_ns_list:
++out_unlock:
+ 	mutex_unlock(&subsys->lock);
+ 	up_read(&nvmet_config_sem);
++out_destroy_auth:
++	nvmet_destroy_auth(ctrl);
+ 	kfree(ctrl->changed_ns_list);
+ out_free_ctrl:
+ 	kfree(ctrl);
+diff --git a/drivers/nvme/target/fabrics-cmd.c b/drivers/nvme/target/fabrics-cmd.c
+index 35d8c2abfc..43c13b36bc 100644
+--- a/drivers/nvme/target/fabrics-cmd.c
++++ b/drivers/nvme/target/fabrics-cmd.c
+@@ -253,10 +253,6 @@ static u32 nvmet_connect_result(struct nvmet_ctrl *ctrl, struct nvmet_sq *sq)
+ 	bool needs_auth = nvmet_has_auth(ctrl, sq);
+ 	key_serial_t keyid = nvmet_queue_tls_keyid(sq);
  
- 	scx_disable_dump(sch);
- 
--	scx_cgroup_lock();
- 	set_cgroup_sched(sch_cgroup(sch), NULL);
--	scx_cgroup_unlock();
- 
- 	percpu_up_write(&scx_fork_rwsem);
-+	scx_cgroup_unlock();
- 
- 	/*
- 	 * Re-balance the dl_server bandwidth reservations: detach ext_server
-@@ -8952,19 +8954,23 @@ static void scx_root_enable_workfn(struct kthread_work *work)
- 		sch->ops.flags |= SCX_OPS_HAS_CPU_PREEMPT;
- 
- 	/*
--	 * Enable the tid hash static key before taking scx_fork_rwsem so
--	 * static_branch_enable() -> cpus_read_lock() cannot deadlock against
--	 * CPU hotplug creating kthreads via kthreadd -> scx_pre_fork().
--	 * Concurrent scx_post_fork() inserts before scx_fork_rwsem are handled
--	 * by tolerating -EEXIST in the enable task walk below.
-+	 * Enable the tid hash static key before taking scx_cgroup_lock() and
-+	 * scx_fork_rwsem so static_branch_enable() -> cpus_read_lock() cannot
-+	 * deadlock against CPU hotplug creating kthreads via kthreadd ->
-+	 * scx_pre_fork(). Concurrent scx_post_fork() inserts before
-+	 * scx_fork_rwsem are handled by tolerating -EEXIST in the enable task
-+	 * walk below.
- 	 */
- 	if (ops->flags & SCX_OPS_TID_TO_TASK)
- 		static_branch_enable(&__scx_tid_to_task_enabled);
- 
- 	/*
--	 * Lock out forks, cgroup on/offlining and moves before opening the
--	 * floodgate so that they don't wander into the operations prematurely.
-+	 * Lock out cgroup on/offlining, task migrations and forks before
-+	 * opening the floodgate so that they don't wander into the operations
-+	 * prematurely. scx_cgroup_lock() must nest outside scx_fork_rwsem so
-+	 * we never wait on cgroup_mutex while holding scx_fork_rwsem for write.
- 	 */
-+	scx_cgroup_lock();
- 	percpu_down_write(&scx_fork_rwsem);
- 
- 	WARN_ON_ONCE(scx_init_task_enabled);
-@@ -8979,11 +8985,10 @@ static void scx_root_enable_workfn(struct kthread_work *work)
- 	 *
- 	 * All cgroups should be initialized before scx_init_task() so that the
- 	 * BPF scheduler can reliably track each task's cgroup membership from
--	 * scx_init_task(). Lock out cgroup on/offlining and task migrations
--	 * while tasks are being initialized so that scx_cgroup_can_attach()
--	 * never sees uninitialized tasks.
-+	 * scx_init_task(). Cgroup on/offlining and task migrations are already
-+	 * locked out above so scx_cgroup_can_attach() never sees uninitialized
-+	 * tasks.
- 	 */
--	scx_cgroup_lock();
- 	set_cgroup_sched(sch_cgroup(sch), sch);
- 	ret = scx_cgroup_init(sch);
- 	if (ret)
-@@ -9055,8 +9060,8 @@ static void scx_root_enable_workfn(struct kthread_work *work)
- 		put_task_struct(p);
+-	/* Do not authenticate I/O queues */
+-	if (sq->qid)
+-		needs_auth = false;
+-
+ 	if (keyid)
+ 		pr_debug("%s: ctrl %d qid %d should %sauthenticate, tls psk %08x\n",
+ 			 __func__, ctrl->cntlid, sq->qid,
+@@ -376,6 +372,18 @@ static void nvmet_execute_io_connect(struct nvmet_req *req)
+ 		goto out;
  	}
- 	scx_task_iter_stop(&sti);
--	scx_cgroup_unlock();
- 	percpu_up_write(&scx_fork_rwsem);
-+	scx_cgroup_unlock();
  
- 	/*
- 	 * All tasks are READY. Finish patching all scx_enabled() sites before
-@@ -9149,8 +9154,8 @@ static void scx_root_enable_workfn(struct kthread_work *work)
- 	return;
- 
- err_disable_unlock_all:
--	scx_cgroup_unlock();
- 	percpu_up_write(&scx_fork_rwsem);
-+	scx_cgroup_unlock();
- 	/* we'll soon enter disable path, keep bypass on */
- err_disable:
- 	mutex_unlock(&scx_enable_mutex);
-diff --git a/kernel/sched/ext/sub.c b/kernel/sched/ext/sub.c
-index 8850894ce9b2..2da08baa18b8 100644
---- a/kernel/sched/ext/sub.c
-+++ b/kernel/sched/ext/sub.c
-@@ -2052,8 +2052,8 @@ void scx_sub_disable(struct scx_sched *sch)
- 		ecaps_report(sch);
- 	cpus_read_unlock();
- 
--	percpu_down_write(&scx_fork_rwsem);
- 	scx_cgroup_lock();
-+	percpu_down_write(&scx_fork_rwsem);
- 
- 	/*
- 	 * An enable that failed before scx_link_sched() succeeded never owned a
-@@ -2142,8 +2142,8 @@ void scx_sub_disable(struct scx_sched *sch)
- dump:
- 	scx_disable_dump(sch);
- 
--	scx_cgroup_unlock();
- 	percpu_up_write(&scx_fork_rwsem);
-+	scx_cgroup_unlock();
- 
- 	scx_ops_cid_sched_updated_disable(sch);
- 
-@@ -2390,8 +2390,8 @@ void scx_sub_enable_workfn(struct kthread_work *work)
- 
- 	scx_ops_cid_sched_updated_enable(sch);
- 
--	percpu_down_write(&scx_fork_rwsem);
- 	scx_cgroup_lock();
-+	percpu_down_write(&scx_fork_rwsem);
- 
- 	/*
- 	 * Set cgroup->scx_sched's and check CSS_ONLINE. Either we see
-@@ -2522,8 +2522,8 @@ void scx_sub_enable_workfn(struct kthread_work *work)
- 
- 	scx_enabling_sub_sched = NULL;
- 
--	scx_cgroup_unlock();
- 	percpu_up_write(&scx_fork_rwsem);
-+	scx_cgroup_unlock();
- 
- 	/*
- 	 * Report the caps granted from ops.sub_attach() before bypass lifts and
-@@ -2570,8 +2570,8 @@ void scx_sub_enable_workfn(struct kthread_work *work)
- 	scx_enabling_sub_sched = NULL;
- err_unlock_and_disable:
- 	/* we'll soon enter disable path, keep bypass on */
--	scx_cgroup_unlock();
- 	percpu_up_write(&scx_fork_rwsem);
-+	scx_cgroup_unlock();
- err_disable:
- 	mutex_unlock(&scx_enable_mutex);
- 	/*
-diff --git a/kernel/sched/ext/sub.h b/kernel/sched/ext/sub.h
-index 9d8e0624c54c..b1086e34dc7c 100644
---- a/kernel/sched/ext/sub.h
-+++ b/kernel/sched/ext/sub.h
-@@ -61,7 +61,7 @@ static inline bool scx_rescue_enabled(void)
- 
- /*
-  * cgrp->scx_sched is written by root/sub enable/disable under all of
-- * scx_enable_mutex, scx_fork_rwsem and cgroup_mutex. A new cgroup inherits the
-+ * scx_enable_mutex, cgroup_mutex and scx_fork_rwsem. A new cgroup inherits the
-  * parent's sched under just cgroup_mutex but is not yet reachable by the other
-  * two lock holders. Any one of the three locks stabilizes the association.
-  */
++	/*
++	 * The Connect data only names the subsystem, the host NQN and the
++	 * controller ID, none of which is secret. An I/O queue may only join
++	 * a controller over the same secure channel as its admin queue.
++	 */
++	if (nvmet_queue_tls_keyid(req->sq) != ctrl->admin_tls_keyid) {
++		pr_warn("ctrl %d qid %d: TLS PSK does not match the admin queue\n",
++			ctrl->cntlid, qid);
++		status = NVME_SC_CONNECT_INVALID_HOST | NVME_STATUS_DNR;
++		goto out_ctrl_put;
++	}
++
+ 	if (unlikely(qid > ctrl->max_qid)) {
+ 		pr_warn("invalid queue id (%d)\n", qid);
+ 		status = NVME_SC_CONNECT_INVALID_PARAM | NVME_STATUS_DNR;
+diff --git a/drivers/nvme/target/nvmet.h b/drivers/nvme/target/nvmet.h
+index e33884a81e..fd4f397c7a 100644
+--- a/drivers/nvme/target/nvmet.h
++++ b/drivers/nvme/target/nvmet.h
+@@ -308,6 +308,7 @@ struct nvmet_ctrl {
+ 	struct nvme_error_slot	slots[NVMET_ERROR_LOG_SLOTS];
+ 	bool			pi_support;
+ 	bool			concat;
++	key_serial_t		admin_tls_keyid;
+ #ifdef CONFIG_NVME_TARGET_AUTH
+ 	struct nvme_dhchap_key	*host_key;
+ 	struct nvme_dhchap_key	*ctrl_key;
 
+---
+base-commit: 93204efc930bd7e1d6c4ac323e77b7d1bd856023
+change-id: 20261218-nvmet-io-connect-fix-36b31db9b179
+
+Best regards,
 -- 
-Git-157)
+Sihyeon Park <me@7xz.dev>
 
