@@ -1,11 +1,11 @@
 From: Vincent Jardin <vjardin@free.fr>
-Date: Mon, 21 Dec 2026 23:37:54 +0100
-Subject: [PATCH RFC net-next 1/2] vxlan: add an option to send the mark as
- GBP in collect metadata mode
+Date: Mon, 21 Dec 2026 23:37:55 +0100
+Subject: [PATCH RFC net-next 2/2] selftests: net: test the GBP source of
+ VXLAN devices
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-for-upstream-vxlan-gbp-src-v1-v1-1-66700760c020@free.fr>
+Message-Id: <20261221-for-upstream-vxlan-gbp-src-v1-v1-2-66700760c020@free.fr>
 References: <20261221-for-upstream-vxlan-gbp-src-v1-v1-0-66700760c020@free.fr>
 In-Reply-To: <20261221-for-upstream-vxlan-gbp-src-v1-v1-0-66700760c020@free.fr>
 To: Andrew Lunn <andrew+netdev@lunn.ch>, 
@@ -18,143 +18,308 @@ Cc: netdev@vger.kernel.org, linux-kernel@vger.kernel.org,
  Nikolay Aleksandrov <razor@blackwall.org>, 
  Matthieu Baerts <matttbe@kernel.org>, Vincent Jardin <vjardin@free.fr>
 X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797892680; l=5061;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797892680; l=8302;
  i=vjardin@free.fr; s=20260525; h=from:subject:message-id;
- bh=qG+t5tpdPownxcB5XnINaIc1i7wO9cGrrM1OC4zp71s=;
- b=OYX+QokRyvnzUkGQ1OfUiyGk/bcPTPafwW2hTN42u57yL2a8m3eCMlU657bAYyVJWiGrqWRIN
- Kk/pOXF89znBkXZ57zz+iP8lfWsAa8pFtdef/CNA8Nxt3MMOhSjuFb7
+ bh=pI7EXapbDap2koU2lcXvjklDkwhzkOzVUns3Lzi5ZkU=;
+ b=HWHpJqQWg0JOyitw86cuiffVJFw3aYxOLLVMCbGBXDl+LGfwgR9kDsO7ZQcGUx0WqpJ+K0wJc
+ G0PiD87OK3xAVh08RkE6hw51p9MLApoEHWkZjERjPcmCw0DHIKQcf71
 X-Developer-Key: i=vjardin@free.fr; a=ed25519;
  pk=hppgLeFpGpKOi7LNwGEZ4jOYofJCoGd4Jf1ltAabiLw=
 X-Endpoint-Received: by B4 Relay for vjardin@free.fr/20260525 with auth_id=871
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-In collect metadata mode, the Group Policy ID of a routed packet comes
-only from the VXLAN option of its tunnel metadata, never from its mark.
+Test a VXLAN device in collect metadata mode whose routes provide the
+tunnel metadata. With tc flower, the VXLAN peer counts the Group Policy
+ID that it receives:
+  - none by default
+  - the mark, when the VXLAN device has "gbp_src mark"
+  - none, for a packet without mark
+  - the ID of the metadata, when the route has a VXLAN option
 
-Two hosts behind the same VTEP, in groups 100 and 200, that send to the
-same remote prefix thus send the same group: the receiving VTEP cannot
-filter them by sender, as micro-segmentation needs.
-
-Add IFLA_VXLAN_GBP_SRC for a device in collect metadata mode:
-- VXLAN_GBP_SRC_MARK: the device sends the mark of a packet whose
-  tunnel metadata has no VXLAN option, as it already does for a
-  bridged packet
-- VXLAN_GBP_SRC_NONE, the default: the current behavior is kept
-The option needs both GBP and collect metadata mode. With
-VXLAN_GBP_SRC_MARK, a rule of the sending VTEP can then mark the
-packets by source.
+The test also checks that gbp_src needs GBP and collect metadata mode.
+It is skipped when iproute2 or the kernel does not support gbp_src.
 
 Signed-off-by: Vincent Jardin <vjardin@free.fr>
 ---
- drivers/net/vxlan/vxlan_core.c | 20 ++++++++++++++++++++
- include/net/vxlan.h            |  1 +
- include/uapi/linux/if_link.h   |  8 ++++++++
- 3 files changed, 29 insertions(+)
+ tools/testing/selftests/net/Makefile              |   1 +
+ tools/testing/selftests/net/test_vxlan_gbp_src.sh | 257 ++++++++++++++++++++++
+ 2 files changed, 258 insertions(+)
 
-diff --git a/drivers/net/vxlan/vxlan_core.c b/drivers/net/vxlan/vxlan_core.c
-index 33a5fabfe7bf..4d5b93eec7d8 100644
---- a/drivers/net/vxlan/vxlan_core.c
-+++ b/drivers/net/vxlan/vxlan_core.c
-@@ -2500,6 +2500,8 @@ void vxlan_xmit_one(struct sk_buff *skb, struct net_device *dev,
- 			if (info->options_len < sizeof(*md))
- 				goto drop;
- 			md = ip_tunnel_info_opts(info);
-+		} else if (cfg->gbp_src == VXLAN_GBP_SRC_MARK) {
-+			md->gbp = skb->mark;
- 		}
- 		ttl = info->key.ttl;
- 		tos = info->key.tos;
-@@ -3554,6 +3556,8 @@ static const struct nla_policy vxlan_policy[IFLA_VXLAN_MAX + 1] = {
- 	[IFLA_VXLAN_LABEL_POLICY]       = NLA_POLICY_MAX(NLA_U32, VXLAN_LABEL_MAX),
- 	[IFLA_VXLAN_RESERVED_BITS] = NLA_POLICY_EXACT_LEN(sizeof(struct vxlanhdr)),
- 	[IFLA_VXLAN_MC_ROUTE]		= NLA_POLICY_MAX(NLA_U8, 1),
-+	[IFLA_VXLAN_GBP_SRC]		= NLA_POLICY_MAX(NLA_U32,
-+							 VXLAN_GBP_SRC_MAX),
- };
- 
- static int vxlan_validate(struct nlattr *tb[], struct nlattr *data[],
-@@ -3945,6 +3949,14 @@ static int vxlan_config_validate(struct net *src_net, struct vxlan_config *conf,
- 		return -EINVAL;
- 	}
- 
-+	if (conf->gbp_src &&
-+	    (conf->flags & (VXLAN_F_GBP | VXLAN_F_COLLECT_METADATA)) !=
-+	    (VXLAN_F_GBP | VXLAN_F_COLLECT_METADATA)) {
-+		NL_SET_ERR_MSG(extack,
-+			       "GBP source needs GBP and collect metadata mode");
-+		return -EINVAL;
-+	}
+diff --git a/tools/testing/selftests/net/Makefile b/tools/testing/selftests/net/Makefile
+index 5c9bec88f8cd..d9aed37312c5 100644
+--- a/tools/testing/selftests/net/Makefile
++++ b/tools/testing/selftests/net/Makefile
+@@ -118,6 +118,7 @@ TEST_PROGS := \
+ 	test_neigh.sh \
+ 	test_so_rcv.sh \
+ 	test_vxlan_fdb_changelink.sh \
++	test_vxlan_gbp_src.sh \
+ 	test_vxlan_mdb.sh \
+ 	test_vxlan_nh.sh \
+ 	test_vxlan_nolocalbypass.sh \
+diff --git a/tools/testing/selftests/net/test_vxlan_gbp_src.sh b/tools/testing/selftests/net/test_vxlan_gbp_src.sh
+new file mode 100755
+index 000000000000..b8615a4316c8
+--- /dev/null
++++ b/tools/testing/selftests/net/test_vxlan_gbp_src.sh
+@@ -0,0 +1,257 @@
++#!/bin/bash
++# SPDX-License-Identifier: GPL-2.0
++#
++# Copyright (c) 2026 Vincent Jardin <vjardin@free.fr>, Free Mobile
++#
++# Check the Group Policy ID that a VXLAN device in metadata mode sends for
++# a packet whose tunnel metadata has no VXLAN option: none by default, or
++# the mark of the packet with "gbp_src mark".
++#
++# +---------------------------+        +---------------------------+
++# | ns1                       |        | ns2                       |
++# |   vx0: external gbp       |        |   vx0: external gbp       |
++# |   192.0.2.1 veth0 --------+--------+--- veth0 192.0.2.2        |
++# +---------------------------+        +---------------------------+
++#
++# checks: using tc flower, ns2 counts what vx0 receives: the group 100,
++# the group 200, and the rest.
 +
- 	if (conf->remote_ifindex) {
- 		struct net_device *lowerdev;
- 
-@@ -4293,6 +4305,8 @@ static int vxlan_nl2conf(struct nlattr *tb[], struct nlattr *data[],
- 			     IPV6_FLOWLABEL_MASK;
- 	if (data[IFLA_VXLAN_LABEL_POLICY])
- 		conf->label_policy = nla_get_u32(data[IFLA_VXLAN_LABEL_POLICY]);
-+	if (data[IFLA_VXLAN_GBP_SRC])
-+		conf->gbp_src = nla_get_u32(data[IFLA_VXLAN_GBP_SRC]);
- 
- 	if (data[IFLA_VXLAN_LEARNING]) {
- 		err = vxlan_nl2flag(conf, data, IFLA_VXLAN_LEARNING,
-@@ -4710,6 +4724,7 @@ static size_t vxlan_get_size(const struct net_device *dev)
- 		nla_total_size(sizeof(__u8)) +	/* IFLA_VXLAN_DF */
- 		nla_total_size(sizeof(__be32)) + /* IFLA_VXLAN_LABEL */
- 		nla_total_size(sizeof(__u32)) +  /* IFLA_VXLAN_LABEL_POLICY */
-+		nla_total_size(sizeof(__u32)) +  /* IFLA_VXLAN_GBP_SRC */
- 		nla_total_size(sizeof(__u8)) +	/* IFLA_VXLAN_LEARNING */
- 		nla_total_size(sizeof(__u8)) +	/* IFLA_VXLAN_PROXY */
- 		nla_total_size(sizeof(__u8)) +	/* IFLA_VXLAN_RSC */
-@@ -4823,6 +4838,11 @@ static int vxlan_fill_info(struct sk_buff *skb, const struct net_device *dev)
- 	    nla_put_flag(skb, IFLA_VXLAN_GBP))
- 		goto nla_put_failure;
- 
-+	if ((cfg->flags & (VXLAN_F_GBP | VXLAN_F_COLLECT_METADATA)) ==
-+	    (VXLAN_F_GBP | VXLAN_F_COLLECT_METADATA) &&
-+	    nla_put_u32(skb, IFLA_VXLAN_GBP_SRC, cfg->gbp_src))
-+		goto nla_put_failure;
++# shellcheck disable=SC2154 # variables assigned by setup_ns
 +
- 	if (cfg->flags & VXLAN_F_GPE &&
- 	    nla_put_flag(skb, IFLA_VXLAN_GPE))
- 		goto nla_put_failure;
-diff --git a/include/net/vxlan.h b/include/net/vxlan.h
-index c3c9f2ccc3d1..3e83182b20dd 100644
---- a/include/net/vxlan.h
-+++ b/include/net/vxlan.h
-@@ -222,6 +222,7 @@ struct vxlan_config {
- 	u8				ttl;
- 	__be32				label;
- 	enum ifla_vxlan_label_policy	label_policy;
-+	enum ifla_vxlan_gbp_src		gbp_src;
- 	u32				flags;
- 	unsigned long			age_interval;
- 	unsigned int			addrmax;
-diff --git a/include/uapi/linux/if_link.h b/include/uapi/linux/if_link.h
-index 245b36204525..f5322d3e36d2 100644
---- a/include/uapi/linux/if_link.h
-+++ b/include/uapi/linux/if_link.h
-@@ -1464,6 +1464,7 @@ enum {
- 	IFLA_VXLAN_LABEL_POLICY, /* IPv6 flow label policy; ifla_vxlan_label_policy */
- 	IFLA_VXLAN_RESERVED_BITS,
- 	IFLA_VXLAN_MC_ROUTE,
-+	IFLA_VXLAN_GBP_SRC, /* GBP source; ifla_vxlan_gbp_src */
- 	__IFLA_VXLAN_MAX
- };
- #define IFLA_VXLAN_MAX	(__IFLA_VXLAN_MAX - 1)
-@@ -1488,6 +1489,13 @@ enum ifla_vxlan_label_policy {
- 	VXLAN_LABEL_MAX = __VXLAN_LABEL_END - 1,
- };
- 
-+enum ifla_vxlan_gbp_src {
-+	VXLAN_GBP_SRC_NONE = 0,
-+	VXLAN_GBP_SRC_MARK = 1,
-+	__VXLAN_GBP_SRC_END,
-+	VXLAN_GBP_SRC_MAX = __VXLAN_GBP_SRC_END - 1,
-+};
++source lib.sh
 +
- /* GENEVE section */
- enum {
- 	IFLA_GENEVE_UNSPEC,
++ALL_TESTS="
++	netlink_test
++	default_test
++	mark_test
++	unmarked_test
++	metadata_test
++"
++
++VNI=100
++MARK=100
++ROUTE_GBP=200
++
++# Both prefixes that ns1 forwards into the VXLAN tunnel:
++#  - the first one without group in its metadata
++#  - the second one with the group of ROUTE_GBP
++DST=198.51.100.1
++DST_GBP=203.0.113.1
++
++PREF_MARK=1
++PREF_ROUTE=2
++PREF_ANY=3
++
++# tc_packets PREF: the packets that the filter of PREF counted in ns2.
++# The handle of each filter is its preference.
++tc_packets()
++{
++	local pref=$1; shift
++
++	tc_rule_handle_stats_get "dev vx0 ingress" "$pref" .packets "-n $ns2"
++}
++
++# send COUNT MARK DESTINATION: nothing answers, the pings are only sent.
++send()
++{
++	local count=$1; shift
++	local mark=$1; shift
++	local dst=$1; shift
++
++	ip netns exec "$ns1" ping -q -c "$count" -i 0.01 -W 0.1 \
++		${mark:+-m "$mark"} "$dst" > /dev/null 2>&1
++}
++
++# received PREF BEFORE COUNT: the filter of PREF saw COUNT packets more.
++received()
++{
++	local pref=$1; shift
++	local before=$1; shift
++	local count=$1; shift
++	local now
++
++	now=$(tc_packets "$pref")
++	(( now - before == count ))
++}
++
++setup()
++{
++	setup_ns ns1 ns2 || return "$ksft_skip"
++
++	ip link add veth0 netns "$ns1" type veth peer name veth0 netns "$ns2"
++	ip -n "$ns1" link set veth0 up
++	ip -n "$ns2" link set veth0 up
++	ip -n "$ns1" addr add 192.0.2.1/24 dev veth0
++	ip -n "$ns2" addr add 192.0.2.2/24 dev veth0
++
++	ip -n "$ns1" link add vx0 type vxlan external gbp dstport 4789 \
++		local 192.0.2.1 || return 1
++	ip -n "$ns2" link add vx0 type vxlan external gbp dstport 4789 \
++		local 192.0.2.2 || return 1
++	ip -n "$ns1" link set vx0 arp off up
++	ip -n "$ns2" link set vx0 up
++
++	ip -n "$ns1" route add "$DST/32" encap ip id "$VNI" dst 192.0.2.2 \
++		dev vx0 || return 1
++	ip -n "$ns1" route add "$DST_GBP/32" encap ip id "$VNI" dst 192.0.2.2 \
++		vxlan_opts "$ROUTE_GBP" dev vx0 || return 1
++
++	tc -n "$ns2" qdisc add dev vx0 clsact
++	tc -n "$ns2" filter add dev vx0 ingress pref "$PREF_MARK" \
++		handle "$PREF_MARK" protocol ip \
++		flower enc_key_id "$VNI" vxlan_opts "$MARK/0xffff" \
++		action pass || return 1
++	tc -n "$ns2" filter add dev vx0 ingress pref "$PREF_ROUTE" \
++		handle "$PREF_ROUTE" protocol ip \
++		flower enc_key_id "$VNI" vxlan_opts "$ROUTE_GBP/0xffff" \
++		action pass || return 1
++	tc -n "$ns2" filter add dev vx0 ingress pref "$PREF_ANY" \
++		handle "$PREF_ANY" protocol ip \
++		flower enc_key_id "$VNI" action pass || return 1
++}
++
++cleanup()
++{
++	cleanup_all_ns
++}
++
++# gbp_src_set MODE: the gbp_src of vx0 in ns1, back to none after the test.
++gbp_src_set()
++{
++	local mode=$1; shift
++
++	ip -n "$ns1" link set vx0 type vxlan gbp_src "$mode" || return
++	defer ip -n "$ns1" link set vx0 type vxlan gbp_src none
++}
++
++netlink_test()
++{
++	RET=0
++
++	ip -n "$ns1" -d -j link show vx0 |
++		jq -e '.[0].linkinfo.info_data.gbp_src == "none"' > /dev/null
++	check_err $? "The default is not reported"
++
++	ip -n "$ns1" link add vx1 type vxlan external dstport 4790 \
++		gbp_src mark 2> /dev/null
++	check_fail $? "Accepted without gbp"
++
++	ip -n "$ns1" link add vx1 type vxlan id 1 gbp dstport 4790 \
++		gbp_src mark 2> /dev/null
++	check_fail $? "Accepted without external"
++
++	ip -n "$ns1" link add vx1 type vxlan external gbp dstport 4790 \
++		gbp_src mark
++	check_err $? "Refused with external and gbp"
++	ip -n "$ns1" -d -j link show vx1 |
++		jq -e '.[0].linkinfo.info_data.gbp_src == "mark"' > /dev/null
++	check_err $? "Not reported"
++	ip -n "$ns1" link del vx1 2> /dev/null
++
++	log_test "gbp_src: netlink"
++}
++
++default_test()
++{
++	local mark any
++
++	RET=0
++
++	mark=$(tc_packets "$PREF_MARK")
++	any=$(tc_packets "$PREF_ANY")
++	send 5 "$MARK" "$DST"
++	received "$PREF_MARK" "$mark" 0
++	check_err $? "The mark is sent as a group"
++	received "$PREF_ANY" "$any" 5
++	check_err $? "The packets are not received without group"
++
++	log_test "gbp_src none: a marked packet has no group"
++}
++
++mark_test()
++{
++	local mark
++
++	RET=0
++
++	gbp_src_set mark
++	check_err $? "Not changed"
++
++	mark=$(tc_packets "$PREF_MARK")
++	send 5 "$MARK" "$DST"
++	received "$PREF_MARK" "$mark" 5
++	check_err $? "The mark is not sent as the group"
++
++	log_test "gbp_src mark: the mark of a packet is its group"
++}
++
++unmarked_test()
++{
++	local mark any
++
++	RET=0
++
++	gbp_src_set mark
++	check_err $? "Not changed"
++
++	mark=$(tc_packets "$PREF_MARK")
++	any=$(tc_packets "$PREF_ANY")
++	send 5 "" "$DST"
++	received "$PREF_MARK" "$mark" 0
++	check_err $? "A packet without mark has the group"
++	received "$PREF_ANY" "$any" 5
++	check_err $? "The packets are not received without group"
++
++	log_test "gbp_src mark: a packet without mark has no group"
++}
++
++metadata_test()
++{
++	local mark route
++
++	RET=0
++
++	gbp_src_set mark
++	check_err $? "Not changed"
++
++	mark=$(tc_packets "$PREF_MARK")
++	route=$(tc_packets "$PREF_ROUTE")
++	send 5 "$MARK" "$DST_GBP"
++	received "$PREF_ROUTE" "$route" 5
++	check_err $? "The group of the metadata is not sent"
++	received "$PREF_MARK" "$mark" 0
++	check_err $? "The mark is sent instead of the group of the metadata"
++
++	log_test "gbp_src mark: the group of the metadata is preferred"
++}
++
++# Main
++
++require_command jq
++require_command tc
++
++if ! ip link help vxlan 2>&1 | grep -q gbp_src; then
++	echo "SKIP: iproute2 does not know the gbp_src option of vxlan"
++	exit "$ksft_skip"
++fi
++
++trap cleanup EXIT
++
++setup
++ret=$?
++if (( ret == ksft_skip )); then
++	exit "$ksft_skip"
++elif (( ret )); then
++	echo "SKIP: no vxlan with gbp, lwtunnel, clsact or flower in the kernel"
++	exit "$ksft_skip"
++fi
++
++if ! ip -n "$ns1" -d -j link show vx0 |
++	jq -e '.[0].linkinfo.info_data | has("gbp_src")' > /dev/null; then
++	echo "SKIP: the kernel does not know the gbp_src option of vxlan"
++	exit "$ksft_skip"
++fi
++
++tests_run
++
++exit "$EXIT_STATUS"
 
 -- 
 2.43.0
