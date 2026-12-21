@@ -1,11 +1,11 @@
 From: Joonho Lee <mynameisjune111@gmail.com>
-Date: Mon, 21 Dec 2026 10:13:23 +0900
-Subject: [PATCH v36 02/16] ALSA: pcm: preserve pending sync_stop requests
- during cleanup
+Date: Mon, 21 Dec 2026 10:13:24 +0900
+Subject: [PATCH v36 03/16] ALSA: pcm: report partial progress without
+ ticking the timer
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-fix-virtio-snd-recovery-final-v36-2-7d78a4654466@gmail.com>
+Message-Id: <20261221-fix-virtio-snd-recovery-final-v36-3-7d78a4654466@gmail.com>
 References: <20261221-fix-virtio-snd-recovery-final-v36-0-7d78a4654466@gmail.com>
 In-Reply-To: <20261221-fix-virtio-snd-recovery-final-v36-0-7d78a4654466@gmail.com>
 To: Takashi Iwai <tiwai@suse.com>
@@ -15,123 +15,119 @@ Cc: corbet@lwn.net, skhan@linuxfoundation.org, rdunlap@infradead.org,
  linux-doc@vger.kernel.org, linux-sound@vger.kernel.org, 
  virtualization@lists.linux.dev, Joonho Lee <mynameisjune111@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797815610; l=4610;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797815610; l=4534;
  i=mynameisjune111@gmail.com; s=default; h=from:subject:message-id;
- bh=o+M8A4TGzhH/FK+XbGICmE1Hn+RdAY4mpJ8DNKvIrq8=;
- b=nIHQJow0lv6YbXkORHSPPGO6TXUWAMGyj+ZEVfcfWBnDhwZ1mCb9gA1M23hvj6QNRLKSfDKZX
- 8D68yDQqnu+CuGLqPGCkzU9eImDAVJalyHGfs1iIaSSN2X69E8b1AKw
+ bh=nBCM+Y84NCdE+FKA560tIoP3MIpzWQxWfOq5AsZWLwY=;
+ b=6dqjCMe6j5l/gd6qe895yRMWrhpkyDFkA+UcK1Zu3mVuYZOta5AuUIfmZ7sKaYQVKTGHOsftf
+ oHD8Di/NK6YAAejDDq7aEHxbtN8hoESS4Ub3FwBUa1QwsYCnQhdMZIJ
 X-Developer-Key: i=mynameisjune111@gmail.com; a=ed25519;
  pk=wqkZdvfcC8g8fDi6f0Y58LlaXIo+ubf6Y/9Lr9yhshc=
 X-Endpoint-Received: by B4 Relay for mynameisjune111@gmail.com/default with auth_id=1508
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A stop request can arrive while the previous stop is being consumed.
-Exchange the pending flag with zero and provide
-snd_pcm_request_sync_stop() for producers. Expose the buffer access
-gate to drivers. Avoid a second XRUN transition when the ACK callback
-has already reported one.
+A capture stream may have a final short transfer to report after STOP.
+Allow the driver to update the pointer and wake readers without
+counting another period. Keep a full capture tail readable, refresh the
+available count after a read and avoid inferring extra wraps from
+elapsed time in capture DRAINING.
 
 OpenAI Codex assisted with the implementation and commit message.
 
 Signed-off-by: Joonho Lee <mynameisjune111@gmail.com>
 ---
- include/sound/pcm.h     | 20 +++++++++++++++++++-
- sound/core/pcm_lib.c    |  2 +-
- sound/core/pcm_native.c |  9 ++++-----
- 3 files changed, 24 insertions(+), 7 deletions(-)
+ include/sound/pcm.h  |  1 +
+ sound/core/pcm_lib.c | 45 +++++++++++++++++++++++++++++++++++++++++----
+ 2 files changed, 42 insertions(+), 4 deletions(-)
 
 diff --git a/include/sound/pcm.h b/include/sound/pcm.h
-index 92ff263e7479343b0c06d347392e2918de59f569..9f6dd73bc0669788077c6bd4b4c82194938d79e7 100644
+index 9f6dd73bc0669788077c6bd4b4c82194938d79e7..95a6241081393fefea4826a493fe24274463f8ef 100644
 --- a/include/sound/pcm.h
 +++ b/include/sound/pcm.h
-@@ -417,7 +417,7 @@ struct snd_pcm_runtime {
- 	wait_queue_head_t tsleep;	/* transfer sleep */
- 	struct snd_refcount refcnt;	/* refcount for draining, etc */
- 	struct snd_fasync *fasync;
--	bool stop_operating;		/* sync_stop will be called */
-+	unsigned int stop_operating;		/* sync_stop will be called */
- 	struct mutex buffer_mutex;	/* protect for buffer changes */
- 	atomic_t buffer_accessing;	/* >0: in r/w operation, <0: blocked */
- 
-@@ -705,6 +705,24 @@ DEFINE_LOCK_GUARD_1(pcm_stream_lock_irqsave, struct snd_pcm_substream,
- /*
-  * helpers for restricting hw_params / hw_refine changes
-  */
-+/* True while an exclusive PCM buffer operation has closed I/O admission. */
-+static inline bool snd_pcm_buffer_access_blocked(struct snd_pcm_runtime *runtime)
-+{
-+	return atomic_read(&runtime->buffer_accessing) < 0;
-+}
-+
-+/**
-+ * snd_pcm_request_sync_stop - request synchronization before the next setup
-+ * @substream: PCM substream with a live runtime
-+ *
-+ * Requests coalesce until snd_pcm_sync_stop() consumes the pending bit.
-+ * A request made after that exchange remains pending for the next call.
-+ */
-+static inline void snd_pcm_request_sync_stop(struct snd_pcm_substream *substream)
-+{
-+	WRITE_ONCE(substream->runtime->stop_operating, 1);
-+}
-+
- static inline int snd_pcm_buffer_access_get(struct snd_pcm_runtime *runtime)
- {
- 	if (!atomic_inc_unless_negative(&runtime->buffer_accessing))
+@@ -1227,6 +1227,7 @@ static inline void snd_pcm_set_sync(struct snd_pcm_substream *substream)
+ int snd_pcm_lib_ioctl(struct snd_pcm_substream *substream,
+ 		      unsigned int cmd, void *arg);                      
+ void snd_pcm_period_elapsed_under_stream_lock(struct snd_pcm_substream *substream);
++void snd_pcm_progress_under_stream_lock(struct snd_pcm_substream *substream);
+ void snd_pcm_period_elapsed(struct snd_pcm_substream *substream);
+ snd_pcm_sframes_t __snd_pcm_lib_xfer(struct snd_pcm_substream *substream,
+ 				     void *buf, bool interleaved,
 diff --git a/sound/core/pcm_lib.c b/sound/core/pcm_lib.c
-index 65562a86133fca8198f271e20261ec84b099d68f..6ffa350668cd82a9c739a6fa0ab66fe6bdb31b56 100644
+index 6ffa350668cd82a9c739a6fa0ab66fe6bdb31b56..831a675511eed8d6a629b5b3465047c8d0d2e0e5 100644
 --- a/sound/core/pcm_lib.c
 +++ b/sound/core/pcm_lib.c
-@@ -2265,7 +2265,7 @@ int pcm_lib_apply_appl_ptr(struct snd_pcm_substream *substream,
- 		ret = substream->ops->ack(substream);
- 		if (ret < 0) {
- 			runtime->control->appl_ptr = old_appl_ptr;
--			if (ret == -EPIPE)
-+			if (ret == -EPIPE && runtime->state != SNDRV_PCM_STATE_XRUN)
- 				__snd_pcm_xrun(substream);
- 			return ret;
+@@ -215,8 +215,14 @@ int snd_pcm_update_state(struct snd_pcm_substream *substream,
+ 	if (avail > runtime->avail_max)
+ 		runtime->avail_max = avail;
+ 	if (runtime->state == SNDRV_PCM_STATE_DRAINING) {
+-		if (avail >= runtime->buffer_size) {
+-			snd_pcm_drain_done(substream);
++		if (substream->stream == SNDRV_PCM_STREAM_PLAYBACK) {
++			if (avail >= runtime->buffer_size) {
++				snd_pcm_drain_done(substream);
++				return -EPIPE;
++			}
++		} else if (avail > runtime->buffer_size) {
++			/* A full capture buffer remains readable while draining. */
++			__snd_pcm_xrun(substream);
+ 			return -EPIPE;
  		}
-diff --git a/sound/core/pcm_native.c b/sound/core/pcm_native.c
-index e84207e7d788da61fb940c5b8ff12b556c2f0273..c29f3f4fad202633f3b09e1fc0d2be1a6bbf00b5 100644
---- a/sound/core/pcm_native.c
-+++ b/sound/core/pcm_native.c
-@@ -642,8 +642,7 @@ static inline void snd_pcm_timer_notify(struct snd_pcm_substream *substream,
+ 	} else {
+@@ -375,7 +381,9 @@ static int snd_pcm_update_hw_ptr0(struct snd_pcm_substream *substream,
+ 	if (delta < 0)
+ 		delta += runtime->boundary;
  
- void snd_pcm_sync_stop(struct snd_pcm_substream *substream, bool sync_irq)
- {
--	if (substream->runtime && substream->runtime->stop_operating) {
--		substream->runtime->stop_operating = false;
-+	if (substream->runtime && xchg(&substream->runtime->stop_operating, 0)) {
- 		if (substream->ops && substream->ops->sync_stop)
- 			substream->ops->sync_stop(substream);
- 		else if (sync_irq && substream->pcm->card->sync_irq > 0)
-@@ -1577,7 +1576,7 @@ static void snd_pcm_undo_start(struct snd_pcm_substream *substream,
- {
- 	if (substream->runtime->trigger_master == substream) {
- 		substream->ops->trigger(substream, SNDRV_PCM_TRIGGER_STOP);
--		substream->runtime->stop_operating = true;
-+		snd_pcm_request_sync_stop(substream);
- 	}
+-	if (runtime->no_period_wakeup) {
++	if (runtime->no_period_wakeup &&
++	    !(substream->stream == SNDRV_PCM_STREAM_CAPTURE &&
++	      runtime->state == SNDRV_PCM_STATE_DRAINING)) {
+ 		snd_pcm_sframes_t xrun_threshold;
+ 		/*
+ 		 * Without regular period interrupts, we have to check
+@@ -1920,6 +1928,31 @@ void snd_pcm_period_elapsed_under_stream_lock(struct snd_pcm_substream *substrea
  }
+ EXPORT_SYMBOL(snd_pcm_period_elapsed_under_stream_lock);
  
-@@ -1642,7 +1641,7 @@ static int snd_pcm_do_stop(struct snd_pcm_substream *substream,
- 	if (substream->runtime->trigger_master == substream &&
- 	    snd_pcm_running(substream)) {
- 		substream->ops->trigger(substream, SNDRV_PCM_TRIGGER_STOP);
--		substream->runtime->stop_operating = true;
-+		snd_pcm_request_sync_stop(substream);
- 	}
- 	return 0; /* unconditionally stop all substreams */
- }
-@@ -1828,7 +1827,7 @@ static int snd_pcm_do_suspend(struct snd_pcm_substream *substream,
- 	if (! snd_pcm_running(substream))
- 		return 0;
- 	substream->ops->trigger(substream, SNDRV_PCM_TRIGGER_SUSPEND);
--	runtime->stop_operating = true;
-+	snd_pcm_request_sync_stop(substream);
- 	return 0; /* suspend unconditionally */
- }
- 
++/**
++ * snd_pcm_progress_under_stream_lock - Report progress without a period IRQ
++ * @substream: PCM substream
++ *
++ * Context: PCM stream lock held, with no driver pointer or trigger locks held.
++ * Updates the pointer and wakes readers for partial-period transfers. Capture
++ * streams may report their final tail while DRAINING. Unlike a period
++ * notification, this does not imply an elapsed period or tick the PCM timer.
++ * The same pointer, trigger and timestamp callbacks may be invoked.
++ * Drivers must serialize buffer replacement against this notification.
++ */
++void snd_pcm_progress_under_stream_lock(struct snd_pcm_substream *substream)
++{
++	if (PCM_RUNTIME_CHECK(substream))
++		return;
++	if (!snd_pcm_running(substream) &&
++	    !(substream->stream == SNDRV_PCM_STREAM_CAPTURE &&
++	      substream->runtime->state == SNDRV_PCM_STATE_DRAINING))
++		return;
++	snd_pcm_update_hw_ptr(substream);
++	snd_kill_fasync(substream->runtime->fasync, SIGIO, POLL_IN);
++}
++EXPORT_SYMBOL_GPL(snd_pcm_progress_under_stream_lock);
++
++
+ /**
+  * snd_pcm_period_elapsed() - update the status of runtime for the next period by acquiring lock of
+  *			      PCM substream.
+@@ -2403,7 +2436,11 @@ snd_pcm_sframes_t __snd_pcm_lib_xfer(struct snd_pcm_substream *substream,
+ 		offset += frames;
+ 		size -= frames;
+ 		xfer += frames;
+-		avail -= frames;
++		if (!is_playback &&
++		    runtime->state == SNDRV_PCM_STATE_DRAINING)
++			avail = snd_pcm_avail(substream);
++		else
++			avail -= frames;
+ 		if (is_playback &&
+ 		    runtime->state == SNDRV_PCM_STATE_PREPARED &&
+ 		    snd_pcm_playback_hw_avail(runtime) >= (snd_pcm_sframes_t)runtime->start_threshold) {
 
 -- 
 Git-157)
