@@ -1,182 +1,80 @@
-From: Peder Bergan <peder.bergan@gmail.com>
-Date: Mon, 21 Dec 2026 22:21:44 +0100
-Subject: [PATCH v2 4/4] btrfs: defrag: check ordered extents once for ready
- folios
+From: Fabio Forni <development@redaril.me>
+Subject: [PATCH v3 0/2] iio: afe: rescale: Get driver data using
+ platform_get_match_data()
+Date: Mon, 21 Dec 2026 22:30:52 +0100
+Message-Id: <20261221-iio_rescale_platform_ids-v3-0-e4e6dc9f15b3@redaril.me>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-perf-btrfs-defrag-series-v2-4-af971d47c46c@gmail.com>
-References: <20261221-perf-btrfs-defrag-series-v2-0-af971d47c46c@gmail.com>
-In-Reply-To: <20261221-perf-btrfs-defrag-series-v2-0-af971d47c46c@gmail.com>
-To: David Sterba <dsterba@suse.com>
-Cc: Chris Mason <mason@kernel.org>, Qu Wenruo <wqu@suse.com>, 
- linux-btrfs@vger.kernel.org
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797888109; l=5662;
- i=peder.bergan@gmail.com; s=kernel-contributions; h=from:subject:message-id;
- bh=Pj48VUCrXA+a30uVUjBwjIKbC8r/hXY8fJT7RpG8Oxo=;
- b=aeUbxFSapQFp/V9arlUz1AlIhjwzQtu+R21n4zXGtC1ocGgKJKQ/uuV3uVsxXSfx1ewhpcXOR
- Vt0SIFmIEwuB9jtXziB6EAVp0IjVcjj0/yov1qiv67wBO1gf/166dYh
-X-Developer-Key: i=peder.bergan@gmail.com; a=ed25519;
- pk=39790pn1YZCulHBoUG1uiQI1Hm01EvhBEa2zVrS/yN0=
-X-Endpoint-Received: by B4 Relay for peder.bergan@gmail.com/kernel-contributions with auth_id=1395
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/43NTQqDMBBA4auEWZuSialWV71HKRKSSR3wj0SkR
+ bx70U3ppnT7Ft9bIVFkSlCLFSItnHgcoBZ5JsC1dniQZA+1AK10gUpdJPPYRErOdtRMnZ3DGPu
+ GfZLKa1t666rSWMgETJECPw/6ds8EtJzmMb6O04J7/QNdUKJUWAV0aIzS+hrJ28jdqSfY1UV/J
+ NS/JC2VNC4/ByycCWX5JW3b9gaMlOPzCwEAAA==
+X-Change-ID: 20261008-iio_rescale_platform_ids-0d2a7dac974a
+To: Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
+ "Rafael J. Wysocki" <rafael@kernel.org>, Danilo Krummrich <dakr@kernel.org>, 
+ Johan Hovold <johan@kernel.org>, Peter Rosin <peda@lysator.liu.se>, 
+ Jonathan Cameron <jic23@kernel.org>, David Lechner <dlechner@baylibre.com>, 
+ =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
+ Andy Shevchenko <andy@kernel.org>
+Cc: driver-core@lists.linux.dev, linux-kernel@vger.kernel.org, 
+ linux-iio@vger.kernel.org, Fabio Forni <development@redaril.me>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1937;
+ i=development@redaril.me; h=from:subject:message-id;
+ bh=bnEuXQW+/N5HEtqbGyuAe4oY/NEbKRKslC2A+8dyWYI=;
+ b=owGbwMvMwCXWeKho1tqFWemMp9WSGLI1Z/XHO2+8wyPD/WnG1aRpPctrTs1qjK0K8y6+uMUl7
+ MOEtl8fOkpZGMS4GGTFFFn+Oxlt6jYzMbrVL1ELM4eVCWQIAxenAEzk32tGht+Cv27PW9vIG7NK
+ 3ffhzZt7j6t+NaxTODJLyPDfxq5z76oZGXYc0THd+zXdaTX/tQ9S2/8YzY1P29+TENQU+2CbqMn
+ xM/wA
+X-Developer-Key: i=development@redaril.me; a=openpgp;
+ fpr=FF4232B28B363432DA8F187D81C2729AADA16A67
+X-Endpoint-Received: by B4 Relay for development@redaril.me/default with auth_id=1033
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When preparing a range for defrag, we lock and unlock the extent
-for each folio to check for ordered extents. We then take the
-extent lock again for the entire range to recheck the targets.
+Add a new helper to get data when drivers are bound using platform_device
+plus swnodes, that typically happens when such drivers are dynamically
+instantiated.
 
-Larger folios reduce the number of checks, but requesting a larger
-allocation in defrag_prepare_one_folio() would not change the size
-of folios already in the page cache.
+As swnodes do not implement device_get_match_data(), a fallback mechanism
+is needed to access driver_data inside platform_device_id structs. While
+drivers can have such logic locally, Andy Shevchenko suggested to add a
+global helper for this situation. See discussion in v1. 
 
-Try to lock the existing folios without waiting. If they are all
-mapped, uptodate and not under writeback, use the range lock for
-both the ordered extent check and target revalidation. Cover the
-full span of the folios even for a partial target.
+v1 was about adding the logic above in iio-rescale: the same goal applies
+to this revision. iio-rescale is modified to call the new
+platform_get_match_data() helper.
 
-If a folio is missing or busy, or the ordered range cannot be
-locked, drop all folio locks and references before trying the
-original path. Waiting for an ordered extent may require writeback
-of those folios. Defer folio_mark_accessed() until the whole batch
-succeeds so a failed attempt does not mark folios accessed twice.
-
-I traced btrfs_lookup_ordered_range() during defrag with forced
-zstd compression on a cached 4 MiB file. With 4 KiB sectors and
-CONFIG_BTRFS_EXPERIMENTAL=y, I measured these call counts.
-
-  Folio size     Before    After
-      4 KiB        1024       16
-     16 KiB         256       16
-     64 KiB          64       16
-    256 KiB          16       16
-      2 MiB          16       16
-
-Defrag prepares each 256 KiB cluster separately. A folio spanning
-several clusters is checked again for each cluster, so there is no
-reduction when one folio already covers the entire target.
-
-Signed-off-by: Peder Bergan <peder.bergan@gmail.com>
+Signed-off-by: Fabio Forni <development@redaril.me>
 ---
- fs/btrfs/defrag.c | 68 +++++++++++++++++++++++++++++++++++++++++++++++++------
- 1 file changed, 61 insertions(+), 7 deletions(-)
+Changes in v3:
+- Name the return variable "match" inside platform_get_match_data()
+- Mention similar helpers in the commit that adds platform_get_match_data()
+- Make platform_get_match_data() return NULL on error like similar helpers
+- Return a probe error in iio-rescale.c if no match data was found
+- Minor formatting in iio-rescale.c
+- Link to v2: https://lore.kernel.org/r/20261128-iio_rescale_platform_ids-v2-0-4c35f16c4f77@redaril.me
 
-diff --git a/fs/btrfs/defrag.c b/fs/btrfs/defrag.c
-index 40a20dea7e3394..ecaafa98fc94fc 100644
---- a/fs/btrfs/defrag.c
-+++ b/fs/btrfs/defrag.c
-@@ -4,6 +4,7 @@
-  */
- 
- #include <linux/sched.h>
-+#include <linux/swap.h>
- #include "ctree.h"
- #include "disk-io.h"
- #include "transaction.h"
-@@ -1142,6 +1143,58 @@ static void defrag_one_locked_target(struct btrfs_inode *inode,
- 	}
- }
- 
-+static void defrag_release_folios(struct folio **folios, unsigned int nr)
-+{
-+	for (unsigned int i = 0; i < nr && folios[i]; i++) {
-+		folio_unlock(folios[i]);
-+		folio_put(folios[i]);
-+		folios[i] = NULL;
-+	}
-+}
-+
-+/*
-+ * If all folios are ready, check for ordered extents once under the
-+ * range lock that we need for the final target scan anyway. Return the
-+ * exclusive end of the locked folios, or zero to retry one folio at a time.
-+ */
-+static u64 defrag_try_lock_folios(struct btrfs_inode *inode, u64 start, u32 len,
-+				  struct folio **folios, unsigned int nr_pages,
-+				  struct extent_state **cached_state)
-+{
-+	struct address_space *mapping = inode->vfs_inode.i_mapping;
-+	unsigned int nr = 0;
-+	u64 cur = start;
-+
-+	while (cur < start + len) {
-+		struct folio *folio;
-+
-+		if (nr == nr_pages)
-+			goto fallback;
-+		folio = __filemap_get_folio(mapping, cur >> PAGE_SHIFT,
-+					    FGP_LOCK | FGP_NOWAIT, 0);
-+		if (IS_ERR(folio))
-+			goto fallback;
-+		folios[nr++] = folio;
-+		if (!folio_test_private(folio) || !folio_test_uptodate(folio) ||
-+		    folio_test_writeback(folio))
-+			goto fallback;
-+		cur = folio_next_pos(folio);
-+	}
-+
-+	if (!btrfs_try_lock_ordered_range(inode, folio_pos(folios[0]), cur - 1,
-+					  cached_state))
-+		goto fallback;
-+
-+	for (unsigned int i = 0; i < nr; i++)
-+		folio_mark_accessed(folios[i]);
-+	return cur;
-+
-+fallback:
-+	/* Waiting for an ordered extent may require writeback of these folios. */
-+	defrag_release_folios(folios, nr);
-+	return 0;
-+}
-+
- static int defrag_one_range(struct btrfs_inode *inode, u64 start, u32 len,
- 			    u32 extent_thresh, u64 newer_than, bool do_compress,
- 			    u64 *last_scanned_ret)
-@@ -1152,7 +1205,7 @@ static int defrag_one_range(struct btrfs_inode *inode, u64 start, u32 len,
- 	LIST_HEAD(target_list);
- 	struct folio AUTO_KFREE(*folios);
- 	const u32 sectorsize = inode->root->fs_info->sectorsize;
--	u64 cur = start;
-+	u64 cur;
- 	const unsigned int nr_pages = ((start + len - 1) >> PAGE_SHIFT) -
- 				      (start >> PAGE_SHIFT) + 1;
- 	struct extent_changeset *data_reserved = NULL;
-@@ -1180,7 +1233,12 @@ static int defrag_one_range(struct btrfs_inode *inode, u64 start, u32 len,
- 	if (ret < 0)
- 		return ret;
- 
-+	cur = defrag_try_lock_folios(inode, start, len, folios, nr_pages, &cached_state);
-+	if (cur)
-+		goto locked;
-+
- 	/* Prepare all pages */
-+	cur = start;
- 	for (int i = 0; cur < start + len && i < nr_pages; i++) {
- 		folios[i] = defrag_prepare_one_folio(inode, cur >> PAGE_SHIFT);
- 		if (IS_ERR(folios[i])) {
-@@ -1200,6 +1258,7 @@ static int defrag_one_range(struct btrfs_inode *inode, u64 start, u32 len,
- 	ASSERT(folios[0]);
- 	/* Lock the pages range */
- 	btrfs_lock_extent(&inode->io_tree, folio_pos(folios[0]), cur - 1, &cached_state);
-+locked:
- 	/*
- 	 * Now we have a consistent view about the extent map, re-check
- 	 * which range really needs to be defragged.
-@@ -1224,12 +1283,7 @@ static int defrag_one_range(struct btrfs_inode *inode, u64 start, u32 len,
- unlock_extent:
- 	btrfs_unlock_extent(&inode->io_tree, folio_pos(folios[0]), cur - 1, &cached_state);
- free_folios:
--	for (int i = 0; i < nr_pages; i++) {
--		if (!folios[i])
--			break;
--		folio_unlock(folios[i]);
--		folio_put(folios[i]);
--	}
-+	defrag_release_folios(folios, nr_pages);
- 	btrfs_delalloc_release_extents(inode, len);
- 	if (last_defrag_end < start + len)
- 		btrfs_delalloc_release_space(inode, data_reserved, last_defrag_end,
+Changes in v2:
+- Add platform_get_match_data()
+- Use platform_get_match_data() in iio-rescale
+- Use imperative mood throughout commits and cover letter
+- Link to v1: https://lore.kernel.org/r/20261008-iio_rescale_platform_ids-v1-1-019f1c144022@redaril.me
 
+---
+Fabio Forni (2):
+      drivers: core: platform: Add platform_get_match_data() helper
+      iio: afe: iio-rescale: Add platform IDs
+
+ drivers/base/platform.c         | 28 ++++++++++++++++++++++++++++
+ drivers/iio/afe/iio-rescale.c   | 30 +++++++++++++++++++++++++++++-
+ include/linux/platform_device.h |  2 ++
+ 3 files changed, 59 insertions(+), 1 deletion(-)
+---
+base-commit: af48817af8c20ab2cf3ab5f93a104ed77efbff23
+change-id: 20261008-iio_rescale_platform_ids-0d2a7dac974a
+
+Best regards,
 -- 
-2.56.1
+Fabio Forni <development@redaril.me>
 
