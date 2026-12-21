@@ -1,167 +1,116 @@
-From: Xiubo Li <xiubo.li@clyso.com>
-Date: Mon, 21 Dec 2026 08:31:21 +0100
-Subject: [PATCH v4 9/9] ceph: retry a reconnect after a peer reset that
- can't be built
+From: Peder Bergan <peder.bergan@gmail.com>
+Date: Mon, 21 Dec 2026 08:41:07 +0100
+Subject: [PATCH v2] cpufreq: rcpufreq_dt: Propagate supply allocation
+ failures
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-ceph-mdsmap-dispatch-stall-v4-9-6c17ad3aa2de@clyso.com>
-References: <20261221-ceph-mdsmap-dispatch-stall-v4-0-6c17ad3aa2de@clyso.com>
-In-Reply-To: <20261221-ceph-mdsmap-dispatch-stall-v4-0-6c17ad3aa2de@clyso.com>
-To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
- Viacheslav Dubeyko <slava@dubeyko.com>
-Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Xiubo Li <xiubo.li@clyso.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797838295; l=6645;
- i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
- bh=kWiN+FedF8Eob4s9w+65acP8U+E/MYLV+1FjK21lKvk=;
- b=MuhrnhSokRCzJ6h6LjOtWFvHJMdiBzxspgH2R6bT4Kl4p2rx91ND/mRcDe2A/WnZ8yuK1FRiJ
- EJq0XQMpAxOAnmB9UYe7pb6lfwM8LurOcufoC1rsECNogHKV0QgC+qW
-X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
- pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
-X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
+Message-Id: <20261221-perf-rcpufreq-static-supply-v2-1-7af1cc2ae89c@gmail.com>
+X-B4-Tracking: v=1; b=H4sIABLYKGsC/43Oyw6CMBCF4VcxXTtKyy248j0Mi3Y6QA2X2gKRE
+ N5digu3Lv/J5MtZmSdnyLPbaWWOZuPN0O8hzieGjexrAqP3ZiISGRe8AEuuAod2qhy9wI9yNAh
+ +srZdIMuV5JjHaYUJ2wXrqDLvQ3+U3/aTehKOgQwfSnoC5WSPTTiFvP7wQw1vjfHj4JZj5cwD9
+ 9+gmQOHotBxnmpNGCX3upOmveDQsXLbtg+r2Nrf/wAAAA==
+X-Change-ID: 20261219-perf-rcpufreq-static-supply-67ba1c735fc4
+To: "Rafael J. Wysocki" <rafael@kernel.org>, 
+ Viresh Kumar <viresh.kumar@linaro.org>
+Cc: Zhongqiu Han <zhongqiu.han@oss.qualcomm.com>, linux-pm@vger.kernel.org, 
+ rust-for-linux@vger.kernel.org, linux-kernel@vger.kernel.org
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797838875; l=3508;
+ i=peder.bergan@gmail.com; s=kernel-contributions; h=from:subject:message-id;
+ bh=8Eq//KzlrJwjcxuaNJGyrtaHG+6lupomsf9BeLjzj3k=;
+ b=NasrEl750aigh5HTflA0vRcyUAcQJXa4sFHMqQ0BFhC4c04DKeQ2NHoADn4FRajlQxBUnu9AT
+ cWFgsp2FQeNAMcKvGUPrVmEyrWVQvYLkYtwMnjs3/kxMyqD3quftUG9
+X-Developer-Key: i=peder.bergan@gmail.com; a=ed25519;
+ pk=39790pn1YZCulHBoUG1uiQI1Hm01EvhBEa2zVrS/yN0=
+X-Endpoint-Received: by B4 Relay for peder.bergan@gmail.com/kernel-contributions with auth_id=1395
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-mds_peer_reset() sends a reconnect when the MDS resets the session's
-connection.  If send_mds_reconnect() fails to build it (-ENOMEM, or
--ENOSPC with too many caps and realms), the session goes back to its
-old state on a connection nothing was sent on, and nothing retries it:
-requests for the rank wait until the rank restarts.
+find_supply_names() returns None both when the device tree has no
+supply property and when an allocation fails. As a result, init()
+can skip regulator configuration even when a supply is present.
+On CPU0, an allocation failure can also cause the driver to fall
+back to "cpu" despite the presence of "cpu0-supply".
 
-Treat it as owed, as after a move: set NEED_RECONNECT, mark the session
-RESTARTING and count the failure, so that delayed_work() retries one
-short of memory, and one that can't be built past up:reconnect closes
-the session.  Not when the reconnect would have been skipped: the
-connection was closed since (whoever closed it reconnects), or the rank
-is below up:reconnect.
+Look up the supply using static property names and return a borrowed
+name, as cpufreq-dt does. Prefer "cpu0-supply" on CPU0 and only try
+"cpu-supply" there if the legacy property is absent.
 
-Tested by evicting the client from an active MDS without blocklisting
-and failing the reconnect with a test-only hook; a mkdir with a 60 s
-timeout follows 15 s later, twice:
+Allocate the CString and its vector in init() so that either failure
+returns -ENOMEM. This also avoids allocating temporary property names.
 
-  +-------------+--------+----------------------------+---------+--------+
-  | build fails | kernel | session                    | mkdir   | umount |
-  +-------------+--------+----------------------------+---------+--------+
-  | -ENOSPC,    | before | stays OPEN, 1 attempt      | timeout | hangs  |
-  | always      | after  | closed at once, reopened   | ok      | ok     |
-  | -ENOMEM,    | before | stays OPEN, 1 attempt      | timeout | hangs  |
-  | once        | after  | retried 2 s later (tick),  | ok      | ok     |
-  |             |        | denied, reopened           |         |        |
-  +-------------+--------+----------------------------+---------+--------+
-
-"before" is the same with and without the earlier patches of this
-series.
-
-When the connection was closed meanwhile (a test-only delay holds the
-peer reset while rank 0 moves to a new daemon, whose reconnect goes
-out; the peer reset's reconnect then fails to allocate), the new
-daemon's OPEN is taken and one reconnect is sent.
-
-Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
+Fixes: 06149d8f2216 ("cpufreq: Add Rust-based cpufreq-dt driver")
+Reported-by: Zhongqiu Han <zhongqiu.han@oss.qualcomm.com>
+Closes: https://lore.kernel.org/r/ae31bf4e-72a2-4503-a444-0b6152c75c9d@oss.qualcomm.com
+Signed-off-by: Peder Bergan <peder.bergan@gmail.com>
 ---
- fs/ceph/mds_client.c | 35 ++++++++++++++++++++++++++++++-----
- fs/ceph/mds_client.h |  5 +++--
- 2 files changed, 33 insertions(+), 7 deletions(-)
+OpenAI Codex assisted with coding and testing.
+---
+Changes in v2:
+- Select the supply without allocating, as suggested by Zhongqiu Han.
+- Return -ENOMEM from init() if allocating the name or vector fails.
+- Add Fixes, Reported-by and Closes tags.
+- Link to v1: https://patch.msgid.link/20261219-perf-rcpufreq-static-supply-v1-1-99d375ddec04@gmail.com
+---
+ drivers/cpufreq/rcpufreq_dt.rs | 31 +++++++++++++------------------
+ 1 file changed, 13 insertions(+), 18 deletions(-)
 
-diff --git a/fs/ceph/mds_client.c b/fs/ceph/mds_client.c
-index 44ad954d25de..0036316c4a54 100644
---- a/fs/ceph/mds_client.c
-+++ b/fs/ceph/mds_client.c
-@@ -5520,7 +5520,7 @@ static int send_mds_reconnect(struct ceph_mds_client *mdsc,
- 			      struct ceph_mds_session *session, int why)
- {
- 	struct ceph_entity_addr addr;
--	bool was_needed = false, unregistered = false, stale;
-+	bool was_needed = false, owed, unregistered = false, stale;
- 	struct dentry *root;
- 	u32 epoch = 0;
- 	int mds_state;
-@@ -5802,7 +5802,13 @@ static int send_mds_reconnect(struct ceph_mds_client *mdsc,
- 	/* unregistered meanwhile: whoever did it set the final state */
- 	if (mds >= mdsc->max_sessions || mdsc->sessions[mds] != session)
- 		unregistered = true;
--	if (was_needed && !unregistered)
-+	/*
-+	 * mds_peer_reset() asked for this one: it is owed from now on, as
-+	 * after a move.  Nothing else would retry it, and the session
-+	 * would stay as it was.
-+	 */
-+	owed = was_needed || why < 0;
-+	if (owed && !unregistered)
- 		set_bit(CEPH_MDS_SESSION_NEED_RECONNECT,
- 			&session->s_recover_flags);
- 	/*
-@@ -5811,7 +5817,7 @@ static int send_mds_reconnect(struct ceph_mds_client *mdsc,
- 	 * only when the rank moves on, as before, not on every map or
- 	 * tick.  A move during the build (-EAGAIN) is no failure.
- 	 */
--	if ((was_needed || why == CEPH_MDS_SESSION_RECOVER_TARGET) &&
-+	if ((owed || why == CEPH_MDS_SESSION_RECOVER_TARGET) &&
- 	    !unregistered && err != -EAGAIN) {
- 		if (err == -ENOMEM)
- 			session->s_reconnect_nomem++;
-@@ -5842,7 +5848,7 @@ static int send_mds_reconnect(struct ceph_mds_client *mdsc,
- 	 * CLOSE does, rather than leave the session RESTARTING, with every
- 	 * request for the rank waiting on it until the rank restarts.
- 	 */
--	if (was_needed && !unregistered &&
-+	if (owed && !unregistered &&
- 	    test_bit(CEPH_MDS_SESSION_RECONNECT_FAILED,
- 		     &session->s_recover_flags) &&
- 	    ceph_mdsmap_get_state(mdsc->mdsmap, mds) >
-@@ -5877,7 +5883,7 @@ static int send_mds_reconnect(struct ceph_mds_client *mdsc,
- 	 * After a failure that stays, only if the rank moved on meanwhile;
- 	 * a move to a new address has queued it already.
- 	 */
--	if (was_needed && !unregistered && mdsc->mdsmap->m_epoch != epoch &&
-+	if (owed && !unregistered && mdsc->mdsmap->m_epoch != epoch &&
- 	    ceph_mdsmap_get_state(mdsc->mdsmap, mds) >=
- 	    CEPH_MDS_STATE_RECONNECT &&
- 	    (ceph_mdsmap_get_state(mdsc->mdsmap, mds) != mds_state ||
-@@ -5900,6 +5906,25 @@ static int send_mds_reconnect(struct ceph_mds_client *mdsc,
- 	 * way, an export target's too (its session stays OPENING).
- 	 */
- 	mutex_lock(&mdsc->mutex);
-+	/*
-+	 * A peer reset's is owed from now on, as in fail_restore, unless
-+	 * the main path would have skipped it: the connection was closed
-+	 * since (whoever closed it reconnects), or the rank is not in
-+	 * up:reconnect or later.
-+	 */
-+	if (why < 0 && mds < mdsc->max_sessions &&
-+	    mdsc->sessions[mds] == session &&
-+	    session->s_state != CEPH_MDS_SESSION_CLOSED &&
-+	    session->s_state != CEPH_MDS_SESSION_REJECTED &&
-+	    !test_bit(CEPH_MDS_SESSION_NEED_RECONNECT,
-+		      &session->s_recover_flags) &&
-+	    !ceph_con_dispatch_stale(&session->s_con) &&
-+	    ceph_mdsmap_get_state(mdsc->mdsmap, mds) >=
-+	    CEPH_MDS_STATE_RECONNECT) {
-+		set_bit(CEPH_MDS_SESSION_NEED_RECONNECT,
-+			&session->s_recover_flags);
-+		session->s_state = CEPH_MDS_SESSION_RESTARTING;
-+	}
- 	if (mds < mdsc->max_sessions && mdsc->sessions[mds] == session &&
- 	    (why == CEPH_MDS_SESSION_RECOVER_TARGET ||
- 	     test_bit(CEPH_MDS_SESSION_NEED_RECONNECT,
-diff --git a/fs/ceph/mds_client.h b/fs/ceph/mds_client.h
-index 0087a904113f..5c85d0ae0e53 100644
---- a/fs/ceph/mds_client.h
-+++ b/fs/ceph/mds_client.h
-@@ -315,8 +315,9 @@ struct ceph_mds_session {
- #define CEPH_MDS_SESSION_RECOVER_ACTIVE		2 /* the rank went active */
- #define CEPH_MDS_SESSION_RECOVER_STOPPED	3 /* the rank was stopped */
- /*
-- * Not a step but a state: the rank's address changed and no reconnect
-- * to the new address has been started yet.  Changed under mdsc->mutex.
-+ * Not a step but a state: a reconnect is owed to the rank's daemon (its
-+ * address changed, or one after a peer reset failed) and none is under
-+ * way.  Changed under mdsc->mutex.
-  * Unlike s_state, which a message still in flight on the old connection
-  * can change, only check_new_map(), send_mds_reconnect() and a forced
-  * close touch it.
+diff --git a/drivers/cpufreq/rcpufreq_dt.rs b/drivers/cpufreq/rcpufreq_dt.rs
+index 656bc960f5418f..e18c176f60bb13 100644
+--- a/drivers/cpufreq/rcpufreq_dt.rs
++++ b/drivers/cpufreq/rcpufreq_dt.rs
+@@ -22,23 +22,16 @@
+     sync::Arc,
+ };
+ 
+-/// Finds exact supply name from the OF node.
+-fn find_supply_name_exact(dev: &Device, name: &str) -> Option<CString> {
+-    let prop_name = CString::try_from_fmt(fmt!("{name}-supply")).ok()?;
+-    dev.fwnode()?
+-        .property_present(&prop_name)
+-        .then(|| CString::try_from_fmt(fmt!("{name}")).ok())
+-        .flatten()
+-}
++/// Finds the CPU supply name in the device tree.
++fn find_supply_name(dev: &Device, cpu: cpu::CpuId) -> Option<&'static CStr> {
++    let node = dev.fwnode()?;
+ 
+-/// Finds supply name for the CPU from DT.
+-fn find_supply_names(dev: &Device, cpu: cpu::CpuId) -> Option<KVec<CString>> {
+-    // Try "cpu0" for older DTs, fallback to "cpu".
+-    (cpu.as_u32() == 0)
+-        .then(|| find_supply_name_exact(dev, "cpu0"))
+-        .flatten()
+-        .or_else(|| find_supply_name_exact(dev, "cpu"))
+-        .and_then(|name| kernel::kvec![name].ok())
++    // Older device trees use "cpu0-supply" for CPU0.
++    if cpu.as_u32() == 0 && node.property_present(c"cpu0-supply") {
++        return Some(c"cpu0");
++    }
++
++    node.property_present(c"cpu-supply").then_some(c"cpu")
+ }
+ 
+ /// Represents the cpufreq dt device.
+@@ -75,8 +68,10 @@ fn init(policy: &mut cpufreq::Policy) -> Result<Self::PData> {
+ 
+         mask.set(cpu);
+ 
+-        let token = find_supply_names(dev, cpu)
+-            .map(|names| {
++        let token = find_supply_name(dev, cpu)
++            .map(|name| {
++                let names = kernel::kvec![CString::try_from(name)?]?;
++
+                 opp::Config::<Self>::new()
+                     .set_regulator_names(names)?
+                     .set(dev)
 
--- 
-2.53.0
+---
+base-commit: 579ff0cb0937741c6cc2202f0bd5372ec4389865
+change-id: 20261219-perf-rcpufreq-static-supply-67ba1c735fc4
+
+Best regards,
+--  
+Peder Bergan <peder.bergan@gmail.com>
 
