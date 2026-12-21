@@ -1,43 +1,41 @@
 From: Mayank Raut <msingh2127@gmail.com>
-Date: Mon, 21 Dec 2026 11:56:57 +0000
-Subject: [PATCH] dt-bindings: iio: adc: amlogic,meson-saradc: Add Amlogic
- SC2
+Date: Mon, 21 Dec 2026 12:01:09 +0000
+Subject: [PATCH] dt-bindings: media: amlogic,meson6-ir: Add Amlogic SC2
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-sc2-saradc-v1-1-f442aebbc00a@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAgUKWsC/yWNQQ6DMAwEv4J8riViVVD6laqH2DglHNIqhgoJ8
- fcm5Tir3dkdTHNUg3uzQ9ZvtPhOBdylAZl8einGsTBQS50jcmhCaD77UTCw9treBqEuQBl8soa
- 4/WWP58m28qyyVENtsDdFzj7JVKPq4ism3RY8D1wPx/ED7TjS5ZUAAAA=
-X-Change-ID: 20261221-sc2-saradc-fbe7e089c26f
-To: Jonathan Cameron <jic23@kernel.org>, 
- David Lechner <dlechner@baylibre.com>, 
- =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
- Andy Shevchenko <andy@kernel.org>, Rob Herring <robh@kernel.org>, 
- Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+Message-Id: <20261221-sc2-ir-v1-1-218f266fdbb3@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAQVKWsC/yWMQQ7CMAwEv1L5jCVi2pTyFcQhCYaaQ0B2QZWq/
+ p2kPc5qdhYwVmGDS7OA8k9M3rmAOzSQxpCfjHIvDHQk74gcWiIUxfNAPvXhNPiugyJ/lB8yb6H
+ rbWf7xhenqb6rEYMxRg05jXWqndhi5nnCPe56WNc/5Rj69JEAAAA=
+X-Change-ID: 20261221-sc2-ir-8926c7a39655
+To: Mauro Carvalho Chehab <mchehab@kernel.org>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
  Conor Dooley <conor+dt@kernel.org>
 Cc: Neil Armstrong <neil.armstrong@linaro.org>, 
  Kevin Hilman <khilman@baylibre.com>, Jerome Brunet <jbrunet@baylibre.com>, 
  Martin Blumenstingl <martin.blumenstingl@googlemail.com>, 
- linux-iio@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-media@vger.kernel.org, devicetree@vger.kernel.org, 
  linux-arm-kernel@lists.infradead.org, linux-amlogic@lists.infradead.org, 
  linux-kernel@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797854218; l=2032;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797854470; l=2170;
  i=msingh2127@gmail.com; s=20261216; h=from:subject:message-id;
- bh=Yvavo6V7ZS7UV6j0Pg3kYnhXkbRoZ8fVNXnEg7jEL9Y=;
- b=0nHCxsSw6gCN1kzxNcm0/FjTQ2QY6EI+YFH53lXPUsMfoaz2LGFpxHy8ag4AdOQc3VYZXFeNY
- 15iw3/CzzZdAPwMNeJprWfcyEy0sDo3wZchfRhKmpr0L2pqNsxu9FkK
+ bh=bKB45XXfMETypPMvRR1Yl/gMQED46oIUQXomGykmZFw=;
+ b=H0SZ8rVD/4eTxZVuqtuhvuGGNvoVNErhuGgQiwhihRJ2/HHHEYiJcKTtJr0ky9dB0cfkKXQvn
+ jt//zH4x3EOBBZxTB9NmzCCKJFT0UERJC/80N1wnVz9GcqMuZgwsEoJ
 X-Developer-Key: i=msingh2127@gmail.com; a=ed25519;
  pk=ovdfAebwOSneWpC4XMCc7d3WfD6+yQ/WxX4HXjHzoWc=
 X-Endpoint-Received: by B4 Relay for msingh2127@gmail.com/20261216 with auth_id=1898
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Amlogic's SC2 (S905X4) device tree identifies the SAR ADC as a G12A
-controller and supplies the same four clocks. Document amlogic,sc2-saradc
-with amlogic,meson-g12a-saradc as the fallback, as on S4.
+Amlogic's SC2 (S905X4) and S4 device trees use the same IR receiver
+binding, register ranges and NEC decoder configuration. Document
+amlogic,sc2-ir with amlogic,meson-s4-ir as the fallback to select the
+existing hardware decoder support.
 
-Link: https://nest-open-source.googlesource.com/manifest_repos/kernel/+/3826944a9160b6e9b8cc883d9696bc516f4cf019/arch/arm64/boot/dts/amlogic/meson-sc2.dtsi#398
+Link: https://nest-open-source.googlesource.com/manifest_repos/kernel/+/3826944a9160b6e9b8cc883d9696bc516f4cf019/arch/arm64/boot/dts/amlogic/meson-sc2.dtsi#1440
+Link: https://nest-open-source.googlesource.com/manifest_repos/kernel/+/3826944a9160b6e9b8cc883d9696bc516f4cf019/arch/arm64/boot/dts/amlogic/meson-s4.dtsi#1774
 Signed-off-by: Mayank Raut <msingh2127@gmail.com>
 ---
 The Amlogic SC2 (S905X4) is a sibling of the S4 (S905Y4/S805X2) with the
@@ -47,34 +45,33 @@ with the SC2 SoC and Jio JMSC200A board device trees.
 
 Testing: Built on next-20261217 with the combined SC2 series.
 The revised device tree has not yet been booted on the board.
-The Jio JMSC200A leaves the SAR ADC disabled. ADC conversions
-were not tested.
+The IR receiver is disabled on the Jio JMSC200A. IR reception
+and hardware decoding were not tested.
 
 Tool use: Claude (Anthropic) and GPT (OpenAI) assisted with porting,
 builds, hardware tests and drafting these notes.
 ---
- Documentation/devicetree/bindings/iio/adc/amlogic,meson-saradc.yaml | 4 +++-
- 1 file changed, 3 insertions(+), 1 deletion(-)
+ Documentation/devicetree/bindings/media/amlogic,meson6-ir.yaml | 3 +++
+ 1 file changed, 3 insertions(+)
 
-diff --git a/Documentation/devicetree/bindings/iio/adc/amlogic,meson-saradc.yaml b/Documentation/devicetree/bindings/iio/adc/amlogic,meson-saradc.yaml
-index 535213ba0c5e..863146a98155 100644
---- a/Documentation/devicetree/bindings/iio/adc/amlogic,meson-saradc.yaml
-+++ b/Documentation/devicetree/bindings/iio/adc/amlogic,meson-saradc.yaml
-@@ -30,7 +30,9 @@ properties:
-           # Usage of this generic fallback is not allowed for new devices
-           - const: amlogic,meson-saradc
+diff --git a/Documentation/devicetree/bindings/media/amlogic,meson6-ir.yaml b/Documentation/devicetree/bindings/media/amlogic,meson6-ir.yaml
+index 27c89f8f8c3d..ffc41b594427 100644
+--- a/Documentation/devicetree/bindings/media/amlogic,meson6-ir.yaml
++++ b/Documentation/devicetree/bindings/media/amlogic,meson6-ir.yaml
+@@ -20,6 +20,9 @@ properties:
+           - amlogic,meson8b-ir
+           - amlogic,meson-gxbb-ir
+           - amlogic,meson-s4-ir
++      - items:
++          - const: amlogic,sc2-ir
++          - const: amlogic,meson-s4-ir
        - items:
--          - const: amlogic,meson-s4-saradc
-+          - enum:
-+              - amlogic,meson-s4-saradc
-+              - amlogic,sc2-saradc
-           - const: amlogic,meson-g12a-saradc
- 
-   reg:
+           - const: amlogic,meson-gx-ir
+           - const: amlogic,meson-gxbb-ir
 
 ---
 base-commit: 4ec6bc80cce1534fe02ad10f031a47952b7affa7
-change-id: 20261221-sc2-saradc-fbe7e089c26f
+change-id: 20261221-sc2-ir-8926c7a39655
 
 Best regards,
 --  
