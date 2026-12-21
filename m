@@ -1,127 +1,68 @@
 From: Erik Peterson <emcp@enser.io>
-Date: Mon, 21 Dec 2026 07:48:29 +0000
-Subject: [PATCH 5/5] power: supply: max17042_battery: Read the temperature
- from an io-channel
+Subject: [PATCH 0/3] media: i2c: dw9807-vcm: Add DW9808 support and
+ optional supplies
+Date: Mon, 21 Dec 2026 07:48:44 +0000
+Message-Id: <20261221-b4-dw9808-v1-0-515c0f1545ce@enser.io>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-b4-max17042-v1-5-90ae61a26cc5@enser.io>
-References: <20261221-b4-max17042-v1-0-90ae61a26cc5@enser.io>
-In-Reply-To: <20261221-b4-max17042-v1-0-90ae61a26cc5@enser.io>
-To: Sebastian Reichel <sre@kernel.org>
-Cc: Hans de Goede <hansg@kernel.org>, Krzysztof Kozlowski <krzk@kernel.org>, 
- Marek Szyprowski <m.szyprowski@samsung.com>, 
- Sebastian Krzyszkowiak <sebastian.krzyszkowiak@puri.sm>, 
- Purism Kernel Team <kernel@puri.sm>, Rob Herring <robh@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, 
- =?utf-8?q?Andr=C3=A9_Draszik?= <andre.draszik@linaro.org>, 
- linux-pm@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Erik Peterson <emcp@enser.io>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/zWOSw4CIRAFrzLptR0Hog54FeOCTyu4YAygjplwd
+ 2mNy3qpVN4KhXKkAsdhhUzPWOKcOojNAC6YdCWMvjPIUR6EFArtDv1Lq1GhVkJOk98LrSR0/57
+ pEpdv63T+cXnYG7nKATasKYQ2m+QCT4zbREvFf52lEEud85sftdY+Mjeb86EAAAA=
+X-Change-ID: 20261218-b4-dw9808-981277d51982
+To: Sakari Ailus <sakari.ailus@linux.intel.com>, 
+ Mauro Carvalho Chehab <mchehab@kernel.org>
+Cc: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Liam Girdwood <lgirdwood@gmail.com>, 
+ Mark Brown <broonie@kernel.org>, linux-media@vger.kernel.org, 
+ devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Erik Peterson <emcp@enser.io>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797839314; l=3539;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797839327; l=1680;
  i=emcp@enser.io; s=ultron; h=from:subject:message-id;
- bh=y3/bkmwxhsr6/EefilRJOrh9+tEr9ITu2Ui5/AbO3dM=;
- b=SJNUlLTCIYER90OUEoeLuIyuqRpl8qwIWcZjsE9EWnNaFPd5op7xLNV/g5BVAIr5dleVqiiij
- Z74Iz+taxcNAfIoPIGMRulrOqs+VOlTHosz24bQYXQ6bX0IDYfkGedU
+ bh=jpktiUQcmRwZAYTtT6bLUViyGJ+ROcITi1z0zdKmYV0=;
+ b=XU/TeUFJfU/eYMp0LQkgAvlZYV6NeeYwdQc2pumGM1akF7HcLrXD80JJptR1OibuAzZqLcszP
+ WkXmuvklV7rCQyqiZNkmoXxrqh23T37IVJRmDW6+EmZvqTPYicjTumf
 X-Developer-Key: i=emcp@enser.io; a=ed25519;
  pk=5sG48Lul+Vn7OzXu3VZrCWk5uvEFPYMXYnAV0TZR/tY=
 X-Endpoint-Received: by B4 Relay for emcp@enser.io/ultron with auth_id=1598
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When the gauge's CONFIG.TEX bit is set, the gauge does not measure
-temperature, and its Temp register holds whatever the host last wrote.
-The driver still reports that value as the battery temperature and uses
-it for the maxim,cold-temp and maxim,over-heat-temp health checks.
+The Dongwoon DW9808 lens actuator in the rear cameras of the Samsung
+Galaxy Tab S6 (SM8150) and Tab S7+ (SM8250) uses the DW9807 register
+interface, plus a ring (SAC) drive mode that must be set up after every
+power-up. On both tablets its supplies are switched and shared with the
+camera sensor, and the driver never turns them on.
 
-On a Samsung Galaxy Tab S7+ (MAX77705 gauge, CONFIG 0x0314 with TEX set,
-thermistor on AMUX_THM1 of the PM8150L), the driver reported a constant
-18.2 C through six minutes of CPU load that took the PMIC temperature
-sensors from 25 to 49 C, and through the three minutes of cooling after.
+Patch 1 adds the compatible and the optional vdd and vio supplies to the
+binding, patch 2 lets the driver manage those supplies through runtime
+PM, and patch 3 adds the DW9808 ring-mode setup. Boards that describe
+neither the supplies nor the new compatible see no change.
 
-When the device tree names a "temp" io-channel, report the battery
-temperature from it. Without one, devm_iio_channel_get() returns -ENODEV
-and nothing changes.
+Tested on a Galaxy Tab S7+ with next-20261218 and this series: the lens
+binds with the cameras on and stays runtime-suspended with no I2C
+errors, focus_absolute values from 0 to 768 in steps of 128 read back,
+and the part suspends again after close. Not run on next: moving the
+lens against a target, system suspend, and a board without the
+supplies. On a Galaxy Tab S6 with the same driver changes on a
+downstream tree, a focus sweep moves the lens with a repeatable
+contrast peak.
 
-The code and this changelog were prepared with the help of an AI coding
-assistant. The submitter has reviewed both and takes responsibility for
-them.
-
-Signed-off-by: Erik Peterson <emcp@enser.io>
 ---
- drivers/power/supply/Kconfig            |  1 +
- drivers/power/supply/max17042_battery.c | 21 +++++++++++++++++++++
- 2 files changed, 22 insertions(+)
+---
+Erik Peterson (3):
+      media: dt-bindings: dongwoon,dw9807-vcm: Add DW9808 and supplies
+      media: i2c: dw9807-vcm: Add optional power supplies
+      media: i2c: dw9807-vcm: Add DW9808 support
 
-diff --git a/drivers/power/supply/Kconfig b/drivers/power/supply/Kconfig
-index 4e2e862f8a49..c26fe33598a4 100644
---- a/drivers/power/supply/Kconfig
-+++ b/drivers/power/supply/Kconfig
-@@ -481,6 +481,7 @@ config BATTERY_MAX17040
- config BATTERY_MAX17042
- 	tristate "Maxim MAX17042/17047/17050/8997/8966 family Fuel Gauge"
- 	depends on I2C
-+	depends on IIO || !IIO
- 	select REGMAP_I2C
- 	help
- 	  MAX17042 is fuel-gauge systems for lithium-ion (Li+) batteries
-diff --git a/drivers/power/supply/max17042_battery.c b/drivers/power/supply/max17042_battery.c
-index fd67fcd2b6e2..0252cd802454 100644
---- a/drivers/power/supply/max17042_battery.c
-+++ b/drivers/power/supply/max17042_battery.c
-@@ -14,6 +14,7 @@
- #include <linux/module.h>
- #include <linux/slab.h>
- #include <linux/i2c.h>
-+#include <linux/iio/consumer.h>
- #include <linux/delay.h>
- #include <linux/interrupt.h>
- #include <linux/math.h>
-@@ -95,6 +96,7 @@ struct max17042_chip {
- 	int    vmax;	/* in millivolts */
- 	int    temp_min;	/* in tenths of degree Celsius */
- 	int    temp_max;	/* in tenths of degree Celsius */
-+	struct iio_channel *temp_chan;	/* battery thermistor on an external ADC */
- };
- 
- static enum power_supply_property max17042_battery_props[] = {
-@@ -135,6 +137,16 @@ static int max17042_get_temperature(struct max17042_chip *chip, int *temp)
- 	u32 data;
- 	struct regmap *map = chip->regmap;
- 
-+	if (chip->temp_chan) {
-+		ret = iio_read_channel_processed(chip->temp_chan, temp);
-+		if (ret < 0)
-+			return ret;
-+
-+		/* millidegree Celsius to tenths of a degree */
-+		*temp /= 100;
-+		return 0;
-+	}
-+
- 	ret = regmap_read(map, MAX17042_TEMP, &data);
- 	if (ret < 0)
- 		return ret;
-@@ -1497,6 +1509,14 @@ static int max17042_probe(struct i2c_client *client, struct device *dev, int irq
- 		use_default_config = true;
- 	}
- 
-+	chip->temp_chan = devm_iio_channel_get(dev, "temp");
-+	if (IS_ERR(chip->temp_chan)) {
-+		ret = PTR_ERR(chip->temp_chan);
-+		if (ret != -ENODEV)
-+			return dev_err_probe(dev, ret, "failed to get the temp io-channel\n");
-+		chip->temp_chan = NULL;
-+	}
-+
- 	dev_set_drvdata(dev, chip);
- 	psy_cfg.drv_data = chip;
- 	psy_cfg.fwnode = dev_fwnode(dev);
-@@ -1770,3 +1790,4 @@ module_exit(max17042_exit);
- MODULE_AUTHOR("MyungJoo Ham <myungjoo.ham@samsung.com>");
- MODULE_DESCRIPTION("MAX17042 Fuel Gauge");
- MODULE_LICENSE("GPL");
-+MODULE_IMPORT_NS("IIO_CONSUMER");
+ .../bindings/media/i2c/dongwoon,dw9807-vcm.yaml    |  22 ++-
+ drivers/media/i2c/dw9807-vcm.c                     | 194 ++++++++++++++++++++-
+ 2 files changed, 210 insertions(+), 6 deletions(-)
+---
+base-commit: 1c7085b7b1c1af7a491a7c8275f02acb853e4045
+change-id: 20261218-b4-dw9808-981277d51982
 
--- 
-2.56.1
+Best regards,
+--  
+Erik Peterson <emcp@enser.io>
 
