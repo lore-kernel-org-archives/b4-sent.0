@@ -1,11 +1,11 @@
 From: Sidharth Saha <ssaha2000@gmail.com>
-Date: Mon, 21 Dec 2026 14:53:18 -0700
-Subject: [PATCH v2 2/5] drm/vkms: Add KUnit test for BGR565 writeback
- conversion
+Date: Mon, 21 Dec 2026 14:53:19 -0700
+Subject: [PATCH v2 3/5] drm/vkms: Add KUnit tests for RGB332 and BGR233
+ read conversion
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-rgb565-test-v2-2-f6826e52c6f8@gmail.com>
+Message-Id: <20261221-rgb565-test-v2-3-f6826e52c6f8@gmail.com>
 References: <20261221-rgb565-test-v2-0-f6826e52c6f8@gmail.com>
 In-Reply-To: <20261221-rgb565-test-v2-0-f6826e52c6f8@gmail.com>
 To: Louis Chauvet <louis.chauvet@bootlin.com>, 
@@ -17,88 +17,130 @@ To: Louis Chauvet <louis.chauvet@bootlin.com>,
 Cc: dri-devel@lists.freedesktop.org, linux-kernel@vger.kernel.org, 
  Sidharth Saha <ssaha2000@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797889998; l=3282;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797889998; l=5114;
  i=ssaha2000@gmail.com; s=20261116; h=from:subject:message-id;
- bh=gr8IUeqagBnAES6Tx7BRMX5Vr60kPGieBm7GTL6wGAg=;
- b=+MfGvbXqOxRa7z3XjsXmTrmNB/KZjE6eMZ/1q2w43Ah7lhtKAZz1K9Zg6wrtZvIwjkYNwonoY
- V+4YB0he/jUA6EwyUhGzDK2z/O0ha9RpDe5pvzI69srYOZBgQnZPkO6
+ bh=FoqzspEyvz6Tfp3BjYYxVwqyuabge1zsCsYh0an3hQo=;
+ b=BsE0f0EwYGus+nzfd87BgT7iUsM9UknfLVH85C1PBdmfHmLQBGz71T0PDS2c9XYZ5qSfoSIA1
+ gCo/y0TsToDCXyn1vZT00eVqNEDcmP01ap3+vvx90iNOdw3HIEFj0lK
 X-Developer-Key: i=ssaha2000@gmail.com; a=ed25519;
  pk=wMWW9xOklVZkO7Yh4yIXvhVVRs/3ROsqgjTt8XBGybI=
 X-Endpoint-Received: by B4 Relay for ssaha2000@gmail.com/20261116 with auth_id=1541
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Reuse the RGB565 writeback cases to test argb_u16_to_BGR565(), which
-packs the same 5/6/5-bit channels with red and blue swapped. The
-distinct-channel case checks that red and blue land in the right bits.
+Test argb_u16_from_RGB332() and argb_u16_from_BGR233(), which expand
+3/3/2-bit channels to 16 bits. Each case holds the same color packed
+both ways, with expected values computed by hand, including channel
+values 4-6, where the result must be rounded up.
 
-Make argb_u16_to_BGR565() visible to KUnit so the test can call it.
+Make both functions visible to KUnit so the tests can call them.
 
 Signed-off-by: Sidharth Saha <ssaha2000@gmail.com>
 ---
- drivers/gpu/drm/vkms/tests/vkms_format_test.c | 15 +++++++++++++++
- drivers/gpu/drm/vkms/vkms_formats.c           |  3 ++-
- drivers/gpu/drm/vkms/vkms_formats.h           |  1 +
- 3 files changed, 18 insertions(+), 1 deletion(-)
+ drivers/gpu/drm/vkms/tests/vkms_format_test.c | 49 +++++++++++++++++++++++++++
+ drivers/gpu/drm/vkms/vkms_formats.c           |  6 ++--
+ drivers/gpu/drm/vkms/vkms_formats.h           |  2 ++
+ 3 files changed, 55 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/gpu/drm/vkms/tests/vkms_format_test.c b/drivers/gpu/drm/vkms/tests/vkms_format_test.c
-index 9de1054ad554..f4299c15d41d 100644
+index f4299c15d41d..6a61fb3c7c97 100644
 --- a/drivers/gpu/drm/vkms/tests/vkms_format_test.c
 +++ b/drivers/gpu/drm/vkms/tests/vkms_format_test.c
-@@ -301,9 +301,24 @@ static void vkms_format_test_argb_u16_to_RGB565(struct kunit *test)
- 	KUNIT_EXPECT_EQ(test, v & 0x1f, c->b);
+@@ -315,10 +315,59 @@ static void vkms_format_test_argb_u16_to_BGR565(struct kunit *test)
+ 	KUNIT_EXPECT_EQ(test, (v >> 11) & 0x1f, c->b);	/* blue: high bits */
  }
  
-+static void vkms_format_test_argb_u16_to_BGR565(struct kunit *test)
++struct u8_read_case {
++	const char *name;
++	u8 rgb332, bgr233;	/* the same color packed both ways */
++	u16 r, g, b;		/* expected 16-bit outputs */
++};
++
++static struct u8_read_case u8_read_cases[] = {
++	/*  name          RGB332 BGR233   r       g       b     */
++	{ "zero",         0x00,  0x00,    0,      0,      0     },
++	{ "max",          0xff,  0xff,    65535,  65535,  65535 },
++	{ "red-only",     0xe0,  0x07,    65535,  0,      0     },
++	{ "green-only",   0x1c,  0x38,    0,      65535,  0     },
++	{ "blue-only",    0x03,  0xc0,    0,      0,      65535 },
++	{ "low-steps",    0x29,  0x51,    9362,   18724,  21845 },  /* r=1 g=2 b=1 */
++	{ "round-up",     0x96,  0xac,    37449,  46811,  43690 },  /* r=4 g=5 b=2 */
++	{ "mixed",        0xcc,  0x1e,    56173,  28086,  0     },  /* r=6 g=3 b=0 */
++};
++
++static void vkms_format_test_u8_read_case_desc(struct u8_read_case *t, char *desc)
 +{
-+	const struct rgb565_case *c = test->param_value;
-+	__le16 out;
-+	u16 v;
++	snprintf(desc, KUNIT_PARAM_DESC_SIZE, "%s", t->name);
++}
 +
-+	argb_u16_to_BGR565((u8 *)&out, &c->in);
-+	v = le16_to_cpu(out);
++KUNIT_ARRAY_PARAM(u8_read, u8_read_cases, vkms_format_test_u8_read_case_desc);
 +
-+	KUNIT_EXPECT_EQ(test, v & 0x1f, c->r);		/* red: low bits */
-+	KUNIT_EXPECT_EQ(test, (v >> 5) & 0x3f, c->g);
-+	KUNIT_EXPECT_EQ(test, (v >> 11) & 0x1f, c->b);	/* blue: high bits */
++static void vkms_format_test_argb_u16_from_RGB332(struct kunit *test)
++{
++	const struct u8_read_case *c = test->param_value;
++	struct pixel_argb_u16 out = argb_u16_from_RGB332(c->rgb332);
++
++	KUNIT_EXPECT_EQ(test, out.r, c->r);
++	KUNIT_EXPECT_EQ(test, out.g, c->g);
++	KUNIT_EXPECT_EQ(test, out.b, c->b);
++	KUNIT_EXPECT_EQ(test, out.a, 0xffff);	/* no alpha channel: always opaque */
++}
++
++static void vkms_format_test_argb_u16_from_BGR233(struct kunit *test)
++{
++	const struct u8_read_case *c = test->param_value;
++	struct pixel_argb_u16 out = argb_u16_from_BGR233(c->bgr233);
++
++	KUNIT_EXPECT_EQ(test, out.r, c->r);
++	KUNIT_EXPECT_EQ(test, out.g, c->g);
++	KUNIT_EXPECT_EQ(test, out.b, c->b);
++	KUNIT_EXPECT_EQ(test, out.a, 0xffff);
 +}
 +
  static struct kunit_case vkms_format_test_cases[] = {
  	KUNIT_CASE_PARAM(vkms_format_test_yuv_u16_to_argb_u16, yuv_u16_to_argb_u16_gen_params),
  	KUNIT_CASE_PARAM(vkms_format_test_argb_u16_to_RGB565, rgb565_gen_params),
-+	KUNIT_CASE_PARAM(vkms_format_test_argb_u16_to_BGR565, rgb565_gen_params),
+ 	KUNIT_CASE_PARAM(vkms_format_test_argb_u16_to_BGR565, rgb565_gen_params),
++	KUNIT_CASE_PARAM(vkms_format_test_argb_u16_from_RGB332, u8_read_gen_params),
++	KUNIT_CASE_PARAM(vkms_format_test_argb_u16_from_BGR233, u8_read_gen_params),
  	{}
  };
  
 diff --git a/drivers/gpu/drm/vkms/vkms_formats.c b/drivers/gpu/drm/vkms/vkms_formats.c
-index 5a35c3b4444c..4a917d3b6a10 100644
+index 4a917d3b6a10..d37a0f15aa89 100644
 --- a/drivers/gpu/drm/vkms/vkms_formats.c
 +++ b/drivers/gpu/drm/vkms/vkms_formats.c
-@@ -704,7 +704,7 @@ VISIBLE_IF_KUNIT void argb_u16_to_RGB565(u8 *out_pixel, const struct pixel_argb_
+@@ -267,17 +267,19 @@ static struct pixel_argb_u16 argb_u16_from_BGR565(const __le16 *pixel)
+ 				    (bgr_565 >> 11) & 0x1f, 0xffff, 5, 6, 5, 0);
  }
- EXPORT_SYMBOL_IF_KUNIT(argb_u16_to_RGB565);
  
--static void argb_u16_to_BGR565(u8 *out_pixel, const struct pixel_argb_u16 *in_pixel)
-+VISIBLE_IF_KUNIT void argb_u16_to_BGR565(u8 *out_pixel, const struct pixel_argb_u16 *in_pixel)
+-static struct pixel_argb_u16 argb_u16_from_RGB332(u8 pixel)
++VISIBLE_IF_KUNIT struct pixel_argb_u16 argb_u16_from_RGB332(u8 pixel)
  {
- 	__le16 *pixel = (__le16 *)out_pixel;
- 	u16 r, g, b;
-@@ -713,6 +713,7 @@ static void argb_u16_to_BGR565(u8 *out_pixel, const struct pixel_argb_u16 *in_pi
- 
- 	*pixel = cpu_to_le16(b << 11 | g << 5 | r);
+ 	return channels_to_argb_u16((pixel >> 5) & 0x7, (pixel >> 2) & 0x7,
+ 				    pixel & 0x3, 0xffff, 3, 3, 2, 0);
  }
-+EXPORT_SYMBOL_IF_KUNIT(argb_u16_to_BGR565);
++EXPORT_SYMBOL_IF_KUNIT(argb_u16_from_RGB332);
  
- static void argb_u16_to_RGB332(u8 *out_pixel, const struct pixel_argb_u16 *in_pixel)
+-static struct pixel_argb_u16 argb_u16_from_BGR233(u8 pixel)
++VISIBLE_IF_KUNIT struct pixel_argb_u16 argb_u16_from_BGR233(u8 pixel)
+ {
+ 	return channels_to_argb_u16(pixel & 0x7, (pixel >> 3) & 0x7,
+ 				    (pixel >> 6) & 0x3, 0xffff, 3, 3, 2, 0);
+ }
++EXPORT_SYMBOL_IF_KUNIT(argb_u16_from_BGR233);
+ 
+ static struct pixel_argb_u16 argb_u16_from_gray8(u8 gray)
  {
 diff --git a/drivers/gpu/drm/vkms/vkms_formats.h b/drivers/gpu/drm/vkms/vkms_formats.h
-index 2b8a1c4a5d46..135bb60a554b 100644
+index 135bb60a554b..e23f4e810ed9 100644
 --- a/drivers/gpu/drm/vkms/vkms_formats.h
 +++ b/drivers/gpu/drm/vkms/vkms_formats.h
-@@ -17,6 +17,7 @@ void get_conversion_matrix_to_argb_u16(u32 format, enum drm_color_encoding encod
- struct pixel_argb_u16 argb_u16_from_yuv161616(const struct conversion_matrix *matrix,
+@@ -18,6 +18,8 @@ struct pixel_argb_u16 argb_u16_from_yuv161616(const struct conversion_matrix *ma
  					      u16 y, u16 channel_1, u16 channel_2);
  void argb_u16_to_RGB565(u8 *out_pixel, const struct pixel_argb_u16 *in_pixel);
-+void argb_u16_to_BGR565(u8 *out_pixel, const struct pixel_argb_u16 *in_pixel);
+ void argb_u16_to_BGR565(u8 *out_pixel, const struct pixel_argb_u16 *in_pixel);
++struct pixel_argb_u16 argb_u16_from_RGB332(u8 pixel);
++struct pixel_argb_u16 argb_u16_from_BGR233(u8 pixel);
  #endif
  
  #endif /* _VKMS_FORMATS_H_ */
