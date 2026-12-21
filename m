@@ -1,284 +1,127 @@
 From: Alexandre Hamamdjian <azkali.limited@gmail.com>
-Date: Tue, 22 Dec 2026 00:53:31 +0700
-Subject: [PATCH] drm/tegra: dsi: Compute D-PHY timings in picoseconds and
- fix T_CLK-PRE
+Subject: [PATCH v2 0/4] drm/panel: Dedicated driver for the LG
+ LH500WX1-SD03
+Date: Tue, 22 Dec 2026 00:54:03 +0700
+Message-Id: <20261222-lg-lh500wx1-panel-v2-0-6d3c57df97a5@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-tegra-dsi-dphy-ps-v1-1-8b21cb036ae1@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yXMwQrCMAwA0F8JOS/QxuGgvyIeahO3eJilmUMZ+
- 3dxHt/lbejaTB0TbNh0NbfnjAliB1imPI9KJpgAOfA5MjMtOrZM4kZSpw9Vp9MQ+kFylCIBO8D
- a9G7v47xc//bX7aFl+UW4718a5r97dQAAAA==
-X-Change-ID: 20261222-tegra-dsi-dphy-ps-37047da1dcd0
-To: Thierry Reding <thierry.reding@kernel.org>, 
- Mikko Perttunen <mperttunen@nvidia.com>, 
+Content-Transfer-Encoding: 8bit
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/33Nyw6CMBCF4VdpZs2YdgIirHwPw6LWAcaUS1pED
+ OHdDbh3eZI/31khchCOUKoVAs8SZeihVJQocK3tG0Z5QKmANJ0NkUbfoG8zrd+LwdH27LFgTi8
+ 1O9I2hUTBGLiW5TBv1W/H1/3JbtqhvWglTkP4HKez2bt//mxQI6c2y02RU17ra9NZ8Sc3dFBt2
+ /YFdFSmH8QAAAA=
+X-Change-ID: 20261220-lg-lh500wx1-panel-9ee48fec20a4
+To: Neil Armstrong <neil.armstrong@linaro.org>, 
+ Jessica Zhang <jesszhan0024@gmail.com>, 
  Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
  Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
  David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, 
+ Thierry Reding <thierry.reding@gmail.com>, Sam Ravnborg <sam@ravnborg.org>, 
+ Thierry Reding <thierry.reding@kernel.org>, 
  Jonathan Hunter <jonathanh@nvidia.com>
-Cc: Thierry Reding <treding@nvidia.com>, 
- Svyatoslav Ryhel <clamor95@gmail.com>, dri-devel@lists.freedesktop.org, 
- linux-tegra@vger.kernel.org, 
+Cc: Svyatoslav Ryhel <clamor95@gmail.com>, 
+ =?utf-8?q?Uwe_Kleine-K=C3=B6nig?= <u.kleine-koenig@baylibre.com>, 
+ dri-devel@lists.freedesktop.org, devicetree@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, linux-tegra@vger.kernel.org, 
  Alexandre Hamamdjian <azkali.limited@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797875610; l=8954;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797875643; l=4194;
  i=azkali.limited@gmail.com; s=20260510; h=from:subject:message-id;
- bh=WfPuUmigVRXaQtqMaLNec1/OFP/uY9ROR//H2JR42Rw=;
- b=sWrj4XlETWNIvPw/kudTrsJCZU9vN4SUL4te8J7+XDD+kc4AYOxhFoYVkccrXjqOlOm5ESLop
- vd39a6FFdmGDtZAkmRX5svJENDCAcNN7c5TiZ4xNjMccISD1+l+4pjo
+ bh=TgSN1KU4PEX1GCeQddZzwFkZE1sntfXgZba3f3fmo54=;
+ b=rviUbY61WcAK+kaa3nif0NCU3JlLr3IK8wDdbdIFVIQ4T2xKNUjdVx8OB4L+oSVNMefleUrwd
+ wYFSSClESSiB4n/y9WCf7GHbysKWV9EH/idzCXck8VzPnsbT053Ifu/
 X-Developer-Key: i=azkali.limited@gmail.com; a=ed25519;
  pk=I0Z0IdCdQJqNGX+FQUnXhrHg950u3cM6Xzz3YT6JOyQ=
 X-Endpoint-Received: by B4 Relay for azkali.limited@gmail.com/20260510 with auth_id=774
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-tegra_dsi_encoder_atomic_check() computes state->period in integer
-nanoseconds via DIV_ROUND_CLOSEST(NSEC_PER_SEC, plld), which introduces
-a 50% quantization jump from 2 ns to 3 ns at plld = 400 MHz. In
-addition, mipi_dphy_timing_get_default() hardcodes timing->clkpre to 8
-(ns) instead of 8 * period (8 UI per MIPI D-PHY spec v1.2, Section 6.9,
-Table 14).
+The LG LH500WX1-SD03 of the NVIDIA SHIELD Portable (roth) is currently
+handled by panel-simple, which only works while the bootloader setup
+lasts: after a reset or power cycle the picture is smeared.
 
-Whenever the byte clock period exceeds 16 ns (plld < 400 MHz),
-DSI_TIMING_FIELD(timing->clkpre, byte_period, 1) evaluates
-DIV_ROUND_CLOSEST(8, byte_period) - 1 = 0 - 1, wrapping & 0xff to 0xff
-(255 byte clocks) in DSI_PHY_TIMING_2 and causing DSI command transfers
-to time out (-ETIMEDOUT).
+This follows the same approach as the LG LD070WX3-SL01 (88a18859791e,
+02349a513683): a dedicated binding with both supplies, a driver with the
+downstream init sequence, and the 2.8 V rail handed to the panel instead
+of staying always-on.
 
-Convert state->period (using DIV_ROUND_CLOSEST_ULL(1000000000000ULL,
-plld)) and the Tegra-private mipi-phy timing table/validator to
-picoseconds, and express clkpre as 8 * period.
+Note on complementary drm/tegra fix: switching .clock to the 60 Hz
+timing expression (66347 kHz) lowers Tegra DSI plld from 402 MHz to
+399 MHz. Below 400 MHz, drivers/gpu/drm/tegra/{dsi.c,mipi-phy.c} hits
+integer-ns rounding and a T_CLK-PRE bug (8 ns instead of 8 * UI), causing
+DSI_TIMING_FIELD() to underflow to 0xff and time out (-110) during init.
+A complementary standalone patch ("drm/tegra: dsi: Compute D-PHY timings
+in picoseconds and fix T_CLK-PRE") has been submitted separately [1]
+to fix this in drm/tegra.
 
-This is a complementary fix for the LG LH500WX1-SD03 panel driver series
-(v2), whose 60 Hz mode (66347 kHz, plld = 399 MHz) triggers the bug.
-Tested on an NVIDIA SHIELD Portable (tegra114-roth) across boot and
-DPMS off/on cycles.
+Tested on an NVIDIA SHIELD Portable across boot and DPMS off/on cycles
+together with the drm/tegra D-PHY timing fix. Patches 3 and 4 are for the
+Tegra tree.
 
-Fixes: dec727399a4b ("drm/tegra: Add DSI support")
+I wrote the driver and DT changes. An AI assistant was used for code
+review, to help finalize the simple-framebuffer node, to draft the cover
+letter and commit messages, and to run the builds, DT checks, and
+on-device tests.
+
+[1] https://patch.msgid.link/20261222-tegra-dsi-dphy-ps-v1-1-8b21cb036ae1@gmail.com
+
 Signed-off-by: Alexandre Hamamdjian <azkali.limited@gmail.com>
 ---
-I wrote the timing conversion and T_CLK-PRE changes. An AI assistant
-helped diagnose the integer-ns rounding and T_CLK-PRE underflow, drafted
-this commit message, and ran the builds and on-device tests.
+Changes in v2:
+- Driver: drop top comment, <linux/mod_devicetable.h>, bpc = 8,
+  mipi_dsi_set_drvdata(), and manual remove() callback.
+- Driver: switch to devm_drm_panel_add() and devm_mipi_dsi_attach().
+- Driver: request reset GPIO with GPIOD_OUT_LOW in probe() and pulse it
+  with gpiod_set_value_cansleep() in prepare().
+- Driver: express .clock as (720 + 12 + 4 + 112) * (1280 + 8 + 4 + 12) *
+  60 / 1000 (requires the complementary drm/tegra D-PHY timing fix).
+- Driver: keep MIPI_DSI_MODE_LPM unset — tested on hardware, enabling LPM
+  leaves the panel blank (with backlight on) and triggers -110 on
+  SET_DISPLAY_OFF.
+- DTS: squash v1 patches 3 and 4 into a single patch.
+- DTS: add a simple-framebuffer node and reserved-memory region for
+  smooth bootloader-to-DRM handoff.
+- Link to v1: https://patch.msgid.link/20261220-lg-lh500wx1-panel-v1-0-e4a5719727f0@gmail.com
+
+To: Neil Armstrong <neil.armstrong@linaro.org>
+To: Jessica Zhang <jesszhan0024@gmail.com>
+To: Maarten Lankhorst <maarten.lankhorst@linux.intel.com>
+To: Maxime Ripard <mripard@kernel.org>
+To: Thomas Zimmermann <tzimmermann@suse.de>
+To: David Airlie <airlied@gmail.com>
+To: Simona Vetter <simona@ffwll.ch>
+To: Rob Herring <robh@kernel.org>
+To: Krzysztof Kozlowski <krzk+dt@kernel.org>
+To: Conor Dooley <conor+dt@kernel.org>
+To: Alexandre Hamamdjian <azkali.limited@gmail.com>
+To: Thierry Reding <thierry.reding@gmail.com>
+To: Sam Ravnborg <sam@ravnborg.org>
+To: Thierry Reding <thierry.reding@kernel.org>
+To: Jonathan Hunter <jonathanh@nvidia.com>
+Cc: dri-devel@lists.freedesktop.org
+Cc: devicetree@vger.kernel.org
+Cc: linux-kernel@vger.kernel.org
+Cc: linux-tegra@vger.kernel.org
+
 ---
- drivers/gpu/drm/tegra/dsi.c      | 19 ++++++-----
- drivers/gpu/drm/tegra/mipi-phy.c | 72 ++++++++++++++++++++--------------------
- drivers/gpu/drm/tegra/mipi-phy.h |  2 +-
- 3 files changed, 47 insertions(+), 46 deletions(-)
+Alexandre Hamamdjian (4):
+      dt-bindings: display: panel: Document LG LH500WX1-SD03 properly
+      drm/panel: Add LG LH500WX1-SD03 panel driver
+      ARM: tegra: roth: Add panel reset GPIO and power supplies
+      ARM: tegra: roth: Add simple-framebuffer node
 
-diff --git a/drivers/gpu/drm/tegra/dsi.c b/drivers/gpu/drm/tegra/dsi.c
-index b5806a53e75a..fd37ef3bb80d 100644
---- a/drivers/gpu/drm/tegra/dsi.c
-+++ b/drivers/gpu/drm/tegra/dsi.c
-@@ -785,18 +785,19 @@ static void tegra_dsi_soft_reset(struct tegra_dsi *dsi)
- 		tegra_dsi_soft_reset(dsi->slave);
- }
- 
--static struct drm_connector_state *
--tegra_dsi_connector_create_state(struct drm_connector *connector)
-+static void tegra_dsi_connector_reset(struct drm_connector *connector)
- {
--	struct tegra_dsi_state *state;
-+	struct tegra_dsi_state *state = kzalloc_obj(*state);
- 
--	state = kzalloc_obj(*state);
- 	if (!state)
--		return ERR_PTR(-ENOMEM);
-+		return;
- 
--	__drm_atomic_helper_connector_state_init(&state->base, connector);
-+	if (connector->state) {
-+		__drm_atomic_helper_connector_destroy_state(connector->state);
-+		kfree(connector->state);
-+	}
- 
--	return &state->base;
-+	__drm_atomic_helper_connector_reset(connector, &state->base);
- }
- 
- static struct drm_connector_state *
-@@ -816,10 +817,10 @@ tegra_dsi_connector_duplicate_state(struct drm_connector *connector)
- }
- 
- static const struct drm_connector_funcs tegra_dsi_connector_funcs = {
-+	.reset = tegra_dsi_connector_reset,
- 	.detect = tegra_output_connector_detect,
- 	.fill_modes = drm_helper_probe_single_connector_modes,
- 	.destroy = tegra_output_connector_destroy,
--	.atomic_create_state = tegra_dsi_connector_create_state,
- 	.atomic_duplicate_state = tegra_dsi_connector_duplicate_state,
- 	.atomic_destroy_state = drm_atomic_helper_connector_destroy_state,
- 	.late_register = tegra_dsi_late_register,
-@@ -1013,7 +1014,7 @@ tegra_dsi_encoder_atomic_check(struct drm_encoder *encoder,
- 	 * Compute bit clock and round up to the next MHz.
- 	 */
- 	plld = DIV_ROUND_UP(state->bclk * 8, USEC_PER_SEC) * USEC_PER_SEC;
--	state->period = DIV_ROUND_CLOSEST(NSEC_PER_SEC, plld);
-+	state->period = DIV_ROUND_CLOSEST_ULL(1000000000000ULL, plld);
- 
- 	err = mipi_dphy_timing_get_default(&state->timing, state->period);
- 	if (err < 0)
-diff --git a/drivers/gpu/drm/tegra/mipi-phy.c b/drivers/gpu/drm/tegra/mipi-phy.c
-index 4fe05f2df637..60f0c34e2265 100644
---- a/drivers/gpu/drm/tegra/mipi-phy.c
-+++ b/drivers/gpu/drm/tegra/mipi-phy.c
-@@ -17,20 +17,20 @@ int mipi_dphy_timing_get_default(struct mipi_dphy_timing *timing,
- 				 unsigned long period)
- {
- 	timing->clkmiss = 0;
--	timing->clkpost = 70 + 52 * period;
--	timing->clkpre = 8;
--	timing->clkprepare = 65;
--	timing->clksettle = 95;
-+	timing->clkpost = 70000 + 52 * period;
-+	timing->clkpre = 8 * period;
-+	timing->clkprepare = 65000;
-+	timing->clksettle = 95000;
- 	timing->clktermen = 0;
--	timing->clktrail = 80;
--	timing->clkzero = 260;
-+	timing->clktrail = 80000;
-+	timing->clkzero = 260000;
- 	timing->dtermen = 0;
- 	timing->eot = 0;
--	timing->hsexit = 120;
--	timing->hsprepare = 65 + 5 * period;
--	timing->hszero = 145 + 5 * period;
--	timing->hssettle = 85 + 6 * period;
--	timing->hsskip = 40;
-+	timing->hsexit = 120000;
-+	timing->hsprepare = 65000 + 5 * period;
-+	timing->hszero = 145000 + 5 * period;
-+	timing->hssettle = 85000 + 6 * period;
-+	timing->hsskip = 40000;
- 
- 	/*
- 	 * The MIPI D-PHY specification (Section 6.9, v1.2, Table 14, Page 40)
-@@ -43,14 +43,14 @@ int mipi_dphy_timing_get_default(struct mipi_dphy_timing *timing,
- 	 * not parameterize on anything other that period, so this code will
- 	 * assumes that reverse-direction HS mode is supported and uses n = 4.
- 	 */
--	timing->hstrail = max(4 * 8 * period, 60 + 4 * 4 * period);
-+	timing->hstrail = max(4 * 8 * period, 60000 + 4 * 4 * period);
- 
--	timing->init = 100000;
--	timing->lpx = 60;
-+	timing->init = 100000000;
-+	timing->lpx = 60000;
- 	timing->taget = 5 * timing->lpx;
- 	timing->tago = 4 * timing->lpx;
- 	timing->tasure = 2 * timing->lpx;
--	timing->wakeup = 1000000;
-+	timing->wakeup = 1000000000;
- 
- 	return 0;
- }
-@@ -62,60 +62,60 @@ int mipi_dphy_timing_get_default(struct mipi_dphy_timing *timing,
- int mipi_dphy_timing_validate(struct mipi_dphy_timing *timing,
- 			      unsigned long period)
- {
--	if (timing->clkmiss > 60)
-+	if (timing->clkmiss > 60000)
- 		return -EINVAL;
- 
--	if (timing->clkpost < (60 + 52 * period))
-+	if (timing->clkpost < (60000 + 52 * period))
- 		return -EINVAL;
- 
--	if (timing->clkpre < 8)
-+	if (timing->clkpre < 8 * period)
- 		return -EINVAL;
- 
--	if (timing->clkprepare < 38 || timing->clkprepare > 95)
-+	if (timing->clkprepare < 38000 || timing->clkprepare > 95000)
- 		return -EINVAL;
- 
--	if (timing->clksettle < 95 || timing->clksettle > 300)
-+	if (timing->clksettle < 95000 || timing->clksettle > 300000)
- 		return -EINVAL;
- 
--	if (timing->clktermen > 38)
-+	if (timing->clktermen > 38000)
- 		return -EINVAL;
- 
--	if (timing->clktrail < 60)
-+	if (timing->clktrail < 60000)
- 		return -EINVAL;
- 
--	if (timing->clkprepare + timing->clkzero < 300)
-+	if (timing->clkprepare + timing->clkzero < 300000)
- 		return -EINVAL;
- 
--	if (timing->dtermen > 35 + 4 * period)
-+	if (timing->dtermen > 35000 + 4 * period)
- 		return -EINVAL;
- 
--	if (timing->eot > 105 + 12 * period)
-+	if (timing->eot > 105000 + 12 * period)
- 		return -EINVAL;
- 
--	if (timing->hsexit < 100)
-+	if (timing->hsexit < 100000)
- 		return -EINVAL;
- 
--	if (timing->hsprepare < 40 + 4 * period ||
--	    timing->hsprepare > 85 + 6 * period)
-+	if (timing->hsprepare < 40000 + 4 * period ||
-+	    timing->hsprepare > 85000 + 6 * period)
- 		return -EINVAL;
- 
--	if (timing->hsprepare + timing->hszero < 145 + 10 * period)
-+	if (timing->hsprepare + timing->hszero < 145000 + 10 * period)
- 		return -EINVAL;
- 
--	if ((timing->hssettle < 85 + 6 * period) ||
--	    (timing->hssettle > 145 + 10 * period))
-+	if ((timing->hssettle < 85000 + 6 * period) ||
-+	    (timing->hssettle > 145000 + 10 * period))
- 		return -EINVAL;
- 
--	if (timing->hsskip < 40 || timing->hsskip > 55 + 4 * period)
-+	if (timing->hsskip < 40000 || timing->hsskip > 55000 + 4 * period)
- 		return -EINVAL;
- 
--	if (timing->hstrail < max(8 * period, 60 + 4 * period))
-+	if (timing->hstrail < max(8 * period, 60000 + 4 * period))
- 		return -EINVAL;
- 
--	if (timing->init < 100000)
-+	if (timing->init < 100000000)
- 		return -EINVAL;
- 
--	if (timing->lpx < 50)
-+	if (timing->lpx < 50000)
- 		return -EINVAL;
- 
- 	if (timing->taget != 5 * timing->lpx)
-@@ -127,7 +127,7 @@ int mipi_dphy_timing_validate(struct mipi_dphy_timing *timing,
- 	if (timing->tasure < timing->lpx || timing->tasure > 2 * timing->lpx)
- 		return -EINVAL;
- 
--	if (timing->wakeup < 1000000)
-+	if (timing->wakeup < 1000000000)
- 		return -EINVAL;
- 
- 	return 0;
-diff --git a/drivers/gpu/drm/tegra/mipi-phy.h b/drivers/gpu/drm/tegra/mipi-phy.h
-index 41889a75035c..47a1dc2485de 100644
---- a/drivers/gpu/drm/tegra/mipi-phy.h
-+++ b/drivers/gpu/drm/tegra/mipi-phy.h
-@@ -13,7 +13,7 @@
-  * Alliance Specification for D-PHY, Section 5.9 "Global Operation Timing
-  * Parameters".
-  *
-- * All parameters are specified in nanoseconds.
-+ * All parameters are specified in picoseconds.
-  */
- struct mipi_dphy_timing {
- 	unsigned int clkmiss;
-
+ .../bindings/display/panel/lg,lh500wx1-sd03.yaml   |  66 ++++++
+ .../bindings/display/panel/panel-simple-dsi.yaml   |   2 -
+ arch/arm/boot/dts/nvidia/tegra114-roth.dts         |  42 +++-
+ drivers/gpu/drm/panel/Kconfig                      |  12 ++
+ drivers/gpu/drm/panel/Makefile                     |   1 +
+ drivers/gpu/drm/panel/panel-lg-lh500wx1-sd03.c     | 223 +++++++++++++++++++++
+ drivers/gpu/drm/panel/panel-simple.c               |  31 ---
+ 7 files changed, 340 insertions(+), 37 deletions(-)
 ---
 base-commit: 4ec6bc80cce1534fe02ad10f031a47952b7affa7
-change-id: 20261222-tegra-dsi-dphy-ps-37047da1dcd0
+change-id: 20261220-lg-lh500wx1-panel-9ee48fec20a4
 
 Best regards,
 --  
