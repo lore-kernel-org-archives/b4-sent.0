@@ -1,103 +1,137 @@
-From: Peder Bergan <peder.bergan@gmail.com>
-Date: Mon, 21 Dec 2026 12:04:33 +0100
-Subject: [PATCH] fs/select: iterate over set bits in do_select()
+From: Xiubo Li <xiubo.li@clyso.com>
+Subject: [PATCH v2 0/6] ceph: fixes for session teardown and request resend
+Date: Mon, 21 Dec 2026 12:05:36 +0100
+Message-Id: <20261221-ceph-session-reset-fixes-v2-0-1e25b17ed818@clyso.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-submit-select-set-bits-v1-1-429c69969763@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAMAHKWsC/yWM2wrCMBBEf6Xss4smVC3+ivQhl41dMbFkYxFK/
- 72JPg1nmDMrCGUmgVu3QqaFhd+pgjp04CaTHoTsK4M+6YvSWqF8bOSCQi9yLQpaLoI+eHMden0
- eyEOV50yBv7/j+/jnaj6r097awhohtNkkN7Wq4XEJgjHiTDnAtu1puwR3nQAAAA==
-X-Change-ID: 20261221-submit-select-set-bits-dfda784258ed
-To: Alexander Viro <viro@zeniv.linux.org.uk>, 
- Christian Brauner <brauner@kernel.org>
-Cc: Jan Kara <jack@suse.cz>, linux-fsdevel@vger.kernel.org
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797851081; l=2893;
- i=peder.bergan@gmail.com; s=kernel-contributions; h=from:subject:message-id;
- bh=R3+OOcV1Zw7egUMzxYDPZ3JwG+cOgLUHKh9s5abP5AQ=;
- b=/D5vY2jhZGNy//GJKRL++RM9h0Cm4qQx95xt3wVsmBlH8uAK7BeArNGrrG2j0nLc+HKYn2rVs
- vgypgkVU9lKCaMe9s4M/3gVkprFHwd3+3Uj0tVCd4Ojqlm0kS+1jBmu
-X-Developer-Key: i=peder.bergan@gmail.com; a=ed25519;
- pk=39790pn1YZCulHBoUG1uiQI1Hm01EvhBEa2zVrS/yN0=
-X-Endpoint-Received: by B4 Relay for peder.bergan@gmail.com/kernel-contributions with auth_id=1395
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42NQQ6CMBBFr0Jm7RimCgRX3sOwKGWQGqWkU4mEc
+ HdbvIDLl//+/ysIe8sCl2wFz7MV68YI6pCBGfR4Z7RdZFC5KkkRoeFpQGFJInoWDtjbDwtWui/
+ O3BW6rzuI9cnzHsT2rfmxvNsHm5D2kjFYCc4v+/dMyfvjZibMsTwZ3Wriqqbqap6LuKNxL2i2b
+ fsCLMDzsNIAAAA=
+X-Change-ID: 20261211-ceph-session-reset-fixes-7af54ed5af9d
+To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
+ Viacheslav Dubeyko <slava@dubeyko.com>
+Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Xiubo Li <xiubo.li@clyso.com>, stable@vger.kernel.org
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797851142; l=5362;
+ i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
+ bh=rRF0jdY5Xt9SGmKw+0/Azh00w9rspszmjPdrfnwvZwk=;
+ b=VvYuUohWMSGwqf6Hv0oOuZigf/cwR3ixNp+VchSNy2QAy50v5MTUblXVRURNnI9dOkrHOUpUz
+ r2aOVWVg2qjA1hUs8PcRRp3CxHOhG0ILWj9JApi251kYjM2vT+Ib+9i
+X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
+ pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
+X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-do_select() skips empty words, but scans a nonempty word one bit at
-a time. With only fd 63 set on a 64-bit machine, it tests 63 unused
-bits before polling the file.
+These fix problems found by stress testing the kernel client against
+two active MDSs, with MDS failovers, dir pin flips, manual session
+resets and fsstress.
 
-Use __ffs() to find the next descriptor in the union of the three
-input masks and clear the lowest set bit on each iteration. This
-keeps the polling order and leaves the individual masks intact for
-counting events. Keep the nfds check since the last word can have
-bits set beyond the requested range.
+Patch 1 keeps cap messages and replies from adding a cap to, or
+queueing a cap release on, a session that another thread tore down
+while they waited for its s_mutex.  The cap was leaked, or, when the
+session was freed first, used after free.
 
-I measured select() in a single-vCPU x86-64 KVM guest pinned to a
-Ryzen 7 9800X3D, using GCC 16.2.1. These are median times in ns per
-operation across 24 pairs of boots, alternating the boot order.
+Patch 2 encodes num_retry from a count of attempts that is never
+reset, so that the MDS answers a resent request from its completed
+requests instead of running it a second time.
 
-                                      Before     After
-  16 pipes, one ready                    558       358
-  Pipe round trip                       2971      2789
-  1021 ready descriptors               12735     12610
+Patch 3 keeps a reply or forward that comes on a new session before
+its open, and handles it once the session is open, instead of
+decoding it without the session features and failing the request with
+-EIO.
 
-The pipes use fds 63, 127, ..., 1023, one at the end of each word.
-The first test uses a zero timeout. The round trip includes sending
-a byte to a child, waiting in select() on the same set of pipes and
-reading the reply. The dense test uses a zero timeout and fds 3
-through 1023 duplicated from one readable eventfd.
+Patch 4 resends a request to the MDS it was sent to after a session
+reset, so that it does not end up running on two ranks at once and
+never complete.
 
-Signed-off-by: Peder Bergan <peder.bergan@gmail.com>
+Patch 5 drops a session message or reply for a session that was torn
+down after mds_dispatch() found it registered: a CLOSE then hit the
+BUG_ON() in __unregister_session(), and an unsafe reply left its
+request on the torn down session, where sync(2) waited for it forever.
+
+Patch 6 takes the MDS's message count from the OPEN on the first open
+of a session that the MDS kept, so that the MDS does not drop our next
+close of the session.
+
+The series is tested on top of "ceph: remove a closed session's caps
+before unregistering it" [1]; without that patch the same stress run
+hits the BUG_ON() it fixes within minutes.  Testing was done on a
+KASAN + lockdep kernel with 8 minute runs (two mounts, two active MDSs
+and a standby, MDS failovers, dir pin flips, manual session resets,
+flock interrupts and fsstress), and for patch 1 also with bursts of
+manual resets, max_mds 2 -> 1 -> 2 shrinks and a delay injected before
+s_mutex is taken.  Without patch 1 that run shows caps added to and
+cap releases queued on unregistered sessions and a KASAN
+slab-use-after-free in __ceph_remove_cap(); with it, none, and no
+ceph_cap left at rmmod.
+
+Not addressed here: a manual reset can tear down a session whose MDS
+is in up:replay or up:resolve, or gets there while the reset drains;
+the MDS then gets no reconnect from the client and evicts it.  This
+was seen twice in these runs.
+
+Also not addressed: if the close that a reset sends is lost while
+max_mds shrinks, the stopping rank keeps our open session and drops
+the open of the new one ("currently open, dropping this req"), so that
+session stays OPENING.  We send no cap releases on a session that is
+not open, so the rank waits for our answer to a revoke for good and
+never stops.  This happens without this series too.
+
+Patches 2 and 4 need two MDS fixes, for requests that the MDS gets
+again as retries:
+- "mds: run a retried client request once its aborted attempt is gone"
+- "mds: don't assert on a retried create that opened an existing file"
+An MDS without the second asserts when patch 2 resends an open with
+O_CREAT of a file that existed, after a reset whose close the MDS did
+not process.
+
+[1] https://lore.kernel.org/ceph-devel/20261210-b4-ceph-capfix-session-close-v1-1-d7b52853cf3e@clyso.com/
+
+Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
 ---
- fs/select.c | 20 ++++++++++----------
- 1 file changed, 10 insertions(+), 10 deletions(-)
-
-diff --git a/fs/select.c b/fs/select.c
-index 95d76531015aa7..89b80b22289fc6 100644
---- a/fs/select.c
-+++ b/fs/select.c
-@@ -516,24 +516,24 @@ static noinline_for_stack int do_select(int n, fd_set_bits *fds, struct timespec
- 		inp = fds->in; outp = fds->out; exp = fds->ex;
- 		rinp = fds->res_in; routp = fds->res_out; rexp = fds->res_ex;
- 
--		for (i = 0; i < n; ++rinp, ++routp, ++rexp) {
--			unsigned long in, out, ex, all_bits, bit = 1, j;
-+		for (i = 0; i < n; i += BITS_PER_LONG, ++rinp, ++routp, ++rexp) {
-+			unsigned long in, out, ex, all_bits;
- 			unsigned long res_in = 0, res_out = 0, res_ex = 0;
- 			__poll_t mask;
- 
- 			in = *inp++; out = *outp++; ex = *exp++;
- 			all_bits = in | out | ex;
--			if (all_bits == 0) {
--				i += BITS_PER_LONG;
-+			if (!all_bits)
- 				continue;
--			}
- 
--			for (j = 0; j < BITS_PER_LONG; ++j, ++i, bit <<= 1) {
--				if (i >= n)
-+			while (all_bits) {
-+				unsigned int fd = i + __ffs(all_bits);
-+				unsigned long bit = all_bits & -all_bits;
-+
-+				if (fd >= n)
- 					break;
--				if (!(bit & all_bits))
--					continue;
--				mask = select_poll_one(i, wait, in, out, bit,
-+				all_bits &= all_bits - 1;
-+				mask = select_poll_one(fd, wait, in, out, bit,
- 						       busy_flag);
- 				if ((mask & POLLIN_SET) && (in & bit)) {
- 					res_in |= bit;
+Changes in v2:
+- Patch 3: log a forward for a request that has moved to another
+  session under mdsc->mutex (Alex).
+- Patch 3: set the session's cap ttl before handling the kept replies;
+  unregister a waiting request that a kept forward aborts.
+- Patch 4: resend to the same rank after a reset, also when a stopping
+  rank answers our close, but not when a stopping rank closes the
+  session by itself; drop an older hint for a rejected session or a
+  stopping rank.  Name the MDS fix it depends on (Alex).
+- Patch 1: also check the export target's session in
+  handle_cap_export(), and purge the exported cap when it is closed;
+  mark the session CLOSED under s_mutex in the manual reset too; in
+  check_new_map(), don't mark a session that was torn down meanwhile
+  RESTARTING, nor kick the caps of one torn down, and freed, while it
+  waited for s_mutex; leave a session that was torn down CLOSED on an
+  OPEN (moved here from patch 3, which only widens that window);
+  reword the message.
+- Patch 2: name the MDS fix for a retried CREATE of an existing file.
+- New patches 5 and 6.
+- Link to v1: https://patch.msgid.link/20261211-ceph-session-reset-fixes-v1-0-63caba1e7917@clyso.com
 
 ---
-base-commit: a7074f67f842e58e67310f62c9c6cf7f575798ec
-change-id: 20261221-submit-select-set-bits-dfda784258ed
+Xiubo Li (6):
+      ceph: don't add caps to a session that has been torn down
+      ceph: send a resent request as a retry
+      ceph: handle replies that come before the session open after it
+      ceph: resend a request to the MDS it was sent to after a session reset
+      ceph: drop a session message or reply for a session torn down meanwhile
+      ceph: take the MDS's message count on the first open of a session
+
+ fs/ceph/caps.c       |  44 +++++-
+ fs/ceph/inode.c      |  18 ++-
+ fs/ceph/mds_client.c | 383 ++++++++++++++++++++++++++++++++++++++++++++++-----
+ fs/ceph/mds_client.h |   9 ++
+ 4 files changed, 421 insertions(+), 33 deletions(-)
+---
+base-commit: 27102e1331bc102fb241ecd79091024b605a566d
+change-id: 20261211-ceph-session-reset-fixes-7af54ed5af9d
 
 Best regards,
 --  
-Peder Bergan <peder.bergan@gmail.com>
+Xiubo Li <xiubo.li@clyso.com>
 
