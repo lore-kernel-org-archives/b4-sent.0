@@ -1,295 +1,71 @@
 From: Jiang Tianyou <jiangtianyou189@gmail.com>
+Subject: [PATCH v3 0/4] clk: samsung: exynos7: Add FSYS0 HSIC and USB host
+ clocks
 Date: Mon, 21 Dec 2026 00:35:05 +0000
-Subject: [PATCH v3 4/4] regulator: Add support for Samsung S2MPB02
+Message-Id: <20261221-clk-exynos7-fsys0-hsic-v3-0-6e9545fa24b4@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-regulator-s2mpb02-v3-4-98160fd7eabf@gmail.com>
-References: <20261221-regulator-s2mpb02-v3-0-98160fd7eabf@gmail.com>
-In-Reply-To: <20261221-regulator-s2mpb02-v3-0-98160fd7eabf@gmail.com>
-To: krzk+dt@kernel.org, andre.draszik@linaro.org, conor+dt@kernel.org, 
- lee@kernel.org, broonie@kernel.org, lgirdwood@gmail.com, robh@kernel.org
-Cc: devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
- linux-leds@vger.kernel.org, mfd@lists.linux.dev, 
- linux-samsung-soc@vger.kernel.org
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/5WPQW6DMBBFrxJ53anGg8FJVrlH1YWxB3AbIGUAB
+ UXcvQ5Jq267/NKf99/clPAQWdRxd1MDz1Fi36WQveyUb1xXM8SQsiKkQhMh+PMn8HXperFQySI
+ IjUQP3hN7jQ5tcVDp+DJwFa8b+O39kWUqP9iPd9qzMfDXlBbHR02VThh837ZxPO7QU+ktW1vtn
+ UnTeSiCy6xDs0+pYhuCKZmMutObKGM/LNsXs95gv8KXZgFxrUxdDZOU9GNv6Kk+a0AwxHmuLVe
+ I+lS3Lp5fk8kGn+m/QErA3BxsgVlmjQ5/geu6fgMVzxsSdQEAAA==
+X-Change-ID: 20261220-clk-exynos7-fsys0-hsic-cc2ec10a0769
+To: krzk@kernel.org, bmasney+clk@redhat.com, jbrunet+clk@baylibre.com, 
+ cw00.choi@samsung.com, robh@kernel.org, s.nawrocki@samsung.com, 
+ sboyd@kernel.org, conor+dt@kernel.org, peter.griffin@linaro.org
+Cc: linux-samsung-soc@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ alim.akhtar@samsung.com, linux-clk@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797813301; l=8735;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797813305; l=1740;
  i=jiangtianyou189@gmail.com; s=default; h=from:subject:message-id;
- bh=PbJrOtOjiq+jlqMk+uZWcUwSHyPOskCYzMkBv+sTyVc=;
- b=bCG5YHaa4owEXwB/DdgDkxp01mI8OSfXeNy8U9dbvTBrjycfSNToEJptfe4Q0szTb4ohb/uUo
- O0jKEyMhcrcCfYPK7jKbT2wVHS+a6zbUY2g/joSQFStyWui3MedH6F7
+ bh=FRsSKx+xSxhHNEnN4pxD4XA0LsQE6iHWbZXcM0qALwo=;
+ b=KjPW/MTmjhVYbXRrzieUC/1dDMj+0RMydHIvEzcLQyFXSfQv9DOZ8eeyFZvaesKTspFT91MkR
+ zR0Q6fEaecQA+T8g6s08wmAYDO32uOrXypwwadw/ToYYomcNFnWb9/H
 X-Developer-Key: i=jiangtianyou189@gmail.com; a=ed25519;
  pk=4uLehdKTyYvyZDq7e33C2k5cY7Jo95krjI//yU5NOKo=
 X-Endpoint-Received: by B4 Relay for jiangtianyou189@gmail.com/default with auth_id=1914
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Register both buck converters, the BB1 buck-boost converter and all
-eighteen LDOs using the Samsung MFD regmap. Look up constraints on the
-parent PMIC and tie the regulator lifetime to its platform child.
+The Exynos7420 internal modem uses the FSYS0 HSIC PLL and host
+clocks. Firmware can leave the PLL unprogrammed. Handle a zero
+predivider and lock failure before registering the new clocks.
 
-The buck and buck-boost enable fields also select external control.
-Preserve a nonzero boot selection across disable and enable. Use the
-always-on mode when enabling an initially disabled output.
+This is the clock part of the former HSIC series. It can be applied
+without the USB2 PHY patches. A board using the modem needs both.
 
-Signed-off-by: Jiang Tianyou <jiangtianyou189@gmail.com>
+Changes in v3
+- Split the clocks from the PHY as requested by Krzysztof Kozlowski.
+- Add two fixes for PLL enable failures and zero predividers.
+- Save HSIC PLL CON1 and restore it before CON0.
+- Link to v2: https://lore.kernel.org/r/20261220-phy-samsung-usb2-exynos7420-hsic-v2-0-54976033741d@gmail.com
+
+Changes in v2
+- Preserve FSYS0_NR_CLK and size the provider from the last ID.
+- Link to v1: https://lore.kernel.org/r/20261220-phy-samsung-usb2-exynos7420-hsic-v1-0-42e5517ef001@gmail.com
+
+Sashiko flagged issues in v2. OpenAI Codex (GPT-6) assisted with
+review, code, commit messages and local testing. The changes were
+built on v7.4-rc7. They have not been tested on hardware.
+
 ---
- drivers/regulator/Kconfig             |  11 ++
- drivers/regulator/Makefile            |   1 +
- drivers/regulator/s2mpb02-regulator.c | 211 ++++++++++++++++++++++++++++++++++
- 3 files changed, 223 insertions(+)
+Jiang Tianyou (4):
+      clk: samsung: Undo PLL enable on lock timeout
+      clk: samsung: Handle unprogrammed PLL35xx predividers
+      dt-bindings: clock: exynos7: Add FSYS0 USB host and HSIC IDs
+      clk: samsung: exynos7: Add the FSYS0 HSIC and USB host clocks
 
-diff --git a/drivers/regulator/Kconfig b/drivers/regulator/Kconfig
-index 83a76b7..b671ef8 100644
---- a/drivers/regulator/Kconfig
-+++ b/drivers/regulator/Kconfig
-@@ -1480,6 +1480,17 @@ config REGULATOR_S2MPA01
- 	 This driver controls Samsung S2MPA01 voltage output regulator
- 	 via I2C bus. S2MPA01 has 10 Bucks and 26 LDO outputs.
- 
-+config REGULATOR_S2MPB02
-+	tristate "Samsung S2MPB02 voltage regulator"
-+	depends on MFD_SEC_I2C
-+	help
-+	  Support the two buck converters, one buck-boost converter and
-+	  eighteen low-dropout regulators of the Samsung S2MPB02 PMIC.
-+	  The Samsung I2C PMIC driver creates this regulator device and
-+	  provides access to the shared register map.
-+
-+	  If built as a module, it will be called s2mpb02-regulator.
-+
- config REGULATOR_S2MPS11
- 	tristate "Samsung S2MPS11/13/14/15/S2MPU02/05 voltage regulator"
- 	depends on MFD_SEC_CORE || COMPILE_TEST
-diff --git a/drivers/regulator/Makefile b/drivers/regulator/Makefile
-index 6aabcc5..25063cf 100644
---- a/drivers/regulator/Makefile
-+++ b/drivers/regulator/Makefile
-@@ -170,6 +170,7 @@ obj-$(CONFIG_REGULATOR_RTQ6752)	+= rtq6752-regulator.o
- obj-$(CONFIG_REGULATOR_RTQ2208) += rtq2208-regulator.o
- obj-$(CONFIG_REGULATOR_S2DOS05) += s2dos05-regulator.o
- obj-$(CONFIG_REGULATOR_S2MPA01) += s2mpa01.o
-+obj-$(CONFIG_REGULATOR_S2MPB02) += s2mpb02-regulator.o
- obj-$(CONFIG_REGULATOR_S2MPS11) += s2mps11.o
- obj-$(CONFIG_REGULATOR_S5M8767) += s5m8767.o
- obj-$(CONFIG_REGULATOR_SC2730) += sc2730-regulator.o
-diff --git a/drivers/regulator/s2mpb02-regulator.c b/drivers/regulator/s2mpb02-regulator.c
-new file mode 100644
-index 0000000..5a73d9b
---- /dev/null
-+++ b/drivers/regulator/s2mpb02-regulator.c
-@@ -0,0 +1,211 @@
-+// SPDX-License-Identifier: GPL-2.0-only
-+/*
-+ * Regulator driver for the Samsung S2MPB02 companion PMIC.
-+ */
-+
-+#include <linux/bits.h>
-+#include <linux/mod_devicetable.h>
-+#include <linux/module.h>
-+#include <linux/platform_device.h>
-+#include <linux/regmap.h>
-+#include <linux/regulator/driver.h>
-+
-+#define S2MPB02_REG_B1CTRL1		0x0b
-+#define S2MPB02_REG_B1CTRL2		0x0c
-+#define S2MPB02_REG_B2CTRL1		0x0d
-+#define S2MPB02_REG_B2CTRL2		0x0e
-+#define S2MPB02_REG_BB1CTRL1		0x0f
-+#define S2MPB02_REG_BB1CTRL2		0x10
-+#define S2MPB02_REG_LDO1		0x1e
-+#define S2MPB02_REG_LDO2		0x1f
-+#define S2MPB02_REG_LDO3		0x20
-+#define S2MPB02_REG_LDO4		0x21
-+#define S2MPB02_REG_LDO5		0x22
-+#define S2MPB02_REG_LDO6		0x23
-+#define S2MPB02_REG_LDO7		0x24
-+#define S2MPB02_REG_LDO8		0x25
-+#define S2MPB02_REG_LDO9		0x26
-+#define S2MPB02_REG_LDO10		0x27
-+#define S2MPB02_REG_LDO11		0x28
-+#define S2MPB02_REG_LDO12		0x29
-+#define S2MPB02_REG_LDO13		0x2a
-+#define S2MPB02_REG_LDO14		0x2b
-+#define S2MPB02_REG_LDO15		0x2c
-+#define S2MPB02_REG_LDO16		0x2d
-+#define S2MPB02_REG_LDO17		0x2e
-+#define S2MPB02_REG_LDO18		0x2f
-+
-+#define S2MPB02_BUCK_ENABLE_MASK	GENMASK(7, 6)
-+#define S2MPB02_LDO_VSEL_MASK		GENMASK(6, 0)
-+#define S2MPB02_LDO_ENABLE_MASK		BIT(7)
-+
-+static const struct regulator_ops s2mpb02_ldo_ops = {
-+	.list_voltage = regulator_list_voltage_linear,
-+	.map_voltage = regulator_map_voltage_linear,
-+	.get_voltage_sel = regulator_get_voltage_sel_regmap,
-+	.set_voltage_sel = regulator_set_voltage_sel_regmap,
-+	.is_enabled = regulator_is_enabled_regmap,
-+	.enable = regulator_enable_regmap,
-+	.disable = regulator_disable_regmap,
-+};
-+
-+static int s2mpb02_buck_enable(struct regulator_dev *rdev)
-+{
-+	const unsigned int *mode = rdev_get_drvdata(rdev);
-+
-+	return regmap_update_bits(rdev->regmap, rdev->desc->enable_reg,
-+				  S2MPB02_BUCK_ENABLE_MASK, *mode);
-+}
-+
-+static const struct regulator_ops s2mpb02_buck_ops = {
-+	.list_voltage = regulator_list_voltage_linear,
-+	.map_voltage = regulator_map_voltage_linear,
-+	.get_voltage_sel = regulator_get_voltage_sel_regmap,
-+	.set_voltage_sel = regulator_set_voltage_sel_regmap,
-+	.is_enabled = regulator_is_enabled_regmap,
-+	.enable = s2mpb02_buck_enable,
-+	.disable = regulator_disable_regmap,
-+};
-+
-+#define S2MPB02_LDO(n, step) {						\
-+	.name = "LDO" #n,						\
-+	.of_match = "ldo" #n,						\
-+	.regulators_node = "regulators",				\
-+	.id = (n),							\
-+	.ops = &s2mpb02_ldo_ops,					\
-+	.type = REGULATOR_VOLTAGE,					\
-+	.owner = THIS_MODULE,						\
-+	.min_uV = 600000,						\
-+	.uV_step = (step),						\
-+	.n_voltages = 128,						\
-+	.vsel_reg = S2MPB02_REG_LDO##n,					\
-+	.vsel_mask = S2MPB02_LDO_VSEL_MASK,				\
-+	.enable_reg = S2MPB02_REG_LDO##n,				\
-+	.enable_mask = S2MPB02_LDO_ENABLE_MASK,				\
-+	.ramp_delay = 12000,						\
-+	.enable_time = 180,						\
-+}
-+
-+#define S2MPB02_BUCK(n) {						\
-+	.name = "BUCK" #n,						\
-+	.of_match = "buck" #n,						\
-+	.regulators_node = "regulators",				\
-+	.id = 18 + (n),							\
-+	.ops = &s2mpb02_buck_ops,					\
-+	.type = REGULATOR_VOLTAGE,					\
-+	.owner = THIS_MODULE,						\
-+	.min_uV = 400000,						\
-+	.uV_step = 6250,						\
-+	.n_voltages = 256,						\
-+	.vsel_reg = S2MPB02_REG_B##n##CTRL2,				\
-+	.vsel_mask = 0xff,						\
-+	.enable_reg = S2MPB02_REG_B##n##CTRL1,				\
-+	.enable_mask = S2MPB02_BUCK_ENABLE_MASK,			\
-+	.ramp_delay = 12000,						\
-+	.enable_time = 100,						\
-+}
-+
-+static const struct regulator_desc s2mpb02_regulators[] = {
-+	S2MPB02_BUCK(1),
-+	S2MPB02_BUCK(2),
-+	{
-+		.name = "BB1",
-+		.of_match = "bb1",
-+		.regulators_node = "regulators",
-+		.id = 21,
-+		.ops = &s2mpb02_buck_ops,
-+		.type = REGULATOR_VOLTAGE,
-+		.owner = THIS_MODULE,
-+		.min_uV = 2600000,
-+		.uV_step = 12500,
-+		.n_voltages = 256,
-+		.vsel_reg = S2MPB02_REG_BB1CTRL2,
-+		.vsel_mask = 0xff,
-+		.enable_reg = S2MPB02_REG_BB1CTRL1,
-+		.enable_mask = S2MPB02_BUCK_ENABLE_MASK,
-+		.ramp_delay = 12000,
-+		.enable_time = 210,
-+	},
-+	S2MPB02_LDO(1, 12500),
-+	S2MPB02_LDO(2, 12500),
-+	S2MPB02_LDO(3, 12500),
-+	S2MPB02_LDO(4, 12500),
-+	S2MPB02_LDO(5, 12500),
-+	S2MPB02_LDO(6, 25000),
-+	S2MPB02_LDO(7, 25000),
-+	S2MPB02_LDO(8, 25000),
-+	S2MPB02_LDO(9, 25000),
-+	S2MPB02_LDO(10, 25000),
-+	S2MPB02_LDO(11, 25000),
-+	S2MPB02_LDO(12, 25000),
-+	S2MPB02_LDO(13, 25000),
-+	S2MPB02_LDO(14, 25000),
-+	S2MPB02_LDO(15, 25000),
-+	S2MPB02_LDO(16, 25000),
-+	S2MPB02_LDO(17, 25000),
-+	S2MPB02_LDO(18, 25000),
-+};
-+
-+static int s2mpb02_probe(struct platform_device *pdev)
-+{
-+	struct device *dev = &pdev->dev;
-+	struct regulator_config config = { .dev = dev->parent };
-+	struct regulator_dev *rdev;
-+	unsigned int i;
-+	int ret;
-+
-+	config.regmap = dev_get_regmap(dev->parent, NULL);
-+	if (!config.regmap)
-+		return dev_err_probe(dev, -ENODEV, "Missing PMIC regmap\n");
-+
-+	for (i = 0; i < ARRAY_SIZE(s2mpb02_regulators); i++) {
-+		const struct regulator_desc *desc = &s2mpb02_regulators[i];
-+
-+		config.driver_data = NULL;
-+		if (desc->ops == &s2mpb02_buck_ops) {
-+			unsigned int *mode;
-+
-+			mode = devm_kmalloc_obj(dev, *mode);
-+			if (!mode)
-+				return -ENOMEM;
-+
-+			ret = regmap_read(config.regmap, desc->enable_reg, mode);
-+			if (ret)
-+				return dev_err_probe(dev, ret, "Failed to read %s mode\n",
-+						     desc->name);
-+
-+			/* Keep any boot-time PWREN selection across disable. */
-+			*mode &= desc->enable_mask;
-+			if (!*mode)
-+				*mode = desc->enable_mask;
-+			config.driver_data = mode;
-+		}
-+
-+		rdev = devm_regulator_register(dev, desc, &config);
-+		if (IS_ERR(rdev))
-+			return dev_err_probe(dev, PTR_ERR(rdev),
-+					     "failed to register %s\n",
-+					     desc->name);
-+	}
-+
-+	return 0;
-+}
-+
-+static const struct platform_device_id s2mpb02_id[] = {
-+	{ .name = "s2mpb02-regulator" },
-+	{ }
-+};
-+MODULE_DEVICE_TABLE(platform, s2mpb02_id);
-+
-+static struct platform_driver s2mpb02_driver = {
-+	.driver = {
-+		.name = "s2mpb02-regulator",
-+	},
-+	.probe = s2mpb02_probe,
-+	.id_table = s2mpb02_id,
-+};
-+module_platform_driver(s2mpb02_driver);
-+
-+MODULE_AUTHOR("Jiang Tianyou <jiangtianyou189@gmail.com>");
-+MODULE_DESCRIPTION("Samsung S2MPB02 regulator driver");
-+MODULE_LICENSE("GPL");
+ drivers/clk/samsung/clk-exynos7.c       | 81 ++++++++++++++++++++++++++++++++-
+ drivers/clk/samsung/clk-pll.c           | 34 +++++++++++---
+ include/dt-bindings/clock/exynos7-clk.h | 12 +++++
+ 3 files changed, 119 insertions(+), 8 deletions(-)
+---
+base-commit: 0c2bc7e77f8a46125d6da37a048612fe7dd4be24
+change-id: 20261220-clk-exynos7-fsys0-hsic-cc2ec10a0769
 
--- 
-2.56.1
+Best regards,
+--  
+Jiang Tianyou <jiangtianyou189@gmail.com>
 
