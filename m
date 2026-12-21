@@ -1,84 +1,103 @@
-From: Erik Peterson <emcp@enser.io>
-Date: Mon, 21 Dec 2026 08:10:53 +0000
-Subject: [PATCH] phy: mediatek: hdmi: Make the bias current properties
- optional
+From: Rahul Kumar Rai <learn.rahul.rai@gmail.com>
+Date: Mon, 21 Dec 2026 13:41:00 +0530
+Subject: [PATCH] drm/xe/guc: Return G2H credits when the CT is stopped
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-b4-mtk-hdmi-phy-bias-v1-1-0854a5a1a80e@enser.io>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/zWOyw6CMBBFf4V07URogIC/Ylz0MdjRUEinGgjpv
- 9tqXJ6b+zoEYyBkcakOEfBNTIvP0JwqYZzydwSymYWsZd/IZgDdwhyf4OxMsLodNCmGXtV26Ka
- x7UYrcnQNONH2rb3efswv/UATS1dxaMUIOihvXJEKnj1uEf5DxeSI4xL2ci6l9AFKbwIQrAAAA
- A==
-X-Change-ID: 20261218-b4-mtk-hdmi-phy-bias-6a0d85f9459d
-To: Chun-Kuang Hu <chunkuang.hu@kernel.org>, 
- Philipp Zabel <p.zabel@pengutronix.de>, 
- Chunfeng Yun <chunfeng.yun@mediatek.com>, Vinod Koul <vkoul@kernel.org>, 
- Neil Armstrong <neil.armstrong@linaro.org>, 
- Manivannan Sadhasivam <mani@kernel.org>, 
- Matthias Brugger <matthias.bgg@gmail.com>, 
- AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>
-Cc: dri-devel@lists.freedesktop.org, linux-mediatek@lists.infradead.org, 
- linux-arm-kernel@lists.infradead.org, linux-phy@lists.infradead.org, 
- linux-kernel@vger.kernel.org, Erik Peterson <emcp@enser.io>
+Message-Id: <20261221-xe-g2h-credits-v1-1-4d9055d852f3@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQ5AQAxA0atI15qMSiRcRSyYFrVApohE3N1g+
+ Rb/X2ASVAyq5IIgh5ouc0SWJuDHdh4ElaOBHBUZkcNTcKARfRDWzdDn7Ni1XJZUQIzWIL2e37B
+ uftveTeK39wL3/QALeALucgAAAA==
+X-Change-ID: 20261220-xe-g2h-credits-c3d0d0ad9926
+To: intel-xe@lists.freedesktop.org
+Cc: Rodrigo Vivi <rodrigo.vivi@intel.com>, 
+ Matthew Brost <matthew.brost@intel.com>, 
+ Michal Wajdeczko <michal.wajdeczko@intel.com>, linux-kernel@vger.kernel.org, 
+ =?utf-8?q?Thomas_Hellstr=C3=B6m?= <thomas.hellstrom@linux.intel.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797840653; l=1885;
- i=emcp@enser.io; s=ultron; h=from:subject:message-id;
- bh=G3Gs92+/1TlR3PBMGTNDxbMAtOlg9A+9eyvnwfYnDjk=;
- b=SreJQoUVEBMWsMzf90Y5z8LRYccg8gvplxSCaGEwyH3OZQWf4kXpUxwrycokl2VjgaOJGC4Vk
- XOXzyRP0/O1B1rCr0miyOxuqKZevgE3952Cl7/cCr8wC6ERL58lHn7Z
-X-Developer-Key: i=emcp@enser.io; a=ed25519;
- pk=5sG48Lul+Vn7OzXu3VZrCWk5uvEFPYMXYnAV0TZR/tY=
-X-Endpoint-Received: by B4 Relay for emcp@enser.io/ultron with auth_id=1598
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797840660; l=3542;
+ i=learn.rahul.rai@gmail.com; s=20260822; h=from:subject:message-id;
+ bh=3Ty0Do/6lWQQwbp7hxcQLUhyZdyelRf/+YjgXlevn2Y=;
+ b=+NUI/lK4zPvPetNohKsagSrz4PF/mOkquODo9yLVKiLXuDjCzu/iaZA6o5QsIfAYGjx6dm2hB
+ KVVpbRPwr66C3drFw6ehMhqJcDlIyC+tNvbCT7f7uejeemd71OC2ac+
+X-Developer-Key: i=learn.rahul.rai@gmail.com; a=ed25519;
+ pk=FKMDyIZj21KmruJbeSaCjxqun1AusvFUl0dM21tRMF4=
+X-Endpoint-Received: by B4 Relay for learn.rahul.rai@gmail.com/20260822 with auth_id=970
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The binding lists mediatek,ibias and mediatek,ibias_up as optional, with
-defaults, but the driver fails to probe without them. Use the defaults.
+guc_ct_change_state() zeroes ct->g2h_outstanding when the CT is stopped,
+but leaves ct->ctbs.g2h.info.space reduced by the credits that were
+reserved for those G2H. Once nothing is outstanding, nothing will ever
+give those credits back.
 
-Prepared with help from an AI coding assistant.
+Until commit 16b6dd1a906f ("drm/xe/vf: Start CTs before resfix VF post
+migration recovery") a stopped CT was only started again through
+xe_guc_ct_enable(), whose guc_ct_ctb_g2h_init() re-initialised the
+credits. That change added xe_guc_ct_restart(), which VF post-migration
+recovery uses to start the CT again without touching the CTB state, so
+the lost credits are now carried over. The H2Gs whose G2H was pending
+are reverted and replayed by the submission code, and reserve their
+credits a second time.
 
-Fixes: 8f83f26891e1 ("drm/mediatek: Add HDMI support")
-Signed-off-by: Erik Peterson <emcp@enser.io>
+Every recovery with G2H in flight therefore lowers the G2H credits for
+good, by GUC_CTB_HXG_MSG_MAX_LEN for each blocking send that was waiting
+and by the G2H length for each fast send. Once the credits drop to the
+size of a blocking send, the CT can no longer send one while nothing is
+outstanding: guc_ct_send_wait_for_retry() does not sleep in that state,
+because the wait for !ct->g2h_outstanding returns at once and no G2H is
+there to free credits, so guc_ct_send_locked() retries forever while
+holding ct->lock. The G2H worker and a GT reset then block on the same
+lock.
+
+Return all G2H credits at the point where g2h_outstanding is cleared.
+Both locks are held there, and g2h_read() and __guc_ct_send_locked()
+check ct->state under them, so no credit can be reserved or released
+while the CT is stopped. The values are the ones guc_ct_ctb_g2h_init()
+sets, and the ones xe_guc_ct_runtime_suspend() asserts.
+
+The problem was found by reading the code and confirmed with a TLA+
+model of the G2H credit accounting across stop and restart, checked
+with the TLC model checker: without the change a blocking send can stop
+making progress after two recoveries, and with it credit conservation
+and progress hold. The issue has not been reproduced on hardware. The
+change was built with W=1 and DRM_XE_DEBUG=y on x86_64 and passes
+checkpatch.pl --strict. It has not been run.
+
+The issue was found, and the model, this change and this message were
+drafted, with the help of an AI coding assistant (Claude Code,
+Anthropic), from a request to find a logic bug in the GuC CT code.
+
+Fixes: 16b6dd1a906f ("drm/xe/vf: Start CTs before resfix VF post migration recovery")
+Signed-off-by: Rahul Kumar Rai <learn.rahul.rai@gmail.com>
 ---
-Tested on an Amazon Fire HD 7 (2014, MT8135) running next-20261218 with
-further MT8135 patches that are not posted yet. The kernel was started by
-kexec from the vendor 3.10 kernel; a cold boot was not tested. The
-PHY now probes without the two properties. HDMI output was not tested with
-a display.
----
- drivers/phy/mediatek/phy-mtk-hdmi.c | 7 +++++--
- 1 file changed, 5 insertions(+), 2 deletions(-)
+ drivers/gpu/drm/xe/xe_guc_ct.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
 
-diff --git a/drivers/phy/mediatek/phy-mtk-hdmi.c b/drivers/phy/mediatek/phy-mtk-hdmi.c
-index d063fc787c28..a5034e96d04c 100644
---- a/drivers/phy/mediatek/phy-mtk-hdmi.c
-+++ b/drivers/phy/mediatek/phy-mtk-hdmi.c
-@@ -142,14 +142,17 @@ static int mtk_hdmi_phy_probe(struct platform_device *pdev)
- 		return dev_err_probe(dev, PTR_ERR(hdmi_phy->pll),
- 				    "Failed to register PLL\n");
+diff --git a/drivers/gpu/drm/xe/xe_guc_ct.c b/drivers/gpu/drm/xe/xe_guc_ct.c
+index 121955ac4abf..aa3600d1c6c5 100644
+--- a/drivers/gpu/drm/xe/xe_guc_ct.c
++++ b/drivers/gpu/drm/xe/xe_guc_ct.c
+@@ -641,6 +641,14 @@ static void guc_ct_change_state(struct xe_guc_ct *ct,
+ 		xe_pm_runtime_put(ct_to_xe(ct));
+ 	ct->g2h_outstanding = 0;
  
-+	/* Both are optional; these are the defaults in the binding */
-+	hdmi_phy->ibias = 0xa;
- 	ret = of_property_read_u32(dev->of_node, "mediatek,ibias",
- 				   &hdmi_phy->ibias);
--	if (ret < 0)
-+	if (ret < 0 && ret != -EINVAL)
- 		return dev_err_probe(dev, ret, "Failed to get ibias\n");
- 
-+	hdmi_phy->ibias_up = 0x1c;
- 	ret = of_property_read_u32(dev->of_node, "mediatek,ibias_up",
- 				   &hdmi_phy->ibias_up);
--	if (ret < 0)
-+	if (ret < 0 && ret != -EINVAL)
- 		return dev_err_probe(dev, ret, "Failed to get ibias_up\n");
- 
- 	dev_info(dev, "Using default TX DRV impedance: 4.2k/36\n");
++	/*
++	 * No G2H is expected any more, so no G2H credit is reserved either.
++	 * xe_guc_ct_restart() keeps the CTB state, so return the credits here
++	 * or those reserved for the dropped G2H are lost for good.
++	 */
++	ct->ctbs.g2h.info.space = CIRC_SPACE(0, 0, CTB_G2H_BUFFER_DWORDS) -
++				  G2H_ROOM_BUFFER_DWORDS;
++
+ 	/*
+ 	 * WRITE_ONCE pairs with READ_ONCEs in xe_guc_ct_initialized and
+ 	 * xe_guc_ct_enabled.
 
 ---
-base-commit: 1c7085b7b1c1af7a491a7c8275f02acb853e4045
-change-id: 20261218-b4-mtk-hdmi-phy-bias-6a0d85f9459d
+base-commit: 7a89d49b66e199a4d7dce01f020c37ec93647c09
+change-id: 20261220-xe-g2h-credits-c3d0d0ad9926
 
 Best regards,
 --  
-Erik Peterson <emcp@enser.io>
+Rahul Kumar Rai <learn.rahul.rai@gmail.com>
 
