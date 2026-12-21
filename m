@@ -1,188 +1,187 @@
-From: Rahul Kumar Rai <learn.rahul.rai@gmail.com>
-Date: Mon, 21 Dec 2026 19:07:31 +0530
-Subject: [PATCH 2/2] drm/xe: Signal TLB invalidation fences only after the
- GT reset
+From: David Heidelberg <david@ixit.cz>
+Date: Mon, 21 Dec 2026 14:44:19 +0100
+Subject: [PATCH v2] spmi: pmic-arb: Clear stale unmapped arbiter IRQs on
+ IRQ activation
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-fix-tlb-inval-reset-order-v1-2-345ba3e9df51@gmail.com>
-References: <20261221-fix-tlb-inval-reset-order-v1-0-345ba3e9df51@gmail.com>
-In-Reply-To: <20261221-fix-tlb-inval-reset-order-v1-0-345ba3e9df51@gmail.com>
-To: intel-xe@lists.freedesktop.org
-Cc: Brian Nguyen <brian3.nguyen@intel.com>, linux-kernel@vger.kernel.org, 
- David Airlie <airlied@gmail.com>, Rodrigo Vivi <rodrigo.vivi@intel.com>, 
- Simona Vetter <simona@ffwll.ch>, 
- =?utf-8?q?Thomas_Hellstr=C3=B6m?= <thomas.hellstrom@linux.intel.com>, 
- Matthew Brost <matthew.brost@intel.com>, dri-devel@lists.freedesktop.org
+Message-Id: <20261221-b4-spmi-pmic-arb-clear-stale-v2-1-0cc23cf43848@ixit.cz>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42NQQ6CMBBFr0K6dkynkEJceQ/Doq2jjEEgbSUo6
+ d0teAEXf/GSn/dWEcgzBXEqVuFp5sDjkEEdCuE6M9wJ+JpZKKk0KqzBVhCmJ0OeA+MtuJ6MhxB
+ NT1CWqBtJRutaiqyYPN142fWX9sfhZR/k4ubcHh2HOPr33p9x+/2ZmhEQbGOUlUjSVvbMC8ej+
+ 4g2pfQFLPGyRtgAAAA=
+X-Change-ID: 20261217-b4-spmi-pmic-arb-clear-stale-331680ea6670
+To: Abel Vesa <abelvesa@kernel.org>, Stephen Boyd <sboyd@kernel.org>
+Cc: linux-arm-msm@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ David Heidelberg <david@ixit.cz>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797860249; l=6859;
- i=learn.rahul.rai@gmail.com; s=20260822; h=from:subject:message-id;
- bh=31tMsS2dmUrS+O2QdD5i9yb69+3JxtIgTlnn5cjhG5s=;
- b=694KIeTDTynamWIRNUdm1JcGcygLCEzGSvhCj8hHBk+RXYG62qr3I5F88xZ2mdULWpK6D1+gN
- yZMpWm/GqhTDlIFJTu4amjfIrprT5KC08pCuCcEJrwufRVuyixvxRBL
-X-Developer-Key: i=learn.rahul.rai@gmail.com; a=ed25519;
- pk=FKMDyIZj21KmruJbeSaCjxqun1AusvFUl0dM21tRMF4=
-X-Endpoint-Received: by B4 Relay for learn.rahul.rai@gmail.com/20260822 with auth_id=970
+X-Developer-Signature: v=1; a=openpgp-sha256; l=5618; i=david@ixit.cz;
+ h=from:subject:message-id; bh=RJ725VlZqlz/7y0JQ9OJPJVsEziErFpyfHgARqyIYGU=;
+ b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrKS088Mjoy49q842MBnz/4FkPBQ8QRVwxtfoMP
+ +7bKO10RK2JAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCayktPAAKCRBgAj/E00kg
+ cs8VD/wLUJKfdIzlg8bXJxu+aMwOUJg5anN4JXRCmo58qSIJStz1nzl1dRd8xJecVasBUHqK0GV
+ pcSF9pzLtAck1xcOUQvBCRsOpT9B68dqnxKqGNTY/MMAgM555gyyrOTWeNuNizvdZaD7xD1lAOw
+ LKrwjqf1ZZR+xSZaHEEexGjknx2iRBDosPdY/RfUwRCDsKKE1IHGj4q2yWAW3ofc2F7xWWCILiJ
+ tiB+ZYkb9R0AlVHYaaKunfGCdTKb7mt+ZgZblC0MFFAPYJcg4z6d+p72DvC/mxYoca4ywQ96uZv
+ jJmT9NREAXkgiMTxgdK920kJQsYXaqXAoYBiidAIygwRdvn5PWLqA+cFEgCbnMMGz2Nez2maJ3P
+ yOf8mNP53BHqEPxJTFtkBdqS6VwYyia7nQsZUAl8Y1g+AHyO1cWSUSspm5nB6CZUVhv5vlrCBdx
+ u79ZFQgWmqq2N628tOM7s/msvsKDPoDGUfT7t9zKQSj4lczMEcacOGql51S6SUgeMNypyIFZC9N
+ ErctuzzROv4RhQDz4q1KxZlvmB0pvactvSmokQnZbsYfGOBM+aiEU/5wioLsZNt1vTyIJpPddN4
+ IIsvd0LLx+whLwbTYtklK4pwzkfhSY80Glp8rO5xkrTll9YGhIYmONRXrvNkoBQ4gJENhbc3vfX
+ TDTyzkj2je17gHA==
+X-Developer-Key: i=david@ixit.cz; a=openpgp;
+ fpr=D77A09CFEEDC2BBD53A7047460023FC4D3492072
+X-Endpoint-Received: by B4 Relay for david@ixit.cz/default with auth_id=355
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A signalled TLB invalidation fence promises that the GPU can no longer
-translate the invalidated address range. In gt_reset_worker(), the
-driver currently calls xe_uc_stop(), then xe_tlb_inval_reset(), and only
-then do_gt_reset(). Nothing before do_gt_reset() halts engine execution
-(xe_gt_sanitize() only clears submission_state.enabled,
-xe_uc_stop_prepare() stops GSC/SLPC, and xe_uc_stop() stops CT and host
-schedulers), so non-hung engines keep running with stale TLB entries
-until GDRST completes.
+The SPMI PMIC arbiter enables interrupt accumulation (ACC_ENABLE) per
+peripheral (APID) rather than per individual IRQ line, while IRQ_STATUS
+holds 8 latched interrupt bits independently of the PMIC peripheral's
+own LATCHED_STS register.
 
-The comment inside xe_tlb_inval_reset() states that it signals pending
-fences "under the assumption that we have completed a full GT reset".
-Fault-mode and long-running VMs rely solely on that fence: once it
-signals, xe_vma_userptr_do_inval() in xe_userptr.c calls
-drm_gpusvm_unmap_pages(), the MMU notifier returns, mm can free the
-pages, and a still-running GPU engine can write through stale entries
-into freed or reused memory.
+Because qpnpint_irq_domain_activate() only clears the requested bit in
+the PMIC and never clears the arbiter's IRQ_STATUS, unmasking any IRQ on
+that APID sets ACC_ENABLE and immediately raises the parent chained IRQ
+for any stale unmapped bits, triggering cleanup_irq() and a
+bad_chained_irq dump at boot. For example, on PMI8998 with unused
+fuel-gauge BATT_SOC lines (msoc-low, msoc-high, msoc-full):
 
-A second path breaks the same contract: while the CT is STOPPED during
-the reset, __guc_ct_send_locked() returns -ECANCELED (and
-xe_guc_tlb_inval.c maps -ENODEV from a disabled CT to -ECANCELED), and
-xe_tlb_inval_issue() immediately signals the fence and returns 0.
+spmi spmi-0: cleanup_irq apid=219 sid=0x2 per=0x40 irq=4
+spmi spmi-0: cleanup_irq apid=219 sid=0x2 per=0x40 irq=6
+spmi spmi-0: cleanup_irq apid=219 sid=0x2 per=0x40 irq=7
+irq 84, desc: 00000000b5e0b9ef, depth: 0, count: 0, unhandled: 0
+ ->handle_irq():  0000000026ba2ac1, pmic_arb_chained_irq+0x0/0x2ec
+ ->irq_data.chip(): 000000006692380f, qcom_pdc_gic_chip+0x0/0x118
+ ->action(): 00000000f3da14a0
+ ->action->handler(): 0000000049e7e57f, bad_chained_irq+0x0/0x4c
+     IRQ_LEVEL set
+    IRQ_NOPROBE set
+  IRQ_NOREQUEST set
+ IRQ_NOTHREAD set
 
-Move xe_tlb_inval_reset() in gt_reset_worker() to right after
-do_gt_reset(), and run it unconditionally before checking err so the
-error path clears defer_cancel and signals pending fences before
-err_out calls xe_uc_start() and wedges the GT. On a failed GDRST or
-wedged device (gt_wedge_worker(), mode 2, and -ENOTRECOVERABLE squash),
-no TLB invalidation guarantee exists; signalling here avoids blocking
-MMU notifiers indefinitely on a wedged device. No split of
-xe_tlb_inval_reset() is needed because do_gt_reset() does not restart
-the GuC or CT; both seqno_recv advancement and fence signalling still
-run before do_gt_restart() restarts uC submission.
+In qpnpint_irq_domain_activate(), clear the arbiter's IRQ_STATUS bit for
+the IRQ being activated (dropping any edge latched before request_irq())
+together with any stale unmapped IRQ_STATUS bits for the same APID in a
+single IRQ_CLEAR write. Other mapped IRQs on the APID are left untouched,
+preserving the cleanup_irq() behavior introduced by commit b6c176172119
+("spmi: pmic-arb: do not ack and clear peripheral interrupts in cleanup_irq").
 
-Add xe_tlb_inval_defer_cancel(), guarded by ops->initialized() (matching
-xe_tlb_inval_reset()) and seqno_lock, and cleared by
-xe_tlb_inval_reset(). Call it before xe_uc_stop() in gt_reset_worker().
-While set, -ECANCELED leaves the fence armed on pending_fences so the
-post-reset xe_tlb_inval_reset() sweep signals it. Scoping deferral to
-gt_reset_worker() avoids breaking callers that return -ECANCELED with
-no upcoming reset sweep: send_tlb_inval_ggtt() MMIO/VF paths, idle
-zero-queue send_tlb_inval_ctx_ppgtt(), -ENODEV remapped during suspend,
-and vf_post_migration_shutdown().
-
-This bug was found by reading the code and has not been reproduced on
-hardware. The changed objects (xe_gt.o, xe_tlb_inval.o,
-xe_guc_tlb_inval.o, xe_gt_sriov_vf.o) were built with W=1,
-CONFIG_DRM_XE=m, and CONFIG_DRM_XE_DEBUG=y on x86_64 with no warnings,
-and the change has not been run. This patch and message were drafted
-with help from an AI coding assistant.
-
-Fixes: fc108a8b759f ("drm/xe: Add TLB invalidation fence")
-Signed-off-by: Rahul Kumar Rai <learn.rahul.rai@gmail.com>
+Signed-off-by: David Heidelberg <david@ixit.cz>
 ---
- drivers/gpu/drm/xe/xe_gt.c              |  4 ++--
- drivers/gpu/drm/xe/xe_tlb_inval.c       | 23 +++++++++++++++++++++--
- drivers/gpu/drm/xe/xe_tlb_inval.h       |  1 +
- drivers/gpu/drm/xe/xe_tlb_inval_types.h |  6 ++++++
- 4 files changed, 30 insertions(+), 4 deletions(-)
+Question: I'm using the SID GENMASK(12, 8), which is more or less V8
+PPID_MASK, but since it's only for reading, I assume I don't have to do
+any acrobatics about (11, 8) x (12, 8) bits in v8?
 
-diff --git a/drivers/gpu/drm/xe/xe_gt.c b/drivers/gpu/drm/xe/xe_gt.c
-index d52a4a330661..a8b7fec5f478 100644
---- a/drivers/gpu/drm/xe/xe_gt.c
-+++ b/drivers/gpu/drm/xe/xe_gt.c
-@@ -996,11 +996,11 @@ static void gt_reset_worker(struct work_struct *w)
- 	xe_uc_stop_prepare(&gt->uc);
- 	xe_pagefault_reset(gt_to_xe(gt), gt);
+Thanks!
+---
+Changes in v2:
+- Drop qpnpint_irq_unmask() clearing and locking; clear in activate() only.
+  (Abel)
+- Rename helper to pmic_arb_clear_stale_irqs() next to cleanup_irq().
+  (Abel)
+- Drop redundant FIELD_MAX() mask (Abel); use for_each_set_bit().
+- Fold activating IRQ bit into a single IRQ_CLEAR write. (Abel)
+- Clarify commit message and include boot log. (Abel)
+- Lower case hex.
+- Link to v1: https://patch.msgid.link/20261217-b4-spmi-pmic-arb-clear-stale-v1-1-b8a2b01e0b4b@ixit.cz
+
+To: Abel Vesa <abelvesa@kernel.org>
+To: Stephen Boyd <sboyd@kernel.org>
+Cc: linux-arm-msm@vger.kernel.org
+Cc: linux-kernel@vger.kernel.org
+---
+ drivers/spmi/spmi-pmic-arb.c | 28 ++++++++++++++++++++++++++++
+ 1 file changed, 28 insertions(+)
+
+diff --git a/drivers/spmi/spmi-pmic-arb.c b/drivers/spmi/spmi-pmic-arb.c
+index 78b63fdae5b14..c0d38c01b5899 100644
+--- a/drivers/spmi/spmi-pmic-arb.c
++++ b/drivers/spmi/spmi-pmic-arb.c
+@@ -101,16 +101,19 @@ enum pmic_arb_channel {
+ #define PMIC_ARB_MAX_PERIPHS_V8		8192
+ #define PMIC_ARB_TIMEOUT_US		1000
+ #define PMIC_ARB_MAX_TRANS_BYTES	(8)
  
-+	xe_tlb_inval_defer_cancel(&gt->tlb_inval);
- 	xe_uc_stop(&gt->uc);
+ #define PMIC_ARB_APID_MASK		0xFF
+ #define PMIC_ARB_PPID_MASK		GENMASK(11, 0)
+ #define PMIC_ARB_V8_PPID_MASK		GENMASK(12, 0)
  
--	xe_tlb_inval_reset(&gt->tlb_inval);
--
- 	err = do_gt_reset(gt);
-+	xe_tlb_inval_reset(&gt->tlb_inval);
- 	if (err)
- 		goto err_out;
++#define PMIC_ARB_PPID_SID_MASK		GENMASK(12, 8)
++#define PMIC_ARB_PPID_PER_MASK		GENMASK(7, 0)
++
+ /* interrupt enable bit */
+ #define SPMI_PIC_ACC_ENABLE_BIT		BIT(0)
  
-diff --git a/drivers/gpu/drm/xe/xe_tlb_inval.c b/drivers/gpu/drm/xe/xe_tlb_inval.c
-index 72fc6b4dc92f..96417490d92f 100644
---- a/drivers/gpu/drm/xe/xe_tlb_inval.c
-+++ b/drivers/gpu/drm/xe/xe_tlb_inval.c
-@@ -209,6 +209,23 @@ int xe_gt_tlb_inval_init_early(struct xe_gt *gt)
- 	return drmm_add_action_or_reset(&xe->drm, tlb_inval_fini, tlb_inval);
+ #define HWIRQ_SID_MASK	GENMASK(28, 24)
+ #define HWIRQ_PID_MASK	GENMASK(23, 16)
+ #define HWIRQ_IRQID_MASK	GENMASK(15, 13)
+ #define HWIRQ_APID_MASK	GENMASK(12, 0)
+ 
+@@ -721,16 +724,40 @@ static void cleanup_irq(struct spmi_pmic_arb_bus *bus, u16 apid, int id)
+ 	u8 per = ppid & 0xFF;
+ 	u8 irq_mask = BIT(id);
+ 
+ 	dev_err_ratelimited(&bus->spmic->dev, "%s apid=%d sid=0x%x per=0x%x irq=%d\n",
+ 			    __func__, apid, sid, per, id);
+ 	writel_relaxed(irq_mask, pmic_arb->ver_ops->irq_clear(bus, apid));
  }
  
-+/**
-+ * xe_tlb_inval_defer_cancel() - Defer signalling cancelled invalidations
-+ * @tlb_inval: TLB invalidation client
-+ *
-+ * Mark the client so -ECANCELED invalidations stay on @pending_fences until
-+ * xe_tlb_inval_reset() runs after the GT reset completes.
-+ */
-+void xe_tlb_inval_defer_cancel(struct xe_tlb_inval *tlb_inval)
++static void pmic_arb_clear_stale_irqs(struct spmi_pmic_arb_bus *bus, u16 apid,
++				      u32 clear)
 +{
-+	if (!tlb_inval->ops->initialized(tlb_inval))
-+		return;
++	struct spmi_pmic_arb *pmic_arb = bus->pmic_arb;
++	const struct pmic_arb_ver_ops *ver_ops = pmic_arb->ver_ops;
++	u16 ppid = bus->apid_data[apid].ppid;
++	u8 sid = FIELD_GET(PMIC_ARB_PPID_SID_MASK, ppid);
++	u8 per = FIELD_GET(PMIC_ARB_PPID_PER_MASK, ppid);
++	unsigned long status;
++	unsigned long id;
 +
-+	mutex_lock(&tlb_inval->seqno_lock);
-+	tlb_inval->defer_cancel = true;
-+	mutex_unlock(&tlb_inval->seqno_lock);
++	status = readl_relaxed(ver_ops->irq_status(bus, apid))
++		   & PMIC_ARB_PPID_PER_MASK;
++	status &= ~clear;
++	for_each_set_bit(id, &status, BITS_PER_BYTE) {
++		if (!irq_find_mapping(bus->domain,
++				      spec_to_hwirq(sid, per, id, apid)))
++			clear |= BIT(id);
++	}
++
++	if (clear)
++		writel_relaxed(clear, ver_ops->irq_clear(bus, apid));
 +}
 +
- /**
-  * xe_tlb_inval_reset() - TLB invalidation reset
-  * @tlb_inval: TLB invalidation client
-@@ -234,6 +251,7 @@ void xe_tlb_inval_reset(struct xe_tlb_inval *tlb_inval)
- 	 */
+ static int periph_interrupt(struct spmi_pmic_arb_bus *bus, u16 apid)
+ {
+ 	struct spmi_pmic_arb *pmic_arb = bus->pmic_arb;
+ 	unsigned int irq;
+ 	u32 status, id;
+ 	int handled = 0;
+ 	u8 sid = (bus->apid_data[apid].ppid >> 8) & 0x1F;
+ 	u8 per = bus->apid_data[apid].ppid & 0xFF;
+@@ -951,16 +978,17 @@ static int qpnpint_irq_domain_activate(struct irq_domain *domain,
+ 			sid, periph, irq, pmic_arb->ee,
+ 			bus->apid_data[apid].irq_ee);
+ 		return -ENODEV;
+ 	}
  
- 	mutex_lock(&tlb_inval->seqno_lock);
-+	tlb_inval->defer_cancel = false;
- 	spin_lock_irq(&tlb_inval->pending_lock);
- 	cancel_delayed_work(&tlb_inval->fence_tdr);
- 	/*
-@@ -318,11 +336,12 @@ static void xe_tlb_inval_fence_prep(struct xe_tlb_inval_fence *fence)
- 	mutex_lock(&(__tlb_inval)->seqno_lock); 		\
- 	xe_tlb_inval_fence_prep((__fence));			\
- 	__ret = op((__tlb_inval), (__fence)->seqno, ##args);	\
--	if (__ret < 0)						\
-+	if (__ret < 0 && !(__ret == -ECANCELED &&		\
-+			   (__tlb_inval)->defer_cancel))	\
- 		xe_tlb_inval_fence_signal_unlocked((__fence));	\
- 	mutex_unlock(&(__tlb_inval)->seqno_lock);		\
- 								\
--	/* Undelivered: fence already signalled, report done */	\
-+	/* Undelivered: signalled now or deferred to reset */	\
- 	(__ret == -ECANCELED || __ret == -ENOTRECOVERABLE) ? 0 : __ret;	\
- })
+ 	buf = BIT(irq);
+ 	qpnpint_spmi_write(d, QPNPINT_REG_EN_CLR, &buf, 1);
+ 	qpnpint_spmi_write(d, QPNPINT_REG_LATCHED_CLR, &buf, 1);
++	pmic_arb_clear_stale_irqs(bus, apid, buf);
  
-diff --git a/drivers/gpu/drm/xe/xe_tlb_inval.h b/drivers/gpu/drm/xe/xe_tlb_inval.h
-index 665072b4b81d..a4f5cf3f1806 100644
---- a/drivers/gpu/drm/xe/xe_tlb_inval.h
-+++ b/drivers/gpu/drm/xe/xe_tlb_inval.h
-@@ -16,6 +16,7 @@ struct xe_vm;
+ 	return 0;
+ }
  
- int xe_gt_tlb_inval_init_early(struct xe_gt *gt);
- 
-+void xe_tlb_inval_defer_cancel(struct xe_tlb_inval *tlb_inval);
- void xe_tlb_inval_reset(struct xe_tlb_inval *tlb_inval);
- int xe_tlb_inval_all(struct xe_tlb_inval *tlb_inval,
- 		     struct xe_tlb_inval_fence *fence);
-diff --git a/drivers/gpu/drm/xe/xe_tlb_inval_types.h b/drivers/gpu/drm/xe/xe_tlb_inval_types.h
-index 80d2019fa20b..6e2e1e53ba8c 100644
---- a/drivers/gpu/drm/xe/xe_tlb_inval_types.h
-+++ b/drivers/gpu/drm/xe/xe_tlb_inval_types.h
-@@ -103,6 +103,12 @@ struct xe_tlb_inval {
- 	 * CT lock
- 	 */
- 	int seqno_recv;
-+	/**
-+	 * @defer_cancel: defer signalling -ECANCELED fences until
-+	 * xe_tlb_inval_reset() runs after the GT reset completes. Protected by
-+	 * @seqno_lock.
-+	 */
-+	bool defer_cancel;
- 	/**
- 	 * @pending_fences: list of pending fences waiting TLB invaliations,
- 	 * protected CT lock
+ static struct irq_chip pmic_arb_irqchip = {
+ 	.name		= "pmic_arb",
+ 	.irq_ack	= qpnpint_irq_ack,
+ 	.irq_mask	= qpnpint_irq_mask,
 
--- 
-2.53.0
+---
+base-commit: b9e6e52465c9671bf006314041a9f8fd5277f9b1
+change-id: 20261217-b4-spmi-pmic-arb-clear-stale-331680ea6670
+
+Best regards,
+--  
+David Heidelberg <david@ixit.cz>
 
