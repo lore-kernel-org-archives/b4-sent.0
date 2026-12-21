@@ -1,124 +1,77 @@
-From: Peng Shun <pengshun2007@gmail.com>
-Date: Mon, 21 Dec 2026 16:35:02 +0800
-Subject: [PATCH v2 3/3] riscv: dts: spacemit: k3: Describe the five AP CAN
- controllers
+From: Ernest Borowski <ernest.borowski.git@proton.me>
+Subject: [PATCH v7 0/4] btrfs: fix truncates that fail at the qgroup limit
+Date: Mon, 21 Dec 2026 09:47:02 +0100
+Message-Id: <20261221-btrfs-truncate-qgroup-v7-0-5e1459bbf026@proton.me>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-k3-flexcan-v2-3-1fbf9acd43e6@gmail.com>
-References: <20261221-k3-flexcan-v2-0-1fbf9acd43e6@gmail.com>
-In-Reply-To: <20261221-k3-flexcan-v2-0-1fbf9acd43e6@gmail.com>
-To: Marc Kleine-Budde <mkl@pengutronix.de>, Yixun Lan <dlan@kernel.org>
-Cc: Vincent Mailhol <mailhol@kernel.org>, Rob Herring <robh@kernel.org>, 
- Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, 
- Troy Mitchell <troy.mitchell@linux.spacemit.com>, 
- Paul Walmsley <pjw@kernel.org>, Palmer Dabbelt <palmer@dabbelt.com>, 
- Albert Ou <aou@eecs.berkeley.edu>, Alexandre Ghiti <alex@ghiti.fr>, 
- linux-can@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-kernel@vger.kernel.org, linux-riscv@lists.infradead.org, 
- spacemit@lists.linux.dev, Liu Changjie <liucj1228@outlook.com>, 
- Peng Shun <pengshun2007@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3XOTWrDMBAF4KsEraNgKfKPuuo9ShYaeRyrEMkdy
+ SYl+O6VEgKm4M3AG2Y+3oNFJIeRfRwejHBx0QWfQ3s8MDsaf0Xu+pyZrGQjZNVySDREnmj21iT
+ kP1cK88S7sxCYh+qVZfl3Ihzc/el+XV45zvCNNhWsXICJyIGMt2NZvdghEPd4T+VgdDEF+n02W
+ 1SB3iW6nRKL4hVH3WthAFsJ3edEIQV/uiErJZZ6o4h6T6mzoitpsJZgjZb/lWajSLGnNFlRoHu
+ lpBAD4FZZ1/UPb101WHkBAAA=
+X-Change-ID: 20261207-btrfs-truncate-qgroup-8311e8314d4c
+To: linux-btrfs@vger.kernel.org
+Cc: David Sterba <dsterba@suse.com>, Chris Mason <mason@kernel.org>, 
+ Qu Wenruo <wqu@suse.com>, Filipe Manana <fdmanana@suse.com>, 
+ stable@vger.kernel.org, Ernest Borowski <ernest.borowski.git@proton.me>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797842107; l=3148;
- i=pengshun2007@gmail.com; h=from:subject:message-id;
- bh=sAQOVIGzVygmlwKBmV153Kw4qJvXlVj86SjDJ7xzjxI=;
- b=dettYO7NOc3gsX3wvTowE1ZJVwTj9Jlr8GYzQHTob5DJRQpZSuqzr7Ez6phdIbAFGfniumJ5E
- gp1+pJdtfamBzNebtjEpkmg7o5caF090VwUG5xV1s1v+WQ278enQpHy
-X-Developer-Key: i=pengshun2007@gmail.com; a=ed25519;
- pk=PcxB1P611n3ND8UiPiuKGNas9VBq2nchxephyca3YYk=
-X-Endpoint-Received: by B4 Relay for pengshun2007@gmail.com/default with auth_id=1927
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1954;
+ i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
+ bh=o/1KrbuXd0exj6ACEnggL2CmEhtsotNoQm/FYFnjZng=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmyN523NmdOOZNz6vj/gzH7F9YJTNzzYw3Cn+PXXKqfJ2
+ xgXfp+u0VHKwiDGxSArpsjS8f9GiE/It0/L4rT6YOawMoEMYeDiFICJaK9jZPj8Tmv6eWHX2o7P
+ 8xN6nhufnL297jW7dU/fXmv+k60LeXwYGdb9qp/Mvne2pU70wyUiPwXjLwdczhA3tW71O8p9Ij7
+ iHiMA
+X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
+ fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
+X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the five FlexCAN controllers in the application processor
-domain. Each has a 16 KiB register window, an APB bus clock, a
-functional clock and an APBC reset.
+A shrinking truncate that fails with -EDQUOT can leave file extent items
+past the new size. A later write past EOF then over-counts nbytes, and
+"btrfs check" reports "nbytes wrong". btrfs/232 failed 11 of 360 runs
+because of it.
 
-Select protocol clock source 0 as in the vendor device tree. The
-driver defaults to source 1 if the property is absent. Leave the
-functional clock rate unchanged and use the INT0 interrupt for
-each controller, matching the vendor configuration.
+Patch 3 lets the truncate transactions use the global reserve, as unlink
+does. Patches 1 and 2 fix two other steps that can still fail,
+the truncate of a compressed inline extent and the inode update
+in btrfs_setattr(). Patch 4 drops the extents that a failed truncate
+left past EOF when the file grows again.
 
-Keep the nodes disabled so boards can enable the controllers they
-route to a transceiver.
+In the fstests series, btrfs/368 tests patch 3 and btrfs/369 tests
+patch 1. The other reproducers are in linux-ntfs [1],
+tests/btrfs_truncate.sh.
 
-Signed-off-by: Peng Shun <pengshun2007@gmail.com>
+[1] https://github.com/xerrni/linux-ntfs
+
 ---
- arch/riscv/boot/dts/spacemit/k3.dtsi | 60 ++++++++++++++++++++++++++++++++++++
- 1 file changed, 60 insertions(+)
+Changes in v7:
+- New patch 4, for a bug that is older than this series.
+- Patch 1: when the truncate fails, drop the page cache to the end
+  of the file, not only the folio at the new size.
+- Patch 1: set the new disk_i_size only after the last transaction has
+  started.
+- Patches 2 and 3: no changes, apart from the context in patch 3.
+- Link to v6: https://patch.msgid.link/20261221-btrfs-truncate-qgroup-v6-0-4b9d44211fbe@proton.me
 
-diff --git a/arch/riscv/boot/dts/spacemit/k3.dtsi b/arch/riscv/boot/dts/spacemit/k3.dtsi
-index e89d2cc5ca8c..716c7515d777 100644
---- a/arch/riscv/boot/dts/spacemit/k3.dtsi
-+++ b/arch/riscv/boot/dts/spacemit/k3.dtsi
-@@ -1276,6 +1276,66 @@
- 			status = "disabled";
- 		};
- 
-+		can0: can@d4028000 {
-+			compatible = "spacemit,k3-flexcan", "spacemit,k1-flexcan";
-+			reg = <0x0 0xd4028000 0x0 0x4000>;
-+			clocks = <&syscon_apbc CLK_APBC_CAN0_BUS>,
-+				 <&syscon_apbc CLK_APBC_CAN0>;
-+			clock-names = "ipg", "per";
-+			resets = <&syscon_apbc RESET_APBC_CAN0>;
-+			interrupts = <161 IRQ_TYPE_LEVEL_HIGH>;
-+			fsl,clk-source = /bits/ 8 <0>;
-+			status = "disabled";
-+		};
-+
-+		can1: can@d402c000 {
-+			compatible = "spacemit,k3-flexcan", "spacemit,k1-flexcan";
-+			reg = <0x0 0xd402c000 0x0 0x4000>;
-+			clocks = <&syscon_apbc CLK_APBC_CAN1_BUS>,
-+				 <&syscon_apbc CLK_APBC_CAN1>;
-+			clock-names = "ipg", "per";
-+			resets = <&syscon_apbc RESET_APBC_CAN1>;
-+			interrupts = <163 IRQ_TYPE_LEVEL_HIGH>;
-+			fsl,clk-source = /bits/ 8 <0>;
-+			status = "disabled";
-+		};
-+
-+		can2: can@d4034000 {
-+			compatible = "spacemit,k3-flexcan", "spacemit,k1-flexcan";
-+			reg = <0x0 0xd4034000 0x0 0x4000>;
-+			clocks = <&syscon_apbc CLK_APBC_CAN2_BUS>,
-+				 <&syscon_apbc CLK_APBC_CAN2>;
-+			clock-names = "ipg", "per";
-+			resets = <&syscon_apbc RESET_APBC_CAN2>;
-+			interrupts = <165 IRQ_TYPE_LEVEL_HIGH>;
-+			fsl,clk-source = /bits/ 8 <0>;
-+			status = "disabled";
-+		};
-+
-+		can3: can@d4038000 {
-+			compatible = "spacemit,k3-flexcan", "spacemit,k1-flexcan";
-+			reg = <0x0 0xd4038000 0x0 0x4000>;
-+			clocks = <&syscon_apbc CLK_APBC_CAN3_BUS>,
-+				 <&syscon_apbc CLK_APBC_CAN3>;
-+			clock-names = "ipg", "per";
-+			resets = <&syscon_apbc RESET_APBC_CAN3>;
-+			interrupts = <167 IRQ_TYPE_LEVEL_HIGH>;
-+			fsl,clk-source = /bits/ 8 <0>;
-+			status = "disabled";
-+		};
-+
-+		can4: can@d403c000 {
-+			compatible = "spacemit,k3-flexcan", "spacemit,k1-flexcan";
-+			reg = <0x0 0xd403c000 0x0 0x4000>;
-+			clocks = <&syscon_apbc CLK_APBC_CAN4_BUS>,
-+				 <&syscon_apbc CLK_APBC_CAN4>;
-+			clock-names = "ipg", "per";
-+			resets = <&syscon_apbc RESET_APBC_CAN4>;
-+			interrupts = <169 IRQ_TYPE_LEVEL_HIGH>;
-+			fsl,clk-source = /bits/ 8 <0>;
-+			status = "disabled";
-+		};
-+
- 		spi0: spi@d4040000 {
- 			compatible = "spacemit,k3-spi", "spacemit,k1-spi";
- 			reg = <0x0 0xd4040000 0x0 0x30>;
+---
+Ernest Borowski (4):
+      btrfs: keep the size when truncating a compressed inline extent fails
+      btrfs: do not fail setattr at the qgroup limit after a size change
+      btrfs: do not enforce qgroup limits on truncate transactions
+      btrfs: drop extents left past EOF when a NO_HOLES file grows
 
--- 
-2.56.1
+ fs/btrfs/free-space-cache.c |   2 +-
+ fs/btrfs/inode-item.c       |   2 +-
+ fs/btrfs/inode-item.h       |   5 ++-
+ fs/btrfs/inode.c            | 107 +++++++++++++++++++++++++++++++++++---------
+ 4 files changed, 93 insertions(+), 23 deletions(-)
+---
+base-commit: fbedd949320b4a18845522c7d594abe4f3c7e80f
+change-id: 20261207-btrfs-truncate-qgroup-8311e8314d4c
+
+Best regards,
+--  
+Ernest Borowski <ernest.borowski.git@proton.me>
 
