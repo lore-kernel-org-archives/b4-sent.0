@@ -1,113 +1,263 @@
-From: Alexandre Hamamdjian <azkali.limited@gmail.com>
-Date: Mon, 21 Dec 2026 09:32:29 +0700
-Subject: [PATCH v2] drm/tegra: Initialize the polling helper after the
- outputs
+From: Zhuangzhuang Wang <2509741240@qq.com>
+Date: Mon, 21 Dec 2026 04:45:07 +0000
+Subject: [PATCH] locks: skip the blocked list walk when no conflict is
+ possible
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-tegra-drm-hpd-poll-order-v2-1-dae8f10d075f@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/42NSwqDMBBArxJm7ZROFqKueo/iIp+JpqiRiUqLe
- PeivUCXDx7v7ZBZImdo1A7CW8wxTdAoXShwvZk6xuihUaDvuiRNNS7ciUEvI/azxzkNAybxLGh
- tWVlLrvKBoVAwC4f4vtLP9sd5tS92y9k7jT7mJcnnem90en9sNkJCbYOl2lTBhfrRjSYON5dGa
- I/j+AIplitk0gAAAA==
-X-Change-ID: 20261219-tegra-drm-hpd-poll-order-bb68bb1c8dfe
-To: Thierry Reding <thierry.reding@kernel.org>, 
- Mikko Perttunen <mperttunen@nvidia.com>, 
- Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
- Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
- Jonathan Hunter <jonathanh@nvidia.com>
-Cc: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>, 
- dri-devel@lists.freedesktop.org, linux-tegra@vger.kernel.org, 
- Alexandre Hamamdjian <azkali.limited@gmail.com>
+Message-Id: <20261221-lockq-v1-1-71cb19b31e84@qq.com>
+X-B4-Tracking: v=1; b=H4sIANKuKGsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDIyMD3Zz85OxCXQvDJENjs7TUtMTUZCWg2oKi1LTMCrA50bEQfnFpUlZ
+ qcglIs1JtLQBW0uE+aQAAAA==
+X-Change-ID: 20261220-lockq-81b136fefaec
+To: viro@zeniv.linux.org.uk, cel@kernel.org, jlayton@kernel.org, 
+ alex.aring@gmail.com, brauner@kernel.org, jack@suse.cz
+Cc: linux-kernel@vger.kernel.org, linux-fsdevel@vger.kernel.org, 
+ NeilBrown <neil@brown.name>, Zhuangzhuang Wang <2509741240@qq.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797820349; l=2869;
- i=azkali.limited@gmail.com; s=20260510; h=from:subject:message-id;
- bh=oMoac8dz5jREQXq3Ic5Ven9IoRUiylfmDaOQMIi00Z4=;
- b=mC6i8k3vGxPit0KKhFCzSTAyLMeiIBAgD64rkkd2bFE31j5tssF4CWti5Byov7am6I3ZCwziD
- djyxXsDz2epCwcqiUQVfLB0J31cIIhfzM7TM2sM6DAetIrQF3/pumXK
-X-Developer-Key: i=azkali.limited@gmail.com; a=ed25519;
- pk=I0Z0IdCdQJqNGX+FQUnXhrHg950u3cM6Xzz3YT6JOyQ=
-X-Endpoint-Received: by B4 Relay for azkali.limited@gmail.com/20260510 with auth_id=774
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797828307; l=8996;
+ i=2509741240@qq.com; s=20261220; h=from:subject:message-id;
+ bh=G7l/MTpMsFHqR6k9Xm1dTUAvhd7Q0+s7BQeQ7UDcmjY=;
+ b=yCgI/SMz7bMiQyuMSCgqPNGoBlNXv4T7x2wZod90vlqe0Y7QUlaR/bAO2/ScuJ3ImIRcHc1ap
+ xOx6FrtEr5SD4c2k9r+vZ4/T39I/2nzCDIEgAmUes3vzocRBiLvV9Ls
+X-Developer-Key: i=2509741240@qq.com; a=ed25519;
+ pk=TOp+GjtaDk2Y9UhlGweNV+/YgF4nwjd0NJyI74uYls0=
+X-Endpoint-Received: by B4 Relay for 2509741240@qq.com/20261220 with auth_id=1940
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-drm_kms_helper_poll_init() enables hotplug detection on the connectors
-it finds, but the outputs only register theirs in host1x_device_init(),
-which runs after it. Since commit 8e9c475060bf ("drm/bridge:
-display-connector: don't autoenable HPD IRQ") the HPD interrupt is
-requested disabled, so it is never enabled and a cable is never
-detected.
+__locks_insert_block() walks the blocked list of a lock to find the first
+request on it that conflicts with the new waiter, and queues the new
+waiter behind that request. Requests that do not conflict with each
+other all end up on the same list, so the walk gets longer with every
+one of them: when N such requests wait for the same lock, the i-th of
+them walks i-1 entries, N^2/2 conflict checks in total, all under the
+global blocked_lock_lock.
 
-The order dates from commit e2215321ff18 ("drm/tegra: Implement
-race-free hotplug detection"). Initialize the polling helper once the
-outputs are there and the initial state exists, and stop it first on
-the error path.
+This is what happens when the threads of one process wait for a POSIX
+lock held by another process, since locks of the same owner do not
+conflict, and when readers wait for a writer to give up its lock, no
+matter who owns the read requests.
 
-Signed-off-by: Alexandre Hamamdjian <azkali.limited@gmail.com>
+Keep a summary of each blocked list in the lock that owns it, in two
+bits of a new ->flc_blocked_flags field: whether a write lock was
+requested and whether requests of different owners were queued. Both
+are only ever set and are cleared when the list becomes empty, so they
+are cheap to maintain and can only be stale in a way that causes a walk
+that was not needed. A new waiter that asks for a read lock while no
+write lock was requested, or that owns every request on the list,
+cannot conflict with anything on it and is appended without a walk.
+
+A waiter that may conflict is queued exactly as before, so the
+resulting queue is the same in every case. Chains of conflicting
+requests, where each list holds a single entry, gain nothing from this.
+
+Measured in a QEMU TCG guest, so only the comparison within a column
+is meaningful. N threads of one process block in F_SETLKW on a range
+locked by another process; the table gives the time from the first
+pthread_create() until all of them sleep on the lock (two runs, median
+of 3 repetitions each, averaged):
+
+			before		after		pipe instead of the lock
+	N =  6400		 1.44 s		 1.27 s		 1.22 s
+	N = 12800		 4.41 s		 2.65 s		 2.74 s
+	N = 25600		15.7 s		 5.18 s		 4.79 s
+
+system time:
+
+	N =  6400		 3.17 s		 2.23 s		 2.18 s
+	N = 12800		 9.04 s		 4.92 s		 4.77 s
+	N = 25600		30.5 s		 9.72 s		 8.44 s
+
+The last column is the same program with the threads blocking in
+read() on a pipe instead of on the lock: with the patch, queueing on
+the lock costs about as much as blocking on a pipe.
+
+Tested with a program that queues POSIX, OFD and flock requests from
+threads and processes behind a held lock, checking the order of the
+grants, that no two conflicting locks are ever held, and that nothing
+is left waiting. The queue built for a fixed insertion order is
+identical before and after the patch.
+
+Signed-off-by: Zhuangzhuang Wang <2509741240@qq.com>
 ---
-Tested on the NVIDIA SHIELD Portable (Tegra114) on top of v7.4-rc7: the
-HPD interrupt fires on plug and unplug, the EDID is read on plug and the
-HDMI connector status follows without a forced detect. On linux-next it
-is build tested only.
+ fs/locks.c               | 99 ++++++++++++++++++++++++++++++++++++++++++++++++
+ include/linux/filelock.h |  9 +++++
+ 2 files changed, 108 insertions(+)
 
-I wrote v1. For v2 the Claude AI assistant made the reorder asked for in
-review, and ran the builds and the tests on the device.
----
-Changes in v2:
-- Initialize the polling helper after the initial state is created, not
-  right after the outputs (Sashiko).
-- Stop it at the hub label, before the hub cleanup.
-- Reference the commit the order really dates from.
-- Link to v1: https://patch.msgid.link/20261219-tegra-drm-hpd-poll-order-v1-1-2bfb19a8fcf9@gmail.com
----
- drivers/gpu/drm/tegra/drm.c | 7 ++++---
- 1 file changed, 4 insertions(+), 3 deletions(-)
-
-diff --git a/drivers/gpu/drm/tegra/drm.c b/drivers/gpu/drm/tegra/drm.c
-index 9fdb9e70eb0a..547a072c26e3 100644
---- a/drivers/gpu/drm/tegra/drm.c
-+++ b/drivers/gpu/drm/tegra/drm.c
-@@ -1184,8 +1184,6 @@ static int host1x_drm_probe(struct host1x_device *dev)
- 	drm->mode_config.funcs = &tegra_drm_mode_config_funcs;
- 	drm->mode_config.helper_private = &tegra_drm_mode_config_helpers;
+diff --git a/fs/locks.c b/fs/locks.c
+index 6e4ff7fce..f5b634c6d 100644
+--- a/fs/locks.c
++++ b/fs/locks.c
+@@ -465,6 +465,9 @@ static void locks_move_blocks(struct file_lock *new, struct file_lock *fl)
+ 	list_for_each_entry(f, &new->c.flc_blocked_requests,
+ 			    c.flc_blocked_member)
+ 		f->c.flc_blocker = &new->c;
++	/* The summary of the list moves along with it. */
++	new->c.flc_blocked_flags = fl->c.flc_blocked_flags;
++	fl->c.flc_blocked_flags = 0;
+ 	spin_unlock(&blocked_lock_lock);
+ }
  
--	drm_kms_helper_poll_init(drm);
--
- 	err = host1x_device_init(dev);
- 	if (err < 0)
- 		goto poll;
-@@ -1249,6 +1247,8 @@ static int host1x_drm_probe(struct host1x_device *dev)
- 	if (err)
- 		goto hub;
- 
-+	drm_kms_helper_poll_init(drm);
+@@ -752,8 +755,12 @@ static void locks_delete_global_blocked(struct file_lock_core *waiter)
+  */
+ static void __locks_unlink_block(struct file_lock_core *waiter)
+ {
++	struct file_lock_core *blocker = waiter->flc_blocker;
 +
- 	/*
- 	 * Only take over from a potential firmware framebuffer if any CRTCs
- 	 * have been registered. This must not be a fatal error because there
-@@ -1279,6 +1279,8 @@ static int host1x_drm_probe(struct host1x_device *dev)
- 	return 0;
+ 	locks_delete_global_blocked(waiter);
+ 	list_del_init(&waiter->flc_blocked_member);
++	if (blocker && list_empty(&blocker->flc_blocked_requests))
++		blocker->flc_blocked_flags = 0;
+ }
  
- hub:
-+	drm_kms_helper_poll_fini(drm);
+ static void __locks_wake_up_blocks(struct file_lock_core *blocker)
+@@ -838,6 +845,87 @@ int locks_delete_block(struct file_lock *waiter)
+ }
+ EXPORT_SYMBOL(locks_delete_block);
+ 
++/*
++ * ->flc_blocked_flags summarises the requests on ->flc_blocked_requests while
++ * that list is not empty:
++ *
++ *   FLC_BLOCKED_WRITER  a request for a write lock was queued
++ *   FLC_BLOCKED_MIXED   requests with more than one owner were queued
++ *
++ * The flags are only ever set, and are cleared when the list becomes empty, so
++ * they may describe requests that are gone again. They are protected by
++ * blocked_lock_lock.
++ */
 +
- 	if (tegra->hub)
- 		tegra_display_hub_cleanup(tegra->hub);
- device:
-@@ -1291,7 +1293,6 @@ static int host1x_drm_probe(struct host1x_device *dev)
++/*
++ * Whether a conflict between @flc1 and @flc2 is ruled out because they have the
++ * same owner: POSIX and OFD locks with the same ->flc_owner never conflict,
++ * and so flock locks on the same file. This does not apply to leases.
++ */
++static bool locks_same_owner(struct file_lock_core *flc1,
++			     struct file_lock_core *flc2)
++{
++	if (flc1->flc_flags & FL_FLOCK)
++		return flc1->flc_file == flc2->flc_file;
++	if (flc1->flc_flags & (FL_POSIX | FL_OFDLCK))
++		return flc1->flc_owner == flc2->flc_owner;
++	return false;
++}
++
++/*
++ * Whether @waiter may conflict with a request on the non-empty
++ * ->flc_blocked_requests list of @blocker. False is exact, true only means
++ * that the list has to be walked.
++ *
++ * Must be called with blocked_lock_lock held.
++ */
++static bool locks_may_be_blocked(struct file_lock_core *blocker,
++				 struct file_lock_core *waiter)
++{
++	struct file_lock_core *flc;
++	unsigned char flags = blocker->flc_blocked_flags;
++
++	lockdep_assert_held(&blocked_lock_lock);
++
++	/* Two read locks never conflict. */
++	if (waiter->flc_type != F_WRLCK && !(flags & FLC_BLOCKED_WRITER))
++		return false;
++
++	if (flags & FLC_BLOCKED_MIXED)
++		return true;
++
++	/* Every request on the list has the owner of the first one. */
++	flc = list_first_entry(&blocker->flc_blocked_requests,
++			       struct file_lock_core, flc_blocked_member);
++	return !locks_same_owner(flc, waiter);
++}
++
++/*
++ * Record @waiter, which was just added to the ->flc_blocked_requests list of
++ * @blocker, in the summary of that list.
++ *
++ * Must be called with blocked_lock_lock held.
++ */
++static void locks_note_blocked(struct file_lock_core *blocker,
++			       struct file_lock_core *waiter)
++{
++	struct file_lock_core *flc;
++
++	lockdep_assert_held(&blocked_lock_lock);
++
++	if (waiter->flc_type == F_WRLCK)
++		blocker->flc_blocked_flags |= FLC_BLOCKED_WRITER;
++
++	if (blocker->flc_blocked_flags & FLC_BLOCKED_MIXED)
++		return;
++
++	/* @waiter is the only request on the list: start the summary anew. */
++	flc = list_first_entry(&blocker->flc_blocked_requests,
++			       struct file_lock_core, flc_blocked_member);
++	if (flc != waiter && !locks_same_owner(flc, waiter))
++		blocker->flc_blocked_flags |= FLC_BLOCKED_MIXED;
++}
++
+ /* Insert waiter into blocker's block list.
+  * We use a circular list so that processes can be easily woken up in
+  * the order they blocked. The documentation doesn't require this but
+@@ -862,14 +950,25 @@ static void __locks_insert_block(struct file_lock_core *blocker,
  
- 	host1x_device_exit(dev);
- poll:
--	drm_kms_helper_poll_fini(drm);
- 	drm_mode_config_cleanup(drm);
- domain:
- 	if (tegra->domain)
+ 	BUG_ON(!list_empty(&waiter->flc_blocked_member));
+ new_blocker:
++	/*
++	 * Requests that don't conflict with each other all end up on the same
++	 * list, so walking it for each of them is quadratic once many of them
++	 * queue up behind the same lock. Walk it only when the new waiter may
++	 * conflict with something on it.
++	 */
++	if (list_empty(&blocker->flc_blocked_requests) ||
++	    !locks_may_be_blocked(blocker, waiter))
++		goto add;
+ 	list_for_each_entry(flc, &blocker->flc_blocked_requests, flc_blocked_member)
+ 		if (conflict(flc, waiter)) {
+ 			blocker =  flc;
+ 			goto new_blocker;
+ 		}
++add:
+ 	waiter->flc_blocker = blocker;
+ 	list_add_tail(&waiter->flc_blocked_member,
+ 		      &blocker->flc_blocked_requests);
++	locks_note_blocked(blocker, waiter);
+ 
+ 	if ((blocker->flc_flags & (FL_POSIX|FL_OFDLCK)) == FL_POSIX)
+ 		locks_insert_global_blocked(waiter);
+diff --git a/include/linux/filelock.h b/include/linux/filelock.h
+index e909db319..ffac9846d 100644
+--- a/include/linux/filelock.h
++++ b/include/linux/filelock.h
+@@ -23,6 +23,14 @@
+ 
+ #define FL_CLOSE_POSIX (FL_POSIX | FL_CLOSE)
+ 
++/*
++ * Flags for file_lock_core::flc_blocked_flags, a summary of the requests on
++ * ->flc_blocked_requests that lets locks.c skip walking that list when a new
++ * waiter cannot conflict with any of them.
++ */
++#define FLC_BLOCKED_WRITER	BIT(0)	/* a write lock was requested */
++#define FLC_BLOCKED_MIXED	BIT(1)	/* requests of several owners */
++
+ /*
+  * Special return value from posix_lock_file() and vfs_lock_file() for
+  * asynchronous locking.
+@@ -117,6 +125,7 @@ struct file_lock_core {
+ 	fl_owner_t flc_owner;
+ 	unsigned int flc_flags;
+ 	unsigned char flc_type;
++	unsigned char flc_blocked_flags;	/* FLC_BLOCKED_* */
+ 	pid_t flc_pid;
+ 	int flc_link_cpu;		/* what cpu's list is this on? */
+ 	wait_queue_head_t flc_wait;
 
 ---
-base-commit: 4ec6bc80cce1534fe02ad10f031a47952b7affa7
-change-id: 20261219-tegra-drm-hpd-poll-order-bb68bb1c8dfe
+base-commit: 741be8d29b7ed4f9410ff8e70589e93b816f150a
+change-id: 20261220-lockq-81b136fefaec
 
 Best regards,
 --  
-Alexandre Hamamdjian <azkali.limited@gmail.com>
+Zhuangzhuang Wang <2509741240@qq.com>
 
