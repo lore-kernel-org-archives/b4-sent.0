@@ -1,11 +1,11 @@
 From: Ernest Borowski <ernest.borowski.git@proton.me>
-Date: Mon, 21 Dec 2026 09:47:05 +0100
-Subject: [PATCH v7 3/4] btrfs: do not enforce qgroup limits on truncate
- transactions
+Date: Mon, 21 Dec 2026 09:47:06 +0100
+Subject: [PATCH v7 4/4] btrfs: drop extents left past EOF when a NO_HOLES
+ file grows
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-btrfs-truncate-qgroup-v7-3-5e1459bbf026@proton.me>
+Message-Id: <20261221-btrfs-truncate-qgroup-v7-4-5e1459bbf026@proton.me>
 References: <20261221-btrfs-truncate-qgroup-v7-0-5e1459bbf026@proton.me>
 In-Reply-To: <20261221-btrfs-truncate-qgroup-v7-0-5e1459bbf026@proton.me>
 To: linux-btrfs@vger.kernel.org
@@ -13,87 +13,96 @@ Cc: David Sterba <dsterba@suse.com>, Chris Mason <mason@kernel.org>,
  Qu Wenruo <wqu@suse.com>, Filipe Manana <fdmanana@suse.com>, 
  stable@vger.kernel.org, Ernest Borowski <ernest.borowski.git@proton.me>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=3147;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=3120;
  i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=/8PoPmE7IWWa34M2+3eURhs4Y5Ehy11nuzTzgSa75s0=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmyN5+1T3OZalRrNtgppvBPft/jnM+WXt16GbNlz4uiJT
- yybyqVfdJSyMIhxMciKKbJ0/L8R4hPy7dOyOK0+mDmsTCBDGLg4BWAiy1QZGWZPkRZ+75y92Wze
- E6HMH03LJQNa2/j+BRnGlAdKpa56fInhv7fAwlzPnc2/ZLctP84xxf1Z9FeXmVMjFTnYdNev0wi
- vYgEA
+ bh=+MJSju/HKZ08dnLS4DfQJJHj02gCgXs1AU9p6C+UlpM=;
+ b=kA0DAAoWcwdpo3piFP8ByyZiAGso54eixKpAPYYAoGK0AOKCD+CnV4gxGaELBIAY4RZLw+NxO
+ Ih1BAAWCgAdFiEEiP/YVExU9vKmXiqOcwdpo3piFP8FAmso54cACgkQcwdpo3piFP8LxQD/adOh
+ uA0KSYmyVrsOVZ/Q1+/d/qaZQuNoE4w+FNlODycA/31LKYBYaAV8BgGrgCWdnppKQd/d8UW5Q8c
+ imTCyIAQF
 X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
  fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
 X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-btrfs_setsize() calls truncate_setsize() before btrfs_truncate().
-btrfs_truncate() then writes back and waits for the ordered extents at
-and past the new EOF, whose completion calls
-btrfs_inode_safe_disk_i_size_write(inode, 0) and lowers disk_i_size to
-the new i_size. If btrfs_start_transaction() then fails with -EDQUOT
-near a qgroup limit, no extent items are dropped, yet btrfs_setsize()
-resets i_size to the lowered disk_i_size. The inode is left with extent
-items past EOF and no BTRFS_INODE_PREALLOC flag.
+When a shrinking truncate fails, ordered extents that completed
+in the meantime can already have set disk_i_size to the new size.
+The file then keeps the new size, with file extent items still past it.
 
-btrfs_set_extent_delalloc() and btrfs_dirty_folio() assume such an
-inode has no extents past EOF and mark writes past EOF with
-EXTENT_DELALLOC_NEW without searching the tree. Since commit
-2766ff61762c ("btrfs: update the number of bytes used by an inode
-atomically"), buffered COW completion adds EXTENT_DELALLOC_NEW bytes to
-nbytes without subtracting the extents it drops, so "btrfs check"
-reports "nbytes wrong" (seen in 11 of 360 btrfs/232 runs).
+When the file grows again, maybe_insert_hole() drops these extents and
+inserts a hole, but with NO_HOLES, the default, it returns early. Once
+the inode is evicted, the old data shows up in a range that must read
+as zeroes. After a write to that range, "btrfs check" reports "nbytes
+wrong".
 
-Like unlink, truncate frees space and should not fail on qgroup limits.
-Start the truncate transactions with
-btrfs_start_transaction_fallback_global_rsv(), which skips qgroup
-enforcement and falls back to the global reserve. Rarer failures (an
-ordered extent I/O error or an exhausted global reserve) can still
-leave extent items past EOF.
+Drop the extents with NO_HOLES too, and only skip the insertion
+of the hole. With NO_HOLES, still return early when there is no extent
+to drop.
 
-Fixes: 2766ff61762c ("btrfs: update the number of bytes used by an inode atomically")
-Cc: stable@vger.kernel.org # 5.11+
+Found with fault injection. A 64 KiB file, truncated to 20000 bytes with
+a failed allocation and extended to 64 KiB, showed old data after
+a remount.
+
+Fixes: 16e7549f045d ("Btrfs: incompatible format change to remove hole extents")
+CC: stable@vger.kernel.org
 Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
 ---
- fs/btrfs/inode.c | 12 +++++++++---
- 1 file changed, 9 insertions(+), 3 deletions(-)
+ fs/btrfs/inode.c | 15 +++++++++++----
+ 1 file changed, 11 insertions(+), 4 deletions(-)
 
 diff --git a/fs/btrfs/inode.c b/fs/btrfs/inode.c
-index b42d86f20f2..799b8fe876e 100644
+index 799b8fe876e..f5058198e5a 100644
 --- a/fs/btrfs/inode.c
 +++ b/fs/btrfs/inode.c
-@@ -7971,8 +7971,14 @@ static int btrfs_truncate(struct btrfs_inode *inode, u64 old_size)
- 	/*
- 	 * 1 for the truncate slack space
- 	 * 1 for updating the inode.
-+	 *
-+	 * Like unlink, a truncate frees space, so do not enforce qgroup limits
-+	 * and use the global reserve if needed. Failing here would leave the
-+	 * file extent items past the new size in place, while btrfs_setsize()
-+	 * resets i_size to a disk_i_size that the ordered extents we waited
-+	 * for may have lowered to the new size.
- 	 */
--	trans = btrfs_start_transaction(root, 2);
-+	trans = btrfs_start_transaction_fallback_global_rsv(root, 2);
- 	if (IS_ERR(trans)) {
- 		ret = PTR_ERR(trans);
- 		goto out;
-@@ -8029,7 +8035,7 @@ static int btrfs_truncate(struct btrfs_inode *inode, u64 old_size)
- 		btrfs_end_transaction(trans);
- 		btrfs_btree_balance_dirty(fs_info);
+@@ -5244,12 +5244,14 @@ int btrfs_truncate_block(struct btrfs_inode *inode, u64 offset, u64 start, u64 e
+ 	return ret;
+ }
  
--		trans = btrfs_start_transaction(root, 2);
-+		trans = btrfs_start_transaction_fallback_global_rsv(root, 2);
- 		if (IS_ERR(trans)) {
- 			ret = PTR_ERR(trans);
- 			trans = NULL;
-@@ -8064,7 +8070,7 @@ static int btrfs_truncate(struct btrfs_inode *inode, u64 old_size)
- 					   inode->vfs_inode.i_size, (u64)-1);
- 		if (ret)
- 			goto out;
--		trans = btrfs_start_transaction(root, 1);
-+		trans = btrfs_start_transaction_fallback_global_rsv(root, 1);
- 		if (IS_ERR(trans)) {
- 			ret = PTR_ERR(trans);
- 			goto out;
+-static int maybe_insert_hole(struct btrfs_inode *inode, u64 offset, u64 len)
++static int maybe_insert_hole(struct btrfs_inode *inode,
++			     const struct extent_map *em, u64 offset, u64 len)
+ {
+ 	struct btrfs_root *root = inode->root;
+ 	struct btrfs_fs_info *fs_info = root->fs_info;
+ 	struct btrfs_trans_handle *trans;
+ 	struct btrfs_drop_extents_args drop_args = { 0 };
++	const bool no_holes = btrfs_fs_incompat(fs_info, NO_HOLES);
+ 	int ret;
+ 
+ 	/*
+@@ -5257,8 +5259,11 @@ static int maybe_insert_hole(struct btrfs_inode *inode, u64 offset, u64 len)
+ 	 * Later, up in the call chain, either btrfs_set_inode_last_sub_trans()
+ 	 * or btrfs_update_inode() will be called, which guarantee that the next
+ 	 * fsync will know this inode was changed and needs to be logged.
++	 *
++	 * But if a truncate failed and left an extent past i_size, drop it, or
++	 * its data shows up again.
+ 	 */
+-	if (btrfs_fs_incompat(fs_info, NO_HOLES))
++	if (no_holes && em->disk_bytenr == EXTENT_MAP_HOLE)
+ 		return 0;
+ 
+ 	/*
+@@ -5281,7 +5286,9 @@ static int maybe_insert_hole(struct btrfs_inode *inode, u64 offset, u64 len)
+ 		return ret;
+ 	}
+ 
+-	ret = btrfs_insert_hole_extent(trans, root, btrfs_ino(inode), offset, len);
++	if (!no_holes)
++		ret = btrfs_insert_hole_extent(trans, root, btrfs_ino(inode),
++					       offset, len);
+ 	if (unlikely(ret)) {
+ 		btrfs_abort_transaction(trans, ret);
+ 	} else {
+@@ -5341,7 +5348,7 @@ int btrfs_cont_expand(struct btrfs_inode *inode, loff_t oldsize, loff_t size)
+ 		if (!(em->flags & EXTENT_FLAG_PREALLOC)) {
+ 			struct extent_map *hole_em;
+ 
+-			ret = maybe_insert_hole(inode, cur_offset, hole_size);
++			ret = maybe_insert_hole(inode, em, cur_offset, hole_size);
+ 			if (ret)
+ 				break;
+ 
 
 -- 
 2.56.1
