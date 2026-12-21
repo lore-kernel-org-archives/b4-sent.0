@@ -1,289 +1,165 @@
-From: Aiden Isik <aidenisik@member.fsf.org>
-Date: Mon, 21 Dec 2026 20:08:59 +0000
-Subject: [PATCH v4 5/5] arm64: dts: exynos: Add initial support for Samsung
- Galaxy Watch FE
+From: Ani Aggarwal <antiani100@gmail.com>
+Date: Mon, 21 Dec 2026 12:56:16 -0800
+Subject: [PATCH v3] drm/i915/psr: Add quirk to override PSR setup time on
+ Dell XPS 15 9520
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-for-next-lucky7-v4-5-53db140646c2@member.fsf.org>
-References: <20261221-for-next-lucky7-v4-0-53db140646c2@member.fsf.org>
-In-Reply-To: <20261221-for-next-lucky7-v4-0-53db140646c2@member.fsf.org>
-To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, 
- Peter Griffin <peter.griffin@linaro.org>, 
- Alim Akhtar <alim.akhtar@samsung.com>
-Cc: Krzysztof Kozlowski <krzk@kernel.org>, devicetree@vger.kernel.org, 
- linux-arm-kernel@lists.infradead.org, linux-samsung-soc@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Aiden Isik <aidenisik@member.fsf.org>
+Message-Id: <20261221-xps9520-psr-setup-time-v3-1-7e9a47e21eb1@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WOwW6DMBBEfyXyuZvYS4DQU/+j6sGYDWwVDPI6i
+ Cri32snqppLjjOaeXo3JRSYRL3vbirQwsKTT6F42yk3WN8TcJeyQo2VMXiEdZamRA2zBBCK1xk
+ ijwQOj11RGnRnbFU6z4HOvN7Bn1+PLNf2m1zMtLxorRC0wXo35GoK3LM/dGEE9pEu4GmNeTewx
+ Cn83A0Xk3l/MvUrmcWAgapBZ+pT2RTafPSj5cveTaPKMgv+YzDdX2EwYXRT2aqzp1pj/YzZtu0
+ XAr+s8z0BAAA=
+X-Change-ID: 20261124-xps9520-psr-setup-time-c24d3512cf2b
+To: intel-gfx@lists.freedesktop.org, intel-xe@lists.freedesktop.org
+Cc: Jani Nikula <jani.nikula@linux.intel.com>, 
+ =?utf-8?q?Jouni_H=C3=B6gander?= <jouni.hogander@intel.com>, 
+ Rodrigo Vivi <rodrigo.vivi@intel.com>, stable@vger.kernel.org, 
+ Ani Aggarwal <antiani100@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=5339;
- i=aidenisik@member.fsf.org; h=from:subject:message-id;
- bh=P9WNlO0F3JEY2qRk5rECVUxt/g5yeZvxXY4nsVK6Lzg=;
- b=owEBiQJ2/ZANAwAIAUknAbLEetfrAcsmYgBrKYdb8A4nwfg4/EegJmf/atNnyrSBkUqucacAR
- qC8/vBEXXmJAk8EAAEIADkWIQSDy8UkXGpc3JNbEaVJJwGyxHrX6wUCaymHWxsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQSScBssR61+uK0g/8DZf9IsRUsQ5cFxMIP3L+BCTWVY6ZfME
- 5LCMDSLu5EEZ8LpqDXqCuwhOs+miDL0ZCroqdwA2ga3oOYkjnDwpTsQ+fYlIj3U2BbfCzBPiZQo
- B3tZirJDN3O03i53OwPphHx7igtLXR6180hV2VtC8saBGGK3YOGdIl6LkCc10MAoCtM96ELF8NM
- RuwH0aoZ8uwG4+R8kGOO0L6v+coxn/rwLKiONlbBRyLEhvLmUzFDv9jxW2W+1HUSCU+xGXg0XPg
- 29y/5UB11uQdvSzexnyDx3JsdMKEWklifko8Kne5X2cmLGnIBvjrJaUZw5Uae8OgV/xHw1WXamV
- c2TyIcWZv8zuBmgP2D8IGE4u6sxvW2OX8FTTlnPOXNVjY89ky2Yx9QcX4vXCBNeLkUIGUguZ3dn
- pZgg5c/124MdJju0oufN++aQTIMkp/smQjqjaB1/ncgZbVUWoDj8zkGYhnzw21sCB7o9ixxV7YL
- OVVKf8MVSAUYZ0CFKF60UxxL8ot4lAlbyexpxL7ijeTm9n2a1Jy4qEFrtSmYbd9gEAkUX5zGqnS
- Y740DnjZw0oZiAv7vAKX6cB4QBNzgjStULwu25Kgn6aFuhJ3147f8gmrvY7MY64+cKG86I929pf
- XcuoPJcqi5c21pxsLTv9hc4gQgzaIm8xTR6zcZwLMRRaH9bg15aw=
-X-Developer-Key: i=aidenisik@member.fsf.org; a=openpgp;
- fpr=83CBC5245C6A5CDC935B11A5492701B2C47AD7EB
-X-Endpoint-Received: by B4 Relay for aidenisik@member.fsf.org/default with auth_id=956
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797886576; l=5645;
+ i=antiani100@gmail.com; s=20261125; h=from:subject:message-id;
+ bh=afwQqjIT1t+vcYvjH7YMNo8/ADCjs5LYPklYwn1TIWE=;
+ b=tOOG1h6/jDmlNjM3Dx6FO2nLVQhHFw6QcYdsG8tA/6so3hq+lvvfe7ieDzo3H7x2G8OaDrYsW
+ yON4LcXcDo2D+R4K80FbYy8Vt0xr9Wgf7yLoJ81M34wS6dyTmJKKmo/
+X-Developer-Key: i=antiani100@gmail.com; a=ed25519;
+ pk=lKco5sHiv9Mkqd7wU58OKQWw9dm6Hv4Pe7jGlp3eSsw=
+X-Endpoint-Received: by B4 Relay for antiani100@gmail.com/20261125 with auth_id=1668
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The Samsung Galaxy Watch FE (SM-R861/SM-R866), codenamed lucky7, is a
-smartwatch developed by Samsung and released in 2024. It has 1.5GiB RAM,
-16GiB of eMMC storage, an Exynos5515 (W920) SoC, and a 396x396 display.
+The Samsung OLED panel (EDID SDC 0x414d, sink OUI ba:41:59) in the
+Dell XPS 15 9520 reports a PSR setup time of 330 us: DPCD 0x071 bits
+3:1 are 000b, the default encoding. Its only mode, 3456x2160@60 with a
+528.19 MHz pixel clock, htotal 4016 and vtotal 2192, has a 32 line
+vertical blank of about 243 us. intel_psr_entry_setup_frames()
+therefore rejects PSR on this ADL-P machine:
 
-Support for the following is added by this device tree:
-- Bootloader framebuffer
-- Memory
+  PSR condition failed: PSR setup time (330 us) too long
 
-Signed-off-by: Aiden Isik <aidenisik@member.fsf.org>
+so the panel never gets PSR, DC5/DC6 are never entered and the package
+does not go below PC3 with the panel on.
+
+Intel's Windows driver overrides the PSR1 setup time for this panel to
+220 us. Its registry key on this machine (driver 32.0.101.6881, INF
+section iADLPD_w11_DS, matched on PCI\VEN_8086&DEV_46A6&SUBSYS_0B191028)
+contains
+
+  "Psr1SetupTime_4C834D41000000000000"=dword:00000002
+
+where 4C834D41 is the panel's EDID manufacturer and product ID (SDC
+0x414d) and the value 2 means 220 us. The other panel choice for the
+XPS 15 9520 (SHP 0x1516) did not have this entry.
+
+Add a DPCD quirk for this machine and panel that does the same. 220 us
+is 29 lines in this mode, which fits the vblank, so PSR1 gets enabled.
+The sink enters self refresh on a static screen, no PSR aux or sink
+errors were seen, and idle package C-state residency moves from PC2/PC3
+to PC6 and PC8.
+
+Closes: https://gitlab.freedesktop.org/drm/i915/kernel/-/issues/17943
+Cc: stable@vger.kernel.org
+Signed-off-by: Ani Aggarwal <antiani100@gmail.com>
 ---
- arch/arm64/boot/dts/exynos/Makefile              |   1 +
- arch/arm64/boot/dts/exynos/exynos5515-lucky7.dts | 215 +++++++++++++++++++++++
- 2 files changed, 216 insertions(+)
+Tested with v3 backported to 6.18.64 on the XPS 15 9520: the quirk
+applies, PSR1 is enabled and the sink stays in SRDENT on a still
+screen. Two 60 s idle runs on battery spent about 20 % in PC6 and
+52-55 % in PC8, with no PSR, aux or underrun errors in the log. v1,
+which skipped the setup time check instead, was my daily kernel from
+Nov 24 with no display problems. Build-tested with W=1 on
+drm-intel-next for i915 and xe.
+---
+Changes in v3:
+- Override the setup time to 220 us, as the Windows driver does,
+  instead of skipping the setup time check (Jouni)
+- Drop the display version check (Jouni)
+- Rename the quirk to QUIRK_PSR_SETUP_TIME_220US and reword the
+  commit message to match the code
+- Link to v2: https://patch.msgid.link/20261220-xps9520-psr-setup-time-v2-1-096a6da87027@gmail.com
 
-diff --git a/arch/arm64/boot/dts/exynos/Makefile b/arch/arm64/boot/dts/exynos/Makefile
-index 7534b773d28f..3ff3c643fc5c 100644
---- a/arch/arm64/boot/dts/exynos/Makefile
-+++ b/arch/arm64/boot/dts/exynos/Makefile
-@@ -6,6 +6,7 @@ dtb-$(CONFIG_ARCH_EXYNOS) += \
- 	exynos2200-g0s.dtb		\
- 	exynos5433-tm2.dtb		\
- 	exynos5433-tm2e.dtb		\
-+	exynos5515-lucky7.dtb		\
- 	exynos7-espresso.dtb		\
- 	exynos7870-a2corelte.dtb	\
- 	exynos7870-j5y17lte.dtb		\
-diff --git a/arch/arm64/boot/dts/exynos/exynos5515-lucky7.dts b/arch/arm64/boot/dts/exynos/exynos5515-lucky7.dts
-new file mode 100644
-index 000000000000..0193a5d99f5c
---- /dev/null
-+++ b/arch/arm64/boot/dts/exynos/exynos5515-lucky7.dts
-@@ -0,0 +1,215 @@
-+// SPDX-License-Identifier: GPL-2.0-or-later
-+/*
-+ * Samsung Galaxy Watch FE (lucky7/SM-R861/SM-R866) device tree source
-+ *
-+ * Copyright (c) 2026 Aiden Isik <aidenisik+git@member.fsf.org>
-+ */
-+
-+/dts-v1/;
-+#include "exynos5515.dtsi"
-+
-+/ {
-+	compatible = "samsung,lucky7", "samsung,exynos5515";
-+	chassis-type = "watch";
-+	model = "Samsung Galaxy Watch FE (SM-R861/SM-R866)";
-+
-+	chosen {
-+		ranges;
-+		#address-cells = <2>;
-+		#size-cells = <1>;
-+
-+		framebuffer@9e0cf000 {
-+			compatible = "simple-framebuffer";
-+			reg = <0x0 0x9e0cf000 (396 * 396 * 4)>;
-+			format = "a8r8g8b8";
-+			height = <396>;
-+			stride = <(396 * 4)>;
-+			width = <396>;
-+		};
-+	};
-+
-+	memory@80000000 {
-+		device_type = "memory";
-+		reg = <0x0 0x80000000 0x3ea00000>,
-+		      <0x0 0xc0000000 0x20000000>;
-+	};
-+
-+	reserved-memory {
-+		ranges;
-+		#address-cells = <2>;
-+		#size-cells = <1>;
-+
-+		/*
-+		 * Some of these misc-rmem regions belong to memory-mapped
-+		 * devices, and will be assigned to drivers as support
-+		 * is added.
-+		 *
-+		 * Other regions belong to the TrustZone firmware and should
-+		 * never be touched.
-+		 */
-+		misc-rmem@87000000 {
-+			reg = <0x0 0x87000000 0x200000>;
-+			no-map;
-+		};
-+
-+		misc-rmem@87fff000 {
-+			reg = <0x0 0x87fff000 0x1000>;
-+			no-map;
-+		};
-+
-+		misc-rmem@8a000000 {
-+			reg = <0x0 0x8a000000 0x31000>;
-+			no-map;
-+		};
-+
-+		misc-rmem@8d800000 {
-+			reg = <0x0 0x8d800000 0x180000>;
-+			no-map;
-+		};
-+
-+		misc-rmem@8ffff000 {
-+			reg = <0x0 0x8ffff000 0x33000>;
-+			no-map;
-+		};
-+
-+		misc-rmem@90100000 {
-+			reg = <0x0 0x90100000 0x200000>;
-+			no-map;
-+		};
-+
-+		misc-rmem@98a00000 {
-+			reg = <0x0 0x98a00000 0x600000>;
-+			no-map;
-+		};
-+
-+		misc-rmem@9a000000 {
-+			reg = <0x0 0x9a000000 0xc00000>;
-+			no-map;
-+		};
-+
-+		misc-rmem@9b000000 {
-+			reg = <0x0 0x9b000000 0x400000>;
-+			no-map;
-+		};
-+
-+		misc-rmem@9bd00000 {
-+			reg = <0x0 0x9bd00000 0x208000>;
-+			no-map;
-+		};
-+
-+		misc-rmem@9c000000 {
-+			reg = <0x0 0x9c000000 0x20000>;
-+			no-map;
-+		};
-+
-+		framebuffer@9e0cf000 {
-+			/*
-+			 * Reserve up to the end of the final page of the
-+			 * framebuffer region, to prevent memory aliasing.
-+			 *
-+			 * size: align((396 * 396 * 4), 0x1000)
-+			 */
-+			reg = <0x0 0x9e0cf000 0x9a000>;
-+			no-map;
-+		};
-+
-+		misc-rmem@a0000000 {
-+			reg = <0x0 0xa0000000 0x10000>;
-+			no-map;
-+		};
-+
-+		misc-rmem@a0010000 {
-+			reg = <0x0 0xa0010000 0x400000>;
-+			no-map;
-+		};
-+
-+		misc-rmem@a0510000 {
-+			reg = <0x0 0xa0510000 0x1000>;
-+			no-map;
-+		};
-+
-+		misc-rmem@a0900000 {
-+			reg = <0x0 0xa0900000 0x2000>;
-+			no-map;
-+		};
-+
-+		misc-rmem@a0902000 {
-+			reg = <0x0 0xa0902000 0x1000>;
-+			no-map;
-+		};
-+
-+		misc-rmem@a0910000 {
-+			reg = <0x0 0xa0910000 0x3c000>;
-+			no-map;
-+		};
-+
-+		misc-rmem@b0000000 {
-+			reg = <0x0 0xb0000000 0x200000>;
-+			no-map;
-+		};
-+
-+		misc-rmem@b1000000 {
-+			reg = <0x0 0xb1000000 0x200000>;
-+			no-map;
-+		};
-+
-+		misc-rmem@bbfff000 {
-+			reg = <0x0 0xbbfff000 0x1000000>;
-+			no-map;
-+		};
-+
-+		misc-rmem@bcfff000 {
-+			reg = <0x0 0xbcfff000 0x1000>;
-+			no-map;
-+		};
-+
-+		misc-rmem@bd430000 {
-+			reg = <0x0 0xbd430000 0x1250000>;
-+			no-map;
-+		};
-+
-+		misc-rmem@d0000000 {
-+			reg = <0x0 0xd0000000 0x5d00000>;
-+			no-map;
-+		};
-+
-+		misc-rmem@dc444000 {
-+			reg = <0x0 0xdc444000 0x2bbc000>;
-+			no-map;
-+		};
-+
-+		misc-rmem@df005000 {
-+			reg = <0x0 0xdf005000 0x1000>;
-+			no-map;
-+		};
-+
-+		misc-rmem@df008000 {
-+			reg = <0x0 0xdf008000 0x1000>;
-+			no-map;
-+		};
-+
-+		misc-rmem@df009000 {
-+			reg = <0x0 0xdf009000 0x12000>;
-+			no-map;
-+		};
-+
-+		misc-rmem@df01b000 {
-+			reg = <0x0 0xdf01b000 0x21000>;
-+			no-map;
-+		};
-+
-+		misc-rmem@df03c000 {
-+			reg = <0x0 0xdf03c000 0x1000>;
-+			no-map;
-+		};
-+
-+		misc-rmem@df03d000 {
-+			reg = <0x0 0xdf03d000 0xfc3000>;
-+			no-map;
-+		};
-+	};
-+};
-+
-+&oscclk {
-+	clock-frequency = <26000000>;
-+};
+Changes in v2:
+- Keep only the quirk check in intel_psr.c; move the display version
+  check and its comment into quirk_ignore_psr_setup_time() (Jani)
+- Note in the commit message and a code comment that Intel's Windows
+  driver also overrides the PSR1 setup time for this panel (Jouni)
+- Rebase on drm-intel-next
+- Link to v1: https://patch.msgid.link/20261127-xps9520-psr-setup-time-v1-1-692c17859301@gmail.com
+---
+ drivers/gpu/drm/i915/display/intel_psr.c    |  3 +++
+ drivers/gpu/drm/i915/display/intel_quirks.c | 20 ++++++++++++++++++++
+ drivers/gpu/drm/i915/display/intel_quirks.h |  1 +
+ 3 files changed, 24 insertions(+)
 
--- 
-2.55.0
+diff --git a/drivers/gpu/drm/i915/display/intel_psr.c b/drivers/gpu/drm/i915/display/intel_psr.c
+index 6c68d63a2..f42baad13 100644
+--- a/drivers/gpu/drm/i915/display/intel_psr.c
++++ b/drivers/gpu/drm/i915/display/intel_psr.c
+@@ -1340,6 +1340,9 @@ static int intel_psr_entry_setup_frames(struct intel_dp *intel_dp,
+ 	int psr_setup_time = drm_dp_psr_setup_time(connector->dp.psr_caps.dpcd);
+ 	int entry_setup_frames = 0;
+ 
++	if (intel_has_dpcd_quirk(intel_dp, QUIRK_PSR_SETUP_TIME_220US))
++		psr_setup_time = 220;
++
+ 	if (psr_setup_time < 0) {
+ 		drm_dbg_kms(display->drm,
+ 			    "PSR condition failed: Invalid PSR setup time (0x%02x)\n",
+diff --git a/drivers/gpu/drm/i915/display/intel_quirks.c b/drivers/gpu/drm/i915/display/intel_quirks.c
+index ec3a79c87..039268a4f 100644
+--- a/drivers/gpu/drm/i915/display/intel_quirks.c
++++ b/drivers/gpu/drm/i915/display/intel_quirks.c
+@@ -94,6 +94,14 @@ static void quirk_disable_edp_panel_replay(struct intel_dp *intel_dp)
+ 	drm_info(display->drm, "Applying disable Panel Replay quirk\n");
+ }
+ 
++static void quirk_psr_setup_time_220us(struct intel_dp *intel_dp)
++{
++	struct intel_display *display = to_intel_display(intel_dp);
++
++	intel_set_dpcd_quirk(intel_dp, QUIRK_PSR_SETUP_TIME_220US);
++	drm_info(display->drm, "Applying 220 us PSR setup time quirk\n");
++}
++
+ static void quirk_disable_psr2(struct intel_display *display)
+ {
+ 	intel_set_quirk(display, QUIRK_DISABLE_PSR2);
+@@ -303,6 +311,18 @@ static const struct intel_dpcd_quirk intel_dpcd_quirks[] = {
+ 		.sink_oui = SINK_OUI(0x00, 0x22, 0xb9),
+ 		.hook = quirk_disable_edp_panel_replay,
+ 	},
++	/*
++	 * Dell XPS 15 9520 with the 3.5K OLED panel. The panel reports a PSR
++	 * setup time of 330 us. Intel's Windows driver also overrides it to
++	 * 220 us.
++	 */
++	{
++		.device = 0x46a6,
++		.subsystem_vendor = 0x1028,
++		.subsystem_device = 0x0b19,
++		.sink_oui = SINK_OUI(0xba, 0x41, 0x59),
++		.hook = quirk_psr_setup_time_220us,
++	},
+ 	/* Dell XPS 16 DA16260 */
+ 	{
+ 		.device = DEVICE_ID_ANY,
+diff --git a/drivers/gpu/drm/i915/display/intel_quirks.h b/drivers/gpu/drm/i915/display/intel_quirks.h
+index c64d0fc39..85576e218 100644
+--- a/drivers/gpu/drm/i915/display/intel_quirks.h
++++ b/drivers/gpu/drm/i915/display/intel_quirks.h
+@@ -25,6 +25,7 @@ enum intel_quirk_id {
+ 	QUIRK_DISABLE_PSR2,
+ 	QUIRK_ENABLE_DPCD_BACKLIGHT,
+ 	QUIRK_ALLOW_EDP_JOINER,
++	QUIRK_PSR_SETUP_TIME_220US,
+ };
+ 
+ void intel_init_quirks(struct intel_display *display);
+
+---
+base-commit: cc523b0b9a50a29cdefb23b51a53850df4def4e9
+change-id: 20261124-xps9520-psr-setup-time-c24d3512cf2b
+
+Best regards,
+--  
+Ani Aggarwal <antiani100@gmail.com>
 
