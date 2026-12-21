@@ -1,11 +1,10 @@
 From: Aiden Isik <aidenisik@member.fsf.org>
-Date: Mon, 21 Dec 2026 20:08:56 +0000
-Subject: [PATCH v4 2/5] dt-bindings: soc: samsung: exynos-pmu: Add
- Exynos5515 compatible
+Date: Mon, 21 Dec 2026 20:08:57 +0000
+Subject: [PATCH v4 3/5] dt-bindings: arm: samsung: Add lucky7 board binding
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-for-next-lucky7-v4-2-53db140646c2@member.fsf.org>
+Message-Id: <20261221-for-next-lucky7-v4-3-53db140646c2@member.fsf.org>
 References: <20261221-for-next-lucky7-v4-0-53db140646c2@member.fsf.org>
 In-Reply-To: <20261221-for-next-lucky7-v4-0-53db140646c2@member.fsf.org>
 To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
@@ -16,47 +15,51 @@ Cc: Krzysztof Kozlowski <krzk@kernel.org>, devicetree@vger.kernel.org,
  linux-arm-kernel@lists.infradead.org, linux-samsung-soc@vger.kernel.org, 
  linux-kernel@vger.kernel.org, Aiden Isik <aidenisik@member.fsf.org>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=956;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1082;
  i=aidenisik@member.fsf.org; h=from:subject:message-id;
- bh=qDx52dhyYXpWmX3QzIact3B2pURE3Nd/2a/O8xAr8GM=;
- b=owEBiQJ2/ZANAwAIAUknAbLEetfrAcsmYgBrKYdb69HCZfZPe0GP+TCFkMv6alJlBon08/v2q
- G55nm//aI2JAk8EAAEIADkWIQSDy8UkXGpc3JNbEaVJJwGyxHrX6wUCaymHWxsUgAAAAAAEAA5t
- YW51MiwyLjUrMS4xMiwyLDIACgkQSScBssR61+sO/RAAmqE9QhqrJ/M7teDJICoSKJf4js0cvy4
- HSeehBdUiQuf5pUxytHtAREkASn6AkBgCVISOZlTX85y+8hgZ4EitlrS8VlcZJwRJoE1fxH8p71
- P/4NYrz+KJ12HvqYETQtReD7Beodaxevb3YxpXjUvoj8JCZWTCyTpLbIubkraXOoCgflWiXrURt
- mjt98bttXwT8N1Z1O7dHgdTpAUZM9mqq6LWCahh2XLx+4kvIxGNDHDkHEOi9wJ4JIfbar8hmMVA
- NZQQKeR9uTHsMR78jFudXYBrOfWTjSdT3O83bfKhjiNrkjRGPf/GbUzTQEzJlRWlSgeeZxFBX0Y
- XvA2mJKagVdCLyj/oYwUUnK0jvjbLwU/y+2TuIpWQXeBN0TITTAlv4ID/zLyx7EHTW2CVYZv/b5
- 2proVNDOGVMERTPNriV1nOgm6lUNqgKLEU51jjqyNRPUFZa3KEUaybBkcgBN+Xk81vXAyTd0hQG
- h+hPTBXlSsp1CgMKSEwvnIx5g4y8sPX71ZRET1kfXjFrvtwWNRhNTAIKkQCJ5X2WZMXv45mHy04
- ormLYhuZ6OthFM1ldOmn7iWZu5mk7tPdzo/BGLPLy/MOEEpB3YArGNenADlAnq/kRGiIlasIMLr
- CJq/8G8hCw5sWyTp5AYCjKrESqkPgZk3GGrVZNrWlYCAzk5it3ZY=
+ bh=KIVHw/Pac2ZkO5MO3vGvaO+9RycAxkMdDX+jqkR4vMg=;
+ b=owEBiQJ2/ZANAwAIAUknAbLEetfrAcsmYgBrKYdbHeGB5gm6gEgSYyoGkv18tPk/urhG5yhrl
+ EYrWcn5sgOJAk8EAAEIADkWIQSDy8UkXGpc3JNbEaVJJwGyxHrX6wUCaymHWxsUgAAAAAAEAA5t
+ YW51MiwyLjUrMS4xMiwyLDIACgkQSScBssR61+sbJQ//fC6TokShHcwaIeX3DWuDguHJ7IpwX/E
+ FWIst9RuJy6N8kdI/V7A47HyH29mzONslkJma2fVGyNOxGzSmoZBqvy6P5uvaBbcYeeSLWQHvnW
+ wzC6KFTJr6XKSKAoHDLvNOI7d8xrKLIRNIxRkhE1yYEIsCy+WqvREwfIaH3oECPR1/F7SokhYCH
+ qLMZncqSxaSHR+eYoELuC6N1nfcHI7WTXFRIA1MhEwERKSoIfztMLlRC727dU+d3rlHYYzdLGJz
+ GOsNJV2RWvWiEeip5ZYV56mpJ24KFdvjUHUMMdO6/iIsT5bqP9UyROZf6HAkznAQAOXtQS9q0Zt
+ kdDtcqsc5VCRdoeB+Zsq3b3l1Aw1xd/nRJLf8qIWgSn6X4cgL6tLUhV1nx37XfQKJrB3Tb8z+eI
+ r1jh1wGOyIZa5BnWzhGEzDPm2V2SlzurfbfqDYjzsWj4OYMnlrhjTaUH9EiITRUwskOuCbjRpXq
+ Q14I7zbGzqwtFKIwlceYXVs4q1l2HlluGhRK8RTA4wUKPxsmDkIGWW8C0afABV8swNq0mlWwe+1
+ wTbQTy7S3Vsh5uplMmKH6PDTRKSX/ZaJNBY1jO5SdRTTlzmk6e5+Fs3U5FHMfrgnSk4ZQ2/6G94
+ mXalf3WCy/ImHL7wY7jJQy0T70q5Ozj4lBW4X8/CgkiYhUTGn9nI=
 X-Developer-Key: i=aidenisik@member.fsf.org; a=openpgp;
  fpr=83CBC5245C6A5CDC935B11A5492701B2C47AD7EB
 X-Endpoint-Received: by B4 Relay for aidenisik@member.fsf.org/default with auth_id=956
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add exynos5515-pmu compatible to the device tree bindings documentation.
-Use the samsung,exynos7-pmu compatible, as it works the same for Exynos7
-and Exynos5515.
+Add device tree binding for the Samsung Galaxy Watch FE (SM-R861/SM-R866)
+board, based on the Exynos5515 SoC.
 
 Signed-off-by: Aiden Isik <aidenisik@member.fsf.org>
 ---
- Documentation/devicetree/bindings/soc/samsung/exynos-pmu.yaml | 1 +
- 1 file changed, 1 insertion(+)
+ Documentation/devicetree/bindings/arm/samsung/samsung-boards.yaml | 6 ++++++
+ 1 file changed, 6 insertions(+)
 
-diff --git a/Documentation/devicetree/bindings/soc/samsung/exynos-pmu.yaml b/Documentation/devicetree/bindings/soc/samsung/exynos-pmu.yaml
-index 5bd39876e3b3..1a0d9de79696 100644
---- a/Documentation/devicetree/bindings/soc/samsung/exynos-pmu.yaml
-+++ b/Documentation/devicetree/bindings/soc/samsung/exynos-pmu.yaml
-@@ -33,6 +33,7 @@ properties:
+diff --git a/Documentation/devicetree/bindings/arm/samsung/samsung-boards.yaml b/Documentation/devicetree/bindings/arm/samsung/samsung-boards.yaml
+index db19a686f490..4c5d95f97e71 100644
+--- a/Documentation/devicetree/bindings/arm/samsung/samsung-boards.yaml
++++ b/Documentation/devicetree/bindings/arm/samsung/samsung-boards.yaml
+@@ -207,6 +207,12 @@ properties:
+               - samsung,tm2e                    # Samsung TM2E
+           - const: samsung,exynos5433
+ 
++      - description: Exynos5515 based boards
++        items:
++          - enum:
++              - samsung,lucky7                  # Samsung Galaxy Watch FE (SM-R861/SM-R866)
++          - const: samsung,exynos5515
++
+       - description: Exynos7 based boards
+         items:
            - enum:
-               - axis,artpec9-pmu
-               - samsung,exynos2200-pmu
-+              - samsung,exynos5515-pmu
-               - samsung,exynos7870-pmu
-               - samsung,exynos7885-pmu
-               - samsung,exynos8890-pmu
 
 -- 
 2.55.0
