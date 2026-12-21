@@ -1,101 +1,152 @@
-From: Erik Peterson <emcp@enser.io>
-Date: Mon, 21 Dec 2026 07:50:04 +0000
-Subject: [PATCH v2] nfc: nxp-nci: i2c: Don't treat an interrupt in cold
- mode as a fault
+From: Peder Bergan <peder.bergan@gmail.com>
+Date: Mon, 21 Dec 2026 09:09:38 +0100
+Subject: [PATCH] btrfs: count repeated bytes a word at a time in the
+ compression heuristic
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-b4-nxp-nci-cold-fault-v2-1-017a4c58a2f1@enser.io>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4WPwQ6CMBBEf4X07KqthKIn/8NwaMtW1pCWtEAwh
- H+3Re/e9m1mZ2dWFjEQRnYrVhZwpkjeJRCHgplOuScCtYmZOIuKcyFAl+CWAZwhML5vwaqpH0H
- W1uJVSqlVxdLtENDSsvs+mi/HSb/QjNksK7SKCDooZ7q8ynhyuIzw+3TOoo7i6MN7TzfzbPYvy
- MyBp7GVdWnkxVi8o0sVj+RZs23bBzZzTGrwAAAA
-X-Change-ID: 20261122-b4-nxp-nci-cold-fault-78ffe9777ba6
-To: David Heidelberg <david@ixit.cz>
-Cc: oe-linux-nfc@lists.linux.dev, linux-kernel@vger.kernel.org, 
- =?utf-8?q?Cl=C3=A9ment_Perrochaud?= <clement.perrochaud@nxp.com>, 
- Samuel Ortiz <sameo@linux.intel.com>, Lefteris Iliadis <me@lefteros.com>, 
- Erik Peterson <emcp@enser.io>
+Message-Id: <20261221-submit-btrfs-compression-heuristic-v1-1-342ea1ad4258@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAMHeKGsC/2WNwQrCMBBEf6Xs2cU2hVL8FfGwSbdmxaSSTYtQ+
+ u8mevT4hpk3OygnYYVLs0PiTVSWWKA7NeA8xTujTIXBtGbojGlRVxsko81pVnRLeCXWOkLPaxL
+ N4tC2/TiS6WmYCIqoVGZ5f0+utx8Xy4NdrubasKSMNlF0vkYVz/8PgSQ+JTIcxwcF8+ysuAAAA
+ A==
+X-Change-ID: 20261220-submit-btrfs-compression-heuristic-b0388a23a6da
+To: David Sterba <dsterba@suse.com>
+Cc: Chris Mason <mason@kernel.org>, linux-btrfs@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797839410; l=2865;
- i=emcp@enser.io; s=ultron; h=from:subject:message-id;
- bh=9s6eV7K9mUBGYy3P00XyIvZ9ZB1C8ecIVKS/t6TPo3k=;
- b=kGQ1YJjwRAgBqt1zqcz/WqN/a9+OpfUkDsV75bqnLJMeH168bEKssUtcFxvAZw2Nx4LqbiLt+
- 6hAQziQtavQD0Mx23Y1BGbjJhhERGCr3ZWgo6p0rAf+8jn5gPd133mZ
-X-Developer-Key: i=emcp@enser.io; a=ed25519;
- pk=5sG48Lul+Vn7OzXu3VZrCWk5uvEFPYMXYnAV0TZR/tY=
-X-Endpoint-Received: by B4 Relay for emcp@enser.io/ultron with auth_id=1598
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797840582; l=4638;
+ i=peder.bergan@gmail.com; s=kernel-contributions; h=from:subject:message-id;
+ bh=pmBEMIHvIPqoqbKNZstkvaJKD4k0NAUXDArgQ64jw0A=;
+ b=0vmXKxnBy/Zg8nbosiI2xQvdCpRREwOhJAHF33QwMCe4jEsHZ9VILxmPuNBjhy6xq5CfzXx3Q
+ hSenCzy9bTVCijoO5SJfNyhRf0Kzco53YAnxtfYJuaWYYRRABZcv1dz
+X-Developer-Key: i=peder.bergan@gmail.com; a=ed25519;
+ pk=39790pn1YZCulHBoUG1uiQI1Hm01EvhBEa2zVrS/yN0=
+X-Endpoint-Received: by B4 Relay for peder.bergan@gmail.com/kernel-contributions with auth_id=1395
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On a OnePlus 6T (PN553) the NFC controller powers up once after boot
-and never again. Each power-down logs a read error, and every later
-power-up times out:
+A varying header in each record can make the two halves of a sample
+differ even when most of the sample is padding. In that case the
+compression heuristic builds a histogram and repeatedly increments
+the same counter, with each update depending on the previous one.
 
-  nxp-nci_i2c 3-0028: NFC: Read failed with error -121
-  nci: __nci_request: wait_for_completion_interruptible_timeout failed 0
+Load a machine word with memcpy() and compare it with its low byte
+replicated across the word. If all bytes match, add the word size
+to the counter once. Unroll the short loop that counts mixed words
+and count any trailing bytes individually. This gives the same
+histogram on either byte order and needs no extra workspace.
 
-nxp_nci_close() holds info_lock while it drops EN and sets the mode to
-COLD, and the IRQ thread takes the same lock, so an interrupt raised as
-the controller goes into reset is handled after close() returns, in
-COLD mode. There the IRQ thread sets r = -EREMOTEIO and records it in
-hard_fault. set_mode() clears hard_fault only on the way into COLD,
-which has already happened, so the next power-up starts with the fault
-set: nxp_nci_i2c_write() returns it for CORE_RESET without touching the
-bus, and the request times out.
+For example, consider 128 KiB of 4 KiB records with a 64-byte header
+and zero padding. The heuristic samples 16 header bytes and 240
+padding bytes per record. On a 64-bit machine this takes at most
+1472 counter updates instead of 8192.
 
-The controller has nothing to send while it is held in reset, so ignore
-an interrupt taken in COLD mode instead of recording a fault.
+I measured buffered writes through fsync in a two-vCPU x86-64 KVM
+guest backed by NVMe with compress=zstd. For 64 MiB of records
+with pseudorandom headers, elapsed time fell from 23.97 to 21.94 ms
+with zero padding (8.5%) and from 23.11 to 21.67 ms with space
+padding (6.2%). With one random byte in every eight and zeros
+elsewhere it fell from 69.14 to 66.91 ms (3.2%).
 
-Tested on the OnePlus 6T on v7.4-rc3: five NFC_CMD_DEV_UP and
-DEV_DOWN cycles over netlink all succeed, with no read errors. Without
-the patch, every power-up after the first times out.
+Writing a 57.5 MiB SQLite database after clearing alternate rows
+took 56.98 ms instead of 58.53 ms (2.6%).
 
-The code and this changelog were prepared with the help of an AI coding
-assistant. The submitter has reviewed both and takes responsibility for
-them.
-
-Fixes: 6be88670fc59 ("NFC: nxp-nci_i2c: Add I2C support to NXP NCI driver")
-Signed-off-by: Erik Peterson <emcp@enser.io>
+Signed-off-by: Peder Bergan <peder.bergan@gmail.com>
 ---
-Changes in v2:
-- Drop the set_mode() hunk: entering COLD already clears hard_fault and every path into
-  NCI or FW mode starts from COLD, so it changed nothing
-- New subject
-- Sent under my real name; v1 went out as EMCP333 (David)
-- Link to v1: https://lore.kernel.org/r/20261122-b4-nxp-nci-cold-fault-v1-1-fad784c73cfe@enser.io
+I timed 1 MiB buffered writes through file fsync. I took the median
+of three trials per boot and report the geometric mean across 16
+paired rounds for the generated records and 12 for SQLite.
 
-Lefteris Iliadis posted the same change on 2026-12-13, after v1 of this
-patch: https://lore.kernel.org/r/20261213071714.2125638-1-me@lefteros.com
-Either version fixes the latched fault; I am happy with whichever the
-maintainers prefer.
+The Linux source tar and JSON log results were within run-to-run
+variation. Two long stalls skewed the random write result (18.7%
+slower). In a separate 12-round control the patch was 5.1% faster
+and two runs of the same upstream kernel differed by 20.4%.
+
+All 58 tests in the Btrfs compress group of fstests passed on
+x86-64. I also booted i386, arm64 and big-endian s390x kernels,
+checked compressed extents and compared the files byte for byte
+after remounting.
+
+I cross-built fs/btrfs for i386, arm, arm64, riscv64, powerpc64
+and s390x. On each target under QEMU I compared the extracted
+heuristic with upstream on 203492 cases and checked all 256
+histogram bins on another 83968 samples. All matched.
 ---
- drivers/nfc/nxp-nci/i2c.c | 7 +++++--
- 1 file changed, 5 insertions(+), 2 deletions(-)
+ fs/btrfs/compression.c | 35 ++++++++++++++++++++++++++++-------
+ 1 file changed, 28 insertions(+), 7 deletions(-)
 
-diff --git a/drivers/nfc/nxp-nci/i2c.c b/drivers/nfc/nxp-nci/i2c.c
-index 9eec67c10934..2e6516004501 100644
---- a/drivers/nfc/nxp-nci/i2c.c
-+++ b/drivers/nfc/nxp-nci/i2c.c
-@@ -222,8 +222,11 @@ static irqreturn_t nxp_nci_i2c_irq_thread_fn(int irq, void *phy_id)
- 		r = nxp_nci_i2c_fw_read(phy, &skb);
- 		break;
- 	case NXP_NCI_MODE_COLD:
--		r = -EREMOTEIO;
--		break;
-+		/*
-+		 * The controller is held in reset and has nothing to send.
-+		 * Do not record the interrupt seen as EN drops as a fault.
-+		 */
-+		goto exit_irq_handled;
+diff --git a/fs/btrfs/compression.c b/fs/btrfs/compression.c
+index ad90e14032dbb3..bc08f579312952 100644
+--- a/fs/btrfs/compression.c
++++ b/fs/btrfs/compression.c
+@@ -21,6 +21,8 @@
+ #include <linux/sched/mm.h>
+ #include <linux/log2.h>
+ #include <linux/shrinker.h>
++#include <linux/unroll.h>
++#include <linux/wordpart.h>
+ #include "misc.h"
+ #include "ctree.h"
+ #include "fs.h"
+@@ -1477,6 +1479,31 @@ static u32 byte_set_size(const struct heuristic_ws *ws)
+ 	return byte_set_size;
+ }
+ 
++/*
++ * Consecutive copies of a byte, such as padding in fixed-size records,
++ * otherwise cause a chain of dependent updates to the same counter.
++ */
++static void count_bytes(struct heuristic_ws *ws)
++{
++	const u8 *data = ws->sample;
++	unsigned long word;
++	size_t i;
++
++	memset(ws->bucket, 0, sizeof(ws->bucket));
++	for (i = 0; i + sizeof(word) <= ws->sample_size; i += sizeof(word)) {
++		memcpy(&word, data + i, sizeof(word));
++		if (word == REPEAT_BYTE((u8)word)) {
++			ws->bucket[(u8)word].count += sizeof(word);
++			continue;
++		}
++		unrolled_full
++		for (u32 j = 0; j < sizeof(word); j++)
++			ws->bucket[data[i + j]].count++;
++	}
++	for (; i < ws->sample_size; i++)
++		ws->bucket[data[i]].count++;
++}
++
+ static bool sample_repeated_patterns(struct heuristic_ws *ws)
+ {
+ 	const u32 half_of_sample = ws->sample_size / 2;
+@@ -1546,7 +1573,6 @@ int btrfs_compress_heuristic(struct btrfs_inode *inode, u64 start, u64 end)
+ 	struct list_head *ws_list = get_workspace(fs_info, 0, 0);
+ 	struct heuristic_ws *ws;
+ 	u32 i;
+-	u8 byte;
+ 	int ret = 0;
+ 
+ 	ws = list_entry(ws_list, struct heuristic_ws, list);
+@@ -1558,12 +1584,7 @@ int btrfs_compress_heuristic(struct btrfs_inode *inode, u64 start, u64 end)
+ 		goto out;
  	}
  
- 	if (r == -EREMOTEIO) {
+-	memset(ws->bucket, 0, sizeof(*ws->bucket)*BUCKET_SIZE);
+-
+-	for (i = 0; i < ws->sample_size; i++) {
+-		byte = ws->sample[i];
+-		ws->bucket[byte].count++;
+-	}
++	count_bytes(ws);
+ 
+ 	i = byte_set_size(ws);
+ 	if (i < BYTE_SET_THRESHOLD) {
 
 ---
-base-commit: 909ef7a9a30fa139e69e555e3606680f5cca7726
-change-id: 20261122-b4-nxp-nci-cold-fault-78ffe9777ba6
+base-commit: 1e61db4fe7c354e8414e0ea90424301678ab0d41
+change-id: 20261220-submit-btrfs-compression-heuristic-b0388a23a6da
 
 Best regards,
 --  
-Erik Peterson <emcp@enser.io>
+Peder Bergan <peder.bergan@gmail.com>
 
