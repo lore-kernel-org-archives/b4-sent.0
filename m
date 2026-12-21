@@ -1,248 +1,78 @@
-From: Sihyeon Park <me@7xz.dev>
-Date: Mon, 21 Dec 2026 19:31:21 +0900
-Subject: [PATCH v3] nvmet: tie I/O queues to the admin queue's
- authentication
+From: Devon Openheim <devopenm@proton.me>
+Subject: [PATCH 0/4] Add support for PMI8950 2-channel SPMI flash LED
+Date: Mon, 21 Dec 2026 11:34:11 +0100
+Message-Id: <20261221-pmi8950-flash-led-v1-0-47b6344ae892@proton.me>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-nvmet-io-connect-fix-v3-1-eab7be900f15@7xz.dev>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4XOPQ7CMAwF4KtUmTGqE/rHxD0QQ5MYmoEEJVVUq
- Hp33E5dEON7kr/nWSSKjpI4F7OIlF1ywXNQh0KYofcPAmc5C1nKGiW24POTRnABTPCezAh3N4G
- qtUKrO41NJ/j0FYnrjb3eOA8ujSG+t5WMa/sHzAgIsifdKqzJnKpLM32OlrJYuSz3RPeDkExoX
- TX8nEUsd8SyLF/XJ91D+QAAAA==
-X-Change-ID: 20261218-nvmet-io-connect-fix-36b31db9b179
-To: Hannes Reinecke <hare@suse.de>, Christoph Hellwig <hch@lst.de>, 
- Sagi Grimberg <sagi@grimberg.me>, Chaitanya Kulkarni <kch@nvidia.com>, 
- Keith Busch <kbusch@kernel.org>
-Cc: Hannes Reinecke <hare@kernel.org>, linux-nvme@lists.infradead.org, 
- Mykola Marzhan <mykola@meshstor.io>, Josef Bacik <josef@toxicpanda.com>, 
- Lee Seong Hyeon <ihopenre@gmail.com>, stable@vger.kernel.org, 
- Sihyeon Park <me@7xz.dev>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797849083; l=8812;
- i=me@7xz.dev; s=20261218; h=from:subject:message-id;
- bh=k+PBcTfeMB2rYFOZ3DDU1y+j89t5rnkjCuheW38vfDY=;
- b=iiNYqBlOC5ELrzKsEEwWGXjPunXUEc45G17z1rMYUdvIl5XNONJbL3lWAQAsBCrwodLq/2NY8
- aAUqiAxUFIVAzllUtpXx+D7f3+3ge0Ut2HG8Ryb9Xy1BDp4pKsv3XgG
-X-Developer-Key: i=me@7xz.dev; a=ed25519;
- pk=lYky2gsIcPW+uVpKPuhniUu5fxwShp/FaNs+A+fIzIQ=
-X-Endpoint-Received: by B4 Relay for me@7xz.dev/20261218 with auth_id=1924
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/2WMSw7CMAwFr1J5jaUkgvK5CurCSR1iVEIVA0Kqe
+ ncSWLKcpzezgHIRVjh1CxR+ico9V7CbDkKifGGUsTI443rrnMX5JofjzmCcSBNOPOI28J4j92S
+ 8herNhaO8v83z8GN9+iuHRwu1hydl9IVySG36S8K6fgCEf2eemQAAAA==
+X-Change-ID: 20261221-pmi8950-flash-led-4ce7efe6a0b1
+To: Lee Jones <lee@kernel.org>, Pavel Machek <pavel@kernel.org>, 
+ Griffin Kroah-Hartman <griffin@kroah.com>, Rob Herring <robh@kernel.org>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Fenglin Wu <quic_fenglinw@quicinc.com>, 
+ Bjorn Andersson <andersson@kernel.org>, 
+ Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>
+Cc: linux-arm-msm@vger.kernel.org, linux-leds@vger.kernel.org, 
+ devicetree@vger.kernel.org, Devon Openheim <devopenm@proton.me>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797849251; l=2181;
+ i=devopenm@proton.me; s=20261208; h=from:subject:message-id;
+ bh=MPISiaFWE+nNGsmX7l//Z38fRPIb0t7xF0yoZ4no9Ew=;
+ b=GchGBfGE4tp7V3oZ9JgdEQW4HX90hwS6CVHPxYcybB72/oP7qp8bPu5oJ6go0aPJSvbJp/5cj
+ Kmh+gif9e3ADtt9QPWSz8rswP0FYjE8Y+fBhLyndHn/u5Fsa3Pf9YDo
+X-Developer-Key: i=devopenm@proton.me; a=ed25519;
+ pk=5QN9wX/PLHcvwrRZJtOUPxIcu+sgtgwwMGDIbYnlbeM=
+X-Endpoint-Received: by B4 Relay for devopenm@proton.me/20261208 with auth_id=1792
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Since commit c91a20129185 ("nvmet-auth: authenticate on admin queue
-only") I/O queues do not run DH-HMAC-CHAP and rely on the admin queue
-having authenticated. nvmet_execute_io_connect() however attaches an I/O
-queue to an existing controller based only on the subsystem NQN, host NQN
-and controller ID from the Connect data, none of which is secret. Nothing
-ties the new queue to the connection that authenticated the admin queue,
-so a peer that does not hold the host's DH-HMAC-CHAP secret can add an
-I/O queue to an authenticated and enabled controller and access its
-namespaces.
+This series adds support for the older 2-channel SPMI flash LED
+controller found on Qualcomm PMI8950 PMICs (register block at 0xd300),
+reusing the existing qcom-flash driver via a small hardware operations
+table so MVFLASH support remains unchanged.
 
-The same holds for controllers whose admin queue uses TLS, which
-includes secure channel concatenation: nvmet_setup_auth() skips
-DH-HMAC-CHAP on a TLS admin queue, and on a port that does not require
-TLS (which secure channel concatenation needs) an I/O queue Connect over
-plain TCP is accepted for such a controller.
+Patch overview:
+1. Document the qcom,pmi8950-flash-led compatible in the existing
+   qcom,spmi-flash-led DT binding.
+2. Introduce a qcom_flash_hw_ops vtable in leds-qcom-flash for the
+   existing MVFLASH implementation.
+3. Add the PMI8950 2-channel flash/torch/external-strobe backend,
+   including reaping timed-out flash strobes before enabling torch mode
+   so subsequent torch requests do not get stuck returning -EBUSY.
+4. Add the disabled-by-default pmi8950_flash node at 0xd300 to
+   pmi8950.dtsi.
 
-A TLS PSK alone does not tie an I/O queue to a controller either: a
-peer whose PSK the port accepts can attach I/O queues to a controller
-that another host created over TLS with a different PSK, with or
-without DH-HMAC-CHAP.
+Board-level enablement for Motorola Moto G5S (montana) is kept separate
+because its devicetree series is still under review.
 
-Record the admin queue's TLS PSK in the controller and accept an I/O
-queue Connect only over a connection using the same PSK, or using no TLS
-when the admin queue did not use TLS. I/O queues without TLS have to
-authenticate on their own again, as they did before that commit. I/O
-queues that use the admin queue's PSK keep relying on the admin queue's
-authentication, which secure channel concatenation needs because the
-host does not authenticate its I/O queues there.
+Tested on Motorola Moto G5S (MSM8937 + PMI8950) running 7.4.0:
+- Both torch channels (white:flash and white:flash-1) verified at low
+  current (~25 mA) with regmap verification on 0-03 (0xd310/0xd342/
+  0xd343/0xd346/0xd347/0xd3e4).
+- Short flash strobe (250 mA, 100 ms safety timer) verified; hardware
+  safety timer expires cleanly (flash-timeout-exceeded).
+- Phosh Flashlight toggle via feedbackd verified on hardware.
 
-Tested in QEMU on v7.4-rc7 with a Linux host using DH-HMAC-CHAP and
-with a Linux host using secure channel concatenation: the hosts connect
-and do I/O as before, and an I/O queue Connect from a peer without the
-secret, or over plain TCP to a TLS controller, can no longer be used for
-I/O.
-
-This was found and fixed with AI assistance.
-
-Fixes: c91a20129185 ("nvmet-auth: authenticate on admin queue only")
-Fixes: fa2e0f8bbc68 ("nvmet-tcp: support secure channel concatenation")
-Fixes: 675b453e0241 ("nvmet-tcp: enable TLS handshake upcall")
-Cc: stable@vger.kernel.org
-Signed-off-by: Sihyeon Park <me@7xz.dev>
+Signed-off-by: Devon Openheim <devopenm@proton.me>
 ---
-Changes in v3:
-- Run nvmet_setup_auth() before the controller is added to
-  subsys->ctrls, so an I/O queue Connect cannot find it before its
-  host key is set (reported by Sashiko).
-- Say in the commit message that this also stops a peer with another
-  host's PSK from attaching I/O queues to a TLS controller, and add
-  the Fixes tag for that (suggested by Mykola Marzhan).
-- Mykola's Tested-by on v2 is not carried over, since
-  nvmet_alloc_ctrl() changed.
-- This does not depend on Lee Seong Hyeon's cross-queue authentication
-  fixes; those can go on top:
-  https://lore.kernel.org/linux-nvme/20261213013009.244493-1-ihopenre@gmail.com/
-- Link to v2: https://lore.kernel.org/r/20261219-nvmet-io-connect-fix-v2-1-bb5736bd1105@7xz.dev
+Devon Openheim (4):
+      dt-bindings: leds: qcom,spmi-flash-led: Document PMI8950 flash LED
+      leds: flash: leds-qcom-flash: Introduce hardware operations structure
+      leds: flash: leds-qcom-flash: Add support for PMI8950 flash LED
+      arm64: dts: qcom: pmi8950: Add flash LED node
 
-Changes in v2:
-- Set ctrl->admin_tls_keyid before the controller is added to
-  subsys->ctrls, so an I/O queue Connect cannot see it unset
-  (reported by Sashiko).
-- Link to v1: https://lore.kernel.org/r/20261218-nvmet-io-connect-fix-v1-1-2aeb8316ec45@7xz.dev
+ .../bindings/leds/qcom,spmi-flash-led.yaml         |  15 +-
+ arch/arm64/boot/dts/qcom/pmi8950.dtsi              |   7 +
+ drivers/leds/flash/Kconfig                         |   2 +-
+ drivers/leds/flash/leds-qcom-flash.c               | 903 ++++++++++++++++++---
+ 4 files changed, 823 insertions(+), 104 deletions(-)
 ---
- drivers/nvme/target/auth.c        |  6 +++++-
- drivers/nvme/target/core.c        | 35 ++++++++++++++++++++---------------
- drivers/nvme/target/fabrics-cmd.c | 16 ++++++++++++----
- drivers/nvme/target/nvmet.h       |  1 +
- 4 files changed, 38 insertions(+), 20 deletions(-)
-
-diff --git a/drivers/nvme/target/auth.c b/drivers/nvme/target/auth.c
-index a4a2a5cfd8..e1dba6338a 100644
---- a/drivers/nvme/target/auth.c
-+++ b/drivers/nvme/target/auth.c
-@@ -281,7 +281,11 @@ void nvmet_destroy_auth(struct nvmet_ctrl *ctrl)
- bool nvmet_check_auth_status(struct nvmet_req *req)
- {
- 	if (req->sq->ctrl->host_key) {
--		if (req->sq->qid > 0)
-+		/*
-+		 * An I/O queue that uses the admin queue's TLS PSK (checked at
-+		 * Connect time) relies on the admin queue's authentication.
-+		 */
-+		if (req->sq->qid > 0 && nvmet_queue_tls_keyid(req->sq))
- 			return true;
- 		if (!req->sq->authenticated)
- 			return false;
-diff --git a/drivers/nvme/target/core.c b/drivers/nvme/target/core.c
-index e31d65228c..52f9048036 100644
---- a/drivers/nvme/target/core.c
-+++ b/drivers/nvme/target/core.c
-@@ -1681,6 +1681,8 @@ struct nvmet_ctrl *nvmet_alloc_ctrl(struct nvmet_alloc_ctrl_args *args)
- 	memcpy(ctrl->hostnqn, args->hostnqn, NVMF_NQN_SIZE);
- 	if (args->hostid)
- 		uuid_copy(&ctrl->hostid, args->hostid);
-+	/* Set before the controller can be found by I/O queue Connect */
-+	ctrl->admin_tls_keyid = nvmet_queue_tls_keyid(args->sq);
- 
- 	kref_init(&ctrl->ref);
- 	ctrl->subsys = subsys;
-@@ -1706,6 +1708,20 @@ struct nvmet_ctrl *nvmet_alloc_ctrl(struct nvmet_alloc_ctrl_args *args)
- 	ctrl->err_counter = 0;
- 	spin_lock_init(&ctrl->error_lock);
- 
-+	/*
-+	 * Set up authentication before the controller is added to
-+	 * subsys->ctrls, where an I/O queue Connect can find it.
-+	 */
-+	dhchap_status = nvmet_setup_auth(ctrl, args->sq, false);
-+	if (dhchap_status) {
-+		pr_err("Failed to setup authentication, dhchap status %u\n",
-+		       dhchap_status);
-+		if (dhchap_status == NVME_AUTH_DHCHAP_FAILURE_FAILED)
-+			args->status =
-+				NVME_SC_CONNECT_INVALID_HOST | NVME_STATUS_DNR;
-+		goto out_destroy_auth;
-+	}
-+
- 	down_read(&nvmet_config_sem);
- 	mutex_lock(&subsys->lock);
- 
-@@ -1714,7 +1730,7 @@ struct nvmet_ctrl *nvmet_alloc_ctrl(struct nvmet_alloc_ctrl_args *args)
- 
- 	ctrl->sqs = kzalloc_objs(struct nvmet_sq *, ctrl->max_qid + 1);
- 	if (!ctrl->sqs)
--		goto out_free_changed_ns_list;
-+		goto out_unlock;
- 
- 	ctrl->cqs = kzalloc_objs(struct nvmet_cq *, ctrl->max_qid + 1);
- 	if (!ctrl->cqs)
-@@ -1740,19 +1756,6 @@ struct nvmet_ctrl *nvmet_alloc_ctrl(struct nvmet_alloc_ctrl_args *args)
- 
- 	nvmet_start_keep_alive_timer(ctrl);
- 
--	dhchap_status = nvmet_setup_auth(ctrl, args->sq, false);
--	if (dhchap_status) {
--		pr_err("Failed to setup authentication, dhchap status %u\n",
--		       dhchap_status);
--		nvmet_ctrl_put(ctrl);
--		if (dhchap_status == NVME_AUTH_DHCHAP_FAILURE_FAILED)
--			args->status =
--				NVME_SC_CONNECT_INVALID_HOST | NVME_STATUS_DNR;
--		else
--			args->status = NVME_SC_INTERNAL;
--		return NULL;
--	}
--
- 	args->status = NVME_SC_SUCCESS;
- 
- 	pr_info("Created %s controller %d for subsystem %s for NQN %s%s%s%s.\n",
-@@ -1770,9 +1773,11 @@ struct nvmet_ctrl *nvmet_alloc_ctrl(struct nvmet_alloc_ctrl_args *args)
- 	kfree(ctrl->cqs);
- out_free_sqs:
- 	kfree(ctrl->sqs);
--out_free_changed_ns_list:
-+out_unlock:
- 	mutex_unlock(&subsys->lock);
- 	up_read(&nvmet_config_sem);
-+out_destroy_auth:
-+	nvmet_destroy_auth(ctrl);
- 	kfree(ctrl->changed_ns_list);
- out_free_ctrl:
- 	kfree(ctrl);
-diff --git a/drivers/nvme/target/fabrics-cmd.c b/drivers/nvme/target/fabrics-cmd.c
-index 35d8c2abfc..43c13b36bc 100644
---- a/drivers/nvme/target/fabrics-cmd.c
-+++ b/drivers/nvme/target/fabrics-cmd.c
-@@ -253,10 +253,6 @@ static u32 nvmet_connect_result(struct nvmet_ctrl *ctrl, struct nvmet_sq *sq)
- 	bool needs_auth = nvmet_has_auth(ctrl, sq);
- 	key_serial_t keyid = nvmet_queue_tls_keyid(sq);
- 
--	/* Do not authenticate I/O queues */
--	if (sq->qid)
--		needs_auth = false;
--
- 	if (keyid)
- 		pr_debug("%s: ctrl %d qid %d should %sauthenticate, tls psk %08x\n",
- 			 __func__, ctrl->cntlid, sq->qid,
-@@ -376,6 +372,18 @@ static void nvmet_execute_io_connect(struct nvmet_req *req)
- 		goto out;
- 	}
- 
-+	/*
-+	 * The Connect data only names the subsystem, the host NQN and the
-+	 * controller ID, none of which is secret. An I/O queue may only join
-+	 * a controller over the same secure channel as its admin queue.
-+	 */
-+	if (nvmet_queue_tls_keyid(req->sq) != ctrl->admin_tls_keyid) {
-+		pr_warn("ctrl %d qid %d: TLS PSK does not match the admin queue\n",
-+			ctrl->cntlid, qid);
-+		status = NVME_SC_CONNECT_INVALID_HOST | NVME_STATUS_DNR;
-+		goto out_ctrl_put;
-+	}
-+
- 	if (unlikely(qid > ctrl->max_qid)) {
- 		pr_warn("invalid queue id (%d)\n", qid);
- 		status = NVME_SC_CONNECT_INVALID_PARAM | NVME_STATUS_DNR;
-diff --git a/drivers/nvme/target/nvmet.h b/drivers/nvme/target/nvmet.h
-index e33884a81e..fd4f397c7a 100644
---- a/drivers/nvme/target/nvmet.h
-+++ b/drivers/nvme/target/nvmet.h
-@@ -308,6 +308,7 @@ struct nvmet_ctrl {
- 	struct nvme_error_slot	slots[NVMET_ERROR_LOG_SLOTS];
- 	bool			pi_support;
- 	bool			concat;
-+	key_serial_t		admin_tls_keyid;
- #ifdef CONFIG_NVME_TARGET_AUTH
- 	struct nvme_dhchap_key	*host_key;
- 	struct nvme_dhchap_key	*ctrl_key;
-
----
-base-commit: 93204efc930bd7e1d6c4ac323e77b7d1bd856023
-change-id: 20261218-nvmet-io-connect-fix-36b31db9b179
+base-commit: 36727e33dc6a7655d52370afb22696a0b418d70c
+change-id: 20261221-pmi8950-flash-led-4ce7efe6a0b1
 
 Best regards,
--- 
-Sihyeon Park <me@7xz.dev>
+--  
+Devon Openheim <devopenm@proton.me>
 
