@@ -1,103 +1,107 @@
-From: Rahul Kumar Rai <learn.rahul.rai@gmail.com>
-Date: Mon, 21 Dec 2026 13:41:00 +0530
-Subject: [PATCH] drm/xe/guc: Return G2H credits when the CT is stopped
+From: Erik Peterson <emcp@enser.io>
+Date: Mon, 21 Dec 2026 08:11:00 +0000
+Subject: [PATCH] drm/bridge: analogix-anx78xx: Use the device's own client
+ for its page
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-xe-g2h-credits-v1-1-4d9055d852f3@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQ5AQAxA0atI15qMSiRcRSyYFrVApohE3N1g+
- Rb/X2ASVAyq5IIgh5ouc0SWJuDHdh4ElaOBHBUZkcNTcKARfRDWzdDn7Ni1XJZUQIzWIL2e37B
- uftveTeK39wL3/QALeALucgAAAA==
-X-Change-ID: 20261220-xe-g2h-credits-c3d0d0ad9926
-To: intel-xe@lists.freedesktop.org
-Cc: Rodrigo Vivi <rodrigo.vivi@intel.com>, 
- Matthew Brost <matthew.brost@intel.com>, 
- Michal Wajdeczko <michal.wajdeczko@intel.com>, linux-kernel@vger.kernel.org, 
- =?utf-8?q?Thomas_Hellstr=C3=B6m?= <thomas.hellstrom@linux.intel.com>
+Message-Id: <20261221-b4-anx78xx-own-client-v1-1-a72f151435a3@enser.io>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/zWOyw7CIBBFf6Vh7UT6iCX+iukCcCpjzGAAFdPw7
+ 4LG5bm5r01EDIRRHLtNBHxSJM8V+l0nrNN8QaBzZTHI4dAPvQIzgeY8q5zBvxjsjZATjJOZpRx
+ HVHYVNXsPuFL+9p6WH8eHuaJNraw5jI4IJmi2rkkN94w5wX+pmRzF5MO7vSulfACoHIQSrQAAA
+ A==
+X-Change-ID: 20261218-b4-anx78xx-own-client-34b70033e8cf
+To: Neil Armstrong <neil.armstrong@linaro.org>, 
+ Dmitry Baryshkov <lumag@kernel.org>, 
+ Luca Ceresoli <luca.ceresoli@bootlin.com>, Robert Foss <rfoss@kernel.org>, 
+ Laurent Pinchart <Laurent.pinchart@ideasonboard.com>, 
+ Jernej Skrabec <jernej.skrabec@gmail.com>, 
+ Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
+ Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>
+Cc: dri-devel@lists.freedesktop.org, Erik Peterson <emcp@enser.io>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797840660; l=3542;
- i=learn.rahul.rai@gmail.com; s=20260822; h=from:subject:message-id;
- bh=3Ty0Do/6lWQQwbp7hxcQLUhyZdyelRf/+YjgXlevn2Y=;
- b=+NUI/lK4zPvPetNohKsagSrz4PF/mOkquODo9yLVKiLXuDjCzu/iaZA6o5QsIfAYGjx6dm2hB
- KVVpbRPwr66C3drFw6ehMhqJcDlIyC+tNvbCT7f7uejeemd71OC2ac+
-X-Developer-Key: i=learn.rahul.rai@gmail.com; a=ed25519;
- pk=FKMDyIZj21KmruJbeSaCjxqun1AusvFUl0dM21tRMF4=
-X-Endpoint-Received: by B4 Relay for learn.rahul.rai@gmail.com/20260822 with auth_id=970
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797840676; l=2819;
+ i=emcp@enser.io; s=ultron; h=from:subject:message-id;
+ bh=JE6+rk0z203z1OimpZAzcsiGrDRg3ULDS2Ji8Xphhb0=;
+ b=q66BXkHnCb6X0lB9DU5wpNAu4mdibSCom0fcxZ0wFVfBq6GLeW8t92x1wbnL0nb/0QIovW551
+ OAz0xx4+pTFCOsEAwcx3SiTOEXR03BnqtPM9oY9RSRQDtkS9gIt/LXm
+X-Developer-Key: i=emcp@enser.io; a=ed25519;
+ pk=5sG48Lul+Vn7OzXu3VZrCWk5uvEFPYMXYnAV0TZR/tY=
+X-Endpoint-Received: by B4 Relay for emcp@enser.io/ultron with auth_id=1598
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-guc_ct_change_state() zeroes ct->g2h_outstanding when the CT is stopped,
-but leaves ct->ctbs.g2h.info.space reduced by the credits that were
-reserved for those G2H. Once nothing is outstanding, nothing will ever
-give those credits back.
+The driver creates a dummy I2C client for each of the chip's five
+register pages, including the page the device itself is bound at. That
+address is already in use, so probe fails:
 
-Until commit 16b6dd1a906f ("drm/xe/vf: Start CTs before resfix VF post
-migration recovery") a stopped CT was only started again through
-xe_guc_ct_enable(), whose guc_ct_ctb_g2h_init() re-initialised the
-credits. That change added xe_guc_ct_restart(), which VF post-migration
-recovery uses to start the CT again without touching the CTB state, so
-the lost credits are now carried over. The H2Gs whose G2H was pending
-are reverted and replayed by the submission code, and reserve their
-credits a second time.
+  i2c i2c-6: Failed to register i2c client dummy at 0x39 (-16)
+  [drm:anx78xx_i2c_probe [analogix_anx78xx]] *ERROR* Failed to reserve I2C bus 72: -16
 
-Every recovery with G2H in flight therefore lowers the G2H credits for
-good, by GUC_CTB_HXG_MSG_MAX_LEN for each blocking send that was waiting
-and by the G2H length for each fast send. Once the credits drop to the
-size of a blocking send, the CT can no longer send one while nothing is
-outstanding: guc_ct_send_wait_for_retry() does not sleep in that state,
-because the wait for !ct->g2h_outstanding returns at once and no G2H is
-there to free credits, so guc_ct_send_locked() retries forever while
-holding ct->lock. The G2H worker and a GT reset then block on the same
-lock.
+Use the device's own client for that page instead of a dummy one.
+unregister_i2c_dummy_clients() already skips the NULL entry.
 
-Return all G2H credits at the point where g2h_outstanding is cleared.
-Both locks are held there, and g2h_read() and __guc_ct_send_locked()
-check ct->state under them, so no credit can be reserved or released
-while the CT is stopped. The values are the ones guc_ct_ctb_g2h_init()
-sets, and the ones xe_guc_ct_runtime_suspend() asserts.
+Tested on an Amazon Fire HD 7 (2014) with an ANX7818 at 0x39 (TX_P2):
+the driver now probes.
 
-The problem was found by reading the code and confirmed with a TLA+
-model of the G2H credit accounting across stop and restart, checked
-with the TLC model checker: without the change a blocking send can stop
-making progress after two recoveries, and with it credit conservation
-and progress hold. The issue has not been reproduced on hardware. The
-change was built with W=1 and DRM_XE_DEBUG=y on x86_64 and passes
-checkpatch.pl --strict. It has not been run.
+Prepared with help from an AI coding assistant.
 
-The issue was found, and the model, this change and this message were
-drafted, with the help of an AI coding assistant (Claude Code,
-Anthropic), from a request to find a logic bug in the GuC CT code.
-
-Fixes: 16b6dd1a906f ("drm/xe/vf: Start CTs before resfix VF post migration recovery")
-Signed-off-by: Rahul Kumar Rai <learn.rahul.rai@gmail.com>
+Fixes: 0647e7dd3f7a ("drm/bridge: Add Analogix anx78xx support")
+Signed-off-by: Erik Peterson <emcp@enser.io>
 ---
- drivers/gpu/drm/xe/xe_guc_ct.c | 8 ++++++++
- 1 file changed, 8 insertions(+)
+Tested on an Amazon Fire HD 7 (2014, MT8135) running next-20261218 with
+further MT8135 patches that are not posted yet. The kernel was started by
+kexec from the vendor 3.10 kernel; a cold boot was not tested. Output
+to a display was not tested either.
+---
+ drivers/gpu/drm/bridge/analogix/analogix-anx78xx.c | 26 +++++++++++++---------
+ 1 file changed, 15 insertions(+), 11 deletions(-)
 
-diff --git a/drivers/gpu/drm/xe/xe_guc_ct.c b/drivers/gpu/drm/xe/xe_guc_ct.c
-index 121955ac4abf..aa3600d1c6c5 100644
---- a/drivers/gpu/drm/xe/xe_guc_ct.c
-+++ b/drivers/gpu/drm/xe/xe_guc_ct.c
-@@ -641,6 +641,14 @@ static void guc_ct_change_state(struct xe_guc_ct *ct,
- 		xe_pm_runtime_put(ct_to_xe(ct));
- 	ct->g2h_outstanding = 0;
- 
-+	/*
-+	 * No G2H is expected any more, so no G2H credit is reserved either.
-+	 * xe_guc_ct_restart() keeps the CTB state, so return the credits here
-+	 * or those reserved for the dropped G2H are lost for good.
-+	 */
-+	ct->ctbs.g2h.info.space = CIRC_SPACE(0, 0, CTB_G2H_BUFFER_DWORDS) -
-+				  G2H_ROOM_BUFFER_DWORDS;
+diff --git a/drivers/gpu/drm/bridge/analogix/analogix-anx78xx.c b/drivers/gpu/drm/bridge/analogix/analogix-anx78xx.c
+index 94f07a2317e1..f3d3b0cdb250 100644
+--- a/drivers/gpu/drm/bridge/analogix/analogix-anx78xx.c
++++ b/drivers/gpu/drm/bridge/analogix/analogix-anx78xx.c
+@@ -1235,19 +1235,23 @@ static int anx78xx_i2c_probe(struct i2c_client *client)
+ 	/* Map slave addresses of ANX7814 */
+ 	i2c_addresses = device_get_match_data(&client->dev);
+ 	for (i = 0; i < I2C_NUM_ADDRESSES; i++) {
+-		struct i2c_client *i2c_dummy;
+-
+-		i2c_dummy = i2c_new_dummy_device(client->adapter,
+-						 i2c_addresses[i] >> 1);
+-		if (IS_ERR(i2c_dummy)) {
+-			err = PTR_ERR(i2c_dummy);
+-			DRM_ERROR("Failed to reserve I2C bus %02x: %d\n",
+-				  i2c_addresses[i], err);
+-			goto err_unregister_i2c;
++		struct i2c_client *i2c = client;
 +
- 	/*
- 	 * WRITE_ONCE pairs with READ_ONCEs in xe_guc_ct_initialized and
- 	 * xe_guc_ct_enabled.
++		/* The device's own address needs no dummy client */
++		if (i2c_addresses[i] >> 1 != client->addr) {
++			i2c = i2c_new_dummy_device(client->adapter,
++						   i2c_addresses[i] >> 1);
++			if (IS_ERR(i2c)) {
++				err = PTR_ERR(i2c);
++				DRM_ERROR("Failed to reserve I2C bus %02x: %d\n",
++					  i2c_addresses[i], err);
++				goto err_unregister_i2c;
++			}
++
++			anx78xx->i2c_dummy[i] = i2c;
+ 		}
+ 
+-		anx78xx->i2c_dummy[i] = i2c_dummy;
+-		anx78xx->map[i] = devm_regmap_init_i2c(anx78xx->i2c_dummy[i],
++		anx78xx->map[i] = devm_regmap_init_i2c(i2c,
+ 						       &anx78xx_regmap_config);
+ 		if (IS_ERR(anx78xx->map[i])) {
+ 			err = PTR_ERR(anx78xx->map[i]);
 
 ---
-base-commit: 7a89d49b66e199a4d7dce01f020c37ec93647c09
-change-id: 20261220-xe-g2h-credits-c3d0d0ad9926
+base-commit: 1c7085b7b1c1af7a491a7c8275f02acb853e4045
+change-id: 20261218-b4-anx78xx-own-client-34b70033e8cf
 
 Best regards,
 --  
-Rahul Kumar Rai <learn.rahul.rai@gmail.com>
+Erik Peterson <emcp@enser.io>
 
