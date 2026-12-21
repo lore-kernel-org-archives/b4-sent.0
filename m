@@ -1,10 +1,10 @@
 From: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
-Date: Mon, 21 Dec 2026 14:38:45 +0800
-Subject: [PATCH v2 1/2] Input: introduce MSC_UNICODE character key events
+Date: Mon, 21 Dec 2026 14:38:46 +0800
+Subject: [PATCH v2 2/2] HID: report key events from the Unicode usage page
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-input-v2-1-bf0391d6103d@linux.dev>
+Message-Id: <20261221-input-v2-2-bf0391d6103d@linux.dev>
 References: <20261221-input-v2-0-bf0391d6103d@linux.dev>
 In-Reply-To: <20261221-input-v2-0-bf0391d6103d@linux.dev>
 To: Dmitry Torokhov <dmitry.torokhov@gmail.com>, 
@@ -18,110 +18,139 @@ Cc: Jonathan Corbet <corbet@lwn.net>,
  linux-doc@vger.kernel.org, zhanjun@uniontech.com, kernel@uniontech.com, 
  Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797835132; l=4046;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797835132; l=4506;
  i=cryolitia.pukngae@linux.dev; s=20260401; h=from:subject:message-id;
- bh=piLJtF7fhl0dT/Io9okftIi4xvxTT59diPR4GKpKmzI=;
- b=GVvX5bOfrcaAM5I/q4vc5/TjkdS3I8mBnLr6k4bwo2S8eV2Wc8l7UuFAT6KcFlPXtbNIcnMnG
- bqYvVDk+rzCDhiuYhIwbsM+QrRfjtyE0UR2THsRaOTDJezgR1BdTwhG
+ bh=BhKrjT+ZSt7RuDCozBM09FVO2s2aULtM1NlDop9mZ54=;
+ b=AqjN9yOlDEtGCZcrNheRxWio/dPRgmlO98j+AEC5GqgRYUz9ykZXYzqxsJ/aU4cI1cYCUhAod
+ 6o0mEUNa51+C1xBLLqheUMsI/rY30lAdrKu6VQR09/ZK5KocP4rMTGp
 X-Developer-Key: i=cryolitia.pukngae@linux.dev; a=ed25519;
  pk=kF6wBkp7j9167keuk8Q9RvPgMRPuHlJztbLy0vbJ3K0=
 X-Endpoint-Received: by B4 Relay for cryolitia.pukngae@linux.dev/20260401 with auth_id=712
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A programmable keyboard may have a key that directly reports a Unicode
-character rather than a layout-dependent keycode. A device supplying
-already resolved text can also represent a character as a press and
-release pair.
+The HID Unicode usage page maps usage IDs to UCS-2 values. Report
+Unicode array selection changes as MSC_UNICODE presses and releases
+instead of translating them to keycodes.
 
-Introduce MSC_UNICODE with the Unicode scalar value and key state
-encoded in the event value. Keep the state transitions so userspace
-can handle modifiers and autorepeat. The input core validates the
-scalar but does not maintain a Unicode key state bitmap or generate
-repeat events.
+Start with single-selector absolute input arrays in Keyboard or Keypad
+application collections. Require the logical range to fit the existing
+parsed usage table, including single-entry ranges. Ignore reserved
+usage ID zero and surrogate code points.
 
-Document the encoding and how consumers should handle an interrupted
-event stream. Deliver the events only to input handlers.
+This avoids changes to the HID parser or assumptions about how to
+interpret a stream of Unicode reports. Variable fields and larger
+arrays can be considered separately.
 
 Suggested-by: Qingyan Li <soragoto@soragoto.io>
 Signed-off-by: Cryolitia PukNgae <cryolitia.pukngae@linux.dev>
 ---
- Documentation/input/event-codes.rst    | 25 +++++++++++++++++++++++++
- drivers/input/input.c                  | 12 +++++++++++-
- include/uapi/linux/input-event-codes.h |  1 +
- 3 files changed, 37 insertions(+), 1 deletion(-)
+ drivers/hid/hid-debug.c |  1 +
+ drivers/hid/hid-input.c | 53 +++++++++++++++++++++++++++++++++++++++++++++++++
+ include/linux/hid.h     |  1 +
+ 3 files changed, 55 insertions(+)
 
-diff --git a/Documentation/input/event-codes.rst b/Documentation/input/event-codes.rst
-index 77a6c9b3956d..d1b793d64124 100644
---- a/Documentation/input/event-codes.rst
-+++ b/Documentation/input/event-codes.rst
-@@ -299,6 +299,31 @@ A few EV_MSC codes have special meaning:
-     unknown.  If the device does not provide this information, the driver must
-     not provide it to user space.
+diff --git a/drivers/hid/hid-debug.c b/drivers/hid/hid-debug.c
+index f44e6e708404..a350ca3daa45 100644
+--- a/drivers/hid/hid-debug.c
++++ b/drivers/hid/hid-debug.c
+@@ -3542,6 +3542,7 @@ static const char *misc[MSC_MAX + 1] = {
+ 	[MSC_SERIAL] = "Serial",	[MSC_PULSELED] = "Pulseled",
+ 	[MSC_GESTURE] = "Gesture",	[MSC_RAW] = "RawData",
+ 	[MSC_SCAN] = "Scan",		[MSC_TIMESTAMP] = "TimeStamp",
++	[MSC_UNICODE] = "Unicode",
+ };
  
-+* MSC_UNICODE:
+ static const char *leds[LED_MAX + 1] = {
+diff --git a/drivers/hid/hid-input.c b/drivers/hid/hid-input.c
+index a4d3536c7af2..12c0fe98283c 100644
+--- a/drivers/hid/hid-input.c
++++ b/drivers/hid/hid-input.c
+@@ -781,6 +781,45 @@ static void hidinput_configure_usage(struct hid_input *hidinput, struct hid_fiel
+ 	case HID_UP_UNDEFINED:
+ 		goto ignore;
+ 
++	case HID_UP_UNICODE:
++		if (field->application != HID_GD_KEYBOARD &&
++		    field->application != HID_GD_KEYPAD)
++			goto ignore;
 +
-+  - Reports a Unicode key press or release. The event value is encoded
-+    as ``(codepoint << 1) | pressed``, where pressed is 1 for a press and 0
-+    for a release. The codepoint is a Unicode scalar value in the range
-+    U+0000 to U+10FFFF excluding U+D800 to U+DFFF (surrogate code points).
-+    Negative event values and values encoding invalid scalars are
-+    discarded by the input core. NUL, control characters, unassigned
-+    code points and noncharacters are not reserved by this interface.
-+  - Devices providing resolved text without key state can report each
-+    character as a press followed by a release. The codepoint does not
-+    require mapping through a keyboard layout. Consumers can handle
-+    held Unicode keys, autorepeat and other keys or modifiers as
-+    appropriate.
-+  - The input core does not track Unicode key state, suppress duplicate
-+    events or generate autorepeat. Unicode key state cannot be queried
-+    with EVIOCGKEY. Consumers should start with no held Unicode keys,
-+    discard their held Unicode state on SYN_DROPPED or other known
-+    loss of the event stream, and tolerate releases without a preceding
-+    press. Events are delivered only to input handlers, not to the
-+    device's event callback.
-+  - A device advertises this capability using the MSC_UNICODE bit in
-+    its EV_MSC capabilities. SYN_REPORT delimits input event packets as
-+    usual; it does not provide atomic submission of a string.
++		/* Only single-selector absolute input arrays for now. */
++		if (field->report_type != HID_INPUT_REPORT ||
++		    field->report_count != 1 ||
++		    field->flags & (HID_MAIN_ITEM_VARIABLE |
++				    HID_MAIN_ITEM_RELATIVE |
++				    HID_MAIN_ITEM_BUFFERED_BYTE))
++			goto ignore;
 +
- EV_LED
- ------
- 
-diff --git a/drivers/input/input.c b/drivers/input/input.c
-index 4e732519d057..f59d3058f39b 100644
---- a/drivers/input/input.c
-+++ b/drivers/input/input.c
-@@ -271,8 +271,18 @@ static int input_get_disposition(struct input_dev *dev,
- 		break;
- 
- 	case EV_MSC:
--		if (is_event_supported(code, dev->mscbit, MSC_MAX))
-+		if (!is_event_supported(code, dev->mscbit, MSC_MAX))
-+			break;
++		/*
++		 * The logical range must fit the parsed usage table. In
++		 * particular, do not map a range truncated by the parser.
++		 */
++		if (field->logical_minimum < 0 ||
++		    field->logical_maximum < field->logical_minimum ||
++		    field->logical_maximum - field->logical_minimum >=
++		    field->maxusage ||
++		    usage_index > field->logical_maximum - field->logical_minimum)
++			goto ignore;
 +
-+		if (code == MSC_UNICODE) {
-+			unsigned int codepoint = (unsigned int)value >> 1;
++		/* Usage zero is reserved; surrogates are not scalar values. */
++		code = usage->hid & HID_USAGE;
++		if (!code || (code >= 0xd800 && code <= 0xdfff))
++			goto ignore;
 +
-+			if (codepoint <= 0x10ffff &&
-+			    (codepoint < 0xd800 || codepoint > 0xdfff))
-+				disposition = INPUT_PASS_TO_HANDLERS;
-+		} else {
- 			disposition = INPUT_PASS_TO_ALL;
-+		}
++		/*
++		 * Selector zero may select a nonzero usage. Start with an
++		 * invalid selector in this case so the first report is seen.
++		 */
++		if (!usage_index && !field->logical_minimum)
++			field->value[0] = -1;
++
++		map_msc(MSC_UNICODE);
++		break;
++
+ 	case HID_UP_KEYBOARD:
+ 		set_bit(EV_REP, input->evbit);
  
- 		break;
+@@ -1438,6 +1477,12 @@ static void hidinput_configure_usage(struct hid_input *hidinput, struct hid_fiel
  
-diff --git a/include/uapi/linux/input-event-codes.h b/include/uapi/linux/input-event-codes.h
-index 4217950e5d16..9e090ee5f638 100644
---- a/include/uapi/linux/input-event-codes.h
-+++ b/include/uapi/linux/input-event-codes.h
-@@ -965,6 +965,7 @@
- #define MSC_RAW			0x03
- #define MSC_SCAN		0x04
- #define MSC_TIMESTAMP		0x05
-+#define MSC_UNICODE		0x06
- #define MSC_MAX			0x07
- #define MSC_CNT			(MSC_MAX+1)
+ 	set_bit(usage->type, input->evbit);
  
++	/* Unicode usages intentionally share one input event code. */
++	if (usage->type == EV_MSC && usage->code == MSC_UNICODE) {
++		set_bit(usage->code, bit);
++		return;
++	}
++
+ 	/*
+ 	 * This part is *really* controversial:
+ 	 * - HID aims at being generic so we should do our best to export
+@@ -1601,6 +1646,14 @@ void hidinput_hid_event(struct hid_device *hid, struct hid_field *field, struct
+ 
+ 	input = field->hidinput->input;
+ 
++	if (usage->type == EV_MSC && usage->code == MSC_UNICODE) {
++		/* hid-core reports array selection changes as key events. */
++		if (value == 0 || value == 1)
++			input_event(input, EV_MSC, MSC_UNICODE,
++				    ((usage->hid & HID_USAGE) << 1) | value);
++		return;
++	}
++
+ 	if (usage->hat_min < usage->hat_max || usage->hat_dir) {
+ 		int hat_dir = usage->hat_dir;
+ 		if (!hat_dir)
+diff --git a/include/linux/hid.h b/include/linux/hid.h
+index 8d17b741638c..04202bd0980b 100644
+--- a/include/linux/hid.h
++++ b/include/linux/hid.h
+@@ -158,6 +158,7 @@ struct hid_item {
+ #define HID_UP_DIGITIZER	0x000d0000
+ #define HID_UP_HAPTIC		0x000e0000
+ #define HID_UP_PID		0x000f0000
++#define HID_UP_UNICODE		0x00100000
+ #define HID_UP_BATTERY		0x00850000
+ #define HID_UP_CAMERA		0x00900000
+ #define HID_UP_HPVENDOR         0xff7f0000
 
 -- 
 2.56.1
