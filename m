@@ -1,11 +1,11 @@
 From: Xiubo Li <xiubo.li@clyso.com>
-Date: Mon, 21 Dec 2026 08:31:18 +0100
-Subject: [PATCH v4 6/9] ceph: don't leave a session in OPENING when its
- open can't be built
+Date: Mon, 21 Dec 2026 08:31:19 +0100
+Subject: [PATCH v4 7/9] ceph: close the session when a reconnect past
+ up:reconnect can't be built
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-ceph-mdsmap-dispatch-stall-v4-6-6c17ad3aa2de@clyso.com>
+Message-Id: <20261221-ceph-mdsmap-dispatch-stall-v4-7-6c17ad3aa2de@clyso.com>
 References: <20261221-ceph-mdsmap-dispatch-stall-v4-0-6c17ad3aa2de@clyso.com>
 In-Reply-To: <20261221-ceph-mdsmap-dispatch-stall-v4-0-6c17ad3aa2de@clyso.com>
 To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
@@ -13,69 +13,105 @@ To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>,
 Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Xiubo Li <xiubo.li@clyso.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797838295; l=2200;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797838295; l=4096;
  i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
- bh=ge2zyAr5nXoiJPfcSm3KWda0F2DmtVe/i+mtF5JUOOc=;
- b=GkArSkIPq6X0j3C2sOp89ZKr8f5snL2HXpJq2hRBZ0VUkGZ8TlwItPthZGQC952FlOxCs1xil
- mhceQV5f7+dARlF+U1YkyBIRiDFFzpav2DP96vgItmZHqcOyqX0+wVk
+ bh=mC4+iPFcE1rHuj1OYiHy0WYNUnc+1T/SDOoWFc04P/E=;
+ b=j6YV4P3d6ajL4j65RvpQXLNLy435GzhPC1bljUgiqyIS1gaRzZLv0ChOJ11pMPPHhDmIN+2Pz
+ SM4zMg79+arD2ww5J4OiLzmsR2pLPSLOwXSFQFjenBzsU1s0TH3b5aj
 X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
  pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
 X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-__open_session() sets the session to OPENING before it builds the
-REQUEST_OPEN.  If the build fails for want of memory, the session stays
-OPENING with nothing sent: __do_request() opens only a NEW or CLOSING
-session, so every later request for the rank waits on s_waiting
-forever, and umount with them.
+Past up:reconnect the daemon denies any reconnect and closes the
+session.  When the retried reconnect fails to build there too (-ENOSPC,
+-EIO: anything that fails the same way again), nothing goes out and
+nothing comes back: the session stays RESTARTING, and every request for
+the rank, and umount, wait until the rank restarts again.
 
-Build the message first and change the state only once it is ready; a
-failed open leaves the session NEW, and the next request opens it.
+Do what the daemon's CLOSE would: unregister the session, mark it
+CLOSED, drop its unsafe requests, remove its caps, and resend the other
+requests, which open a new session.  Only a session that still owes the
+reconnect and is still registered is closed this way.
 
-Tested with two active ranks and a test-only hook failing the next
-REQUEST_OPEN build of a client that has no session with rank 1; its
-first ls of a directory on rank 1 fails the open, a second one follows:
+Tested (3 MDS, mds_reconnect_timeout 20, no blocklisting on eviction
+unless said) with a test-only hook failing every reconnect build,
+failing rank 0, and a mkdir with a 60 s timeout once it is active:
 
-  +--------+---------------+--------------------+-----------+
-  | kernel | session after | second ls          | umount    |
-  +--------+---------------+--------------------+-----------+
-  | before | opening       | timed out (60 s)   | hung      |
-  | after  | open          | 0.05 s             | ok        |
-  +--------+---------------+--------------------+-----------+
+  +-----------------+--------+----------+-----------------+------------+
+  | build fails     | kernel | attempts | mkdir           | umount     |
+  +-----------------+--------+----------+-----------------+------------+
+  | -ENOSPC always  | before |        5 | times out       | hangs      |
+  |                 | after  |        2 | answered (*)    | ok         |
+  | -ENOSPC always, | before |        4 | times out       | hangs      |
+  | blocklisting on | after  |        2 | EACCES at once  | ok         |
+  | -EIO always     | before |        4 | times out       | EBUSY      |
+  |                 | after  |        2 | answered (*)    | ok         |
+  +-----------------+--------+----------+-----------------+------------+
 
-A cap export recovered before too: the importing MDS sends its own
-OPEN.
+(*) The first mkdir after the close may get ESTALE: creates that were
+unsafe at the failover aren't replayed, and the new daemon hands their
+numbers out again.  A denied reconnect does the same without this patch
+(4 of 4 runs with 50 unsafe creates).  No KASAN, lockdep or DEBUG_LIST
+reports.
 
 Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
 ---
- fs/ceph/mds_client.c | 9 ++++++---
- 1 file changed, 6 insertions(+), 3 deletions(-)
+ fs/ceph/mds_client.c | 34 ++++++++++++++++++++++++++++++++++
+ 1 file changed, 34 insertions(+)
 
 diff --git a/fs/ceph/mds_client.c b/fs/ceph/mds_client.c
-index fd958048ee03..f8ea0329c989 100644
+index f8ea0329c989..87c56d05ec58 100644
 --- a/fs/ceph/mds_client.c
 +++ b/fs/ceph/mds_client.c
-@@ -1861,14 +1861,17 @@ static int __open_session(struct ceph_mds_client *mdsc,
- 	mstate = ceph_mdsmap_get_state(mdsc->mdsmap, mds);
- 	doutc(mdsc->fsc->client, "open_session to mds%d (%s)\n", mds,
- 	      ceph_mds_state_name(mstate));
--	session->s_state = CEPH_MDS_SESSION_OPENING;
--	session->s_renew_requested = jiffies;
- 
--	/* send connect message */
+@@ -5836,6 +5836,39 @@ static int send_mds_reconnect(struct ceph_mds_client *mdsc,
+ 		else
+ 			session->s_state = old_state;
+ 	}
 +	/*
-+	 * Build the message first: in OPENING with no open on its way,
-+	 * nothing would ever open the session.
++	 * Past up:reconnect the daemon denies any reconnect and closes the
++	 * session.  One that can't be built won't be either: do what that
++	 * CLOSE does, rather than leave the session RESTARTING, with every
++	 * request for the rank waiting on it until the rank restarts.
 +	 */
- 	msg = create_session_full_msg(mdsc, CEPH_SESSION_REQUEST_OPEN,
- 				      session->s_seq);
- 	if (IS_ERR(msg))
- 		return PTR_ERR(msg);
-+	session->s_state = CEPH_MDS_SESSION_OPENING;
-+	session->s_renew_requested = jiffies;
- 	ceph_con_send(&session->s_con, msg);
- 	return 0;
- }
++	if (was_needed && !unregistered &&
++	    test_bit(CEPH_MDS_SESSION_RECONNECT_FAILED,
++		     &session->s_recover_flags) &&
++	    ceph_mdsmap_get_state(mdsc->mdsmap, mds) >
++	    CEPH_MDS_STATE_RECONNECT) {
++		clear_bit(CEPH_MDS_SESSION_NEED_RECONNECT,
++			  &session->s_recover_flags);
++		clear_bit(CEPH_MDS_SESSION_RECONNECT_FAILED,
++			  &session->s_recover_flags);
++		ceph_get_mds_session(session);
++		__unregister_session(mdsc, session);
++		session->s_state = CEPH_MDS_SESSION_CLOSED;
++		mutex_unlock(&mdsc->mutex);
++		pr_info_client(cl, "mds%d reconnect failed, closing session\n",
++			       mds);
++		cleanup_session_requests(mdsc, session);
++		remove_session_caps(session);
++		wake_up_all(&mdsc->session_close_wq);
++		mutex_unlock(&session->s_mutex);
++
++		mutex_lock(&mdsc->mutex);
++		__wake_requests(mdsc, &session->s_waiting);
++		kick_requests(mdsc, mds);
++		mutex_unlock(&mdsc->mutex);
++		ceph_put_mds_session(session);
++		goto out_release;
++	}
+ 	/*
+ 	 * check_new_map() doesn't queue a reconnect for the maps it
+ 	 * handled while we were at it, as the bit was clear: retry for
+@@ -5853,6 +5886,7 @@ static int send_mds_reconnect(struct ceph_mds_client *mdsc,
+ 				      CEPH_MDS_SESSION_RECOVER_RECONNECT);
+ 	mutex_unlock(&mdsc->mutex);
+ 	mutex_unlock(&session->s_mutex);
++out_release:
+ 	ceph_pagelist_release(recon_state.pagelist);
+ 	if (err != -EAGAIN && err != -ENOENT)
+ 		pr_err_client(cl, "error %d preparing reconnect for mds%d\n",
 
 -- 
 2.53.0
