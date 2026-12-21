@@ -1,69 +1,93 @@
-From: Alexandre Rapaille <arapaille@atlr-engineering.com>
-Date: Mon, 21 Dec 2026 16:15:29 +0100
-Subject: [PATCH] interconnect: qcom: msm8974: Add the missing route from
- PNoC to DDR
+From: Alex Ainscow <aainscow@uk.ibm.com>
+Date: Mon, 21 Dec 2026 15:58:54 +0000
+Subject: [PATCH] libceph: don't send a paused request when a backoff is
+ lifted
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-msm8974-icc-pnoc-ddr-v1-1-d5e66e8d5c1c@atlr-engineering.com>
-X-B4-Tracking: v=1; b=H4sIAJBCKWsC/yWNwQ6CMBBEf4Xs2U3cItL6K8RDu12lJhTSoiEh/
- LsUjm8y82aFLClIhke1QpJfyGGMO9ClAu5tfAsGvzOoq7qTUoRDHrRpbxiYcYojo/cJiWxt20Y
- bUzewT6ckr7Ac2u55cv66j/BcXKXhbBZ0yUbuS3RglGXG84g0bNsfpSStmZ0AAAA=
-X-Change-ID: 20261221-msm8974-icc-pnoc-ddr-11a3a7589935
-To: Georgi Djakov <djakov@kernel.org>
-Cc: Brian Masney <bmasney@redhat.com>, 
- Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>, 
- Konrad Dybcio <konradybcio@kernel.org>, linux-arm-msm@vger.kernel.org, 
- linux-pm@vger.kernel.org, 
- Alexandre Rapaille <arapaille@atlr-engineering.com>
+Message-Id: <20261221-libceph-backoff-unblock-pause-v1-1-60f6ea7ca0c7@uk.ibm.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yXMQQ7CIBAAwK80e3YTgdoEv2I8AC52bQOEFWPS9
+ O+iHucyGwhVJoHzsEGlFwvn1KEOA4TZpTsh37pBH/WktLK4sg9UZvQuLDlGbMmvOSxYXBPCONq
+ TMZMfyVjoR6kU+f37L9e/pfkHhec3hX3/AIZ3dsOBAAAA
+X-Change-ID: 20261219-libceph-backoff-unblock-pause-f495336b4e39
+To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
+ Xiubo Li <xiubo.li@clyso.com>, Viacheslav Dubeyko <slava@dubeyko.com>
+Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org, Alex Ainscow <aainscow@uk.ibm.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797866128; l=1408;
- i=arapaille@atlr-engineering.com; s=20261118; h=from:subject:message-id;
- bh=bWuhrvaz6Z4VqjCya4lr+nVCtn5yQpqL/zMSk7xriJg=;
- b=tGjp1MGso0ejNyVKL07DQvZur/fsbbhUeW5ovi3vHWBTrhWDnbZVNpAh7PkAqREDYYXleWQBY
- iOIoR0/2SseDGuJxmuVeO/aCshESVrIerEUtJkya9yzJHjHXqsIvc8U
-X-Developer-Key: i=arapaille@atlr-engineering.com; a=ed25519;
- pk=xskH/sIiNU/aZCeGeBB1TK/AuiG3MXlX0m2wMlbMl08=
-X-Endpoint-Received: by B4 Relay for arapaille@atlr-engineering.com/20261118 with auth_id=1560
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797868962; l=2813;
+ i=aainscow@uk.ibm.com; s=20261119; h=from:subject:message-id;
+ bh=9G+iE0kZRBinyADI4Qwodxt+xWoYWMS84nHrCq05swo=;
+ b=xf4P/w3nLu1X4H3kEOMbhlY/isUMsijYx6drmN+cip2SvjAkQ4Dtx0tpnsGWD9X981tXmBSST
+ AE44igyrrwFD3T5u2QkKRf+n3AJrIUscheRqdXM8c442vNxgB3y0v1n
+X-Developer-Key: i=aainscow@uk.ibm.com; a=ed25519;
+ pk=VlrkYHn/ahAgYEx7wjI3JQeBO/6/uCw4k8oYcEnn6dE=
+X-Endpoint-Received: by B4 Relay for aainscow@uk.ibm.com/20261119 with auth_id=1568
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-snoc_to_pnoc only links back to pnoc_to_snoc, so no PNoC master (SDCC,
-USB, BLSP) has a path to DDR and icc_get() returns -EPROBE_DEFER forever.
+handle_backoff_unblock() sends every request in the range of the
+backoff that was lifted, including paused ones: requests held because
+the osdmap has PAUSEWR or PAUSERD, because the cluster or their pool is
+full, or because the client's osdmap is older than the epoch barrier.
+send_request() then clears the pause and the request goes out.  OSDs
+don't check the pause flags, so a write held by "ceph osd set pause" is
+applied while the pause is still on, as soon as an OSD lifts a backoff
+on its PG (for example once the PG is active again after falling below
+min_size).
 
-Link it to snoc_to_bimc, like the PNoC gateway on qcs404. On a
-Fairphone 2 the SDCC1 to EBI path now resolves and accepts votes.
+Skip paused requests there, as kick_requests() and kick_osd_requests()
+already do: they are sent when the osdmap that unpauses them arrives.
 
-Fixes: 4e60a9568dc6 ("interconnect: qcom: add msm8974 driver")
-Signed-off-by: Alexandre Rapaille <arapaille@atlr-engineering.com>
+Written with the help of Claude Code, an AI coding assistant.
+
+Reported-by: Alex Markuze <amarkuze@redhat.com>
+Link: https://lore.kernel.org/r/20261218161255.4032691-1-amarkuze@redhat.com
+Fixes: a02a946dfe96 ("libceph: respect RADOS_BACKOFF backoffs")
+Cc: stable@vger.kernel.org
+Signed-off-by: Alex Ainscow <aainscow@uk.ibm.com>
 ---
-Tested on next-20261218 plus the pending smem fix [1], with the
-interconnect debugfs client. No device tree uses this route yet.
+Alex Markuze found this in review of the EC direct reads and pool
+migration series: handle_backoff_unblock() sends the requests in the
+lifted backoff's range even when they are paused.
 
-[1] https://lore.kernel.org/r/20261218-smem-msgram-device-v1-1-7866eb6a692d@atlr-engineering.com
+Tested on the ceph-client testing branch (52117d176e39) in a QEMU guest
+against a Ceph main cluster: an RBD image whose data pool has one PG,
+two of the PG's three OSDs stopped so that the PG is peered but not
+active and a read of it is backed off, then "ceph osd set pause" and a
+write to the PG, held by the pause, then the OSDs started again.
+Without the patch the write completes while the client's osdmap still
+has the pause flags, as soon as the OSD lifts the backoff, and the
+object holds the new data.  With it the write completes only after
+"ceph osd unset pause".
 ---
- drivers/interconnect/qcom/msm8974.c | 3 ++-
- 1 file changed, 2 insertions(+), 1 deletion(-)
+ net/ceph/osd_client.c | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
 
-diff --git a/drivers/interconnect/qcom/msm8974.c b/drivers/interconnect/qcom/msm8974.c
-index c020c61126ca..bf8d94daae0a 100644
---- a/drivers/interconnect/qcom/msm8974.c
-+++ b/drivers/interconnect/qcom/msm8974.c
-@@ -1359,7 +1359,8 @@ static struct qcom_icc_node snoc_to_cnoc = {
- };
- 
- static const u16 snoc_to_pnoc_links[] = {
--	MSM8974_PNOC_TO_SNOC
-+	MSM8974_PNOC_TO_SNOC,
-+	MSM8974_SNOC_TO_BIMC
- };
- 
- static struct qcom_icc_node snoc_to_pnoc = {
+diff --git a/net/ceph/osd_client.c b/net/ceph/osd_client.c
+index 683695e38ffb..3de4da9f2aef 100644
+--- a/net/ceph/osd_client.c
++++ b/net/ceph/osd_client.c
+@@ -4672,10 +4672,12 @@ static void handle_backoff_unblock(struct ceph_osd *osd,
+ 			 * Match against @m, not @backoff -- the PG may
+ 			 * have split on the OSD.
+ 			 */
+-			if (target_contained_by(&req->r_t, m->begin, m->end)) {
++			if (target_contained_by(&req->r_t, m->begin, m->end) &&
++			    !req->r_t.paused) {
+ 				/*
+ 				 * If no other installed backoff applies,
+-				 * resend.
++				 * resend.  A paused request is sent when the
++				 * osdmap that unpauses it arrives.
+ 				 */
+ 				send_request(req);
+ 			}
 
 ---
-base-commit: 1c7085b7b1c1af7a491a7c8275f02acb853e4045
-change-id: 20261221-msm8974-icc-pnoc-ddr-11a3a7589935
+base-commit: 52117d176e394dade7c2ef9d39db3d623f0d92cc
+change-id: 20261219-libceph-backoff-unblock-pause-f495336b4e39
 
 Best regards,
 --  
-Alexandre Rapaille <arapaille@atlr-engineering.com>
+Alex Ainscow <aainscow@uk.ibm.com>
 
