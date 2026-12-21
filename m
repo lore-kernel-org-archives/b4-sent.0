@@ -1,11 +1,11 @@
 From: Joonho Lee <mynameisjune111@gmail.com>
-Date: Mon, 21 Dec 2026 10:13:22 +0900
-Subject: [PATCH v36 01/16] ALSA: pcm: snapshot software parameters under
- the stream lock
+Date: Mon, 21 Dec 2026 10:13:23 +0900
+Subject: [PATCH v36 02/16] ALSA: pcm: preserve pending sync_stop requests
+ during cleanup
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-fix-virtio-snd-recovery-final-v36-1-7d78a4654466@gmail.com>
+Message-Id: <20261221-fix-virtio-snd-recovery-final-v36-2-7d78a4654466@gmail.com>
 References: <20261221-fix-virtio-snd-recovery-final-v36-0-7d78a4654466@gmail.com>
 In-Reply-To: <20261221-fix-virtio-snd-recovery-final-v36-0-7d78a4654466@gmail.com>
 To: Takashi Iwai <tiwai@suse.com>
@@ -15,121 +15,123 @@ Cc: corbet@lwn.net, skhan@linuxfoundation.org, rdunlap@infradead.org,
  linux-doc@vger.kernel.org, linux-sound@vger.kernel.org, 
  virtualization@lists.linux.dev, Joonho Lee <mynameisjune111@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797815610; l=5010;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797815610; l=4610;
  i=mynameisjune111@gmail.com; s=default; h=from:subject:message-id;
- bh=kClw12w18fVh/64lffuR/5dz8e0N7Bj07PoZ7ngqwpI=;
- b=DO07/tkR7u0HaZ9V6itwThnwLn8ezhYpgsScp7yc80dcVsnD8dy45WgaVhHeixofYpTp3Q+AJ
- VxiAxx3cczZAaP+PSAGAuk5H0rsWNdAH3bIiXY+V6mZ5c54dAIdV6ys
+ bh=o+M8A4TGzhH/FK+XbGICmE1Hn+RdAY4mpJ8DNKvIrq8=;
+ b=nIHQJow0lv6YbXkORHSPPGO6TXUWAMGyj+ZEVfcfWBnDhwZ1mCb9gA1M23hvj6QNRLKSfDKZX
+ 8D68yDQqnu+CuGLqPGCkzU9eImDAVJalyHGfs1iIaSSN2X69E8b1AKw
 X-Developer-Key: i=mynameisjune111@gmail.com; a=ed25519;
  pk=wqkZdvfcC8g8fDi6f0Y58LlaXIo+ubf6Y/9Lr9yhshc=
 X-Endpoint-Received: by B4 Relay for mynameisjune111@gmail.com/default with auth_id=1508
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Reading the proc entry can mix fields from two software parameter
-updates. Take the snapshot under the stream lock and format it after
-unlocking. Mark the threshold stores used by lockless capture policy
-readers, including the OSS path.
+A stop request can arrive while the previous stop is being consumed.
+Exchange the pending flag with zero and provide
+snd_pcm_request_sync_stop() for producers. Expose the buffer access
+gate to drivers. Avoid a second XRUN transition when the ACK callback
+has already reported one.
 
 OpenAI Codex assisted with the implementation and commit message.
 
 Signed-off-by: Joonho Lee <mynameisjune111@gmail.com>
 ---
- sound/core/oss/pcm_oss.c |  2 +-
- sound/core/pcm.c         | 34 +++++++++++++++++++++++++---------
- sound/core/pcm_native.c  |  5 +++--
- 3 files changed, 29 insertions(+), 12 deletions(-)
+ include/sound/pcm.h     | 20 +++++++++++++++++++-
+ sound/core/pcm_lib.c    |  2 +-
+ sound/core/pcm_native.c |  9 ++++-----
+ 3 files changed, 24 insertions(+), 7 deletions(-)
 
-diff --git a/sound/core/oss/pcm_oss.c b/sound/core/oss/pcm_oss.c
-index 5588d21d60922db08d8c05310864040893faaa22..b31cac4ec4776083f8c0c0dc2b9fa86b147ddc49 100644
---- a/sound/core/oss/pcm_oss.c
-+++ b/sound/core/oss/pcm_oss.c
-@@ -3009,7 +3009,7 @@ static int snd_pcm_oss_mmap(struct file *file, struct vm_area_struct *area)
- 	       runtime->oss.mmap_bytes);
- #endif
- 	/* In mmap mode we never stop */
--	runtime->stop_threshold = runtime->boundary;
-+	WRITE_ONCE(runtime->stop_threshold, runtime->boundary);
+diff --git a/include/sound/pcm.h b/include/sound/pcm.h
+index 92ff263e7479343b0c06d347392e2918de59f569..9f6dd73bc0669788077c6bd4b4c82194938d79e7 100644
+--- a/include/sound/pcm.h
++++ b/include/sound/pcm.h
+@@ -417,7 +417,7 @@ struct snd_pcm_runtime {
+ 	wait_queue_head_t tsleep;	/* transfer sleep */
+ 	struct snd_refcount refcnt;	/* refcount for draining, etc */
+ 	struct snd_fasync *fasync;
+-	bool stop_operating;		/* sync_stop will be called */
++	unsigned int stop_operating;		/* sync_stop will be called */
+ 	struct mutex buffer_mutex;	/* protect for buffer changes */
+ 	atomic_t buffer_accessing;	/* >0: in r/w operation, <0: blocked */
  
-  unlock:
- 	mutex_unlock(&runtime->oss.params_lock);
-diff --git a/sound/core/pcm.c b/sound/core/pcm.c
-index da285358eb6550b45dc73d17242b59b2b4dc353b..41fc947508c84ba0b729caf94b663c7a46267276 100644
---- a/sound/core/pcm.c
-+++ b/sound/core/pcm.c
-@@ -407,6 +407,8 @@ static void snd_pcm_substream_proc_sw_params_read(struct snd_info_entry *entry,
+@@ -705,6 +705,24 @@ DEFINE_LOCK_GUARD_1(pcm_stream_lock_irqsave, struct snd_pcm_substream,
+ /*
+  * helpers for restricting hw_params / hw_refine changes
+  */
++/* True while an exclusive PCM buffer operation has closed I/O admission. */
++static inline bool snd_pcm_buffer_access_blocked(struct snd_pcm_runtime *runtime)
++{
++	return atomic_read(&runtime->buffer_accessing) < 0;
++}
++
++/**
++ * snd_pcm_request_sync_stop - request synchronization before the next setup
++ * @substream: PCM substream with a live runtime
++ *
++ * Requests coalesce until snd_pcm_sync_stop() consumes the pending bit.
++ * A request made after that exchange remains pending for the next call.
++ */
++static inline void snd_pcm_request_sync_stop(struct snd_pcm_substream *substream)
++{
++	WRITE_ONCE(substream->runtime->stop_operating, 1);
++}
++
+ static inline int snd_pcm_buffer_access_get(struct snd_pcm_runtime *runtime)
  {
- 	struct snd_pcm_substream *substream = entry->private_data;
- 	struct snd_pcm_runtime *runtime;
-+	struct snd_pcm_sw_params params;
-+	bool open;
- 
- 	guard(mutex)(&substream->pcm->open_mutex);
- 	runtime = substream->runtime;
-@@ -414,18 +416,32 @@ static void snd_pcm_substream_proc_sw_params_read(struct snd_info_entry *entry,
- 		snd_iprintf(buffer, "closed\n");
- 		return;
- 	}
--	if (runtime->state == SNDRV_PCM_STATE_OPEN) {
-+	scoped_guard(pcm_stream_lock_irq, substream) {
-+		open = runtime->state == SNDRV_PCM_STATE_OPEN;
-+		if (!open) {
-+			params.tstamp_mode = runtime->tstamp_mode;
-+			params.period_step = runtime->period_step;
-+			params.avail_min = READ_ONCE(runtime->control->avail_min);
-+			params.start_threshold = runtime->start_threshold;
-+			params.stop_threshold = runtime->stop_threshold;
-+			params.silence_threshold = runtime->silence_threshold;
-+			params.silence_size = runtime->silence_size;
-+			params.boundary = runtime->boundary;
-+		}
-+	}
-+	if (open) {
- 		snd_iprintf(buffer, "no setup\n");
- 		return;
- 	}
--	snd_iprintf(buffer, "tstamp_mode: %s\n", snd_pcm_tstamp_mode_name(runtime->tstamp_mode));
--	snd_iprintf(buffer, "period_step: %u\n", runtime->period_step);
--	snd_iprintf(buffer, "avail_min: %lu\n", runtime->control->avail_min);
--	snd_iprintf(buffer, "start_threshold: %lu\n", runtime->start_threshold);
--	snd_iprintf(buffer, "stop_threshold: %lu\n", runtime->stop_threshold);
--	snd_iprintf(buffer, "silence_threshold: %lu\n", runtime->silence_threshold);
--	snd_iprintf(buffer, "silence_size: %lu\n", runtime->silence_size);
--	snd_iprintf(buffer, "boundary: %lu\n", runtime->boundary);
-+	snd_iprintf(buffer, "tstamp_mode: %s\n", snd_pcm_tstamp_mode_name(params.tstamp_mode));
-+	snd_iprintf(buffer, "period_step: %u\n", params.period_step);
-+	snd_iprintf(buffer, "avail_min: %lu\n", params.avail_min);
-+	snd_iprintf(buffer, "start_threshold: %lu\n", params.start_threshold);
-+	snd_iprintf(buffer, "stop_threshold: %lu\n",
-+		    params.stop_threshold);
-+	snd_iprintf(buffer, "silence_threshold: %lu\n", params.silence_threshold);
-+	snd_iprintf(buffer, "silence_size: %lu\n", params.silence_size);
-+	snd_iprintf(buffer, "boundary: %lu\n", params.boundary);
- }
- 
- static void snd_pcm_substream_proc_status_read(struct snd_info_entry *entry,
+ 	if (!atomic_inc_unless_negative(&runtime->buffer_accessing))
+diff --git a/sound/core/pcm_lib.c b/sound/core/pcm_lib.c
+index 65562a86133fca8198f271e20261ec84b099d68f..6ffa350668cd82a9c739a6fa0ab66fe6bdb31b56 100644
+--- a/sound/core/pcm_lib.c
++++ b/sound/core/pcm_lib.c
+@@ -2265,7 +2265,7 @@ int pcm_lib_apply_appl_ptr(struct snd_pcm_substream *substream,
+ 		ret = substream->ops->ack(substream);
+ 		if (ret < 0) {
+ 			runtime->control->appl_ptr = old_appl_ptr;
+-			if (ret == -EPIPE)
++			if (ret == -EPIPE && runtime->state != SNDRV_PCM_STATE_XRUN)
+ 				__snd_pcm_xrun(substream);
+ 			return ret;
+ 		}
 diff --git a/sound/core/pcm_native.c b/sound/core/pcm_native.c
-index 4f7af9e2d839e22eeb10699e542aad8099653cde..e84207e7d788da61fb940c5b8ff12b556c2f0273 100644
+index e84207e7d788da61fb940c5b8ff12b556c2f0273..c29f3f4fad202633f3b09e1fc0d2be1a6bbf00b5 100644
 --- a/sound/core/pcm_native.c
 +++ b/sound/core/pcm_native.c
-@@ -884,7 +884,7 @@ static int snd_pcm_hw_params(struct snd_pcm_substream *substream,
- 	runtime->period_step = 1;
- 	runtime->control->avail_min = runtime->period_size;
- 	runtime->start_threshold = 1;
--	runtime->stop_threshold = runtime->buffer_size;
-+	WRITE_ONCE(runtime->stop_threshold, runtime->buffer_size);
- 	runtime->silence_threshold = 0;
- 	runtime->silence_size = 0;
- 	runtime->boundary = runtime->buffer_size;
-@@ -1076,7 +1076,8 @@ static int snd_pcm_sw_params(struct snd_pcm_substream *substream,
- 		runtime->period_step = params->period_step;
- 		runtime->control->avail_min = params->avail_min;
- 		runtime->start_threshold = params->start_threshold;
--		runtime->stop_threshold = params->stop_threshold;
-+		/* Drivers may sample the stop policy from completion context. */
-+		WRITE_ONCE(runtime->stop_threshold, params->stop_threshold);
- 		runtime->silence_threshold = params->silence_threshold;
- 		runtime->silence_size = params->silence_size;
- 		params->boundary = runtime->boundary;
+@@ -642,8 +642,7 @@ static inline void snd_pcm_timer_notify(struct snd_pcm_substream *substream,
+ 
+ void snd_pcm_sync_stop(struct snd_pcm_substream *substream, bool sync_irq)
+ {
+-	if (substream->runtime && substream->runtime->stop_operating) {
+-		substream->runtime->stop_operating = false;
++	if (substream->runtime && xchg(&substream->runtime->stop_operating, 0)) {
+ 		if (substream->ops && substream->ops->sync_stop)
+ 			substream->ops->sync_stop(substream);
+ 		else if (sync_irq && substream->pcm->card->sync_irq > 0)
+@@ -1577,7 +1576,7 @@ static void snd_pcm_undo_start(struct snd_pcm_substream *substream,
+ {
+ 	if (substream->runtime->trigger_master == substream) {
+ 		substream->ops->trigger(substream, SNDRV_PCM_TRIGGER_STOP);
+-		substream->runtime->stop_operating = true;
++		snd_pcm_request_sync_stop(substream);
+ 	}
+ }
+ 
+@@ -1642,7 +1641,7 @@ static int snd_pcm_do_stop(struct snd_pcm_substream *substream,
+ 	if (substream->runtime->trigger_master == substream &&
+ 	    snd_pcm_running(substream)) {
+ 		substream->ops->trigger(substream, SNDRV_PCM_TRIGGER_STOP);
+-		substream->runtime->stop_operating = true;
++		snd_pcm_request_sync_stop(substream);
+ 	}
+ 	return 0; /* unconditionally stop all substreams */
+ }
+@@ -1828,7 +1827,7 @@ static int snd_pcm_do_suspend(struct snd_pcm_substream *substream,
+ 	if (! snd_pcm_running(substream))
+ 		return 0;
+ 	substream->ops->trigger(substream, SNDRV_PCM_TRIGGER_SUSPEND);
+-	runtime->stop_operating = true;
++	snd_pcm_request_sync_stop(substream);
+ 	return 0; /* suspend unconditionally */
+ }
+ 
 
 -- 
 Git-157)
