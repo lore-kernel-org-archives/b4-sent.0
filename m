@@ -1,11 +1,10 @@
 From: Pavee Zheng <pavee.zheng@gmail.com>
-Date: Mon, 21 Dec 2026 18:43:39 +0800
-Subject: [PATCH 4/5] riscv: mm: treat PROT_NONE PUD entries as present in
- pud_present()
+Date: Mon, 21 Dec 2026 18:43:40 +0800
+Subject: [PATCH 5/5] mm/debug_vm_pgtable: add pud_protnone_tests()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-patch-fix-mm2-pud-hugetlb-gup-v1-4-ad2d165c88a4@gmail.com>
+Message-Id: <20261221-patch-fix-mm2-pud-hugetlb-gup-v1-5-ad2d165c88a4@gmail.com>
 References: <20261221-patch-fix-mm2-pud-hugetlb-gup-v1-0-ad2d165c88a4@gmail.com>
 In-Reply-To: <20261221-patch-fix-mm2-pud-hugetlb-gup-v1-0-ad2d165c88a4@gmail.com>
 To: Andrew Morton <akpm@linux-foundation.org>, 
@@ -43,71 +42,69 @@ Cc: Lorenzo Stoakes <ljs@kernel.org>,
  linux-s390@vger.kernel.org, linux-arch@vger.kernel.org, 
  Pavee Zheng <pavee.zheng@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797849817; l=2827;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797849817; l=2015;
  i=pavee.zheng@gmail.com; s=20261203; h=from:subject:message-id;
- bh=4GPS7YvbwPCqJOYUNZoaBBzjzHLuAfRHtmGqlfQIG9I=;
- b=I4abaCcDId7wSxHyuSEc+kitKf3OLh7P92Gaw+n+sTdd8ZhQu5Ime+rNbbviRmhVkDi84tD+5
- Oyckg/M6dXtDaS6sUm3P1EunNgDvu+iuXgeupDB0usMVXsZL2mWO0yx
+ bh=0U3T0iu5LLMZnNQeKAeHUBWbOYRppgESX8bZ+L5XZRE=;
+ b=KmCnqu36/31VydkFMi4CWAVArLqE595dYXZtjU9thHHEeCTxt2qvA0vrYA915ekG8bPZM/YM+
+ JfbYicm2tMRCzF9239DZO9x5oQKtiUDzKiNw4INqsvJce6ZTqvr0YiO
 X-Developer-Key: i=pavee.zheng@gmail.com; a=ed25519;
  pk=tKWX/JHvHgKJscWsVefc3+t39eSysVDI8/ZkQl1Rlyo=
 X-Endpoint-Received: by B4 Relay for pavee.zheng@gmail.com/20261203 with auth_id=1729
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Unlike pte_present() and pmd_present(), riscv64's pud_present() only
-tests _PAGE_PRESENT and omits _PAGE_PROT_NONE. Because pud_leaf() and
-pud_trans_huge() depend on pud_present(), they all return false for
-PROT_NONE 1 GiB HugeTLB and huge PUD leaves, violating the pgtable
-contract documented in include/linux/pgtable.h.
+Add a boot-time pgtable helper test matching pte_protnone_tests() and
+pmd_protnone_tests() to verify that a PROT_NONE huge PUD entry satisfies
+pud_protnone(), pud_present(), and pud_leaf() on architectures with
+CONFIG_ARCH_HAS_PTE_PROTNONE and CONFIG_HAVE_ARCH_TRANSPARENT_HUGEPAGE_PUD.
 
-Since commit 9cb28da54643 ("mm/gup: handle hugetlb in the generic
-follow_page_mask code"), 1 GiB HugeTLB slow GUP uses follow_pud_mask()
-and pud_present() instead of pte_present(). On a PROT_NONE 1 GiB
-HugeTLB mapping, FOLL_FORCE GUP sees !pud_present(), calls
-hugetlb_fault() which sees pte_present() is true and returns 0 without
-modifying the entry, and livelocks in __get_user_pages() until SIGKILL.
-For a PROT_NONE 1 GiB DAX PUD installed by change_huge_pud(),
-!pud_leaf() and !pud_trans_huge() also cause change_pud_range() to
-descend into change_pmd_range() using the 1 GiB DAX PFN as a PMD table,
-and zap_pud_range()/copy_pud_range() to clear the entry as pud_bad().
-
-Include _PAGE_PROT_NONE in pud_present() to match pte_present(). Do not
-include _PAGE_LEAF, since swap entries with _PAGE_SWP_SOFT_DIRTY reuse
-_PAGE_EXEC. With _PAGE_PROT_NONE included, PAGE_NONE PUD leaves (which
-carry _PAGE_PROT_NONE | _PAGE_READ) satisfy pud_present(), pud_leaf(),
-pud_protnone(), and pud_bad(), while swap entries remain non-present.
-All riscv and core mm pud_present() callers handle pud_leaf() safely,
-and gup_fast_pud_leaf() now rejects pud_protnone() before calling the
-generic pud_access_permitted() fallback.
-
-Backports require the preceding commit ("mm/gup, hmm: honor
-pud_protnone() on huge PUDs"). Because riscv inherits the generic
-pud_access_permitted() fallback and disables CONFIG_NUMA_BALANCING in
-defconfig, backports prior to commit c6f11553c067 ("mm: decouple
-protnone helpers from CONFIG_NUMA_BALANCING") must define
-pud_protnone() unconditionally on riscv rather than gating it on
-CONFIG_NUMA_BALANCING, or gup_fast_pud_leaf() would permit
-non-FOLL_FORCE reads of PROT_NONE 1 GiB HugeTLB pages.
-
-Fixes: 9cb28da54643 ("mm/gup: handle hugetlb in the generic follow_page_mask code")
-Cc: stable@vger.kernel.org
 Signed-off-by: Pavee Zheng <pavee.zheng@gmail.com>
 ---
- arch/riscv/include/asm/pgtable-64.h | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+ mm/debug_vm_pgtable.c | 23 +++++++++++++++++++++++
+ 1 file changed, 23 insertions(+)
 
-diff --git a/arch/riscv/include/asm/pgtable-64.h b/arch/riscv/include/asm/pgtable-64.h
-index eb7708e35cf9..7b8ea0b6a79f 100644
---- a/arch/riscv/include/asm/pgtable-64.h
-+++ b/arch/riscv/include/asm/pgtable-64.h
-@@ -210,7 +210,7 @@ static inline u64 riscv_page_io(void)
- 
- static inline int pud_present(pud_t pud)
- {
--	return (pud_val(pud) & _PAGE_PRESENT);
-+	return (pud_val(pud) & (_PAGE_PRESENT | _PAGE_PROT_NONE));
+diff --git a/mm/debug_vm_pgtable.c b/mm/debug_vm_pgtable.c
+index 2875fd22d7bb..403894df1c28 100644
+--- a/mm/debug_vm_pgtable.c
++++ b/mm/debug_vm_pgtable.c
+@@ -696,8 +696,30 @@ static void __init pmd_protnone_tests(struct pgtable_debug_args *args)
+ 	WARN_ON(!pmd_protnone(pmd));
+ 	WARN_ON(!pmd_present(pmd));
  }
++
++#ifdef CONFIG_HAVE_ARCH_TRANSPARENT_HUGEPAGE_PUD
++static void __init pud_protnone_tests(struct pgtable_debug_args *args)
++{
++	pud_t pud;
++
++	if (!IS_ENABLED(CONFIG_ARCH_HAS_PTE_PROTNONE))
++		return;
++
++	if (!has_transparent_pud_hugepage())
++		return;
++
++	pr_debug("Validating PUD protnone\n");
++	pud = pud_mkhuge(pfn_pud(args->fixed_pud_pfn, args->page_prot_none));
++	WARN_ON(!pud_protnone(pud));
++	WARN_ON(!pud_present(pud));
++	WARN_ON(!pud_leaf(pud));
++}
++#else  /* !CONFIG_HAVE_ARCH_TRANSPARENT_HUGEPAGE_PUD */
++static void __init pud_protnone_tests(struct pgtable_debug_args *args) { }
++#endif /* CONFIG_HAVE_ARCH_TRANSPARENT_HUGEPAGE_PUD */
+ #else  /* !CONFIG_TRANSPARENT_HUGEPAGE */
+ static void __init pmd_protnone_tests(struct pgtable_debug_args *args) { }
++static void __init pud_protnone_tests(struct pgtable_debug_args *args) { }
+ #endif /* CONFIG_TRANSPARENT_HUGEPAGE */
  
- static inline int pud_none(pud_t pud)
+ static void __init pte_soft_dirty_tests(struct pgtable_debug_args *args)
+@@ -1315,6 +1337,7 @@ static int __init debug_vm_pgtable(void)
+ 	pte_special_tests(&args);
+ 	pte_protnone_tests(&args);
+ 	pmd_protnone_tests(&args);
++	pud_protnone_tests(&args);
+ 
+ 	pte_soft_dirty_tests(&args);
+ 	pmd_soft_dirty_tests(&args);
 
 -- 
 Git-157)
