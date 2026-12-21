@@ -1,127 +1,113 @@
-From: Joonho Lee <mynameisjune111@gmail.com>
-Date: Mon, 21 Dec 2026 10:13:37 +0900
-Subject: [PATCH v36 16/16] docs: describe virtio-sound capture and reset
- policies
+From: Alexandre Hamamdjian <azkali.limited@gmail.com>
+Date: Mon, 21 Dec 2026 09:32:29 +0700
+Subject: [PATCH v2] drm/tegra: Initialize the polling helper after the
+ outputs
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-fix-virtio-snd-recovery-final-v36-16-7d78a4654466@gmail.com>
-References: <20261221-fix-virtio-snd-recovery-final-v36-0-7d78a4654466@gmail.com>
-In-Reply-To: <20261221-fix-virtio-snd-recovery-final-v36-0-7d78a4654466@gmail.com>
-To: Takashi Iwai <tiwai@suse.com>
-Cc: corbet@lwn.net, skhan@linuxfoundation.org, rdunlap@infradead.org, 
- perex@perex.cz, mst@redhat.com, jasowangio@gmail.com, eperezma@redhat.com, 
- xuanzhuo@linux.alibaba.com, anton.yakovlev@opensynergy.com, 
- linux-doc@vger.kernel.org, linux-sound@vger.kernel.org, 
- virtualization@lists.linux.dev, Joonho Lee <mynameisjune111@gmail.com>
+Message-Id: <20261221-tegra-drm-hpd-poll-order-v2-1-dae8f10d075f@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/42NSwqDMBBArxJm7ZROFqKueo/iIp+JpqiRiUqLe
+ PeivUCXDx7v7ZBZImdo1A7CW8wxTdAoXShwvZk6xuihUaDvuiRNNS7ciUEvI/azxzkNAybxLGh
+ tWVlLrvKBoVAwC4f4vtLP9sd5tS92y9k7jT7mJcnnem90en9sNkJCbYOl2lTBhfrRjSYON5dGa
+ I/j+AIplitk0gAAAA==
+X-Change-ID: 20261219-tegra-drm-hpd-poll-order-bb68bb1c8dfe
+To: Thierry Reding <thierry.reding@kernel.org>, 
+ Mikko Perttunen <mperttunen@nvidia.com>, 
+ Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
+ Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
+ Jonathan Hunter <jonathanh@nvidia.com>
+Cc: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>, 
+ dri-devel@lists.freedesktop.org, linux-tegra@vger.kernel.org, 
+ Alexandre Hamamdjian <azkali.limited@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797815610; l=4695;
- i=mynameisjune111@gmail.com; s=default; h=from:subject:message-id;
- bh=IXe/UHN4k0eN9s7AleIY9Srwd2+B4ijWo05StaYQBbA=;
- b=BqDaI37bnuJeXAQht+RO7PdKmF87ILNE32sMG38+m1PkifRC9xeBTtH464R1sIu450OKwPZoN
- qyMUr2HNodBA9zKtXq3PiN48C0PTecAJPvinlC1qCcVYiFcqWIFkXUa
-X-Developer-Key: i=mynameisjune111@gmail.com; a=ed25519;
- pk=wqkZdvfcC8g8fDi6f0Y58LlaXIo+ubf6Y/9Lr9yhshc=
-X-Endpoint-Received: by B4 Relay for mynameisjune111@gmail.com/default with auth_id=1508
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797820349; l=2869;
+ i=azkali.limited@gmail.com; s=20260510; h=from:subject:message-id;
+ bh=oMoac8dz5jREQXq3Ic5Ven9IoRUiylfmDaOQMIi00Z4=;
+ b=mC6i8k3vGxPit0KKhFCzSTAyLMeiIBAgD64rkkd2bFE31j5tssF4CWti5Byov7am6I3ZCwziD
+ djyxXsDz2epCwcqiUQVfLB0J31cIIhfzM7TM2sM6DAetIrQF3/pumXK
+X-Developer-Key: i=azkali.limited@gmail.com; a=ed25519;
+ pk=I0Z0IdCdQJqNGX+FQUnXhrHg950u3cM6Xzz3YT6JOyQ=
+X-Endpoint-Received: by B4 Relay for azkali.limited@gmail.com/20260510 with auth_id=774
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Document capture buffer ownership, short response layout, automatic
-pause policy selection and the consequences of late control replies.
-Explain when playback RESET can return EBUSY.
+drm_kms_helper_poll_init() enables hotplug detection on the connectors
+it finds, but the outputs only register theirs in host1x_device_init(),
+which runs after it. Since commit 8e9c475060bf ("drm/bridge:
+display-connector: don't autoenable HPD IRQ") the HPD interrupt is
+requested disabled, so it is never enabled and a cable is never
+detected.
 
-OpenAI Codex assisted with the implementation and commit message.
+The order dates from commit e2215321ff18 ("drm/tegra: Implement
+race-free hotplug detection"). Initialize the polling helper once the
+outputs are there and the initial state exists, and stop it first on
+the error path.
 
-Signed-off-by: Joonho Lee <mynameisjune111@gmail.com>
+Signed-off-by: Alexandre Hamamdjian <azkali.limited@gmail.com>
 ---
- Documentation/admin-guide/kernel-parameters.txt | 14 ++++++++
- Documentation/sound/alsa-configuration.rst      | 48 +++++++++++++++++++++++++
- 2 files changed, 62 insertions(+)
+Tested on the NVIDIA SHIELD Portable (Tegra114) on top of v7.4-rc7: the
+HPD interrupt fires on plug and unplug, the EDID is read on plug and the
+HDMI connector status follows without a forced detect. On linux-next it
+is build tested only.
 
-diff --git a/Documentation/admin-guide/kernel-parameters.txt b/Documentation/admin-guide/kernel-parameters.txt
-index 62868c746143922267e4a89494f928694a3798bc..185fafbefb085246dc3adc63761fa68cc855b125 100644
---- a/Documentation/admin-guide/kernel-parameters.txt
-+++ b/Documentation/admin-guide/kernel-parameters.txt
-@@ -8370,6 +8370,20 @@ Kernel parameters
- 
- 			Can be used multiple times for multiple devices.
- 
-+	virtio_snd.capture_packed_status= [HW,ALSA]
-+			Read an explicitly enabled packed status trailer after
-+			the returned capture data. The fixed status scatterlist is
-+			used by default.
-+			Format: <bool>
-+			Default: false.
-+
-+	virtio_snd.capture_pause_restart= [HW,ALSA]
-+			Use RELEASE on pause and PREPARE on resume when enabled.
-+			Otherwise retain the prepared stream across STOP and START.
-+			Format: <bool>
-+			Default: enabled on Apple Virtualization.framework guests
-+			and disabled elsewhere. Omit for automatic detection.
-+
- 	vga=		[BOOT,X86-32] Select a particular video mode
- 			See Documentation/arch/x86/boot.rst and
- 			Documentation/admin-guide/svga.rst.
-diff --git a/Documentation/sound/alsa-configuration.rst b/Documentation/sound/alsa-configuration.rst
-index 6a0af5423e4096ef51c786c384c1d94849b3ffa7..2d5146b0e712ba1e39550ced437687c7ac1348af 100644
---- a/Documentation/sound/alsa-configuration.rst
-+++ b/Documentation/sound/alsa-configuration.rst
-@@ -2537,6 +2537,54 @@ midi_devs
- 
- This module supports multiple cards.
- 
-+Module virtio-snd
-+-----------------
-+
-+Virtio-sound capture receives data into a separate request buffer for each
-+PCM period. The driver validates the responses and appends frame-aligned audio
-+to the ALSA ring in request order. Valid short responses are retained. Empty
-+responses are accepted only during bounded startup or for requests already in
-+flight at STOP or PAUSE.
-+
-+capture_packed_status
-+    Enable this for backends that place the status immediately after the
-+    returned audio in a partially filled capture request. The default
-+    expects status in the final scatterlist entry. The layouts coincide
-+    for full requests. A mismatch may only become visible when a backend
-+    returns a short buffer during PAUSE or STOP. Select this independently
-+    of the virtqueue ring format and the pause policy.
-+    (default = false)
-+
-+capture_pause_restart
-+    By default (-1), Apple Virtualization.framework guests release capture
-+    on pause and issue PREPARE before restarting. Other guests retain the
-+    prepared stream across STOP and START. Set 1 to force release and
-+    reprepare or 0 to force STOP and START. The parameter reports the
-+    configured policy. Omit it to select automatic detection.
-+
-+Each capture request uses separately allocated pages for its payload.
-+The last page may be only partially used. Allocator rounding can make total
-+additional memory exceed the ALSA ring size, especially with small periods.
-+The request buffers remain
-+allocated from hw_params until hw_free.
-+Captured audio is copied from each request buffer into the ALSA ring.
-+
-+Playback RESET can return EBUSY while the device still owns submitted
-+periods. Stop playback and wait for those requests to return before retrying.
-+A linked RESET does not undo a reset already completed on an earlier member.
-+
-+A PCM control request that is not answered within ``msg_timeout_ms`` remains
-+owned by the device. The driver sends no further PCM control request for that
-+stream until the reply arrives. Trigger operations fail meanwhile. A timed-out
-+request gets one additional wait window of four ``msg_timeout_ms`` intervals.
-+The hw_params and prepare callbacks share the remaining time in this window.
-+Open reports EBUSY while the reply is pending within the window and EIO after
-+expiry. Teardown leaves unresolved requests to the transport. After a late
-+reply, operations continue from the device state it reports.
-+
-+If the reply never arrives, the stream remains unavailable until the driver
-+is rebound. The driver does not automatically reset the device.
-+
- Module snd-virtuoso
- -------------------
- 
+I wrote v1. For v2 the Claude AI assistant made the reorder asked for in
+review, and ran the builds and the tests on the device.
+---
+Changes in v2:
+- Initialize the polling helper after the initial state is created, not
+  right after the outputs (Sashiko).
+- Stop it at the hub label, before the hub cleanup.
+- Reference the commit the order really dates from.
+- Link to v1: https://patch.msgid.link/20261219-tegra-drm-hpd-poll-order-v1-1-2bfb19a8fcf9@gmail.com
+---
+ drivers/gpu/drm/tegra/drm.c | 7 ++++---
+ 1 file changed, 4 insertions(+), 3 deletions(-)
 
--- 
-Git-157)
+diff --git a/drivers/gpu/drm/tegra/drm.c b/drivers/gpu/drm/tegra/drm.c
+index 9fdb9e70eb0a..547a072c26e3 100644
+--- a/drivers/gpu/drm/tegra/drm.c
++++ b/drivers/gpu/drm/tegra/drm.c
+@@ -1184,8 +1184,6 @@ static int host1x_drm_probe(struct host1x_device *dev)
+ 	drm->mode_config.funcs = &tegra_drm_mode_config_funcs;
+ 	drm->mode_config.helper_private = &tegra_drm_mode_config_helpers;
+ 
+-	drm_kms_helper_poll_init(drm);
+-
+ 	err = host1x_device_init(dev);
+ 	if (err < 0)
+ 		goto poll;
+@@ -1249,6 +1247,8 @@ static int host1x_drm_probe(struct host1x_device *dev)
+ 	if (err)
+ 		goto hub;
+ 
++	drm_kms_helper_poll_init(drm);
++
+ 	/*
+ 	 * Only take over from a potential firmware framebuffer if any CRTCs
+ 	 * have been registered. This must not be a fatal error because there
+@@ -1279,6 +1279,8 @@ static int host1x_drm_probe(struct host1x_device *dev)
+ 	return 0;
+ 
+ hub:
++	drm_kms_helper_poll_fini(drm);
++
+ 	if (tegra->hub)
+ 		tegra_display_hub_cleanup(tegra->hub);
+ device:
+@@ -1291,7 +1293,6 @@ static int host1x_drm_probe(struct host1x_device *dev)
+ 
+ 	host1x_device_exit(dev);
+ poll:
+-	drm_kms_helper_poll_fini(drm);
+ 	drm_mode_config_cleanup(drm);
+ domain:
+ 	if (tegra->domain)
+
+---
+base-commit: 4ec6bc80cce1534fe02ad10f031a47952b7affa7
+change-id: 20261219-tegra-drm-hpd-poll-order-bb68bb1c8dfe
+
+Best regards,
+--  
+Alexandre Hamamdjian <azkali.limited@gmail.com>
 
