@@ -1,192 +1,158 @@
-From: Sihyeon Park <me@7xz.dev>
-Date: Mon, 21 Dec 2026 19:34:21 +0900
-Subject: [PATCH] nvmet: check the TLS PSK identity against the Connect data
+From: Pavee Zheng <pavee.zheng@gmail.com>
+Subject: [PATCH 0/5] mm/gup, x86, riscv: Fix PROT_NONE and userfaultfd-wp
+ handling on huge PUDs
+Date: Mon, 21 Dec 2026 18:43:35 +0800
+Message-Id: <20261221-patch-fix-mm2-pud-hugetlb-gup-v1-0-ad2d165c88a4@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-nvmet-psk-identity-fix-v1-1-917fc58ced1d@7xz.dev>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x2M0QqDMAxFf0XybKAJKnO/MnyQGmcYdtKWMpH++
- 4KP5x7uuSBJVEnwbC6IUjTpNxhQ24Df5vAW1MUY2PFAzISh7JLxSB8TErLmE1f94ej54bueaSU
- Hdj6i2HyHX1Otfz6dAspoAAAA
-X-Change-ID: 20261221-nvmet-psk-identity-fix-9c28c4521f10
-To: Hannes Reinecke <hare@suse.de>, Christoph Hellwig <hch@lst.de>, 
- Sagi Grimberg <sagi@grimberg.me>, Chaitanya Kulkarni <kch@nvidia.com>, 
- Keith Busch <kbusch@kernel.org>
-Cc: Hannes Reinecke <hare@kernel.org>, linux-nvme@lists.infradead.org, 
- Mykola Marzhan <mykola@meshstor.io>, stable@vger.kernel.org, 
- Sihyeon Park <me@7xz.dev>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797849261; l=6193;
- i=me@7xz.dev; s=20261218; h=from:subject:message-id;
- bh=TksTDLAcr8SfC+fM4/A7b6FrV/DdzDINVDqyJjkdWO0=;
- b=WEgRPfUJOQUZIt0Heg8pFsoaDOmnH/4OpI7irpak7wlUo4Rkl3r/wSV/j8W5LWqsueAj4leDJ
- eQ/y0uA8l1eBtAwGcYTqFkba1iUZdDtyithpvWPOyYOX625ZJcpmEiw
-X-Developer-Key: i=me@7xz.dev; a=ed25519;
- pk=lYky2gsIcPW+uVpKPuhniUu5fxwShp/FaNs+A+fIzIQ=
-X-Endpoint-Received: by B4 Relay for me@7xz.dev/20261218 with auth_id=1924
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMTQqDMBBA4avIrDtgRiimVyldxGSajKgN+SkF8
+ e5N6/KDx9shcxLOcOt2SPyWLK+tQV06sMFsnlFcM1BPV0WkMJpiAz7lg+tKGKvDUD2XZUJfIxq
+ iftDO6kGP0B4xcUv///vjdK7TzLb8pnAcX72/3tWBAAAA
+X-Change-ID: 20261221-patch-fix-mm2-pud-hugetlb-gup-a22039dc9398
+To: Andrew Morton <akpm@linux-foundation.org>, 
+ David Hildenbrand <david@kernel.org>, 
+ Dave Hansen <dave.hansen@linux.intel.com>, 
+ Thomas Gleixner <tglx@kernel.org>, Ingo Molnar <mingo@redhat.com>, 
+ Borislav Petkov <bp@alien8.de>, Paul Walmsley <pjw@kernel.org>, 
+ Palmer Dabbelt <palmer@dabbelt.com>, Albert Ou <aou@eecs.berkeley.edu>, 
+ Alexandre Ghiti <alex@ghiti.fr>
+Cc: Lorenzo Stoakes <ljs@kernel.org>, 
+ "Liam R. Howlett" <liam@infradead.org>, Vlastimil Babka <vbabka@kernel.org>, 
+ Mike Rapoport <rppt@kernel.org>, Michal Hocko <mhocko@suse.com>, 
+ John Hubbard <jhubbard@nvidia.com>, Peter Xu <peterx@redhat.com>, 
+ Jason Gunthorpe <jgg@ziepe.ca>, Leon Romanovsky <leon@kernel.org>, 
+ "Kiryl Shutsemau (Meta)" <kas@kernel.org>, 
+ Guillaume Morin <guillaume@morinfr.org>, 
+ Anshuman Khandual <anshuman.khandual@arm.com>, x86@kernel.org, 
+ "H. Peter Anvin" <hpa@zytor.com>, Catalin Marinas <catalin.marinas@arm.com>, 
+ Will Deacon <will@kernel.org>, Mark Rutland <mark.rutland@arm.com>, 
+ Huacai Chen <chenhuacai@kernel.org>, WANG Xuerui <kernel@xen0n.name>, 
+ Madhavan Srinivasan <maddy@linux.ibm.com>, 
+ Michael Ellerman <mpe@ellerman.id.au>, Nicholas Piggin <npiggin@gmail.com>, 
+ "Christophe Leroy (CS GROUP)" <chleroy@kernel.org>, 
+ "Ritesh Harjani (IBM)" <ritesh.list@gmail.com>, 
+ Shrikanth Hegde <sshegde@linux.ibm.com>, 
+ Alexander Gordeev <agordeev@linux.ibm.com>, 
+ Gerald Schaefer <gerald.schaefer@linux.ibm.com>, 
+ Heiko Carstens <hca@linux.ibm.com>, Vasily Gorbik <gor@linux.ibm.com>, 
+ Christian Borntraeger <borntraeger@linux.ibm.com>, 
+ Sven Schnelle <svens@linux.ibm.com>, 
+ Martin Schwidefsky <schwidefsky@de.ibm.com>, Arnd Bergmann <arnd@arndb.de>, 
+ linux-mm@kvack.org, linux-kernel@vger.kernel.org, 
+ linux-riscv@lists.infradead.org, linux-arm-kernel@lists.infradead.org, 
+ loongarch@lists.linux.dev, linuxppc-dev@lists.ozlabs.org, 
+ linux-s390@vger.kernel.org, linux-arch@vger.kernel.org, 
+ Pavee Zheng <pavee.zheng@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797849817; l=5192;
+ i=pavee.zheng@gmail.com; s=20261203; h=from:subject:message-id;
+ bh=42bMOKZF+cP9JqDVuaepcx5bnbWNykB6Ps3UafjLfKU=;
+ b=GNocubuJvcbv2kou/Z2jMhlj831xbTs+0a+915yXz6bZfxeO9m1GyBFypOYEupRHMQ28+QP9H
+ 48xYyIoqEmaBAW0tmgRg+5flfMt1BANZXn4VIF9q8p68HTHvDSYLN9N
+X-Developer-Key: i=pavee.zheng@gmail.com; a=ed25519;
+ pk=tKWX/JHvHgKJscWsVefc3+t39eSysVDI8/ZkQl1Rlyo=
+X-Endpoint-Received: by B4 Relay for pavee.zheng@gmail.com/20261203 with auth_id=1729
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The identity of a TLS PSK names the host NQN and the subsystem NQN the
-PSK was configured or generated for. nvmet-tcp keeps the key that was
-used for the handshake, but nothing checks that it belongs to the host
-and the subsystem named in the Connect data. A host holding the PSK of
-one allowed host can therefore connect to a subsystem as another
-allowed host. Since commit fa2e0f8bbc68 ("nvmet-tcp: support secure
-channel concatenation") DH-HMAC-CHAP is skipped on TLS connections, so
-a DH-HMAC-CHAP key configured for that other host does not prevent it
-either.
+This 5-patch series fixes missing PROT_NONE and userfaultfd-wp checks on
+huge PUD lookup paths in GUP/HMM, fixes x86 and riscv pud_present() to
+treat PROT_NONE PUD leaves as present per the generic pgtable contract,
+and adds a boot-time debug_vm_pgtable check for huge PUD protnone
+helpers.
 
-Check the PSK identity when allocating a controller and on I/O queue
-Connect, and fail the Connect with Invalid Host when it does not name
-the host NQN and the subsystem NQN of the Connect data. For the
-discovery subsystem only the host NQN is checked, as a host may reach it
-with a PSK for another subsystem.
+Patch ordering is bisectable and intentional:
 
-Tested in QEMU on v7.4-rc7 with Linux hosts using configured PSKs on a
-port that requires TLS, and with a Linux host using secure channel
-concatenation: the hosts connect, do I/O and reach the discovery
-controller as before, and a Connect naming a host other than the one in
-the PSK identity is rejected, for an I/O subsystem and for discovery.
+1. Patch 1 defines pud_protnone() across all CONFIG_ARCH_HAS_PTE_PROTNONE
+   architectures (plus the generic fallback) and wires it into
+   gup_fast_pud_leaf(), follow_pud_mask(), follow_huge_pud(), and
+   pud_to_hmm_pfn_flags(). This closes the existing s390 2 GiB HugeTLB
+   GUP-fast PROT_NONE read bypass, enforces VM_UFFD_RWP on huge PUDs,
+   and serves as a prerequisite before x86/riscv treat PROT_NONE PUDs
+   as present.
+2. Patch 2 defines pud_uffd() and userfaultfd_huge_pud_wp() and enforces
+   userfaultfd-wp in can_follow_write_pud() so FOLL_FORCE|FOLL_WRITE
+   cannot silently overwrite uffd-wp protected 1 GiB HugeTLB pages.
+3. Patch 3 includes _PAGE_PROTNONE in x86's pud_present(), fixing the
+   infinite FOLL_FORCE GUP livelock on mprotect(PROT_NONE) 1 GiB
+   HugeTLB mappings and !pud_present() warnings on PROT_NONE huge PUDs.
+4. Patch 4 includes _PAGE_PROT_NONE in riscv64's pud_present(), fixing
+   both the 1 GiB HugeTLB FOLL_FORCE GUP livelock and PROT_NONE 1 GiB
+   DAX PUD walkers descending into change_pmd_range() / pud_bad().
+5. Patch 5 adds pud_protnone_tests() to mm/debug_vm_pgtable.c.
 
-This was found and fixed with AI assistance.
+Note for stable backports prior to commit c6f11553c067 ("mm: decouple
+protnone helpers from CONFIG_NUMA_BALANCING"): architectures inheriting
+the generic pud_access_permitted() fallback (specifically s390 and
+riscv, where riscv defconfig disables CONFIG_NUMA_BALANCING) must define
+pud_protnone() unconditionally rather than gating it on
+CONFIG_NUMA_BALANCING, so gup_fast_pud_leaf() cannot bypass PROT_NONE
+when CONFIG_NUMA_BALANCING is disabled.
 
-Fixes: 675b453e0241 ("nvmet-tcp: enable TLS handshake upcall")
-Cc: stable@vger.kernel.org
-Signed-off-by: Sihyeon Park <me@7xz.dev>
----
-This applies on top of "nvmet: tie I/O queues to the admin queue's
-authentication" v3:
-https://lore.kernel.org/linux-nvme/20261221-nvmet-io-connect-fix-v3-1-eab7be900f15@7xz.dev/
-Both change nvmet_execute_io_connect(). A version for mainline alone
-is ready if preferred.
----
- drivers/nvme/target/core.c        | 52 +++++++++++++++++++++++++++++++++++++++
- drivers/nvme/target/fabrics-cmd.c |  8 ++++++
- drivers/nvme/target/nvmet.h       |  9 +++++++
- 3 files changed, 69 insertions(+)
+Based on mm/core.git for-next (e9b6349f5e89).
 
-diff --git a/drivers/nvme/target/core.c b/drivers/nvme/target/core.c
-index 52f9048036..3e58181b19 100644
---- a/drivers/nvme/target/core.c
-+++ b/drivers/nvme/target/core.c
-@@ -1613,10 +1613,47 @@ static void nvmet_fatal_error_handler(struct work_struct *work)
- 	ctrl->ops->delete_ctrl(ctrl);
- }
- 
-+#ifdef CONFIG_NVME_TARGET_TCP_TLS
-+/*
-+ * The PSK identity of a TLS connection is the description of its key:
-+ * "NVMe<version><R|G><hash> <hostnqn> <subsysnqn>", optionally followed by
-+ * " <digest>". It names the host and the subsystem the PSK was configured
-+ * or generated for. Check that it names the host and the subsystem given in
-+ * the Connect data; a NULL subsysnqn only checks the host.
-+ */
-+bool nvmet_tls_identity_match(struct nvmet_sq *sq, const char *hostnqn,
-+			      const char *subsysnqn)
-+{
-+	const char *id;
-+	size_t len;
-+
-+	if (!sq || !sq->tls_key)
-+		return true;
-+
-+	id = sq->tls_key->description;
-+	if (!id || strncmp(id, "NVMe", 4) || strnlen(id, 9) < 9 || id[8] != ' ')
-+		return false;
-+	id += 9;
-+
-+	len = strlen(hostnqn);
-+	if (strncmp(id, hostnqn, len) || id[len] != ' ')
-+		return false;
-+	if (!subsysnqn)
-+		return true;
-+	id += len + 1;
-+
-+	len = strlen(subsysnqn);
-+	if (strncmp(id, subsysnqn, len))
-+		return false;
-+	return id[len] == '\0' || id[len] == ' ';
-+}
-+#endif
-+
- struct nvmet_ctrl *nvmet_alloc_ctrl(struct nvmet_alloc_ctrl_args *args)
- {
- 	struct nvmet_subsys *subsys;
- 	struct nvmet_ctrl *ctrl;
-+	const char *tls_subsysnqn;
- 	u32 kato = args->kato;
- 	u8 dhchap_status;
- 	int ret;
-@@ -1649,6 +1686,21 @@ struct nvmet_ctrl *nvmet_alloc_ctrl(struct nvmet_alloc_ctrl_args *args)
- 	}
- 	up_read(&nvmet_config_sem);
- 
-+	/*
-+	 * A TLS PSK only authenticates the host it was configured or generated
-+	 * for. The discovery subsystem may be reached with a PSK for another
-+	 * subsystem, so only the host is checked there.
-+	 */
-+	tls_subsysnqn = nvmet_is_disc_subsys(subsys) ? NULL : args->subsysnqn;
-+	if (!nvmet_tls_identity_match(args->sq, args->hostnqn, tls_subsysnqn)) {
-+		pr_warn("connect by host %s for subsystem %s: TLS PSK identity does not match\n",
-+			args->hostnqn, args->subsysnqn);
-+		args->result = IPO_IATTR_CONNECT_DATA(hostnqn);
-+		args->status = NVME_SC_CONNECT_INVALID_HOST | NVME_STATUS_DNR;
-+		args->error_loc = offsetof(struct nvme_common_command, dptr);
-+		goto out_put_subsystem;
-+	}
-+
- 	args->status = NVME_SC_INTERNAL;
- 	ctrl = kzalloc_obj(*ctrl);
- 	if (!ctrl)
-diff --git a/drivers/nvme/target/fabrics-cmd.c b/drivers/nvme/target/fabrics-cmd.c
-index 43c13b36bc..4661c7ffa5 100644
---- a/drivers/nvme/target/fabrics-cmd.c
-+++ b/drivers/nvme/target/fabrics-cmd.c
-@@ -372,6 +372,14 @@ static void nvmet_execute_io_connect(struct nvmet_req *req)
- 		goto out;
- 	}
- 
-+	if (!nvmet_tls_identity_match(req->sq, d->hostnqn, d->subsysnqn)) {
-+		pr_warn("ctrl %d qid %d: TLS PSK identity does not match\n",
-+			ctrl->cntlid, qid);
-+		req->cqe->result.u32 = IPO_IATTR_CONNECT_DATA(hostnqn);
-+		status = NVME_SC_CONNECT_INVALID_HOST | NVME_STATUS_DNR;
-+		goto out_ctrl_put;
-+	}
-+
- 	/*
- 	 * The Connect data only names the subsystem, the host NQN and the
- 	 * controller ID, none of which is secret. An I/O queue may only join
-diff --git a/drivers/nvme/target/nvmet.h b/drivers/nvme/target/nvmet.h
-index fd4f397c7a..c232ab8e85 100644
---- a/drivers/nvme/target/nvmet.h
-+++ b/drivers/nvme/target/nvmet.h
-@@ -990,9 +990,18 @@ static inline void nvmet_sq_put_tls_key(struct nvmet_sq *sq)
- 		sq->tls_key = NULL;
- 	}
- }
-+
-+bool nvmet_tls_identity_match(struct nvmet_sq *sq, const char *hostnqn,
-+			      const char *subsysnqn);
- #else
- static inline key_serial_t nvmet_queue_tls_keyid(struct nvmet_sq *sq) { return 0; }
- static inline void nvmet_sq_put_tls_key(struct nvmet_sq *sq) {}
-+static inline bool nvmet_tls_identity_match(struct nvmet_sq *sq,
-+					    const char *hostnqn,
-+					    const char *subsysnqn)
-+{
-+	return true;
-+}
- #endif
- #ifdef CONFIG_NVME_TARGET_AUTH
- u32 nvmet_auth_send_data_len(struct nvmet_req *req);
+An AI coding assistant helped audit the GUP and arch pgtable paths,
+prepare the patches and commit messages, and run the container build
+and QEMU verification.
+
+Verification (Debian 12 arm64 container, gcc 12.2.0,
+x86_64-linux-gnu-gcc 12.2.0, qemu-system-x86_64, qemu-system-aarch64):
+- W=1 build matrix (0 warnings in touched files):
+  - x86_64 full (THP=y, HUGETLB_PAGE=y, USERFAULTFD=y, HMM_MIRROR=y,
+    DEBUG_VM_PGTABLE=y)
+  - x86_64 THP=n + HUGETLB_PAGE=y + USERFAULTFD=y
+  - x86_64 USERFAULTFD=n + NUMA_BALANCING=n
+  - arm64 full (4K pages, 1 GiB PUD HugeTLB)
+  - arm64 THP=n + HUGETLB_PAGE=y + USERFAULTFD=y
+- x86_64 QEMU (-cpu max,+pdpe1gb, hugepagesz=1G, DEBUG_VM_PGTABLE=y,
+  proc_mem.force_override=always) and arm64 QEMU (-machine virt, 4K
+  pages, hugepagesz=1G, DEBUG_VM_PGTABLE=y,
+  proc_mem.force_override=always):
+  - Boot-time debug_vm_pgtable passed with 0 warnings on both
+    architectures (including pud_protnone_tests() on x86_64; arm64 does
+    not select CONFIG_HAVE_ARCH_TRANSPARENT_HUGEPAGE_PUD).
+  - 5/5 1 GiB HugeTLB runtime tests passed on both architectures:
+    1) PROT_NONE + FOLL_FORCE read via /proc/self/mem succeeds without
+       livelock;
+    2) PROT_NONE + non-FOLL_FORCE read (process_vm_readv and pipe write)
+       fails with -EFAULT;
+    3) UFFD-WP async + FOLL_FORCE|FOLL_WRITE takes a WP fault and clears
+       PM_UFFD_WP in /proc/self/pagemap;
+    4) UFFD-RWP sync + process_vm_readv delivers UFFD_PAGEFAULT_FLAG_RWP;
+    5) UFFD-RWP async + FOLL_FORCE read takes an RWP fault and clears
+       PM_UFFD_WP.
+  - /proc/sys/kernel/tainted == 0, 0 kernel warnings/bugs.
+- Scope limitation: riscv64, powerpc, s390, and loongarch changes were
+  verified by static source inspection only (no cross-toolchains for
+  those architectures in the test container).
 
 ---
-base-commit: f5514ca8b7236bd7c2ad701205a4cadccfd085ec
-change-id: 20261221-nvmet-psk-identity-fix-9c28c4521f10
+Pavee Zheng (5):
+      mm/gup, hmm: honor pud_protnone() on huge PUDs
+      mm/gup: honor userfaultfd-wp on huge PUDs
+      x86/mm: treat PROT_NONE PUD entries as present in pud_present()
+      riscv: mm: treat PROT_NONE PUD entries as present in pud_present()
+      mm/debug_vm_pgtable: add pud_protnone_tests()
+
+ arch/arm64/include/asm/pgtable.h             |  8 ++++++++
+ arch/loongarch/include/asm/pgtable.h         |  5 +++++
+ arch/powerpc/include/asm/book3s/64/pgtable.h |  5 +++++
+ arch/riscv/include/asm/pgtable-64.h          |  2 +-
+ arch/riscv/include/asm/pgtable.h             | 10 ++++++++++
+ arch/s390/include/asm/pgtable.h              |  6 ++++++
+ arch/x86/include/asm/pgtable.h               | 15 ++++++++++++++-
+ include/asm-generic/pgtable_uffd.h           |  5 +++++
+ include/linux/pgtable.h                      |  5 +++++
+ include/linux/userfaultfd_k.h                | 12 ++++++++++++
+ mm/debug_vm_pgtable.c                        | 23 +++++++++++++++++++++++
+ mm/gup.c                                     | 15 ++++++++++++++-
+ mm/hmm.c                                     |  2 +-
+ 13 files changed, 109 insertions(+), 4 deletions(-)
+---
+base-commit: e9b6349f5e895c119e05fcb98edcb32bfeef2c53
+change-id: 20261221-patch-fix-mm2-pud-hugetlb-gup-a22039dc9398
 
 Best regards,
--- 
-Sihyeon Park <me@7xz.dev>
+--  
+Pavee Zheng <pavee.zheng@gmail.com>
 
