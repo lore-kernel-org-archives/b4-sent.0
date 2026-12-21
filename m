@@ -1,82 +1,113 @@
 From: Ernest Borowski <ernest.borowski.git@proton.me>
-Subject: [PATCH v4 0/5] ntfs: keep allocations under mrec_lock out of
- filesystem reclaim
-Date: Mon, 21 Dec 2026 09:13:56 +0100
-Message-Id: <20261221-ntfs-metadata-folio-nofs-v4-0-39397c0bd435@proton.me>
+Date: Mon, 21 Dec 2026 09:13:57 +0100
+Subject: [PATCH v4 1/5] ntfs: keep metadata folio reads out of filesystem
+ reclaim
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/43O3WoDIRAF4FcJXnda/zaruep7hFy4OnYtjQa1S
- 0rYd69uKYRCSy/PYebj3EjBHLCQw+5GMi6hhBRbkA87YmcTXxCCa5lwyveMUwWx+gJnrMaZasC
- nt5AgptZR6plmwyBGOZD2fsnow3Wjj6evXN6nV7S1e/1iMgVhyibauVddftr4iNfaD+ZQasof2
- 7iFdeh7h/59x8KAgdbaSuH20tnx+ZJTTfHxjKTvWPgdxNkfEAcK1ihu+DgY68VPSPwXEg2Sk1G
- OKmsVuntoXddPU43QyoUBAAA=
-X-Change-ID: 20261208-ntfs-metadata-folio-nofs-00f191553745
+Message-Id: <20261221-ntfs-metadata-folio-nofs-v4-1-39397c0bd435@proton.me>
+References: <20261221-ntfs-metadata-folio-nofs-v4-0-39397c0bd435@proton.me>
+In-Reply-To: <20261221-ntfs-metadata-folio-nofs-v4-0-39397c0bd435@proton.me>
 To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
  Baolin Liu <liubaolin12138@163.com>
 Cc: ntfs@lists.linux.dev, Ernest Borowski <ernest.borowski.git@proton.me>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2119;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=3036;
  i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=KPRTStt8yOikv7zJmqoUwLgv4mreHNtsLmK02uxyEOM=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmyN+0d9eue2Pb/zz5JjtV/tfIcNuQs03cXKFygtP6Rzk
- CnpdrFLRykLgxgXg6yYIkvH/xshPiHfPi2L0+qDmcPKBDKEgYtTACYymZ+R4co75vOf9b2+WXvO
- +G+/kqkipvJ9cVQR2zev3JPX+Fj3STEy3FvwpsHvsbevY9i+isdLOi8aJWb7nl7YK7gidJLmRL1
- yDgA=
+ bh=HM3uhQhym2M+dJXndhvu2A9iUWl5kQvMNVZItzJnqZc=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmyN+0crV999ufODXbbWa4f6v16/N6yx4u+uXPHszLVPV
+ U5HVof+7ChlYRDjYpAVU2Tp+H8jxCfk26dlcVp9MHNYmUCGMHBxCsBEQn4x/K+81rXn+P85jDd0
+ UsMLN1kWaZ25/Eq28+TfU9Jx0tNm1AsxMtzJTb/zOqH3pH/V0jTZBm/Dm6bMxX+Vj+/vMdN6mhm
+ ymxcA
 X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
  fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
 X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Reclaim takes the mrec_lock of an inode that it evicts with a dirty mft
-record, so an allocation under an mrec_lock must not enter filesystem
-reclaim. Patches 1 to 3 fix the paths that did: metadata folio reads,
-attribute writes and readdir. A debug hook in fs_reclaim_acquire() finds
-no other path with the series applied.
+ntfs_read_metadata_folio() runs with an mrec_lock held, for example
+under map_mft_record(), but allocates the folio and the bio with
+__GFP_FS. Reclaim from such an allocation can evict an inode whose mft
+record is still dirty after a failed write, and ntfs_evict_big_inode()
+then takes the mrec_lock of that inode. lockdep reports this lock order
+as a possible deadlock.
 
-Patches 4 and 5 fix two more bugs in ntfs_readdir(). It skips names when
-the next entry is deleted between two getdents64() calls, and it can
-deadlock with fsync() when the user buffer is a mapping of a file
-in the same directory.
+Run the read in a memalloc_nofs_save() scope.
 
-Please do not apply v3. Its patch 5 cuts large directories short
-for callers such as ksmbd.
-
-The series applies to ntfs-next 2b1076d0909. The linux-ntfs tests [1]
-show no regression.
-
-[1] https://github.com/xerrni/linux-ntfs
-
+Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
 ---
-Changes in v4:
-- Patch 5: read on until dir_emit() stops or the directory ends.
-  In v3 a caller that calls iterate_dir() only once saw
-  342 of 3002 names.
-- Patch 5: copy only names that readdir shows, read ahead once per call,
-  and look up the d_type of a reparse point without the mrec_lock.
-- Patch 4: record the position of the entry that the lookup stopped at.
-- Patches 1 to 3: no code changes.
-- Shorter commit messages.
-- Link to v3: https://patch.msgid.link/20261221-ntfs-metadata-folio-nofs-v3-0-4ba8d08cc8ed@proton.me
+ fs/ntfs/aops.c | 44 +++++++++++++++++++++++++++++++-------------
+ 1 file changed, 31 insertions(+), 13 deletions(-)
 
----
-Ernest Borowski (5):
-      ntfs: keep metadata folio reads out of filesystem reclaim
-      ntfs: keep attribute writes out of filesystem reclaim
-      ntfs: keep readdir out of filesystem reclaim
-      ntfs: do not end readdir early when the next entry was deleted
-      ntfs: do not hold mrec_lock while readdir copies names to user space
+diff --git a/fs/ntfs/aops.c b/fs/ntfs/aops.c
+index d0d1a8402bc..6050d8ef7e3 100644
+--- a/fs/ntfs/aops.c
++++ b/fs/ntfs/aops.c
+@@ -7,6 +7,7 @@
+  * Copyright (c) 2025 LG Electronics Co., Ltd.
+  */
+ 
++#include <linux/sched/mm.h>
+ #include <linux/swap.h>
+ #include <linux/writeback.h>
+ 
+@@ -305,19 +306,8 @@ static int ntfs_swap_activate(struct swap_info_struct *sis,
+ 			ntfs_read_iomap_next);
+ }
+ 
+-/**
+- * ntfs_read_metadata_folio - read a metadata folio, ignoring fatal signals
+- * @mapping:	address space of the metadata inode or block device
+- * @index:	page cache index to read
+- *
+- * Like read_mapping_folio(), but the wait for the read cannot be interrupted,
+- * so a fatal signal cannot fail a metadata read in the middle of an update.
+- * The caller must not hold the lock of the folio at @index.
+- *
+- * Return: the uptodate folio with a reference held, or an ERR_PTR().
+- */
+-struct folio *ntfs_read_metadata_folio(struct address_space *mapping,
+-				       pgoff_t index)
++static struct folio *__ntfs_read_metadata_folio(struct address_space *mapping,
++						pgoff_t index)
+ {
+ 	struct folio *folio;
+ 	int err;
+@@ -364,6 +354,34 @@ struct folio *ntfs_read_metadata_folio(struct address_space *mapping,
+ 	return folio;
+ }
+ 
++/**
++ * ntfs_read_metadata_folio - read a metadata folio, ignoring fatal signals
++ * @mapping:	address space of the metadata inode or block device
++ * @index:	page cache index to read
++ *
++ * Like read_mapping_folio(), but the wait for the read cannot be interrupted,
++ * so a fatal signal cannot fail a metadata read in the middle of an update.
++ * The caller must not hold the lock of the folio at @index.
++ *
++ * Return: the uptodate folio with a reference held, or an ERR_PTR().
++ */
++struct folio *ntfs_read_metadata_folio(struct address_space *mapping,
++				       pgoff_t index)
++{
++	unsigned int nofs_flags;
++	struct folio *folio;
++
++	/*
++	 * Callers can hold an mrec_lock. Reclaim takes one when it evicts an
++	 * inode whose mft record is still dirty, so keep the allocations of
++	 * the read out of the filesystem.
++	 */
++	nofs_flags = memalloc_nofs_save();
++	folio = __ntfs_read_metadata_folio(mapping, index);
++	memalloc_nofs_restore(nofs_flags);
++	return folio;
++}
++
+ const struct address_space_operations ntfs_aops = {
+ 	.read_folio		= ntfs_read_folio,
+ 	.readahead		= ntfs_readahead,
 
- fs/ntfs/aops.c  |  44 +++++--
- fs/ntfs/dir.c   | 374 +++++++++++++++++++++++++++++++++++---------------------
- fs/ntfs/index.c |   1 +
- fs/ntfs/inode.c |  32 ++++-
- 4 files changed, 300 insertions(+), 151 deletions(-)
----
-base-commit: 2b1076d090983d56320f6054f2b6c2141997429a
-change-id: 20261208-ntfs-metadata-folio-nofs-00f191553745
-
-Best regards,
---  
-Ernest Borowski <ernest.borowski.git@proton.me>
+-- 
+2.56.1
 
