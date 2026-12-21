@@ -1,85 +1,97 @@
-From: Efe Can Kara <kr.efecan@gmail.com>
-Date: Mon, 21 Dec 2026 20:01:47 +0300
-Subject: [PATCH] platform/x86: acer-wmi: Add quirk for Nitro AN515-45
+From: Weidong Wang <weidongw@illinois.edu>
+Date: Mon, 21 Dec 2026 11:18:42 -0600
+Subject: [PATCH net v2] r8152: Initialize the read buffer in
+ generic_ocp_read()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-an515-45-quirk-v1-1-cdf08f119d03@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/x3MQQqDMBAF0KsMf52BJDVCchVxEXVah0KqCUpBv
- Huh7wDvQpOq0pDoQpVTm34KEjlDmNdcXsK6IBG89b3z3nEuwQXuAu+H1jfHR+zmSaKdlgxD2Ko
- 89fsPh/G+f5Gs9zBgAAAA
-X-Change-ID: 20261221-an515-45-quirk-9394cbe90bda
-To: Hans de Goede <hansg@kernel.org>, 
- =?utf-8?q?Ilpo_J=C3=A4rvinen?= <ilpo.jarvinen@linux.intel.com>, 
- Chun-Yi Lee <jlee@suse.com>
-Cc: platform-driver-x86@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Efe Can Kara <kr.efecan@gmail.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797872521; l=1835;
- i=kr.efecan@gmail.com; s=20261221; h=from:subject:message-id;
- bh=FyyCu5Vcc6wKbHRB5/uAn+EDf3Qw+RnDbcGulPMMH0g=;
- b=8vJEYuy9/iDoMjdTYE2GM64q74OJRlPpVZdHn6256b1E1zN57XjXZnyDtexQO1OYx8+HfiQJ8
- 271Eu500CeiBb3ugjOOEnHvLysyWXoeQLzl4VV6lurinagRDKSxamTk
-X-Developer-Key: i=kr.efecan@gmail.com; a=ed25519;
- pk=Wl2762+Joj+qQ6GngOZLSvr+Xe/7I4VIgpqEf3gKJoA=
-X-Endpoint-Received: by B4 Relay for kr.efecan@gmail.com/20261221 with auth_id=1949
+Message-Id: <20261221-kbug-l2877-v2-1-ec21f8d8e4fb@illinois.edu>
+X-B4-Tracking: v=1; b=H4sIAHFfKWsC/22NwQ6CMBBEf4Xs2ZpuQVo9+R+Ggy0LrJLWtEA0h
+ H8X8OpxJm/ezJAoMiW4ZDNEmjhx8GtQhwxcd/ctCa7XDEqqEhUW4mnHVvTKaC1QSVueylrmiLA
+ OXpEafu+yG3gaoPqVabQPcsOm2bCO0xDiZ7+ccIf/2ScUKIw7W5NrbGSBV+579oHTkeoRqmVZv
+ pkqBO2+AAAA
+X-Change-ID: 20261214-kbug-l2877-120b656d0311
+To: Andrew Lunn <andrew+netdev@lunn.ch>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>
+Cc: hayeswang <hayeswang@realtek.com>, linux-usb@vger.kernel.org, 
+ netdev@vger.kernel.org, Weidong Wang <weidongw@illinois.edu>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797873521; l=2446;
+ i=weidongw@illinois.edu; s=20261108; h=from:subject:message-id;
+ bh=9VZ6Ubo2rT+oRZFM1/3YxsyMUkxg8V8kZ5SgyOXsTsU=;
+ b=V+Xh1ZjXklCI1lHVP922xSILuwf6YQ7C+2XI71G7FK7hJNK0esHozOpj/EZDwn/h/i6UnV7YA
+ irdR6VEf/knAdmmp+y0vAoP6U7Zp7zCyQ5wVf33pFqgw86skvXjTsKT
+X-Developer-Key: i=weidongw@illinois.edu; a=ed25519;
+ pk=DR2S1xPEa5sELrWPfOpvUphJQ2VHC+MDc/wJavE/ifg=
+X-Endpoint-Received: by B4 Relay for weidongw@illinois.edu/20261108 with auth_id=1449
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add a DMI quirk for the Acer Nitro AN515-45 (Scala_CAS) to enable hwmon
-temperature and fan speed readings as well as PWM fan control.
+generic_ocp_read() returns without writing the caller's buffer when
+the device is inaccessible, the arguments are invalid or kmalloc()
+fails, and get_registers() copies uninitialized memory after a short
+transfer. Callers such as ocp_read_word() and
+rtl8152_get_ethtool_stats() ignore the result, so stack or heap
+contents reach user space, for example via ethtool -S.
 
-Do not enable platform_profile because GetGamingMiscSetting queries for
-supported profiles (0x0A) and platform profile (0x0B) return status 0x01
-on BIOS V1.13, causing -EIO errors on profile reads. The model also does
-not use the WMI turbo button/LED interface.
+Zero the buffer before reading and allocate the bounce buffer with
+kzalloc(). Zero is what kernels with INIT_STACK_ALL_ZERO see today.
+The 0xff used for failed transfers since commit f53a7ad18959 ("r8152:
+Set memory to all 0xFFs on failed reg reads") would make busy-bit
+polls time out on an inaccessible device.
 
-Tested on an Acer Nitro AN515-45 (BIOS V1.13) with CPU/GPU temperature
-and fan RPM readings and auto, custom, and turbo PWM fan control on both
-fans.
+Found by a static analysis tool.
 
-Signed-off-by: Efe Can Kara <kr.efecan@gmail.com>
+Fixes: ac718b69301c ("net/usb: new driver for RTL8152")
+Signed-off-by: Weidong Wang <weidongw@illinois.edu>
 ---
- drivers/platform/x86/acer-wmi.c | 14 ++++++++++++++
- 1 file changed, 14 insertions(+)
+Changes in v2:
+- Zero the buffer in generic_ocp_read() and use kzalloc() for the
+  bounce buffer in get_registers(), instead of initializing only the
+  ethtool stats buffer, so every caller is covered (Sashiko review)
+- v1: https://lore.kernel.org/all/20261214-kbug-l2877-v1-1-8c9b8371f041@illinois.edu/
 
-diff --git a/drivers/platform/x86/acer-wmi.c b/drivers/platform/x86/acer-wmi.c
-index 59badc0b3..354767980 100644
---- a/drivers/platform/x86/acer-wmi.c
-+++ b/drivers/platform/x86/acer-wmi.c
-@@ -473,6 +473,11 @@ static struct quirk_entry quirk_acer_travelmate_2490 = {
- 	.mailled = 1,
- };
+The fix and the changelog were drafted with AI assistance (Claude Code,
+with a second review by OpenAI Codex), then reviewed by the submitter.
+
+Testing:
+- Compile-tested on x86_64 (allmodconfig, W=1): drivers/net/usb/r8152.o;
+  no new warnings.
+- checkpatch.pl --strict: no errors or warnings.
+---
+ drivers/net/usb/r8152.c | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/usb/r8152.c b/drivers/net/usb/r8152.c
+index d3bb7ee9c9bf..c2892b33b482 100644
+--- a/drivers/net/usb/r8152.c
++++ b/drivers/net/usb/r8152.c
+@@ -1372,7 +1372,7 @@ int get_registers(struct r8152 *tp, u16 value, u16 index, u16 size, void *data)
+ 	int ret;
+ 	void *tmp;
  
-+static struct quirk_entry quirk_acer_nitro_an515_45 = {
-+	.hwmon = true,
-+	.pwm = true,
-+};
+-	tmp = kmalloc(size, GFP_KERNEL);
++	tmp = kzalloc(size, GFP_KERNEL);
+ 	if (!tmp)
+ 		return -ENOMEM;
+ 
+@@ -1421,6 +1421,10 @@ static int generic_ocp_read(struct r8152 *tp, u16 index, u16 size,
+ 	u16 limit = 64;
+ 	int ret = 0;
+ 
++	/* Most callers ignore errors, so do not hand them stack contents */
++	if (data)
++		memset(data, 0, size);
 +
- static struct quirk_entry quirk_acer_nitro_an515_58 = {
- 	.hwmon = true,
- 	.platform_profile = true,
-@@ -736,6 +741,15 @@ static const struct dmi_system_id acer_quirks[] __initconst = {
- 		},
- 		.driver_data = &quirk_acer_nitro_an515_58,
- 	},
-+	{
-+		.callback = dmi_matched,
-+		.ident = "Acer Nitro AN515-45",
-+		.matches = {
-+			DMI_MATCH(DMI_SYS_VENDOR, "Acer"),
-+			DMI_MATCH(DMI_PRODUCT_NAME, "Nitro AN515-45"),
-+		},
-+		.driver_data = &quirk_acer_nitro_an515_45,
-+	},
- 	{
- 		.callback = dmi_matched,
- 		.ident = "Acer Nitro AN515-58",
+ 	if (test_bit(RTL8152_INACCESSIBLE, &tp->flags))
+ 		return -ENODEV;
+ 
 
 ---
-base-commit: eab8db4c8fd6cf14372469c2103d80e13bb2327b
-change-id: 20261221-an515-45-quirk-9394cbe90bda
+base-commit: d473c03dba772d3e88a4f522dea2e954adaace0a
+change-id: 20261214-kbug-l2877-120b656d0311
 
 Best regards,
--- 
-Efe Can Kara <kr.efecan@gmail.com>
+--  
+Weidong Wang <weidongw@illinois.edu>
 
