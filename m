@@ -1,11 +1,11 @@
 From: Alex Ainscow <aainscow@uk.ibm.com>
-Date: Mon, 21 Dec 2026 16:35:21 +0000
-Subject: [PATCH v2 23/30] libceph: support for EC direct reads in pools
- over zones
+Date: Mon, 21 Dec 2026 16:35:22 +0000
+Subject: [PATCH v2 24/30] libceph: stop attempting EC split reads against
+ pre-V2 OSDs
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-libceph-ec-direct-reads-pool-migration-v2-23-4de0cb4bf3e1@uk.ibm.com>
+Message-Id: <20261221-libceph-ec-direct-reads-pool-migration-v2-24-4de0cb4bf3e1@uk.ibm.com>
 References: <20261221-libceph-ec-direct-reads-pool-migration-v2-0-4de0cb4bf3e1@uk.ibm.com>
 In-Reply-To: <20261221-libceph-ec-direct-reads-pool-migration-v2-0-4de0cb4bf3e1@uk.ibm.com>
 To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
@@ -17,190 +17,102 @@ Cc: Jeff Layton <jlayton@kernel.org>, Kees Cook <kees@kernel.org>,
  linux-kernel@vger.kernel.org, linux-hardening@vger.kernel.org, 
  Alex Ainscow <aainscow@uk.ibm.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797871077; l=5859;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797871077; l=4000;
  i=aainscow@uk.ibm.com; s=20261119; h=from:subject:message-id;
- bh=4+7vwXwhHiDeLW2JA8xQ5j8EsZ2IsxY8y9JjiVQ+lwg=;
- b=WkKqX+grBcI/+NeDoZCUmdmRdPjyM1aKq2aGkmnmYp7KRCeSmGqYsX5A1tB44+DKsd51Ywodr
- drs3brbKUaZB8Ec4qZomPftpM6kgEwSgqfjCTWopSuT8WKz8X/v6IM+
+ bh=42XJtKGwhiihCgq7+VsZYzZmHwwI4LhY4A2aonQb+zs=;
+ b=sVx9w2EIfC75pzAWSrp/R+NLxRYMKpOZb9v71rYLJxEDbJEwinpDmeolsfu4qLoAuOEZosmqf
+ +lTVhG+cvouCHo3EyqYZKeY9hZy8ItfUeNY9syjmmDlv8Waz9LdzT6g
 X-Developer-Key: i=aainscow@uk.ibm.com; a=ed25519;
  pk=VlrkYHn/ahAgYEx7wjI3JQeBO/6/uCw4k8oYcEnn6dE=
 X-Endpoint-Received: by B4 Relay for aainscow@uk.ibm.com/20261119 with auth_id=1568
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A pool over zones holds a copy of each shard in every zone.  Choose the
-copy to read as Objecter does: with read_from_replica=localize, the zone
-whose first OSD is nearest the client's crush_location, falling back to
-the primary if a shard has no OSD there; otherwise a random zone that
-has an OSD for the shard, for each shard.  Localized reads of such pools
-go to the shards directly too.
+An OSD from before GET_INTERNAL_VERSIONS_V2 fails a split read's version
+op with -EOPNOTSUPP, and the read then falls back to the primary.
+Without a latch every later split read re-attempts V2 and pays that
+extra round trip, which matters when read_from_replica=balance is set
+cluster-wide and the client is upgraded ahead of the OSDs.
+
+Latch ec_split_v2_unsupported globally on the first -EOPNOTSUPP and send
+later split reads straight to the primary.  The latch is deliberately
+not cleared on new osdmap epochs: it lasts as long as the client
+instance, so a new mount, or an rbd map once every image that shared the
+client is unmapped, re-probes after a cluster upgrade, which is far
+simpler than per-epoch re-probing and good enough.  Single-chunk direct
+reads (no version op) are unaffected.
 
 Written with the help of Claude Code, an AI coding assistant.
 
-Link: https://github.com/ceph/ceph/pull/72643
 Tested-by: Xiubo Li <xiubo.li@clyso.com>
 Signed-off-by: Alex Ainscow <aainscow@uk.ibm.com>
 ---
- net/ceph/osd_client.c | 101 ++++++++++++++++++++++++++++++++++++++++++++++----
- 1 file changed, 93 insertions(+), 8 deletions(-)
+ include/linux/ceph/osd_client.h |  1 +
+ net/ceph/osd_client.c           | 19 ++++++++++++++++++-
+ 2 files changed, 19 insertions(+), 1 deletion(-)
 
+diff --git a/include/linux/ceph/osd_client.h b/include/linux/ceph/osd_client.h
+index 26df7cdf0c32..39340c41e401 100644
+--- a/include/linux/ceph/osd_client.h
++++ b/include/linux/ceph/osd_client.h
+@@ -443,6 +443,7 @@ struct ceph_osd_client {
+ 	struct rb_root         map_checks;
+ 	struct rb_root         linger_map_checks;
+ 	struct rb_root         migration_wms; /* PG -> migration watermark */
++	bool                   ec_split_v2_unsupported; /* an OSD lacks V2 */
+ 	atomic_t               num_requests;
+ 	atomic_t               num_homeless;
+ 	int                    abort_err;
 diff --git a/net/ceph/osd_client.c b/net/ceph/osd_client.c
-index fa5d3c254f6a..a4b9521633dd 100644
+index a4b9521633dd..eca6cc76968e 100644
 --- a/net/ceph/osd_client.c
 +++ b/net/ceph/osd_client.c
-@@ -1645,7 +1645,10 @@ static bool allows_nonprimary_reads(const struct ceph_pg_pool_info *pi)
- static bool ec_direct_read_pool(const struct ceph_osd_request_target *t,
- 				const struct ceph_pg_pool_info *pi)
- {
--	if (!(t->flags & CEPH_OSD_FLAG_BALANCE_READS) ||
-+	bool localize = (t->flags & CEPH_OSD_FLAG_LOCALIZE_READS) &&
-+			pi->num_zones > 1;
-+
-+	if ((!(t->flags & CEPH_OSD_FLAG_BALANCE_READS) && !localize) ||
- 	    (t->flags & CEPH_OSD_FLAG_WRITE))
- 		return false;
+@@ -3700,7 +3700,7 @@ static void ec_split_finish(struct ceph_ec_split *sp)
+ 	bool sparse = sp->subs[0].req->r_ops[0].op == CEPH_OSD_OP_SPARSE_READ;
+ 	struct ec_split_map map = {};
+ 	int i, ok = 0, enoent = 0, abort_err;
+-	bool done, absent, resend;
++	bool done, absent, resend, opnotsupp = false;
  
-@@ -1674,11 +1677,89 @@ static int ec_raw_to_shard(const struct ceph_pg_pool_info *pi, u32 raw)
- 	return pi->shard_mapping[raw];
- }
+ 	for (i = 0; i < sp->num_subs; i++) {
+ 		struct ceph_osd_request *sreq = sp->subs[i].req;
+@@ -3709,6 +3709,8 @@ static void ec_split_finish(struct ceph_ec_split *sp)
+ 		     __func__, req, i, sp->subs[i].shard, sreq->r_result,
+ 		     sreq->r_ops[0].rval, sreq->r_ops[1].rval,
+ 		     sreq->r_ops[0].outdata_len);
++		if (sreq->r_ops[1].rval == -EOPNOTSUPP)
++			opnotsupp = true;
+ 		if (sreq->r_result >= 0 && !sreq->r_ops[0].rval &&
+ 		    !sreq->r_ops[1].rval)
+ 			ok++;
+@@ -3716,6 +3718,18 @@ static void ec_split_finish(struct ceph_ec_split *sp)
+ 			enoent++;
+ 	}
  
-+/*
-+ * The zone of a pool over zones that localized reads use: the one whose
-+ * first OSD in @acting is nearest the client, zone 0 if the client has no
-+ * crush_location.
-+ */
-+static int ec_local_zone(struct ceph_osd_client *osdc,
-+			 const struct ceph_pg_pool_info *pi,
-+			 const struct ceph_osds *acting)
-+{
-+	struct ceph_options *opt = osdc->client->options;
-+	int zone_size = ceph_pool_zone_size(pi);
-+	int best_zone = 0, best_locality = INT_MAX;
-+	int zone, pos, locality;
-+
-+	if (pi->num_zones < 2 || RB_EMPTY_ROOT(&opt->crush_locs) ||
-+	    acting->size < pi->size)
-+		return 0;
-+
-+	for (zone = 0; zone < pi->num_zones; zone++) {
-+		int end = (zone + 1) * zone_size;
-+
-+		for (pos = zone * zone_size; pos < end; pos++) {
-+			if (acting->osds[pos] != CRUSH_ITEM_NONE)
-+				break;
-+		}
-+		if (pos == end)
-+			continue;
-+
-+		locality = ceph_get_crush_locality(osdc->osdmap,
-+						   acting->osds[pos],
-+						   &opt->crush_locs);
-+		if (locality >= 0 && locality < best_locality) {
-+			best_zone = zone;
-+			best_locality = locality;
-+		}
++	/*
++	 * An OSD from before GET_INTERNAL_VERSIONS_V2.  Latch it for this
++	 * client instance and send later split reads to the primary.  The
++	 * latch is not cleared: after a cluster upgrade, a new instance (a
++	 * new mount, or an rbd map once every image that shared the client
++	 * is unmapped) probes again.
++	 */
++	if (opnotsupp && !READ_ONCE(osdc->ec_split_v2_unsupported)) {
++		WRITE_ONCE(osdc->ec_split_v2_unsupported, true);
++		pr_notice("OSDs don't support get-internal-versions-v2, EC split reads go to the primary for the lifetime of this client instance\n");
 +	}
-+	return best_zone;
-+}
 +
-+/*
-+ * The position in @acting to read data shard @shard from: its copy in
-+ * @zone, or in a random zone that has an OSD for it if @zone is -1.  -1
-+ * if there is none.
-+ */
-+static int ec_choose_read_shard(const struct ceph_pg_pool_info *pi,
-+				const struct ceph_osds *acting, int zone,
-+				int shard)
-+{
-+	int zone_size = ceph_pool_zone_size(pi);
-+	int readable[CEPH_PG_MAX_SIZE];
-+	int n = 0, z;
-+
-+	for (z = 0; z < pi->num_zones; z++) {
-+		int pos = shard + z * zone_size;
-+
-+		if (zone >= 0 && z != zone)
-+			continue;
-+		if (pos < acting->size && acting->osds[pos] != CRUSH_ITEM_NONE)
-+			readable[n++] = pos;
-+	}
-+	if (!n)
-+		return -1;
-+
-+	return readable[n > 1 ? get_random_u32_below(n) : 0];
-+}
-+
-+/* The zone to read from: the local one if localized, else -1 for any. */
-+static int ec_read_zone(struct ceph_osd_client *osdc,
-+			const struct ceph_osd_request_target *t,
-+			const struct ceph_pg_pool_info *pi,
-+			const struct ceph_osds *acting)
-+{
-+	if (t->flags & CEPH_OSD_FLAG_LOCALIZE_READS)
-+		return ec_local_zone(osdc, pi, acting);
-+	return -1;
-+}
-+
- /*
-  * The shard to send @t's read to if it lies within one chunk and the
-  * shard has an OSD, or -1.
-  */
--static int ec_direct_read_shard(const struct ceph_osd_request_target *t,
-+static int ec_direct_read_shard(struct ceph_osd_client *osdc,
-+				const struct ceph_osd_request_target *t,
- 				const struct ceph_pg_pool_info *pi,
- 				const struct ceph_osds *acting)
- {
-@@ -1700,11 +1781,11 @@ static int ec_direct_read_shard(const struct ceph_osd_request_target *t,
- 		return -1;
- 
- 	shard = ec_raw_to_shard(pi, do_div(first, k));
--	if (shard < 0 || shard >= acting->size ||
--	    acting->osds[shard] == CRUSH_ITEM_NONE)
-+	if (shard < 0)
- 		return -1;
- 
--	return shard;
-+	return ec_choose_read_shard(pi, acting,
-+				    ec_read_zone(osdc, t, pi, acting), shard);
- }
- 
- enum calc_target_result {
-@@ -2023,7 +2104,7 @@ static enum calc_target_result calc_target(struct ceph_osd_client *osdc,
- 			t->spgid.shard = shard;
- 			t->used_replica = true;
- 		} else {
--			int shard = ec_direct_read_shard(t, pi, &acting);
-+			int shard = ec_direct_read_shard(osdc, t, pi, &acting);
- 
- 			if (shard >= 0) {
- 				t->osd = acting.osds[shard];
-@@ -3828,6 +3909,7 @@ static bool plan_ec_split_read(struct ceph_osd_request *req,
- 	struct ceph_osd_request_target *t = &req->r_t;
- 	struct ceph_pg_pool_info *pi;
- 	u64 off, len, last;
-+	int zone;
- 	u32 i;
- 
- 	verify_osdc_locked(osdc);
-@@ -3873,13 +3955,16 @@ static bool plan_ec_split_read(struct ceph_osd_request *req,
+ 	done = ok == sp->num_subs && ec_split_versions_match(sp);
+ 	/* extents that can't be merged send the read to the primary too */
+ 	if (done && sparse && ec_split_merge_extents(sp, &map))
+@@ -3954,6 +3968,9 @@ static bool plan_ec_split_read(struct ceph_osd_request *req,
+ 	if (plan->first == last)
  		return false;	/* a direct read of one chunk */
  
++	if (READ_ONCE(osdc->ec_split_v2_unsupported))
++		return false;	/* an OSD lacks GET_INTERNAL_VERSIONS_V2 */
++
  	plan->count = min_t(u64, plan->k, last - plan->first + 1);
-+	zone = ec_read_zone(osdc, t, pi, &t->acting);
+ 	zone = ec_read_zone(osdc, t, pi, &t->acting);
  	for (i = 0; i < plan->count; i++) {
- 		u64 c = plan->first + i;
- 		u32 raw = do_div(c, plan->k);
- 		int shard = ec_raw_to_shard(pi, raw);
- 
--		if (shard < 0 || shard >= t->acting.size ||
--		    t->acting.osds[shard] == CRUSH_ITEM_NONE)
-+		if (shard >= 0)
-+			shard = ec_choose_read_shard(pi, &t->acting, zone,
-+						     shard);
-+		if (shard < 0)
- 			return false;
- 		plan->shards[raw] = shard;
- 	}
 
 -- 
 Git-155)
