@@ -1,101 +1,227 @@
 From: Ernest Borowski <ernest.borowski.git@proton.me>
-Subject: [PATCH v6 0/3] btrfs: fix truncates that fail at the qgroup limit
-Date: Mon, 21 Dec 2026 08:06:30 +0100
-Message-Id: <20261221-btrfs-truncate-qgroup-v6-0-4b9d44211fbe@proton.me>
+Date: Mon, 21 Dec 2026 08:06:31 +0100
+Subject: [PATCH v6 1/3] btrfs: keep the size when truncating a compressed
+ inline extent fails
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3XOwQ6CMAwG4FcxO1vDJgh48j2Mh20UmIkbdoNgC
- O/uJjHx4qXJ37Rf/oV5JIOenXcLI5yMN87GcNrvmO6l7RBMEzMTmThxkZWgArUeAo1Wy4Dw7Mi
- NA1RHzjGOvMk1i78DYWvmj3u9bdmP6o46JCxdKOkRFEmr+7Ta2NYRWJxDOuiND45en2ZTnqBvi
- epPiSmHDLBuai4VlkJVl4FccPbwQJZKTMWPwot/ShGVOhMSC6G0rMWvsq7rG0/s590zAQAA
-X-Change-ID: 20261207-btrfs-truncate-qgroup-8311e8314d4c
+Message-Id: <20261221-btrfs-truncate-qgroup-v6-1-4b9d44211fbe@proton.me>
+References: <20261221-btrfs-truncate-qgroup-v6-0-4b9d44211fbe@proton.me>
+In-Reply-To: <20261221-btrfs-truncate-qgroup-v6-0-4b9d44211fbe@proton.me>
 To: linux-btrfs@vger.kernel.org
 Cc: David Sterba <dsterba@suse.com>, Chris Mason <mason@kernel.org>, 
  Qu Wenruo <wqu@suse.com>, Filipe Manana <fdmanana@suse.com>, 
  stable@vger.kernel.org, Ernest Borowski <ernest.borowski.git@proton.me>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=3568;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=8373;
  i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=pqpzgat0Who6myieVPgYELwaevWybFJF64GO6QbUFec=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmyN89/ibWU+s4uFvvzjM9lmibCS2V7+WW075nks+fP6n
- /f/pqK2jlIWBjEuBlkxRZaO/zdCfEK+fVoWp9UHM4eVCWQIAxenAEzEawfD/4K5y2bw9GWfUf//
- 7MDaebl3d/v2/ZM33tgj0LzFsFWSdQ7D//isjGeMftF89c07Fzyf4ZsomWNyUk9+c22LVHnFL5F
- 6VgA=
+ bh=tQb8N31RacycUYzoLd4FBSsLDj1GQCu0JbBgesCoHFA=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmyN8996T0Zz/cipNTGecJv3lt3xgxHqT1LfN+gfOecs0
+ 3VXxGp7RykLgxgXg6yYIkvH/xshPiHfPi2L0+qDmcPKBDKEgYtTACaybT7DP5OguP7aiIwDxidn
+ BKyK/pCnkyTL2fv/VO73fqfM2vjqfIb/3tmmOduTe0tXbpIJ5/128PhM5396mXbsS/rblt/U1BR
+ kBgA=
 X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
  fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
 X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A shrinking truncate at the qgroup limit can fail with -EDQUOT after
-the ordered extents it waited for have lowered disk_i_size. The file
-extent items past the new size then stay, a later write past EOF
-over-counts nbytes, and "btrfs check" reports "nbytes wrong". btrfs/232
-failed 11 of 360 runs because of it.
+A shrinking truncate cannot shrink a compressed inline extent in place,
+so btrfs_truncate_inode_items() returns BTRFS_NEED_TRUNCATE_BLOCK and
+btrfs_truncate() sets disk_i_size to control.last_size before it calls
+btrfs_truncate_block() outside the transaction. Nothing was deleted
+before bailing out, so control.last_size is the new size, while
+the inline extent holds the old data up to its end.
+If btrfs_truncate_block() then fails, for example with -EDQUOT
+or -ENOSPC when it reserves space for the block, btrfs_setsize()
+restores i_size from that disk_i_size: the truncate returns the error,
+but the file has the new size. The next inode update writes that size
+to the inode item, and the inline extent still holds the old bytes past
+it, which a read through mmap of the last page returns.
 
-Patch 3 lets the truncate transactions use the global reserve, as unlink
-does. Two other steps of the truncate can then still fail with -EDQUOT.
-Patch 1 keeps the old size and the data when btrfs_truncate_block()
-fails on a compressed inline extent, instead of leaving the new size
-with the old data past it. Patch 2 lets the inode update in btrfs_setattr()
-use the global reserve too, so a finished truncate no longer returns
-an error with the cleared setuid and setgid bits only in memory. It also
-skips the ACL update after a truncate, because the ACL does not hold
-the setuid and setgid bits.
+Make btrfs_truncate_inode_items() tell when it deleted nothing, and keep
+disk_i_size then, so that a failed truncate leaves the file size
+unchanged. If it did delete extents, the size is the offset of the last
+one, but no longer more than the old size: a deleted extent that
+was preallocated past the end of the file made the file larger. Once
+btrfs_truncate_block() has zeroed the rest of the block, set the new
+size before starting the next transaction, which can fail too.
 
-Patch 3 was patch 2 of v3 of "btrfs: fix two nbytes over-counts,
-do not split COW direct writes". btrfs/368 and btrfs/369 in the fstests
-series test patches 3 and 1.
+With the old size restored, the page cache has to match it again.
+truncate_setsize() has zeroed the part of the folio past the new size,
+so reads would return zeroes in place of the data, and a later write
+to that folio would write them to disk. Drop the folio when the truncate
+fails. Hold i_mmap_lock from before the writeback, because a write
+through mmap after it would be lost with the folio. Hold the invalidate
+lock until the size is restored, because a folio read in before that
+would be zeroed past the new size again.
 
+In a subvolume 16 KiB below its qgroup limit, with the truncate
+transactions allowed to use the global reserve, a 3000-byte file
+in a compressed inline extent truncated to 1000 bytes failed with
+-EDQUOT but kept a size of 1000. After a touch and drop_caches,
+the 2000 old bytes were readable past EOF. With this change the file
+keeps its size of 3000 and its data.
+
+Fixes: ddfae63cc8e0 ("btrfs: move btrfs_truncate_block out of trans handle")
+Cc: stable@vger.kernel.org
+Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
 ---
-Changes in v6:
-- Patch 1: rewritten. v5 restored the old size but left the zeroes
-  of the new EOF folio in the page cache. The data past the new size
-  read as zeroes, and the next write to the folio made that permanent.
-  Drop the folio when the truncate fails, with writes through mmap
-  locked out.
-- Patch 1: do not touch the size when no extent was deleted, whatever
-  the error, and never make it larger than it was. In v5 a deleted
-  extent preallocated past EOF did that (a 4096-byte file became
-  8192 bytes), and a file whose size was past the block of the inline
-  extent lost the hole after it.
-- Patches 2 and 3: no changes, apart from the context in patch 3.
-- btrfs/369 in the fstests series now checks the data too.
-- Rebased onto for-next fbedd949320.
-- Link to v5: https://patch.msgid.link/20261215-btrfs-truncate-qgroup-v5-0-902ae52bca92@proton.me
-
-Changes in v5:
-- Patch 1: when the truncate fails, restore the old disk_i_size instead
-  of the end of the inline extent. The extent can hold more bytes than
-  the file after an earlier truncate, if the system crashed before
-  the zeroed block was written. In v4 the next truncate that failed then
-  made the file larger. With a 3000-byte file cut to 2000 bytes before
-  such a crash, 5 of 49 truncates to 1000 bytes hit the limit and left
-  a size of 3000 in v4, and 2000 in v5.
-- Patch 2: also use the global reserve and skip the ACL update after
-  a truncate to the same size. Such a truncate drops the blocks
-  preallocated past EOF, and v4 still returned -EDQUOT after that
-  for a setuid file with an access ACL.
-- Patch 3: no changes.
-- Rebased onto for-next 0ec72da5582f.
-- Link to v4: https://patch.msgid.link/20261208-btrfs-truncate-qgroup-v4-0-e9d91abe72b8@proton.me
-
----
-Ernest Borowski (3):
-      btrfs: keep the size when truncating a compressed inline extent fails
-      btrfs: do not fail setattr at the qgroup limit after a size change
-      btrfs: do not enforce qgroup limits on truncate transactions
-
  fs/btrfs/free-space-cache.c |  2 +-
  fs/btrfs/inode-item.c       |  2 +-
- fs/btrfs/inode-item.h       |  5 ++-
- fs/btrfs/inode.c            | 96 +++++++++++++++++++++++++++++++++++++--------
- 4 files changed, 85 insertions(+), 20 deletions(-)
----
-base-commit: fbedd949320b4a18845522c7d594abe4f3c7e80f
-change-id: 20261207-btrfs-truncate-qgroup-8311e8314d4c
+ fs/btrfs/inode-item.h       |  5 ++++-
+ fs/btrfs/inode.c            | 44 +++++++++++++++++++++++++++++++++++++-------
+ 4 files changed, 43 insertions(+), 10 deletions(-)
 
-Best regards,
---  
-Ernest Borowski <ernest.borowski.git@proton.me>
+diff --git a/fs/btrfs/free-space-cache.c b/fs/btrfs/free-space-cache.c
+index a569566f117..67e2648ea8a 100644
+--- a/fs/btrfs/free-space-cache.c
++++ b/fs/btrfs/free-space-cache.c
+@@ -239,7 +239,7 @@ int btrfs_truncate_free_space_cache(struct btrfs_trans_handle *trans,
+ 	ret = btrfs_truncate_inode_items(trans, root, &control);
+ 
+ 	inode_sub_bytes(&inode->vfs_inode, control.sub_bytes);
+-	btrfs_inode_safe_disk_i_size_write(inode, control.last_size);
++	btrfs_inode_safe_disk_i_size_write(inode, 0);
+ 
+ 	btrfs_unlock_extent(&inode->io_tree, 0, (u64)-1, &cached_state);
+ 	if (ret)
+diff --git a/fs/btrfs/inode-item.c b/fs/btrfs/inode-item.c
+index a864f8c9972..0409c07b935 100644
+--- a/fs/btrfs/inode-item.c
++++ b/fs/btrfs/inode-item.c
+@@ -464,7 +464,7 @@ int btrfs_truncate_inode_items(struct btrfs_trans_handle *trans,
+ 	ASSERT(control->inode || !control->clear_extent_range);
+ 	ASSERT(new_size == 0 || control->min_type == BTRFS_EXTENT_DATA_KEY);
+ 
+-	control->last_size = new_size;
++	control->last_size = (u64)-1;
+ 	control->sub_bytes = 0;
+ 
+ 	/*
+diff --git a/fs/btrfs/inode-item.h b/fs/btrfs/inode-item.h
+index 6d9f5ad2064..f5bebe4192f 100644
+--- a/fs/btrfs/inode-item.h
++++ b/fs/btrfs/inode-item.h
+@@ -35,7 +35,10 @@ struct btrfs_truncate_control {
+ 	/* OUT: the number of extents truncated. */
+ 	u64 extents_found;
+ 
+-	/* OUT: the last size we truncated this inode to. */
++	/*
++	 * OUT: the last size we truncated this inode to. If we did not finish,
++	 * the offset of the last extent deleted, or (u64)-1 if there is none.
++	 */
+ 	u64 last_size;
+ 
+ 	/* OUT: the number of bytes to sub from this inode. */
+diff --git a/fs/btrfs/inode.c b/fs/btrfs/inode.c
+index b7bfe02b48e..36c2e404639 100644
+--- a/fs/btrfs/inode.c
++++ b/fs/btrfs/inode.c
+@@ -116,7 +116,7 @@ static const struct file_operations btrfs_dir_file_operations;
+ static struct kmem_cache *btrfs_inode_cachep;
+ 
+ static int btrfs_setsize(struct inode *inode, struct iattr *attr);
+-static int btrfs_truncate(struct btrfs_inode *inode, bool skip_writeback);
++static int btrfs_truncate(struct btrfs_inode *inode, u64 old_size);
+ 
+ static noinline int run_delalloc_cow(struct btrfs_inode *inode,
+ 				     struct folio *locked_folio, u64 start,
+@@ -5460,8 +5460,9 @@ static int btrfs_setsize(struct inode *inode, struct iattr *attr)
+ 
+ 		inode_dio_wait(inode);
+ 
+-		ret = btrfs_truncate(BTRFS_I(inode), newsize == oldsize);
++		ret = btrfs_truncate(BTRFS_I(inode), oldsize);
+ 		if (ret && inode->i_nlink) {
++			struct folio *folio;
+ 			int ret2;
+ 
+ 			/*
+@@ -5469,11 +5470,32 @@ static int btrfs_setsize(struct inode *inode, struct iattr *attr)
+ 			 * adjusted disk_i_size down as we removed extents, so
+ 			 * wait for disk_i_size to be stable and then update the
+ 			 * in-memory size to match.
++			 *
++			 * truncate_setsize() zeroed the folio past the new size,
++			 * so drop it, to have it read from disk again. Lock out
++			 * writes through mmap, they would be lost with it, and
++			 * new folios until the size is back.
+ 			 */
++			down_write(&BTRFS_I(inode)->i_mmap_lock);
+ 			ret2 = btrfs_wait_ordered_range(BTRFS_I(inode), 0, (u64)-1);
+-			if (ret2)
++			if (ret2) {
++				up_write(&BTRFS_I(inode)->i_mmap_lock);
+ 				return ret2;
++			}
++			filemap_invalidate_lock(inode->i_mapping);
++			folio = filemap_get_folio(inode->i_mapping,
++						  newsize >> PAGE_SHIFT);
++			if (!IS_ERR(folio)) {
++				loff_t start = folio_pos(folio);
++				loff_t end = folio_next_pos(folio) - 1;
++
++				folio_put(folio);
++				truncate_inode_pages_range(inode->i_mapping,
++							   start, end);
++			}
+ 			i_size_write(inode, BTRFS_I(inode)->disk_i_size);
++			filemap_invalidate_unlock(inode->i_mapping);
++			up_write(&BTRFS_I(inode)->i_mmap_lock);
+ 		}
+ 	}
+ 
+@@ -7862,7 +7884,7 @@ static void btrfs_invalidate_folio(struct folio *folio, size_t offset,
+ 	clear_folio_extent_mapped(folio);
+ }
+ 
+-static int btrfs_truncate(struct btrfs_inode *inode, bool skip_writeback)
++static int btrfs_truncate(struct btrfs_inode *inode, u64 old_size)
+ {
+ 	struct btrfs_truncate_control control = {
+ 		.inode = inode,
+@@ -7883,7 +7905,7 @@ static int btrfs_truncate(struct btrfs_inode *inode, bool skip_writeback)
+ 	/* Our inode is locked and the i_size can't be changed concurrently. */
+ 	btrfs_assert_inode_locked(inode);
+ 
+-	if (!skip_writeback) {
++	if (control.new_size != old_size) {
+ 		ret = btrfs_wait_ordered_range(inode, lock_start, (u64)-1);
+ 		if (ret)
+ 			return ret;
+@@ -7960,7 +7982,14 @@ static int btrfs_truncate(struct btrfs_inode *inode, bool skip_writeback)
+ 		ret = btrfs_truncate_inode_items(trans, root, &control);
+ 
+ 		inode_sub_bytes(&inode->vfs_inode, control.sub_bytes);
+-		btrfs_inode_safe_disk_i_size_write(inode, control.last_size);
++		/*
++		 * On an error btrfs_setsize() sets i_size to disk_i_size. Keep
++		 * it if nothing was deleted, and do not make the file larger
++		 * for deleted extents that were preallocated past its end.
++		 */
++		if (control.last_size != (u64)-1)
++			btrfs_inode_safe_disk_i_size_write(inode,
++							   min(control.last_size, old_size));
+ 
+ 		btrfs_unlock_extent(&inode->io_tree, lock_start, (u64)-1, &cached_state);
+ 
+@@ -8010,12 +8039,13 @@ static int btrfs_truncate(struct btrfs_inode *inode, bool skip_writeback)
+ 					   inode->vfs_inode.i_size, (u64)-1);
+ 		if (ret)
+ 			goto out;
++		/* The rest of the block is zeroed now, so the old size is gone. */
++		btrfs_inode_safe_disk_i_size_write(inode, 0);
+ 		trans = btrfs_start_transaction(root, 1);
+ 		if (IS_ERR(trans)) {
+ 			ret = PTR_ERR(trans);
+ 			goto out;
+ 		}
+-		btrfs_inode_safe_disk_i_size_write(inode, 0);
+ 	}
+ 
+ 	if (trans) {
+
+-- 
+2.56.1
 
