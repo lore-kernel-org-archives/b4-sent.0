@@ -1,102 +1,99 @@
 From: Ernest Borowski <ernest.borowski.git@proton.me>
-Date: Mon, 21 Dec 2026 20:51:48 +0100
-Subject: [PATCH v5 2/5] ntfs: keep attribute writes out of filesystem
- reclaim
+Date: Mon, 21 Dec 2026 20:51:49 +0100
+Subject: [PATCH v5 3/5] ntfs: keep readdir out of filesystem reclaim
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-ntfs-metadata-folio-nofs-v5-2-208eacbbb9fa@proton.me>
+Message-Id: <20261221-ntfs-metadata-folio-nofs-v5-3-208eacbbb9fa@proton.me>
 References: <20261221-ntfs-metadata-folio-nofs-v5-0-208eacbbb9fa@proton.me>
 In-Reply-To: <20261221-ntfs-metadata-folio-nofs-v5-0-208eacbbb9fa@proton.me>
 To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
  Baolin Liu <liubaolin12138@163.com>
 Cc: ntfs@lists.linux.dev, Ernest Borowski <ernest.borowski.git@proton.me>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2703;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2476;
  i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=671pdGtjEVKVAlrcB2KsUusEJRV1ijYmygZNtCJFNTY=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmzN5uCatUdlE8+wzP70RD5r+pHD5adt54imfp31jTndc
- qH2vOKcjlIWBjEuBlkxRZaO/zdCfEK+fVoWp9UHM4eVCWQIAxenAEzE/C4jw2/3YmbBL+H7t966
- GjD9badfpnnN6q8HN3v5Kr7ec+TO538M/yNsPiqFi8df7/ZxP3Dd+Jvwh882JSGtW933X66Ya/P
- UlRkA
+ bh=rICp1+5vfjEBInoiwjb9A+t2PmZTjCnt41Jx22SUL9Y=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmzN5uCPNnfWc3LVnfXd0/lYvTrw7Yd/8yOSpkwNtD7Vf
+ /CdpLBHRykLgxgXg6yYIkvH/xshPiHfPi2L0+qDmcPKBDKEgYtTACby7zfD/5qSvsS5H5OazbY/
+ t30qIJzlt87iekT+wTJpc9EtJZwu/Az/bA5YRl96mOI0PzxHo6Ri5Z9lh5+vz6rVvaX04+C3ycE
+ X+QA=
 X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
  fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
 X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ntfs_inode_attr_pwrite() allocates page cache folios with __GFP_FS, and
-most callers hold an mrec_lock. __ntfs_create() and __ntfs_link(),
-for example, hold the directory's mrec_lock while ntfs_ie_add() writes
-an index block. Reclaim can then take the mrec_lock of an inode that
-it evicts.
+ntfs_readdir() holds the directory's mrec_lock while it allocates with
+GFP_KERNEL, reads ahead mft records and copies names to the user buffer,
+where a page fault can allocate with __GFP_FS. Reclaim from any of these
+can evict an inode whose mft record is still dirty and take
+its mrec_lock.
 
-Run the write in a memalloc_nofs_save() scope.
+Run the locked part in a memalloc_nofs_save() scope, which also covers
+the page faults.
 
-Fixes: af0db57d4293 ("ntfs: update inode operations")
+Fixes: 0a8ac0c1fa0b ("ntfs: update directory operations")
 Reported-by: Baolin Liu <liubaolin12138@163.com>
-Link: https://lore.kernel.org/all/377e2874-b139-4bb4-8b2b-fbaf2b4b3843@163.com/
+Closes: https://lore.kernel.org/all/377e2874-b139-4bb4-8b2b-fbaf2b4b3843@163.com/
 Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
 ---
- fs/ntfs/inode.c | 32 +++++++++++++++++++++++++++++++-
- 1 file changed, 31 insertions(+), 1 deletion(-)
+ fs/ntfs/dir.c | 12 ++++++++++++
+ 1 file changed, 12 insertions(+)
 
-diff --git a/fs/ntfs/inode.c b/fs/ntfs/inode.c
-index e2618ef8426..2034954f45c 100644
---- a/fs/ntfs/inode.c
-+++ b/fs/ntfs/inode.c
-@@ -9,6 +9,7 @@
- #include <linux/writeback.h>
- #include <linux/seq_file.h>
- #include <linux/mm.h>
+diff --git a/fs/ntfs/dir.c b/fs/ntfs/dir.c
+index 2ff90852bcc..50e0c670039 100644
+--- a/fs/ntfs/dir.c
++++ b/fs/ntfs/dir.c
+@@ -8,6 +8,7 @@
+  */
+ 
+ #include <linux/blkdev.h>
 +#include <linux/sched/mm.h>
+ #include <linux/string.h>
  
- #include "lcnalloc.h"
- #include "time.h"
-@@ -4117,7 +4118,8 @@ static s64 __ntfs_inode_non_resident_attr_pwrite(struct inode *vi,
- 	return ret ? ret : written;
- }
- 
--s64 ntfs_inode_attr_pwrite(struct inode *vi, s64 pos, s64 count, u8 *buf, bool sync)
-+static s64 __ntfs_inode_attr_pwrite(struct inode *vi, s64 pos, s64 count,
-+				    u8 *buf, bool sync)
- {
- 	struct ntfs_inode *ni = NTFS_I(vi);
- 	struct ntfs_inode *base_ni = ni->ext.base_ntfs_ino;
-@@ -4221,6 +4223,34 @@ s64 ntfs_inode_attr_pwrite(struct inode *vi, s64 pos, s64 count, u8 *buf, bool s
- 	return ret;
- }
- 
-+/**
-+ * ntfs_inode_attr_pwrite - write to an attribute through its page cache
-+ * @vi:		attribute inode to write to
-+ * @pos:	byte offset in the attribute
-+ * @count:	number of bytes to write
-+ * @buf:	data to write
-+ * @sync:	write the data back before returning
-+ *
-+ * Return: the number of bytes written, or a negative error code.
-+ */
-+s64 ntfs_inode_attr_pwrite(struct inode *vi, s64 pos, s64 count, u8 *buf, bool sync)
-+{
+ #include "dir.h"
+@@ -761,6 +762,7 @@ static int ntfs_readdir(struct file *file, struct dir_context *actor)
+ 	unsigned long index;
+ 	struct rb_root ra_root = RB_ROOT;
+ 	struct file_ra_state *ra;
 +	unsigned int nofs_flags;
-+	s64 ret;
-+
+ 
+ 	ntfs_debug("Entering for inode 0x%llx, fpos 0x%llx.",
+ 			ndir->mft_no, actor->pos);
+@@ -798,9 +800,17 @@ static int ntfs_readdir(struct file *file, struct dir_context *actor)
+ 		return -ENOMEM;
+ 
+ 	mutex_lock_nested(&ndir->mrec_lock, NTFS_INODE_MUTEX_PARENT);
 +	/*
-+	 * Callers can hold the mrec_lock of the inode the attribute belongs
-+	 * to, for example of a directory while ntfs_ie_add() writes an index
-+	 * block. Reclaim takes an mrec_lock when it evicts an inode whose mft
-+	 * record is still dirty, so keep the page cache allocations of the
-+	 * write out of the filesystem.
++	 * Reclaim takes an mrec_lock when it evicts an inode whose mft record
++	 * is still dirty. Keep every allocation made under the lock out of the
++	 * filesystem, including those of the readahead below and of the page
++	 * faults when ntfs_filldir() copies names to the user buffer.
 +	 */
 +	nofs_flags = memalloc_nofs_save();
-+	ret = __ntfs_inode_attr_pwrite(vi, pos, count, buf, sync);
+ 	ictx = ntfs_index_ctx_get(ndir, I30, 4);
+ 	if (!ictx) {
+ 		kfree(name);
++		memalloc_nofs_restore(nofs_flags);
+ 		mutex_unlock(&ndir->mrec_lock);
+ 		return -ENOMEM;
+ 	}
+@@ -809,6 +819,7 @@ static int ntfs_readdir(struct file *file, struct dir_context *actor)
+ 	if (!ra) {
+ 		kfree(name);
+ 		ntfs_index_ctx_put(ictx);
++		memalloc_nofs_restore(nofs_flags);
+ 		mutex_unlock(&ndir->mrec_lock);
+ 		return -ENOMEM;
+ 	}
+@@ -1040,6 +1051,7 @@ static int ntfs_readdir(struct file *file, struct dir_context *actor)
+ 	kfree(name);
+ 	kfree(nir);
+ 	kfree(ra);
 +	memalloc_nofs_restore(nofs_flags);
-+	return ret;
-+}
-+
- struct folio *ntfs_get_locked_folio(struct address_space *mapping,
- 		pgoff_t index, pgoff_t end_index, struct file_ra_state *ra)
- {
+ 	mutex_unlock(&ndir->mrec_lock);
+ 	return err;
+ }
 
 -- 
 2.56.1
