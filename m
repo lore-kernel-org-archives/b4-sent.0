@@ -1,178 +1,295 @@
-From: Ernest Borowski <ernest.borowski.git@proton.me>
-Date: Mon, 21 Dec 2026 08:06:43 +0100
-Subject: [PATCH v5 4/4] btrfs: test a failed truncate of a compressed
- inline extent
+From: Mark Korenberg <socketpair@gmail.com>
+Date: Mon, 21 Dec 2026 12:29:16 +0500
+Subject: [PATCH] mkfs: reflink file data into the image when possible
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-btrfs-dio-cow-rewrite-v5-4-241007f7ff21@proton.me>
-References: <20261221-btrfs-dio-cow-rewrite-v5-0-241007f7ff21@proton.me>
-In-Reply-To: <20261221-btrfs-dio-cow-rewrite-v5-0-241007f7ff21@proton.me>
-To: fstests@vger.kernel.org
-Cc: linux-btrfs@vger.kernel.org, Zorro Lang <zlang@kernel.org>, 
- Anand Jain <asj@kernel.org>, Filipe Manana <fdmanana@suse.com>, 
- Ernest Borowski <ernest.borowski.git@proton.me>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=6226;
- i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=JiacxaXu9h+Uq5kzFUfS0piVMi97JorkyXu8jXdrXQk=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmyN8/8fztl51K6i83i87/F3333WvP0vLnF5yzc51Re7H
- e/+O2Ayt6OUhUGMi0FWTJGl4/+NEJ+Qb5+WxWn1wcxhZQIZwsDFKQATEfnCyHDIacnyt5oHCiVO
- eU18/t3N7mtA1zuJ2X9Lly/YY5d861syw//0ZSFvCoLNrXKtq02NN4dcULnKO7VD859Sx7lpSeu
- efGMCAA==
-X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
- fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
-X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
+Message-Id: <20261221-mkfs-proto-reflink-v1-1-691b85a37734@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x2MQQqAIBAAvyJ7biEXNOgr0SFzq6XS0Igg+nvSc
+ RhmHsichDO06oHEl2SJoYCuFIzLEGZG8YWBarKaSOO+ThmPFM+IiadNwopkjPbO0dBYhhIeRcj
+ 9T7v+fT/c52iEZAAAAA==
+X-Change-ID: 20261221-mkfs-proto-reflink-2551dbb2a76e
+To: linux-xfs@vger.kernel.org
+Cc: Andrey Albershteyn <aalbersh@kernel.org>, 
+ Mark Korenberg <socketpair@gmail.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797838155; l=7775;
+ i=socketpair@gmail.com; s=20261221; h=from:subject:message-id;
+ bh=TKWxPc9T6QmSdAIDyX4hrVkJY4vsRrq0l16vIowvI/Y=;
+ b=xkgEPTzdC/myZac1ZtRU9QTdd9fvS24ep3hPpSVyej4MJZtPlA7zgQJFxr4u8tU/TFZHyBz05
+ /i3K3NOSnBnDw3XFLWdae49LXtxi2WXB1kYYuLosPbwJdc8bAhxBxI7
+X-Developer-Key: i=socketpair@gmail.com; a=ed25519;
+ pk=wsSr4x+6RODps8jIyUqEEoQJyGcF13SK5Wj8cVy8c/0=
+X-Endpoint-Received: by B4 Relay for socketpair@gmail.com/20261221 with auth_id=1946
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A compressed inline extent cannot be shrunk in place, so a shrinking
-truncate reserves space for its last block and zeroes the rest
-of the block outside the transaction, after it has set the inode's
-disk_i_size to the new size. When that reservation failed with EDQUOT,
-the file kept the new size although the inline extent still held the old
-data, and after the next inode update a read through mmap of the last
-page returned the old bytes past EOF. The test truncates a 3000-byte
-file to 1000 bytes at qgroup headrooms from 0 to 192 KiB in steps
-of 4 KiB, each on its own file, touches it and remounts. A truncate that
-failed must have left the size at 3000, and the last page must hold
-zeroes past EOF. Reads right after the truncate must return the data
-of the file, not zeroes left in the page cache.
+When populating a filesystem with -p, try to FICLONERANGE file data into
+the image instead of copying it.  This works if the image is a regular
+file on the same reflink-capable filesystem as the source files;
+otherwise the data is copied as before.
 
-This exercises a bug fixed by the following kernel patch:
+Add -p reflink=0 to disable this, and report how much data was
+reflinked unless -q is given.
 
-  btrfs: keep the size when truncating a compressed inline extent fails
-
-Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
+Signed-off-by: Mark Korenberg <socketpair@gmail.com>
 ---
- tests/btrfs/369     | 110 ++++++++++++++++++++++++++++++++++++++++++++++++++++
- tests/btrfs/369.out |   2 +
- 2 files changed, 112 insertions(+)
+Tested on btrfs (reflink) and tmpfs (copy) with -b size=1k/4k/64k, V4
+and reflink=0: xfs_repair -n is clean, xfs_db rdump matches the source.
+---
+ man/man8/mkfs.xfs.8.in |  6 ++++
+ mkfs/proto.c           | 80 +++++++++++++++++++++++++++++++++++++++++++++++++-
+ mkfs/proto.h           |  4 ++-
+ mkfs/xfs_mkfs.c        | 21 +++++++++++--
+ 4 files changed, 106 insertions(+), 5 deletions(-)
 
-diff --git a/tests/btrfs/369 b/tests/btrfs/369
-new file mode 100755
-index 00000000..a01a0692
---- /dev/null
-+++ b/tests/btrfs/369
-@@ -0,0 +1,110 @@
-+#! /bin/bash
-+# SPDX-License-Identifier: GPL-2.0
-+# Copyright (c) 2026 Ernest Borowski.  All Rights Reserved.
-+#
-+# FS QA Test 369
-+#
-+# Test that a shrinking truncate of a file whose only extent is a compressed
-+# inline extent keeps the file's size when it fails at the qgroup limit.
-+# Such an extent cannot be shrunk in place, so the truncate zeroes the rest
-+# of its block outside the transaction, after it had already set the
-+# inode's on-disk size to the new size. When the zeroing failed with
-+# EDQUOT, the file kept that new size although the inline extent still
-+# held the old data. The next inode update wrote the size to the inode
-+# item, and a read through mmap of the last page returned the old bytes
-+# past EOF.
-+#
-+# A failed truncate must also not leave the file with its old size but zeroes
-+# in the page cache in place of the data past the new size.
-+#
-+# This only shows on a kernel that has "btrfs: do not enforce qgroup limits on
-+# truncate transactions". Without it the truncate already fails when it starts
-+# its transaction, or the block fits too, and the test passes.
-+#
-+. ./common/preamble
-+_begin_fstest auto quick qgroup limit compress
+diff --git a/man/man8/mkfs.xfs.8.in b/man/man8/mkfs.xfs.8.in
+index ed5b0b45..30701122 100644
+--- a/man/man8/mkfs.xfs.8.in
++++ b/man/man8/mkfs.xfs.8.in
+@@ -1195,6 +1195,12 @@ If set to 1, slashes ("/") in the first token of each line of the prototype file
+ are converted to spaces.
+ This enables the creation of a filesystem containing filenames with spaces.
+ By default, this is set to 0.
++.TP
++.BI reflink= value
++If set to 1, mkfs will reflink file data into the image instead of copying it
++where possible, i.e. if the data device is a regular file on the same
++reflink-capable filesystem as the source files.
++By default, this is set to 1.
+ .RE
+ .TP
+ .B \-q
+diff --git a/mkfs/proto.c b/mkfs/proto.c
+index f17ed3b8..7af7970a 100644
+--- a/mkfs/proto.c
++++ b/mkfs/proto.c
+@@ -29,6 +29,10 @@ static void walk_dir(struct xfs_mount *mp, struct xfs_inode *pip,
+ 		struct fsxattr *fsxp, char *path_buf, int path_len);
+ static int preserve_atime;
+ static int slashes_are_spaces;
++static int use_reflink;
 +
-+_require_scratch
-+_require_qgroup_rescan
-+_require_xfs_io_command "fiemap"
-+_require_xfs_io_command "mmap"
++static uint64_t data_bytes;
++static uint64_t reflinked_bytes;
+ 
+ /*
+  * Use this for block reservations needed for mkfs's conditions
+@@ -299,6 +303,58 @@ writesymlink(
+ 	}
+ }
+ 
++/*
++ * Try to reflink file data into the image.  Returns the number of bytes
++ * cloned from @pos; the caller copies the rest.  The partial EOF block is
++ * never cloned.
++ */
++static uint64_t
++clonefile_range(
++	struct xfs_inode	*ip,
++	int			fd,
++	off_t			pos,
++	uint64_t		len)
++{
++	struct xfs_mount	*mp = ip->i_mount;
++	xfs_fileoff_t		bno = XFS_B_TO_FSBT(mp, pos);
++	uint64_t		cloned = 0;
++	int			error;
 +
-+_fixed_by_kernel_commit xxxxxxxxxxxx \
-+	"btrfs: keep the size when truncating a compressed inline extent fails"
++	if (pos % mp->m_sb.sb_blocksize)
++		return 0;
++	len = rounddown_64(len, mp->m_sb.sb_blocksize);
++	if (!len)
++		return 0;
 +
-+_scratch_mkfs >> "$seqres.full" 2>&1 || _fail "mkfs failed"
-+# max_inline=2048 is the default; name it so a MOUNT_OPTIONS value does not
-+# turn off inline extents.
-+_scratch_mount "-o compress=zlib,max_inline=2048"
-+blksz=$(_get_block_size "$SCRATCH_MNT")
-+$BTRFS_UTIL_PROG quota enable "$SCRATCH_MNT" >> "$seqres.full"
-+_qgroup_rescan "$SCRATCH_MNT" >> "$seqres.full"
++	error = -libxfs_alloc_file_space(ip, pos, len, 0);
++	if (error)
++		fail(_("error allocating space for a file"), error);
 +
-+old_size=3000
-+new_size=1000
-+max_headroom=196608
-+[ "$blksz" -gt "$old_size" ] || _notrun "needs blocks larger than $old_size bytes"
++	while (cloned < len) {
++		struct xfs_bmbt_irec	map;
++		struct xfs_clone_args	args;
++		int			nmap = 1;
 +
-+# The zeroing fails only when the qgroup headroom is too small for the
-+# reservation of the block, which depends on the node size: try every
-+# headroom up to 192 KiB in steps of 4 KiB, each on its own file.
-+for ((headroom = 0; headroom <= max_headroom; headroom += 4096)); do
-+	f=$SCRATCH_MNT/file.$headroom
-+	# One compressed inline extent.
-+	$XFS_IO_PROG -f -c "pwrite -S 0xab 0 $old_size" "$f" >> "$seqres.full"
-+	# Qgroup numbers are only updated when the transaction commits.
-+	_scratch_sync
-+	if [ "$headroom" = 0 ]; then
-+		# FIEMAP_EXTENT_INLINE (0x200) and FIEMAP_EXTENT_ENCODED (0x8)
-+		# shellcheck disable=SC2016 # $NF is an awk field
-+		flags=$($XFS_IO_PROG -c "fiemap -v" "$f" |
-+			$AWK_PROG '$1 == "0:" { print $NF }')
-+		(( (flags & 0x208) == 0x208 )) ||
-+			_notrun "no compressed inline extent (fiemap flags $flags)"
-+	fi
-+	# shellcheck disable=SC2016 # $1 and $2 are awk fields
-+	rfer=$($BTRFS_UTIL_PROG qgroup show --raw "$SCRATCH_MNT" |
-+		$AWK_PROG '$1 == "0/5" { print $2 }')
-+	$BTRFS_UTIL_PROG qgroup limit $((rfer + headroom)) 0/5 "$SCRATCH_MNT"
-+	if $XFS_IO_PROG -c "truncate $new_size" "$f" >> "$seqres.full" 2>&1; then
-+		echo ok > "$tmp.result.$headroom"
-+	else
-+		echo failed > "$tmp.result.$headroom"
-+	fi
-+	echo "headroom $headroom: truncate $(cat "$tmp.result.$headroom")," \
-+		"size $(stat -c %s "$f")" >> "$seqres.full"
-+	$BTRFS_UTIL_PROG qgroup limit none 0/5 "$SCRATCH_MNT"
-+	# Whatever size the file has now, all of it is 0xab (octal 253).
-+	wrong=$(tr -d '\253' < "$f" | wc -c)
-+	[ "$wrong" = 0 ] ||
-+		echo "headroom $headroom: $wrong wrong bytes in the page cache"
-+	# Any inode update writes the in-memory size to the inode item.
-+	touch "$f"
-+done
++		error = -libxfs_bmapi_read(ip, bno,
++				XFS_B_TO_FSB(mp, len - cloned), &map, &nmap, 0);
++		if (error || nmap != 1 || !xfs_bmap_is_written_extent(&map))
++			break;
 +
-+# shellcheck disable=SC2119 # it takes no arguments here
-+_scratch_cycle_mount
++		args.src_fd = fd;
++		args.src_offset = pos + cloned;
++		args.src_length = XFS_FSB_TO_B(mp, map.br_blockcount);
++		args.dest_offset =
++			BBTOB(XFS_FSB_TO_DADDR(mp, map.br_startblock));
++		if (ioctl(mp->m_ddev_targp->bt_fd, XFS_IOC_CLONE_RANGE, &args))
++			break;
 +
-+for ((headroom = 0; headroom <= max_headroom; headroom += 4096)); do
-+	f=$SCRATCH_MNT/file.$headroom
-+	size=$(stat -c %s "$f")
-+	if [ "$(cat "$tmp.result.$headroom")" = failed ]; then
-+		[ "$size" = $old_size ] ||
-+			echo "headroom $headroom: failed truncate left size $size"
-+	else
-+		[ "$size" = $new_size ] ||
-+			echo "headroom $headroom: truncate left size $size"
-+	fi
-+	# The kernel maps the whole last page: past EOF it must hold zeroes.
-+	# shellcheck disable=SC2016 # awk fields and variables
-+	stale=$($XFS_IO_PROG -r -c "mmap -r 0 4096" \
-+		-c "mread -v $size $((4096 - size))" "$f" |
-+		$AWK_PROG '{ for (i = 2; i <= 17 && i <= NF; i++)
-+			if ($i ~ /^[0-9a-f][0-9a-f]$/ && $i != "00") n++ }
-+			END { print n + 0 }')
-+	[ "$stale" = 0 ] ||
-+		echo "headroom $headroom: $stale old bytes past EOF at size $size"
-+done
++		cloned += args.src_length;
++		bno += map.br_blockcount;
++	}
 +
-+echo "Silence is golden"
-+_exit 0
-diff --git a/tests/btrfs/369.out b/tests/btrfs/369.out
-new file mode 100644
-index 00000000..65fd0b64
---- /dev/null
-+++ b/tests/btrfs/369.out
-@@ -0,0 +1,2 @@
-+QA output created by 369
-+Silence is golden
++	return cloned;
++}
++
+ static void
+ writefile_range(
+ 	struct xfs_inode	*ip,
+@@ -308,6 +364,7 @@ writefile_range(
+ 	uint64_t		len)
+ {
+ 	static char		buf[131072];
++	uint64_t		cloned;
+ 	int			error;
+ 
+ 	if (XFS_IS_REALTIME_INODE(ip)) {
+@@ -317,6 +374,14 @@ writefile_range(
+ 		exit(1);
+ 	}
+ 
++	data_bytes += len;
++	if (use_reflink) {
++		cloned = clonefile_range(ip, fd, pos, len);
++		reflinked_bytes += cloned;
++		pos += cloned;
++		len -= cloned;
++	}
++
+ 	while (len > 0) {
+ 		ssize_t		read_len;
+ 
+@@ -997,10 +1062,13 @@ parse_proto(
+ 	struct fsxattr		*fsx,
+ 	struct proto_source	*protosource,
+ 	int			proto_slashes_are_spaces,
+-	int			proto_preserve_atime)
++	int			proto_preserve_atime,
++	int			proto_reflink,
++	int			quiet)
+ {
+ 	preserve_atime = proto_preserve_atime;
+ 	slashes_are_spaces = proto_slashes_are_spaces;
++	use_reflink = proto_reflink;
+ 
+ 	/*
+ 	 * In case of a file input, we will use the prototype file logic else
+@@ -1016,6 +1084,16 @@ parse_proto(
+ 	case PROTO_SRC_NONE:
+ 		fail(_("invalid or unreadable source path"), ENOENT);
+ 	}
++
++	if (!quiet && data_bytes) {
++		uint64_t	permille = reflinked_bytes * 1000 / data_bytes;
++
++		printf(_("Reflinked %llu of %llu bytes of data (%llu.%llu%%)\n"),
++				(unsigned long long)reflinked_bytes,
++				(unsigned long long)data_bytes,
++				(unsigned long long)permille / 10,
++				(unsigned long long)permille % 10);
++	}
+ }
+ 
+ /* Create a sb-rooted metadata file. */
+diff --git a/mkfs/proto.h b/mkfs/proto.h
+index 476f7851..f2b5a8f5 100644
+--- a/mkfs/proto.h
++++ b/mkfs/proto.h
+@@ -20,7 +20,9 @@ struct proto_source setup_proto(char *fname);
+ void parse_proto(struct xfs_mount *mp, struct fsxattr *fsx,
+ 		 struct proto_source *protosource,
+ 		 int proto_slashes_are_spaces,
+-		 int proto_preserve_atime);
++		 int proto_preserve_atime,
++		 int proto_reflink,
++		 int quiet);
+ void res_failed(int err);
+ 
+ #endif /* MKFS_PROTO_H_ */
+diff --git a/mkfs/xfs_mkfs.c b/mkfs/xfs_mkfs.c
+index e56efff6..64579841 100644
+--- a/mkfs/xfs_mkfs.c
++++ b/mkfs/xfs_mkfs.c
+@@ -129,6 +129,7 @@ enum {
+ 	P_FILE = 0,
+ 	P_ATIME,
+ 	P_SLASHES,
++	P_REFLINK,
+ 	P_MAX_OPTS,
+ };
+ 
+@@ -739,6 +740,7 @@ static struct opt_params popts = {
+ 		[P_FILE] = "file",
+ 		[P_ATIME] = "atime",
+ 		[P_SLASHES] = "slashes_are_spaces",
++		[P_REFLINK] = "reflink",
+ 		[P_MAX_OPTS] = NULL,
+ 	},
+ 	.subopt_params = {
+@@ -758,6 +760,12 @@ static struct opt_params popts = {
+ 		  .maxval = 1,
+ 		  .defaultval = 1,
+ 		},
++		{ .index = P_REFLINK,
++		  .conflicts = { { NULL, LAST_CONFLICT } },
++		  .minval = 0,
++		  .maxval = 1,
++		  .defaultval = 1,
++		},
+ 	},
+ };
+ 
+@@ -1113,6 +1121,7 @@ struct cli_params {
+ 	int	is_supported;
+ 	int	proto_slashes_are_spaces;
+ 	int	proto_atime;
++	int	proto_reflink;
+ 	int	data_concurrency;
+ 	int	log_concurrency;
+ 	int	rtvol_concurrency;
+@@ -1241,8 +1250,8 @@ usage( void )
+ /* label */		[-L label (maximum 12 characters)]\n\
+ /* naming */		[-n size=num,version=2|ci,ftype=0|1,parent=0|1]]\n\
+ /* no-op info only */	[-N]\n\
+-/* prototype file */	[-p fname]\n\
+-/* populate from directory */	[-p dirname,atime=0|1]\n\
++/* prototype file */	[-p fname,reflink=0|1]\n\
++/* populate from directory */	[-p dirname,atime=0|1,reflink=0|1]\n\
+ /* quiet */		[-q]\n\
+ /* realtime subvol */	[-r extsize=num,size=num,rtdev=xxx,rgcount=n,rgsize=n,\n\
+ 			    concurrency=num,zoned=0|1,start=n,reserved=n]\n\
+@@ -2201,6 +2210,9 @@ proto_opts_parser(
+ 	case P_ATIME:
+ 		cli->proto_atime = getnum(value, opts, subopt);
+ 		break;
++	case P_REFLINK:
++		cli->proto_reflink = getnum(value, opts, subopt);
++		break;
+ 	case P_FILE:
+ 		fallthrough;
+ 	default:
+@@ -6106,6 +6118,7 @@ main(
+ 		.rtvol_concurrency = -1, /* auto detect non-mechanical rtdev */
+ 		.autofsck = FSPROP_AUTOFSCK_UNSET,
+ 		.imaxpct = -1, /* set sb_imax_pct automatically */
++		.proto_reflink = 1, /* reflink file data if possible */
+ 	};
+ 	struct mkfs_params	cfg = {};
+ 
+@@ -6478,7 +6491,9 @@ main(
+ 	parse_proto(mp, &cli.fsx,
+ 			&protosource,
+ 			cli.proto_slashes_are_spaces,
+-			cli.proto_atime);
++			cli.proto_atime,
++			cli.proto_reflink,
++			quiet);
+ 
+ 	/*
+ 	 * Protect ourselves against possible stupidity
 
+---
+base-commit: e02d0a8efd81d454481641c9bd5680b5febb1261
+change-id: 20261221-mkfs-proto-reflink-2551dbb2a76e
+
+Best regards,
 -- 
-2.56.1
+Mark Korenberg <socketpair@gmail.com>
 
