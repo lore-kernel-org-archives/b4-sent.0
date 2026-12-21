@@ -1,90 +1,134 @@
 From: Peder Bergan <peder.bergan@gmail.com>
-Subject: [PATCH v2 0/4] btrfs: speed up defrag of files with many extents
-Date: Mon, 21 Dec 2026 22:21:40 +0100
-Message-Id: <20261221-perf-btrfs-defrag-series-v2-0-af971d47c46c@gmail.com>
+Date: Mon, 21 Dec 2026 22:21:41 +0100
+Subject: [PATCH v2 1/4] btrfs: defrag: skip the next extent lookup when
+ extending a target
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAGSYKWsC/3WOQQ6CMBBFr0K6dpQ2IMGV9zAsOu0UahBIi42Gc
- HdbcOPC5Zu8efkL8+QseXbJFuYoWG/HIYI4ZEx1cmgJrI7MRC7OXPAaJnIGcHbGgybjZAt7AUx
- RiVpQXhQaWXyfHBn72tK3Zmf/xDupOfWSgdIToJOD6tJpHl2Qvfann3qSktxZH4X3NjTwFP1uE
- vn/TYFDDmiwwpIqVZd0bR/S9kc1PlizrusHGkV2nv8AAAA=
-X-Change-ID: 20261219-perf-btrfs-defrag-series-f47292e044db
+Message-Id: <20261221-perf-btrfs-defrag-series-v2-1-af971d47c46c@gmail.com>
+References: <20261221-perf-btrfs-defrag-series-v2-0-af971d47c46c@gmail.com>
+In-Reply-To: <20261221-perf-btrfs-defrag-series-v2-0-af971d47c46c@gmail.com>
 To: David Sterba <dsterba@suse.com>
 Cc: Chris Mason <mason@kernel.org>, Qu Wenruo <wqu@suse.com>, 
  linux-btrfs@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797888109; l=2729;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797888109; l=3943;
  i=peder.bergan@gmail.com; s=kernel-contributions; h=from:subject:message-id;
- bh=dmYQDzYbRbni8Ux93VKlH+bhACp7idHhG25Qqn9nvqc=;
- b=4lAL/Au17rh7xjhfFooIo4Id/QPU9NVPqUVUBLYn/OzWJW72yb9Pt86V3P4MR6ixzO9gvzlpM
- ngy497RskNvCLbxfQdHdHjlubZq6PvPDc2GHSAJjwjU9XSAUX3H0ZW2
+ bh=cVcp0JGNA/y0paOKdrp6pa69bdscCXAAF5wQJCEj3Qc=;
+ b=gO9MYCwUaFzJi8AYZJr4u1jmyDRQi+os3tVTtu3IG1XEdVaYbmzL5UHBdG9VOcBgKSL82uVB2
+ AbjlYhPtZSpDkCu/nX2fMktE9lqK4E9k5Ht7hG3uYcwxh8TfQEueLWT
 X-Developer-Key: i=peder.bergan@gmail.com; a=ed25519;
  pk=39790pn1YZCulHBoUG1uiQI1Hm01EvhBEa2zVrS/yN0=
 X-Endpoint-Received: by B4 Relay for peder.bergan@gmail.com/kernel-contributions with auth_id=1395
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This series cut the time to run btrfs filesystem defragment on a
-cached 32 MiB file by 49% with 4 KiB extents and 53% with 64 KiB
-extents. Including a subsequent fsync, the time saved on those
-files was 10% and 11% respectively.
+When collecting defrag targets we look up the next extent to check
+whether it can be merged with the current one. On an extent map
+cache miss this can require a tree search. The result does not
+matter if the current extent can extend the previous target.
 
-                         Base       Patched    Time saved
-  Cached,  4 KiB         3.05 ms     1.55 ms       49.1%
-  Cached, 64 KiB         1.99 ms     0.94 ms       53.0%
-  Cold,    4 KiB        21.96 ms    20.49 ms        6.7%
-  Cold,   64 KiB         9.35 ms     8.23 ms       12.0%
+Remember whether the previous target ends at the current offset.
+After the size checks, go straight to adding the extent if it
+extends that target. Keep the early jump for compression, which
+bypasses both the size and mergeability checks.
 
-Patch 1 skips the next extent lookup when the current extent can
-extend the last target. Patch 2 reuses the result of a lookahead
-on the next iteration of the same scan.
+On a 4 MiB file with 1024 adjacent 4 KiB file extents, tracing a
+defrag shows 2080 calls to defrag_lookup_extent() instead of 4094
+across both passes. With alternating 4 KiB extents and holes the
+count stays at 1536.
 
-Patch 3 avoids walking overlapping readahead windows until the
-first gap in the page cache. Patch 4 checks for ordered extents
-once per target when all folios are ready. This helps when a
-target spans several folios.
-
-I compared the series with a7074f67f842 in two-vCPU KVM guests
-using a virtio disk backed by NVMe with the host page cache
-bypassed. I wrote alternating blocks in two passes separated by
-fsync, dropped caches and read the file back for the cached runs.
-The table shows command times before fsync, using geometric means
-of per-boot medians from three trials per layout in 12 paired
-rounds.
-
-All 16 tests in the Btrfs defrag group and six related fstests
-passed on the patched kernel. I also checked file contents after
-concurrent writes, forced compression and decompression, partial
-defrag and defrag with mixed folio sizes.
-
+Signed-off-by: Peder Bergan <peder.bergan@gmail.com>
 ---
-Changes in v2:
-- Restore the early jump for compression in patch 1 and adapt the
-  lookahead in patch 2 to the revised control flow.
-- Use filemap_get_folio() in patch 3 and include timings against
-  its parent.
-- Explain the effect of large folios in patch 4 and include lookup
-  counts for folios from 4 KiB to 2 MiB.
-- Repeat the benchmarks on the revised series.
+ fs/btrfs/defrag.c | 54 ++++++++++++++++--------------------------------------
+ 1 file changed, 16 insertions(+), 38 deletions(-)
 
-Thanks to Qu Wenruo for the review and the large folio test case.
+diff --git a/fs/btrfs/defrag.c b/fs/btrfs/defrag.c
+index 32d4975874f2dd..855f4b5ff17637 100644
+--- a/fs/btrfs/defrag.c
++++ b/fs/btrfs/defrag.c
+@@ -959,7 +959,8 @@ static int defrag_collect_targets(struct btrfs_inode *inode,
+ 	while (cur < start + len) {
+ 		struct extent_map *em;
+ 		struct defrag_target_range *new;
+-		bool next_mergeable = true;
++		struct defrag_target_range *last;
++		bool extend;
+ 		u64 range_len;
+ 
+ 		last_is_target = false;
+@@ -1019,6 +1020,10 @@ static int defrag_collect_targets(struct btrfs_inode *inode,
+ 						EXTENT_DELALLOC))
+ 			goto next;
+ 
++		last = list_last_entry_or_null(target_list, struct defrag_target_range, list);
++		ASSERT(!last || last->start + last->len <= cur);
++		extend = last && last->start + last->len == cur;
++
+ 		/*
+ 		 * For do_compress case, we want to compress all valid file
+ 		 * extents, thus no @extent_thresh or mergeable check.
+@@ -1038,50 +1043,23 @@ static int defrag_collect_targets(struct btrfs_inode *inode,
+ 			goto next;
+ 
+ 		/*
+-		 * Normally there are no more extents after an inline one, thus
+-		 * @next_mergeable will normally be false and not defragged.
+-		 * So if an inline extent passed all above checks, just add it
+-		 * for defrag, and be converted to regular extents.
++		 * An inline extent can be converted on its own. If we can
++		 * extend the last target, we can also avoid looking up the
++		 * next extent, which may require a tree search.
+ 		 */
+-		if (em->disk_bytenr == EXTENT_MAP_INLINE)
++		if (extend || em->disk_bytenr == EXTENT_MAP_INLINE)
+ 			goto add;
+ 
+-		next_mergeable = defrag_check_next_extent(&inode->vfs_inode, em,
+-						extent_thresh, newer_than, locked);
+-		if (!next_mergeable) {
+-			struct defrag_target_range *last;
+-
+-			/* Empty target list, no way to merge with last entry */
+-			if (list_empty(target_list))
+-				goto next;
+-			last = list_last_entry(target_list,
+-					       struct defrag_target_range, list);
+-			/* Not mergeable with last entry */
+-			if (last->start + last->len != cur)
+-				goto next;
+-
+-			/* Mergeable, fall through to add it to @target_list. */
+-		}
++		if (!defrag_check_next_extent(&inode->vfs_inode, em, extent_thresh,
++					      newer_than, locked))
++			goto next;
+ 
+ add:
+ 		last_is_target = true;
+ 		range_len = min(btrfs_extent_map_end(em), start + len) - cur;
+-		/*
+-		 * This one is a good target, check if it can be merged into
+-		 * last range of the target list.
+-		 */
+-		if (!list_empty(target_list)) {
+-			struct defrag_target_range *last;
+-
+-			last = list_last_entry(target_list,
+-					       struct defrag_target_range, list);
+-			ASSERT(last->start + last->len <= cur);
+-			if (last->start + last->len == cur) {
+-				/* Mergeable, enlarge the last entry */
+-				last->len += range_len;
+-				goto next;
+-			}
+-			/* Fall through to allocate a new entry */
++		if (extend) {
++			last->len += range_len;
++			goto next;
+ 		}
+ 
+ 		/* Allocate new defrag_target_range */
 
-Link to v1: https://patch.msgid.link/20261220-perf-btrfs-defrag-series-v1-0-bfb7b5e7c95e@gmail.com
-
----
-Peder Bergan (4):
-      btrfs: defrag: skip the next extent lookup when extending a target
-      btrfs: defrag: reuse the extent map from the lookahead
-      btrfs: defrag: skip readahead until the first page cache gap
-      btrfs: defrag: check ordered extents once for ready folios
-
- fs/btrfs/defrag.c | 235 ++++++++++++++++++++++++++++++++++--------------------
- 1 file changed, 150 insertions(+), 85 deletions(-)
----
-base-commit: a7074f67f842e58e67310f62c9c6cf7f575798ec
-change-id: 20261219-perf-btrfs-defrag-series-f47292e044db
-
-Best regards,
---  
-Peder Bergan <peder.bergan@gmail.com>
+-- 
+2.56.1
 
