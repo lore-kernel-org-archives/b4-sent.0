@@ -1,15 +1,13 @@
 From: Erik Peterson <emcp@enser.io>
-Subject: [PATCH 0/5] power: supply: max17042_battery: Fixes seen on the
- MAX77705 gauge
-Date: Mon, 21 Dec 2026 07:48:24 +0000
-Message-Id: <20261221-b4-max17042-v1-0-90ae61a26cc5@enser.io>
+Date: Mon, 21 Dec 2026 07:48:25 +0000
+Subject: [PATCH 1/5] power: supply: max17042_battery: Treat a missing
+ platform IRQ as no IRQ
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/zWOwQ7CIBBEf6XZs8SCta3+ivEAuLVrIjUsGkzDv
- 8tqPL7JzMuswBgJGY7NChFfxLSECnrTgJ9tuKKiS2Uwrem10aNynbrbrIe2M2pnDs7bSe/7cYC
- 6eEScKH9tp/OP+elu6JMopOEso3LRBj9LJLgNmJP6+6U0E6clvuVTKeUDDdnI0qMAAAA=
-X-Change-ID: 20261218-b4-max17042-329bcaf15687
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261221-b4-max17042-v1-1-90ae61a26cc5@enser.io>
+References: <20261221-b4-max17042-v1-0-90ae61a26cc5@enser.io>
+In-Reply-To: <20261221-b4-max17042-v1-0-90ae61a26cc5@enser.io>
 To: Sebastian Reichel <sre@kernel.org>
 Cc: Hans de Goede <hansg@kernel.org>, Krzysztof Kozlowski <krzk@kernel.org>, 
  Marek Szyprowski <m.szyprowski@samsung.com>, 
@@ -20,62 +18,62 @@ Cc: Hans de Goede <hansg@kernel.org>, Krzysztof Kozlowski <krzk@kernel.org>,
  linux-pm@vger.kernel.org, devicetree@vger.kernel.org, 
  linux-kernel@vger.kernel.org, Erik Peterson <emcp@enser.io>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797839314; l=2158;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797839314; l=1877;
  i=emcp@enser.io; s=ultron; h=from:subject:message-id;
- bh=EwuJZQp9ayjuxmr5fzZIo3RrCndLGlkA4QqhPpKpr3A=;
- b=Zs6p75aH+mcGqt0pEqwXHD1SF3wnwiuzIHJGw+LM+5NCF4l4G9VcYWC7Us86t6EqrmAKZOmPU
- J3Kai8a4eYQDKwAw6c2Bb9hgMpR3z3vTCTD2thlhjHzsXlKJgN9vUba
+ bh=hddf7EaffwGTxYthczzneX+ZnT3vBSJa7XgoCImgyq4=;
+ b=BwyAg3byaFN8U3faAvdSRfBVrNakqU1pOen3yO+7USKl0fs/G4uqxS6peuxcSbzjWAy1VWqjy
+ 3WC3MIq9OtFBZkZIReHIgWiBRRry+FaywsJN6Uw3v45aPAoMijNoYll
 X-Developer-Key: i=emcp@enser.io; a=ed25519;
  pk=5sG48Lul+Vn7OzXu3VZrCWk5uvEFPYMXYnAV0TZR/tY=
 X-Endpoint-Received: by B4 Relay for emcp@enser.io/ultron with auth_id=1598
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-These patches fix four things in max17042_battery, found with the
-MAX77705 fuel gauge of a Samsung Galaxy Tab S7+ (SM8250), which the
-driver serves as a MAX17047:
+The platform driver serves gauges that a multi-function device registers
+as a cell, such as the MAX77705's. Such a cell may have no interrupt,
+and max17042_probe() supports that: irq 0 means "no ALRT interrupt".
+But max17042_platform_probe() uses platform_get_irq(), which logs an
+error and returns -ENXIO when there is no interrupt, and
+max17042_probe() then passes that negative number to
+devm_request_threaded_irq():
 
- - Patch 1: a gauge cell without an interrupt logged two errors at probe
-   and passed -ENXIO on as its IRQ.
- - Patch 2: cycle_count was reported in percent of a cycle, 100 times
-   too high.
- - Patch 3: the Age register, the gauge's own health estimate, was not
-   exposed. It is now state_of_health.
- - Patches 4 and 5: a board that wires the battery thermistor to an ADC
-   instead of the gauge can name that io-channel, and the driver reads
-   the temperature from it.
+  max17042 max77705-battery.0.auto: error -ENXIO: IRQ index 0 not found
+  max17042 max77705-battery.0.auto: Failed to get IRQ
 
-Tested on the Tab S7+ with next-20261218 and this series:
+This happens on a Samsung Galaxy Tab S7+, whose MAX77705 gauge is
+registered by simple-mfd-i2c without an interrupt. The gauge then works
+without alerts, as it should, after two misleading errors.
 
- - No IRQ errors at probe (two lines without patch 1).
- - Cycles register 802 reads as cycle_count 8.
- - Age 0x5c17 reads as state_of_health 92.
- - temp reads 22.5 C against 22.544 C on the PM8150L thermistor channel,
-   and stays with it (22.6 to 22.7 C) while three minutes of CPU load
-   take the SoC from 28.4 to 61.6 C.
+Use platform_get_irq_optional(). Pass a probe deferral on, and treat any
+other error as no interrupt, as the I2C probe path does for a client
+without one.
 
-Patch 2 divides by 100 for every chip type the driver serves, and patch 3
-assumes Age has the same meaning on all of them. The MAX17042 and
-MAX17047 datasheets support both; the other types were not checked.
-André, could you say whether this holds for the MAX77759?
+The code and this changelog were prepared with the help of an AI coding
+assistant. The submitter has reviewed both and takes responsibility for
+them.
 
+Signed-off-by: Erik Peterson <emcp@enser.io>
 ---
----
-Erik Peterson (5):
-      power: supply: max17042_battery: Treat a missing platform IRQ as no IRQ
-      power: supply: max17042_battery: Report cycle_count in full cycles
-      power: supply: max17042_battery: Report the Age register as state_of_health
-      dt-bindings: power: supply: max17042: Add a temperature io-channel
-      power: supply: max17042_battery: Read the temperature from an io-channel
+ drivers/power/supply/max17042_battery.c | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
 
- .../bindings/power/supply/maxim,max17042.yaml      |  9 +++++
- drivers/power/supply/Kconfig                       |  1 +
- drivers/power/supply/max17042_battery.c            | 39 ++++++++++++++++++++--
- 3 files changed, 47 insertions(+), 2 deletions(-)
----
-base-commit: 1c7085b7b1c1af7a491a7c8275f02acb853e4045
-change-id: 20261218-b4-max17042-329bcaf15687
+diff --git a/drivers/power/supply/max17042_battery.c b/drivers/power/supply/max17042_battery.c
+index e965659cd49a..71f2e82833fb 100644
+--- a/drivers/power/supply/max17042_battery.c
++++ b/drivers/power/supply/max17042_battery.c
+@@ -1608,7 +1608,11 @@ static int max17042_platform_probe(struct platform_device *pdev)
+ 	device_set_of_node_from_dev(dev, dev->parent);
+ 
+ 	id = platform_get_device_id(pdev);
+-	irq = platform_get_irq(pdev, 0);
++	irq = platform_get_irq_optional(pdev, 0);
++	if (irq == -EPROBE_DEFER)
++		return irq;
++	if (irq < 0)
++		irq = 0;
+ 
+ 	return max17042_probe(i2c, dev, irq, id->driver_data);
+ }
 
-Best regards,
---  
-Erik Peterson <emcp@enser.io>
+-- 
+2.56.1
 
