@@ -1,127 +1,85 @@
-From: Daniel Turull <daniel.turull@ericsson.com>
-Date: Mon, 21 Dec 2026 13:10:02 +0000
-Subject: [PATCH 8/8] busybox: fix CVE-2026-88834
+From: Jiang Tianyou <jiangtianyou189@gmail.com>
+Subject: [PATCH v4 0/4] clk: samsung: exynos7: Keep peripheral buses
+ accessible and expose MCT and AUD
+Date: Mon, 21 Dec 2026 13:27:19 +0000
+Message-Id: <20261221-clk-exynos7-peric-mct-aud-v4-0-9de60e4c7917@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-busybox-cves-v1-8-a81b58ff5f41@ericsson.com>
-References: <20261221-busybox-cves-v1-0-a81b58ff5f41@ericsson.com>
-In-Reply-To: <20261221-busybox-cves-v1-0-a81b58ff5f41@ericsson.com>
-To: openembedded-core@lists.openembedded.org
-Cc: Yoann Congal <yoann.congal@smile.fr>, 
- Daniel Turull <daniel.turull@ericsson.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42RzW7bQAyEX8XQuVvsclek5FPeo+iBfxurje1Uk
+ o0Egd+9G6WHuociFwIDcD4Ohm/d4vPkS7ffvXWzX6dlOp+aKF92nR749OhhsqY7iIAJIAZ9+hn
+ 85fV0Xig8N6+Go66BLxZMkEV1lF68a/7n2ev0srG/ff/Qy0V+uK7vwD8bs/+6tKPrx1onvHjQ8
+ /E4rftdVBAlJ6oDl3a9NzTOxLEMTVUnsyIOZUPxqoeWdb+T7AiDUdaYDEtGl4wmlEeC7LGN0SR
+ KvHeVIbnXEa1aKqgRUY2KqJCVIRYQLD1gpXtXC2TmOFRQLgUYSulZR28UYxbinFjrMNy7yIjA3
+ dmgaMpACQmxj2xMkmrtS0sfmbv31g7Tsp7n1+1B17SV9IlfXFOIgbNAtcFQkz48Hnl6+tqq3ah
+ X+DQJGimPydljw2X4l5T/JqX/kXIjSVbCsSWjeEe63W6/ASq5tN6MAgAA
+X-Change-ID: 20261220-clk-exynos7-peric-mct-aud-db6abcc9b5be
+To: bmasney+clk@redhat.com, s.nawrocki@samsung.com, 
+ jbrunet+clk@baylibre.com, krzk@kernel.org, conor+dt@kernel.org, 
+ sboyd@kernel.org, cw00.choi@samsung.com, robh@kernel.org, 
+ peter.griffin@linaro.org
+Cc: linux-samsung-soc@vger.kernel.org, alim.akhtar@samsung.com, 
+ linux-kernel@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ devicetree@vger.kernel.org, linux-clk@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797858603; l=4466;
- i=daniel.turull@ericsson.com; s=20261019; h=from:subject:message-id;
- bh=ym7CNHec2ha4fzea3/OSeQ3Lq6LHhe3iADTPPFew/jU=;
- b=H6tvTrj6gMLnOccwNOhEX/50pCNAyyfdOAUI9jEbEhoJJ8SWUax1ekr2aZ/FsrIziUR2jjk5k
- hFJ3EV5MnVnBx5qUt5NK2J9IKUs372pME1Efh6ujwBDI3Al6CfIUVla
-X-Developer-Key: i=daniel.turull@ericsson.com; a=ed25519;
- pk=1QF/qsfvjFl7t7iTI/kFZLai0GKLGnc1IqJ5WJopBbY=
-X-Endpoint-Received: by B4 Relay for daniel.turull@ericsson.com/20261019 with auth_id=1240
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797859639; l=2413;
+ i=jiangtianyou189@gmail.com; s=default; h=from:subject:message-id;
+ bh=/QGMBT2YOP6bF8e26wxwTnsekeCk+EgkUJ6Qn4Et9+E=;
+ b=YoirFUDfWjIcYEcMmaO9RS5HQIlR2hvbcA32t6JRxF7TNJCicMSUErcfCcnQt7mXd63dRF93K
+ t0sZmnSfij2CAx568001jk+O8Q4kkkpbbkPew55pPRxyCcQMvaMgmbB
+X-Developer-Key: i=jiangtianyou189@gmail.com; a=ed25519;
+ pk=4uLehdKTyYvyZDq7e33C2k5cY7Jo95krjI//yU5NOKo=
+X-Endpoint-Received: by B4 Relay for jiangtianyou189@gmail.com/default with auth_id=1914
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Backport the upstream fix [1] for CVE-2026-88834 [2], a user-existence
-oracle in httpd basic auth against system passwords: when
-getspnam_r() fails, the "x"/"*" passwd placeholder is still checked,
-so existing and non-existing users fail differently. The Red Hat
-report [3] attributes it to the missing else after the failed
-getspnam_r(); [1] skips such entries. The CVE-to-commit mapping is
-also recorded in Debian bug #1150941 [4].
+The first two patches protect the PERIC and PERIS register buses
+independently of the new clock IDs. The last two patches expose the
+MCT and audio clocks. ACLK_SRAMC and ACLK_ADMA supply the SRAM and
+DMA clocks used by Exynos7420 LPASS [1].
 
-The patch context is adjusted for 1.38.0, which lacks the yescrypt
-($y$) check present around the hunk upstream; the change itself is
-unchanged.
+[1] https://lore.kernel.org/r/20261220-mfd-exynos-lpass-exynos7420-v1-0-76a3c0d303cf@gmail.com
+[2] https://lore.kernel.org/r/20261221-clk-samsung-nr-clks-v1-0-daab0fa130a0@oss.qualcomm.com
 
-Tested with busybox ptest: no regressions.
+Changes in v4
+- Rebase on the four Samsung clock count cleanups [2]. Update the
+  driver-local CLKS_NR_PERIS and CLKS_NR_AUD in the consumer patch.
+- Shorten the binding commit message.
+- Link to v3: https://lore.kernel.org/r/20261221-clk-exynos7-peric-mct-aud-v3-0-b3c769a3b702@gmail.com
 
-[1] https://github.com/vda-linux/busybox_mirror/commit/b829bba95095b87834628adb38ea14b5885c0fbc
-[2] https://nvd.nist.gov/vuln/detail/CVE-2026-88834
-[3] https://bugzilla.redhat.com/show_bug.cgi?id=2531348
-[4] https://bugs.debian.org/cgi-bin/bugreport.cgi?bug=1150941#12
+Changes in v3
+- Split the PERIS fix from the MCT and AUD additions and identify
+  both the TOPC gate and the PERIS mux change in the Fixes tags.
+- Link to v2: https://lore.kernel.org/r/20261220-clk-exynos7-peric-mct-aud-v2-0-391eae0b2f32@gmail.com
 
-AI-Generated: Uses Kiro (commit message only)
-Signed-off-by: Daniel Turull <daniel.turull@ericsson.com>
+Changes in v2
+- Register PCLK_MCT only after the binding defines its ID.
+- Keep the PERIS bus clock enabled and save its gate on suspend.
+- Size PERIS and AUD clock tables locally, preserving existing macros.
+- Link to v1: https://lore.kernel.org/r/20261220-clk-exynos7-peric-mct-aud-v1-0-a3b2fd8d6c1c@gmail.com
+
+Sashiko flagged issues in v2. OpenAI Codex (GPT-6) assisted with
+review, code, commit messages and local testing. The changes were
+built on v7.4-rc7. They have not been tested on hardware.
+
 ---
- .../busybox/busybox/CVE-2026-88834.patch           | 56 ++++++++++++++++++++++
- meta/recipes-core/busybox/busybox_1.38.0.bb        |  1 +
- 2 files changed, 57 insertions(+)
+Jiang Tianyou (4):
+      clk: samsung: exynos7: Keep the PERIC bus clocks enabled
+      clk: samsung: exynos7: Keep the PERIS bus clock enabled
+      dt-bindings: clock: exynos7: Add MCT, AUD UART and SRAM clock IDs
+      clk: samsung: exynos7: Expose MCT and AUD clocks
 
-diff --git a/meta/recipes-core/busybox/busybox/CVE-2026-88834.patch b/meta/recipes-core/busybox/busybox/CVE-2026-88834.patch
-new file mode 100644
-index 0000000000..cb0ea3e695
---- /dev/null
-+++ b/meta/recipes-core/busybox/busybox/CVE-2026-88834.patch
-@@ -0,0 +1,56 @@
-+From 8be385fb3a1fc742cc496256be395a555dfb50db Mon Sep 17 00:00:00 2001
-+From: Denys Vlasenko <vda.linux@googlemail.com>
-+Date: Mon, 5 Oct 2026 22:59:11 +0200
-+Subject: [PATCH] httpd: do not try to use obviously bogus password from
-+ /etc/passwd
-+
-+If password is 'x' or '*' and yet, /etc/shadow has no entry,
-+do not run the crypt machinery - go to the next entry.
-+
-+function                                             old     new   delta
-+check_user_passwd                                    444     462     +18
-+
-+Signed-off-by: Denys Vlasenko <vda.linux@googlemail.com>
-+
-+CVE: CVE-2026-88834
-+Upstream-Status: Backport [https://github.com/vda-linux/busybox_mirror/commit/b829bba95095b87834628adb38ea14b5885c0fbc / context adjusted: 1.38.0 lacks the yescrypt check]
-+Signed-off-by: Daniel Turull <daniel.turull@ericsson.com>
-+---
-+ networking/httpd.c | 10 ++++------
-+ 1 file changed, 4 insertions(+), 6 deletions(-)
-+
-+diff --git a/networking/httpd.c b/networking/httpd.c
-+index ad59493d7..76594b013 100644
-+--- a/networking/httpd.c
-++++ b/networking/httpd.c
-+@@ -2173,7 +2173,6 @@ static int check_user_passwd(const char *path, char *user_and_passwd)
-+ # if ENABLE_FEATURE_SHADOWPASSWDS && !ENABLE_PAM
-+ 			char sp_buf[256];
-+ # endif
-+-
-+ 			colon_after_user = strchr(user_and_passwd, ':');
-+ 			if (!colon_after_user)
-+ 				goto bad_input;
-+@@ -2228,8 +2227,9 @@ static int check_user_passwd(const char *path, char *user_and_passwd)
-+ 					 * At least glibc 2.4 does this. Be extra paranoid here. */
-+ 					struct spwd *result = NULL;
-+ 					r = getspnam_r(pw->pw_name, &spw, sp_buf, sizeof(sp_buf), &result);
-+-					if (r == 0 && result)
-+-						passwd = result->sp_pwdp;
-++					if (r != 0 || !result)
-++						continue; /* no shadow, and passwd entry is bogus one-char string */
-++					passwd = result->sp_pwdp;
-+ 				}
-+ #  endif
-+ 				/* In this case, passwd is ALWAYS encrypted:
-+@@ -2242,9 +2242,7 @@ static int check_user_passwd(const char *path, char *user_and_passwd)
-+ 
-+ 			if (passwd[0] == '$' && isdigit(passwd[1])) {
-+ 				char *encrypted;
-+-# if !ENABLE_PAM
-+- check_encrypted:
-+-# endif
-++ IF_NOT_PAM(check_encrypted:)
-+ 				/* encrypt pwd from peer and check match with local one */
-+ 				encrypted = pw_encrypt(
-+ 					/* pwd (from peer): */  colon_after_user + 1,
-diff --git a/meta/recipes-core/busybox/busybox_1.38.0.bb b/meta/recipes-core/busybox/busybox_1.38.0.bb
-index 55f2477c72..2ebc81b553 100644
---- a/meta/recipes-core/busybox/busybox_1.38.0.bb
-+++ b/meta/recipes-core/busybox/busybox_1.38.0.bb
-@@ -71,6 +71,7 @@ SRC_URI = "https://busybox.net/downloads/busybox-${PV}.tar.bz2;name=tarball \
-            file://CVE-2026-88831.patch \
-            file://CVE-2026-88840.patch \
-            file://CVE-2026-124742.patch \
-+           file://CVE-2026-88834.patch \
-            "
- SRC_URI:append:libc-musl = " file://musl.cfg"
- SRC_URI:append:x86-64 = " file://sha_accel.cfg"
+ drivers/clk/samsung/clk-exynos7.c       | 29 ++++++++++++++++++++++-------
+ include/dt-bindings/clock/exynos7-clk.h |  4 ++++
+ 2 files changed, 26 insertions(+), 7 deletions(-)
+---
+base-commit: 0c2bc7e77f8a46125d6da37a048612fe7dd4be24
+change-id: 20261220-clk-exynos7-peric-mct-aud-db6abcc9b5be
+prerequisite-patch-id: b3e628d73c01d6436eb36db739723e07239db0b0
+prerequisite-patch-id: 481eef96dfd146c066cd74bcb7d48042b64526f7
+prerequisite-patch-id: d6ddde68f2ca442a2445ac9edfddaab7a31acf88
+prerequisite-patch-id: 7d772eeead24c13271676650ada7b1ff54d730aa
 
--- 
-2.43.0
+Best regards,
+--  
+Jiang Tianyou <jiangtianyou189@gmail.com>
 
