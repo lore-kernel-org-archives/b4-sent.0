@@ -1,185 +1,157 @@
-From: Shubhakar Gowda <shubakargowdaps@gmail.com>
-Date: Mon, 21 Dec 2026 10:07:10 +0000
-Subject: [PATCH RFC] ACPI: NFIT: core: Finish the tracked scrub once ARS is
- idle
+From: Rodrigo Alencar <rodrigo.alencar@analog.com>
+Subject: [PATCH v2 00/11] iio: frequency: add support for the ADMV1355
+ upconverter
+Date: Mon, 21 Dec 2026 10:15:55 +0000
+Message-Id: <20261221-admv1355-driver-v2-0-c8e081967204@analog.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-nfit-ars-scrub-spa-v1-1-37bde524e16e@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMMQ6DMAwAv4I81xKxAgNrpT6ga9UhJAbcIUU2V
- EiIv5O24510t4OxCht01Q7KHzF55wLuUkGcQh4ZJRUGqql1RA7zIAsGNbSoa482ByTPPnnX1Ck
- 2UMJZeZDtN33A/XaF51/a2r84Lt8dHMcJoj65LHsAAAA=
-X-Change-ID: 20261221-nfit-ars-scrub-spa-24e4d4150dc5
-To: Dan Williams <djbw@kernel.org>, Vishal Verma <vishal.l.verma@intel.com>, 
- Dave Jiang <dave.jiang@intel.com>, 
- Alison Schofield <alison.schofield@intel.com>, 
- Ira Weiny <iweiny@kernel.org>, "Rafael J. Wysocki" <rafael@kernel.org>, 
- Len Brown <lenb@kernel.org>
-Cc: nvdimm@lists.linux.dev, linux-acpi@vger.kernel.org, 
- Shubhakar Gowda <shubakargowdaps@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAFz8KGsC/2WNyw6CMBBFf4XM2pp2pEJc+R+GRZkOUCOUtNhoC
+ P8uj6XLk5x77gyRg+MIt2yGwMlF54cV8JQBdWZoWTi7MqDEq1KYC2P7pC5aCxtc4iCMoYIU6aY
+ sS1hXY+DGffbiozo4vusn07RlNqNzcfLhu18mtXlHHWXxV09KSJFbibrWskBNdzOYl2/P5Huol
+ mX5AWiDZO7BAAAA
+X-Change-ID: 20261124-admv1355-driver-aac7c1c5f888
+To: George Mois <george.mois@analog.com>, linux-iio@vger.kernel.org, 
+ linux@analog.com, devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ linux-doc@vger.kernel.org
+Cc: =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
+ Michael Hennerich <Michael.Hennerich@analog.com>, 
+ Jonathan Cameron <jic23@kernel.org>, David Lechner <dlechner@baylibre.com>, 
+ Andy Shevchenko <andy@kernel.org>, Rob Herring <robh@kernel.org>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Jonathan Corbet <corbet@lwn.net>, 
+ Shuah Khan <skhan@linuxfoundation.org>, 
+ Randy Dunlap <rdunlap@infradead.org>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797847631; l=6805;
- i=shubakargowdaps@gmail.com; s=20261221; h=from:subject:message-id;
- bh=SvyC5hrG0aoITAiLMuYQQ0Kh88xrLdqCzVJ94RML0AE=;
- b=oLBZUMD+vIPCLqu2exAyUqs05IugAetDN5s/xYThCGJeOeOKDxCaI6xsXqDElnvwwMUBBfICE
- gK68IGoVhX3Ay+1w969gKjwryDg8t+KnTuwYDlaF+bJ/iyjI/ZEdjJX
-X-Developer-Key: i=shubakargowdaps@gmail.com; a=ed25519;
- pk=XDfsxk/9EW/oYTxPllKS5sE2KyGwxHXWXFJQAO3cpq4=
-X-Endpoint-Received: by B4 Relay for shubakargowdaps@gmail.com/20261221 with auth_id=1947
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797848167; l=6295;
+ i=rodrigo.alencar@analog.com; s=default; h=from:subject:message-id;
+ bh=PYeGhl4tiNgJ0Pu3EF0FN/lyVTfUWUh//3y+Bt2g/YY=;
+ b=4fy5iTdhVWqD3oDBrWlXBreh2x/45aSP5Q1IcdeH/6ok5cFTm8oArMMQ4bHJwU9S9+eNudlgS
+ g6ifCMi4wNKAtDh1pUcKy/VEG2HK/eL9vI65bSMnIRtPAsJ+2tnCvbY
+X-Developer-Key: i=rodrigo.alencar@analog.com; a=ed25519;
+ pk=ULeHbgU/OYh/PG/4anHDfLgldFItQHAhOktYRVLMFRo=
+X-Endpoint-Received: by B4 Relay for rodrigo.alencar@analog.com/default with auth_id=561
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A short scrub is started with ND_ARS_RETURN_PREV_DATA, which per ACPI
-(Start ARS, Flags Bit[1]) makes the firmware "return data from a
-previous scrub, if any, without starting a new scrub". ARS is system
-scope and only the results of the most recent scrub are kept, so the
-data returned can belong to a different SPA range than the one that was
-requested. ars_complete() however only completes the scrub tracked in
-acpi_desc->scrub_spa if the range reported by ARS Status overlaps and
-covers that SPA, and otherwise leaves scrub_spa set.
+The ADMV1355 is a 17.7 GHz to 55 GHz wideband microwave upconverter,
+with baseband I/Q, complex IF and IF hybrid mixer inputs, an LO chain
+with tunable filters and I/Q phase/offset trims, low and high band RF
+chains with filters and attenuators, a temperature sensor, and two
+lookup tables (LUTs) for fast switching of its settings.
 
-On a platform with NVDIMM-N and two SPA ranges ("platform A") the
-firmware is busy with its own ARS at nfit init time, so the scrubs are
-deferred to acpi_nfit_scrub() and the long scrub of range 1 is retried
-on -EBUSY once a second for about six minutes. Afterwards the short
-scrubs run and ARS Status keeps returning range 2 (64G), the last
-scrub, even for the short scrub of range 1:
+It is a brand new driver, as the ADMV1355 shares nothing with the
+existing ADMV1013 upconverter driver, besides being a microwave
+upconverter:
+- SPI interface: the ADMV1013 uses 24-bit frames with a 6-bit address
+  and 16-bit data, while the ADMV1355 uses the standard ADI SPI
+  interface, with 16-bit addresses and 8-bit registers.
+- Register map: the ADMV1013 has about 10 registers, while the ADMV1355
+  has a different map, with NVM, LUTs, an ADC and temperature sensor,
+  automatic LO nulling, dual RF chains and RF filters.
 
-  ARS: range 1 ARS start short (0)    <- scrub_spa = range 1
-  (ARS Status: range 2, 64G, status 0)
-  ARS: range 2 ARS start short (0)    <- WARN, scrub_spa still range 1
-  nd_region region1: scrub start while range 1 active
-  WARNING: drivers/acpi/nfit/core.c:__acpi_nfit_scrub+0x37a/0x3a0 [nfit]
+The channels follow the signal chain: the RF output (out_altvoltage0),
+the LO input (in_altvoltage0) with I/Q children for the phase trims and
+nulling offsets, the temperature sensor (in_temp0), and the complex IF
+input (in_altvoltage1) with I/Q children for the IF attenuators. The
+input is selected by the adi,input-mode property, and the IF channels
+are left out with the baseband input. Existing ABI is used where it
+fits: hardwaregain for the attenuators, calibphase and calibbias for
+the LO trims, and filter_type, extended with "narrowband", for the LO
+filters.
 
-so the next ars_start() trips dev_WARN_ONCE() (fatal with panic_on_warn),
-and the NVDIMM_REVALIDATE_POISON notification for range 1's region is
-never sent.
+What is left custom, documented in generic terms in
+sysfs-bus-iio-frequency-admv1355:
 
-__acpi_nfit_scrub() only reaches ars_complete_all() when the status
-query returned neither -EBUSY nor -ENOSPC, i.e. ARS is idle and any
-scrub started by the kernel is over. Finish the still-tracked scrub at
-that point, with the same bookkeeping and notification as
-ars_complete() (factored out into ars_finish()), instead of carrying it
-over to the next ars_start().
+- band (low/high), on the RF output and the complex IF input: the
+  chains overlap in frequency, so the selection cannot be derived from
+  a frequency attribute.
+- sideband (lower/upper), on the LO input: it depends on the IF
+  frequency plan, unknown to the driver.
+- calibbias_calibration, on the LO input: runs the automatic LO
+  nulling. The temperature sensor shares its ADC, so the nulling runs
+  again after a temperature read.
+- filter_low_pass_raw and filter_high_pass_raw, on the RF output: the
+  datasheet gives no cutoff frequencies for the RF filters.
+- filter_preset and hardwaregain_preset, for the LUT entries.
 
-Testing:
- - Platform A: 3 module reload cycles of 7 minutes each with the stock
-   nfit and 3 with this patch, plus three cold boots of the stock kernel
-   (warning after 346, 348 and 378 seconds). The warning reproduced in
-   every stock run and in none of the patched runs.
- - Platform B (NVDIMM-N, 12 ranges) and platform C (2 ranges) do not
-   reproduce it with the stock module. On platform B ARS Status reports
-   the requested range for each short scrub (debug trace, including the
-   deferred path on a module reload while the firmware ARS was busy), so
-   ars_complete() matches every range. With this patch platform B still
-   starts and completes each of its 12 ranges exactly once. The patch
-   was not run on platform C.
- - Platform B with a test shim in ars_get_status() that overwrites the
-   reported range with a fixed one, to emulate firmware returning a
-   single global previous result (the real platform B firmware does
-   not): stock nfit warned in 2/2 runs, this patch in 0/2. This is an
-   emulation of the firmware behaviour, run against the real ARS
-   commands.
- - ndctl unit tests on nfit_test (v7.0 base): results identical with
-   and without this patch. clear, pmem-errors, inject-error and
-   btt-errors fail identically on both in the VM used (mount failure
-   and EIO on write where clear-on-write is expected), align is skipped.
- - checkpatch --strict clean. Not tested on other firmware or with
-   panic_on_warn.
+The LUT contents and configuration are loaded through the firmware
+upload framework, as iio:deviceX:filter_lut and
+iio:deviceX:hardwaregain_lut. Each LUT entry is a preset: writing
+filter_preset (0 to 63) or hardwaregain_preset (0 to 66) applies it and
+enables the LUT, and writing -1 disables it. While a LUT is enabled,
+the settings it controls read back the applied values, and writing them
+returns -EBUSY, except for the RF filters, whose bypass overrides the
+LUT until the next filter preset.
 
-This patch and its analysis were produced with the help of an AI coding
-assistant (Devin), which also ran the hardware and nfit_test runs
-described above on lab machines.
+The LO input clock is optional, as the LO source is not always a clock
+provider. Without it, userspace writes the LO frequency, used to set the
+LO filters. On 32-bit platforms, the LO rate does not fit an unsigned
+long clock rate, so the LO frequency has to be written there.
 
-Link: https://access.redhat.com/kb/6929751
-Fixes: d3abaf43bab8 ("acpi, nfit: Fix Address Range Scrub completion tracking")
-Signed-off-by: Shubhakar Gowda <shubakargowdaps@gmail.com>
+Documentation/iio/admv1355.rst describes all the attributes and the LUT
+blob format. Feedback on the ABI is welcome, as I am not entirely happy
+with it!
+
+This patch series was created with AI assistance, using Claude Code with
+the Claude Opus 5.5 model.
+
+Signed-off-by: Rodrigo Alencar <rodrigo.alencar@analog.com>
 ---
-Sending as RFC: I could reproduce this on one platform only. The other two
-I tried report the requested range for short scrubs and never hit it; one
-of them was checked with a test shim that emulates the first platform's
-behaviour. The explanation in the commit message comes from debug traces
-and the ACPI Start ARS / Query ARS Status description. I have not tested
-panic_on_warn.
-
-A smaller alternative would be to only clear acpi_desc->scrub_spa at the
-same place (8 added lines). It silences the warning as well but does not
-send NVDIMM_REVALIDATE_POISON for the unmatched range, so I preferred
-finishing the scrub through the common helper. Happy to switch if you
-prefer the smaller change.
----
- drivers/acpi/nfit/core.c | 34 +++++++++++++++++++++++++---------
- 1 file changed, 25 insertions(+), 9 deletions(-)
-
-diff --git a/drivers/acpi/nfit/core.c b/drivers/acpi/nfit/core.c
-index 591d26083..36630faab 100644
---- a/drivers/acpi/nfit/core.c
-+++ b/drivers/acpi/nfit/core.c
-@@ -2434,13 +2434,27 @@ static int ars_get_status(struct acpi_nfit_desc *acpi_desc)
- 	return cmd_rc;
- }
- 
-+static void ars_finish(struct acpi_nfit_desc *acpi_desc,
-+		       struct nfit_spa *nfit_spa)
-+{
-+	struct nd_region *nd_region = nfit_spa->nd_region;
-+	struct device *dev;
-+
-+	acpi_desc->scrub_spa = NULL;
-+	if (nd_region) {
-+		dev = nd_region_dev(nd_region);
-+		nvdimm_region_notify(nd_region, NVDIMM_REVALIDATE_POISON);
-+	} else {
-+		dev = acpi_desc->dev;
-+	}
-+	dev_dbg(dev, "ARS: range %d complete\n", nfit_spa->spa->range_index);
-+}
-+
- static void ars_complete(struct acpi_nfit_desc *acpi_desc,
- 		struct nfit_spa *nfit_spa)
- {
- 	struct nd_cmd_ars_status *ars_status = acpi_desc->ars_status;
- 	struct acpi_nfit_system_address *spa = nfit_spa->spa;
--	struct nd_region *nd_region = nfit_spa->nd_region;
--	struct device *dev;
- 
- 	lockdep_assert_held(&acpi_desc->init_mutex);
- 	/*
-@@ -2470,13 +2484,7 @@ static void ars_complete(struct acpi_nfit_desc *acpi_desc,
- 	} else
- 		return;
- 
--	acpi_desc->scrub_spa = NULL;
--	if (nd_region) {
--		dev = nd_region_dev(nd_region);
--		nvdimm_region_notify(nd_region, NVDIMM_REVALIDATE_POISON);
--	} else
--		dev = acpi_desc->dev;
--	dev_dbg(dev, "ARS: range %d complete\n", spa->range_index);
-+	ars_finish(acpi_desc, nfit_spa);
- }
- 
- static int ars_status_process_records(struct acpi_nfit_desc *acpi_desc)
-@@ -2852,6 +2860,14 @@ static unsigned int __acpi_nfit_scrub(struct acpi_nfit_desc *acpi_desc,
- 	}
- 
- 	ars_complete_all(acpi_desc);
-+	/*
-+	 * ARS is idle (-EBUSY and -ENOSPC returned above), so a scrub started
-+	 * by the kernel is over even if its results could not be matched to
-+	 * ->scrub_spa: a short scrub (ND_ARS_RETURN_PREV_DATA) may return the
-+	 * results of an earlier scrub of a different range.
-+	 */
-+	if (acpi_desc->scrub_spa)
-+		ars_finish(acpi_desc, acpi_desc->scrub_spa);
- 	list_for_each_entry(nfit_spa, &acpi_desc->spas, list) {
- 		enum nfit_ars_state req_type;
- 		int rc;
+Changes in v2:
+- dt-bindings: allow spi-3wire, drop the generic clock rate
+  guidance and name the clock-less LO sources in the clocks description,
+- drop the L: entry in MAINTAINERS.
+- Update the LO filters from a work item queued by the clock notifier,
+  instead of doing SPI transfers with the clock prepare lock held, and
+  pick up a rate change from before the notifier registration.
+- Define the register fields under their register.
+- Rely on <linux/spi/spi.h> for the device ID tables, use a named
+  initializer for the SPI device ID, a loop scoped iterator, and a bulk
+  read of the product ID.
+- Keep the RF_HS block powered down during temperature reads.
+- Restore the chip enable if suspend fails.
+- Keep the previous LO nulling offsets selected if the loop fails to
+  start, and run the LO nulling again after a failed temperature
+  conversion, and after disabling the filter LUT.
+- Clear GAIN_LUT_EN when disabling the gain LUT.
+- Return -EBUSY for the LO frequency while the filter LUT is enabled.
+- Only use the 3 bits of the LUT low band LPF setting.
+- ABI: document -ENODATA and -EBUSY for the presets, the LUT page
+  selection with a hardware pointer source, and the I/Q and temperature
+  label and parent attributes.
+- docs: fix the upload error name, the failed upload behavior and the
+  Parent column, and wait for the upload in the examples.
+- Link to v1: https://patch.msgid.link/20261207-admv1355-driver-v1-0-4d025b50725c@analog.com
 
 ---
-base-commit: 1e61db4fe7c354e8414e0ea90424301678ab0d41
-change-id: 20261221-nfit-ars-scrub-spa-24e4d4150dc5
+Rodrigo Alencar (11):
+      dt-bindings: iio: frequency: add adi,admv1355
+      iio: frequency: admv1355: add driver
+      iio: frequency: admv1355: add temperature sensor support
+      iio: frequency: admv1355: support low baseband common-mode voltages
+      iio: frequency: admv1355: add suspend and resume support
+      iio: frequency: admv1355: add automatic LO nulling
+      iio: frequency: admv1355: add filter and gain LUT support
+      iio: frequency: admv1355: add wideband LO filter settings
+      iio: frequency: admv1355: add RF filter control
+      iio: ABI: add docs for admv1355 sysfs entries
+      docs: iio: add documentation for the admv1355 driver
+
+ Documentation/ABI/testing/sysfs-bus-iio            |   37 +-
+ .../ABI/testing/sysfs-bus-iio-frequency-admv1355   |  105 +
+ .../bindings/iio/frequency/adi,admv1355.yaml       |  162 ++
+ Documentation/iio/admv1355.rst                     |  556 ++++
+ Documentation/iio/index.rst                        |    1 +
+ MAINTAINERS                                        |    9 +
+ drivers/iio/frequency/Kconfig                      |   18 +
+ drivers/iio/frequency/Makefile                     |    1 +
+ drivers/iio/frequency/admv1355.c                   | 2863 ++++++++++++++++++++
+ 9 files changed, 3749 insertions(+), 3 deletions(-)
+---
+base-commit: 0531f18b3cf9074eba0455214951a50fda55ea2a
+change-id: 20261124-admv1355-driver-aac7c1c5f888
 
 Best regards,
 --  
-Shubhakar Gowda <shubakargowdaps@gmail.com>
+Rodrigo Alencar <rodrigo.alencar@analog.com>
 
