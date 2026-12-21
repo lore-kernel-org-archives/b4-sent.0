@@ -1,11 +1,11 @@
 From: =?utf-8?q?Geyslan_Greg=C3=B3rio?= <gg@condado.dev>
-Date: Mon, 21 Dec 2026 10:29:01 -0300
-Subject: [PATCH bpf-next 1/2] libbpf: Do not resolve typed ksyms through
- kallsyms
+Date: Mon, 21 Dec 2026 10:29:02 -0300
+Subject: [PATCH bpf-next 2/2] selftests/bpf: Test a weak typed ksym that
+ only kallsyms has
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
-Message-Id: <20261221-libbpf-typed-ksyms-kallsyms-v1-1-4bbeb7f63aa4@condado.dev>
+Message-Id: <20261221-libbpf-typed-ksyms-kallsyms-v1-2-4bbeb7f63aa4@condado.dev>
 References: <20261221-libbpf-typed-ksyms-kallsyms-v1-0-4bbeb7f63aa4@condado.dev>
 In-Reply-To: <20261221-libbpf-typed-ksyms-kallsyms-v1-0-4bbeb7f63aa4@condado.dev>
 To: bpf@vger.kernel.org
@@ -21,72 +21,86 @@ Cc: Andrii Nakryiko <andrii@kernel.org>,
  linux-kernel@vger.kernel.org, tweek@google.com, Hao Luo <haoluo@google.com>, 
  =?utf-8?q?Geyslan_Greg=C3=B3rio?= <gg@condado.dev>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797859740; l=2115;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797859740; l=3035;
  i=gg@condado.dev; s=20261205; h=from:subject:message-id;
- bh=4fDGAv6uAye2vduRa3qQni+KnU5QC3M45mUFNgQhxBE=;
- b=yi5CwSKrH5XoEOo0BRcrm4jByH13agw/yBNYPnKdEnP/gaP3Jpokse9RXy7S9bxrRm+aPDCwM
- eh0Zc9K+IH4D5iqPAy7VB1P+Yp5OGmf0088QNL3IJ4fdj8uvX4TUFs0
+ bh=MM6JnOG3bu234tEmMHA+AXgr/hVwZfeVdnXoVGMQjO4=;
+ b=w5xfJNHRYQWEojv4d+DB21AH/v7RAEcbAqsXCact1oh27MTgka9VOY5+Yc7L5fnEvRJy0R/39
+ curm5c5QWvnCjWTKdDhLIREBM1sBwPWT+fGQ3v+Zlqg86Fy+L4YgQ8t
 X-Developer-Key: i=gg@condado.dev; a=ed25519;
  pk=iqdtnNU73f31AFToNb/1HhaWgNZlFWKaIzcm7iTVwI4=
 X-Endpoint-Received: by B4 Relay for gg@condado.dev/20261205 with auth_id=1757
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-libbpf reads /proc/kallsyms when an object has a typeless ksym, and
-kallsyms_cb() marks every variable ksym it finds there as set, typed
-ones too. Typed ksyms are resolved through kernel BTF, and the
-relocation of a typed ksym that is set uses its BTF id only.
+test_ksyms_weak has a typeless ksym, so libbpf reads /proc/kallsyms
+for it. Add a weak typed ksym of init_task, which kallsyms lists but
+kernel BTF does not: BTF describes only per-CPU variables. It must
+read as absent in both the skeleton and the light skeleton.
 
-Kernel BTF describes only per-CPU variables: scripts/Makefile.btf does
-not ask pahole for global_var. A weak typed ksym of any other variable
-is left unresolved by bpf_object__resolve_ksym_var_btf_id(). If
-kallsyms has a symbol of that name, the extern is set all the same, and
-it is relocated as BPF_PSEUDO_BTF_ID with id 0. The verifier rejects
-the program:
+Without the previous patch the skeleton fails to load:
 
   pseudo btf_id 0 in ldimm64 isn't KIND_VAR or KIND_FUNC
 
-For example:
-
-  extern const struct task_struct init_task __ksym __weak;
-  extern const void bpf_prog_active __ksym;
-
-Have kallsyms_cb() skip typed ksyms. A function ksym always has a type,
-so this replaces the check that skipped functions. A weak typed
-variable missing from kernel BTF now reads as absent, as it already
-does in an object with no typeless ksym.
-
-Fixes: 2211c825e7b6 ("libbpf: Support weak typed ksyms.")
 Signed-off-by: Geyslan Gregório <gg@condado.dev>
 ---
- tools/lib/bpf/libbpf.c | 8 +++++---
- 1 file changed, 5 insertions(+), 3 deletions(-)
+ tools/testing/selftests/bpf/prog_tests/ksyms_btf.c  |  2 ++
+ tools/testing/selftests/bpf/progs/test_ksyms_weak.c | 10 ++++++++++
+ 2 files changed, 12 insertions(+)
 
-diff --git a/tools/lib/bpf/libbpf.c b/tools/lib/bpf/libbpf.c
-index 1efdd4bf1a9a..c5500656280b 100644
---- a/tools/lib/bpf/libbpf.c
-+++ b/tools/lib/bpf/libbpf.c
-@@ -9804,7 +9804,6 @@ static int kallsyms_cb(unsigned long long sym_addr, char sym_type,
- 		       const char *sym_name, void *ctx)
+diff --git a/tools/testing/selftests/bpf/prog_tests/ksyms_btf.c b/tools/testing/selftests/bpf/prog_tests/ksyms_btf.c
+index 1bc3089f10fc..66680e751f62 100644
+--- a/tools/testing/selftests/bpf/prog_tests/ksyms_btf.c
++++ b/tools/testing/selftests/bpf/prog_tests/ksyms_btf.c
+@@ -107,6 +107,7 @@ static void test_weak_syms(void)
+ 	ASSERT_NEQ(data->out__existing_typeless, -1, "existing typeless ksym");
+ 	ASSERT_EQ(data->out__non_existent_typeless, 0, "nonexistent typeless ksym");
+ 	ASSERT_EQ(data->out__non_existent_typed, 0, "nonexistent typed ksym");
++	ASSERT_EQ(data->out__kallsyms_typed, 0, "kallsyms-only typed ksym");
+ 
+ cleanup:
+ 	test_ksyms_weak__destroy(skel);
+@@ -134,6 +135,7 @@ static void test_weak_syms_lskel(void)
+ 	ASSERT_NEQ(data->out__existing_typeless, -1, "existing typeless ksym");
+ 	ASSERT_EQ(data->out__non_existent_typeless, 0, "nonexistent typeless ksym");
+ 	ASSERT_EQ(data->out__non_existent_typed, 0, "nonexistent typed ksym");
++	ASSERT_EQ(data->out__kallsyms_typed, 0, "kallsyms-only typed ksym");
+ 
+ cleanup:
+ 	test_ksyms_weak_lskel__destroy(skel);
+diff --git a/tools/testing/selftests/bpf/progs/test_ksyms_weak.c b/tools/testing/selftests/bpf/progs/test_ksyms_weak.c
+index d00268c91e19..026d7964d230 100644
+--- a/tools/testing/selftests/bpf/progs/test_ksyms_weak.c
++++ b/tools/testing/selftests/bpf/progs/test_ksyms_weak.c
+@@ -14,6 +14,7 @@ __u64 out__existing_typeless = -1;
+ 
+ __u64 out__non_existent_typeless = -1;
+ __u64 out__non_existent_typed = -1;
++int out__kallsyms_typed = -1;
+ 
+ /* existing weak symbols */
+ 
+@@ -33,6 +34,12 @@ extern const void bpf_link_fops1 __ksym __weak;
+ extern const int bpf_link_fops2 __ksym __weak;
+ void invalid_kfunc(void) __ksym __weak;
+ 
++/*
++ * typed symbol that kallsyms has but kernel BTF does not, as BTF describes
++ * only per-CPU variables: defaults to zero.
++ */
++extern const struct task_struct init_task __ksym __weak;
++
+ SEC("raw_tp/sys_enter")
+ int pass_handler(const void *ctx)
  {
- 	struct bpf_object *obj = ctx;
--	const struct btf_type *t;
- 	struct extern_desc *ext;
- 	const char *res;
+@@ -53,6 +60,9 @@ int pass_handler(const void *ctx)
+ 	if (&bpf_link_fops2) /* can't happen */
+ 		out__non_existent_typed = (__u64)bpf_per_cpu_ptr(&bpf_link_fops2, 0);
  
-@@ -9816,8 +9815,11 @@ static int kallsyms_cb(unsigned long long sym_addr, char sym_type,
- 	if (!ext || ext->type != EXT_KSYM)
- 		return 0;
- 
--	t = btf__type_by_id(obj->btf, ext->btf_id);
--	if (!btf_is_var(t))
-+	/*
-+	 * Typed ksyms, variables and functions, are resolved through kernel
-+	 * BTF only.
-+	 */
-+	if (ext->ksym.type_id)
- 		return 0;
- 
- 	if (ext->is_set && ext->ksym.addr != sym_addr) {
++	/* tests a typed symbol that only kallsyms has. */
++	out__kallsyms_typed = bpf_ksym_exists(&init_task);
++
+ 	if (!bpf_ksym_exists(bpf_task_acquire))
+ 		/* dead code won't be seen by the verifier */
+ 		bpf_task_acquire(0);
 
 -- 
 2.56.1
