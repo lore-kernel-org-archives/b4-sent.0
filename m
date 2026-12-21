@@ -1,11 +1,11 @@
 From: Jiang Tianyou <jiangtianyou189@gmail.com>
-Date: Mon, 21 Dec 2026 13:27:42 +0000
-Subject: [PATCH v4 1/5] dt-bindings: phy: samsung,usb2-phy: Describe
- Exynos7420 HSIC
+Date: Mon, 21 Dec 2026 13:27:43 +0000
+Subject: [PATCH v4 2/5] phy: samsung-usb2: Serialize power callbacks with a
+ mutex
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-phy-samsung-usb2-exynos7420-hsic-v4-1-322e6107aad7@gmail.com>
+Message-Id: <20261221-phy-samsung-usb2-exynos7420-hsic-v4-2-322e6107aad7@gmail.com>
 References: <20261221-phy-samsung-usb2-exynos7420-hsic-v4-0-322e6107aad7@gmail.com>
 In-Reply-To: <20261221-phy-samsung-usb2-exynos7420-hsic-v4-0-322e6107aad7@gmail.com>
 To: robh@kernel.org, s.nawrocki@samsung.com, krzk+dt@kernel.org, 
@@ -16,122 +16,97 @@ Cc: linux-kernel@vger.kernel.org, alim.akhtar@samsung.com,
  linux-phy@lists.infradead.org, devicetree@vger.kernel.org, 
  neil.armstrong@linaro.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797859661; l=3695;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797859661; l=2747;
  i=jiangtianyou189@gmail.com; s=default; h=from:subject:message-id;
- bh=Fl3Ob7EInx1cfaAA8RFmneEARUJUo9L4OjpZIGYmX0I=;
- b=74s+DxPB3pQINQMKQ7SH6cNyHaiJMmlsbTs8WBxx4wRkYU7kt3QeOAQe675Y5AYjPe4mkFtvB
- 6ovL7nNVgNyCECxbTzXFq5wt2L54i7KFxwI0I/Fh55+Esx40wfRT35O
+ bh=HRYxxx+dKuIt3exwHRD09YfNotxyDZegoA6QAxxflkQ=;
+ b=UroLt6Fk+V3VO/+kT8tMPvDO8TH0M2STx8fxKDi1eltJ1tRtK+v3tAqpN1r+gB4AIm0/9Y2or
+ mgguEoJiE93Be8FMbhoVfIFK/iNOCrYlMPhFAeOFa0aYH5ggWJXXjCA
 X-Developer-Key: i=jiangtianyou189@gmail.com; a=ed25519;
  pk=4uLehdKTyYvyZDq7e33C2k5cY7Jo95krjI//yU5NOKo=
 X-Endpoint-Received: by B4 Relay for jiangtianyou189@gmail.com/default with auth_id=1914
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Exynos7420 exposes a single host HSIC PHY at index zero. Describe the
-reference and bus clocks, three bridge clocks and four functional
-clocks. Isolation uses a PMU bit and there is no mode switch. Keep the
-two-clock interface on older SoCs. The internal HSIC link has no VBUS.
-
-Samsung's exynos7420.dtsi lists the AHB, AHB-to-AXI and AXI upsizer
-gates on both the host and the PHY. The PHY sequence also accesses
-the EHCI interface before the host can use the link. Keep the bus
-path available throughout PHY power-up and power-down.
+PHY instances share registers, so power sequences need serialization
+across instances. The generic PHY core invokes these callbacks in
+sleepable context and the driver already prepares clocks and enables
+regulators there. Use a mutex to let a PHY sleep while its signals
+settle without allowing another instance to change the registers.
 
 Signed-off-by: Jiang Tianyou <jiangtianyou189@gmail.com>
 ---
- .../devicetree/bindings/phy/samsung,usb2-phy.yaml  | 53 +++++++++++++++++++++-
- 1 file changed, 51 insertions(+), 2 deletions(-)
+ drivers/phy/samsung/phy-samsung-usb2.c | 12 ++++++------
+ drivers/phy/samsung/phy-samsung-usb2.h |  5 +++--
+ 2 files changed, 9 insertions(+), 8 deletions(-)
 
-diff --git a/Documentation/devicetree/bindings/phy/samsung,usb2-phy.yaml b/Documentation/devicetree/bindings/phy/samsung,usb2-phy.yaml
-index 7db7605..8c7e20e 100644
---- a/Documentation/devicetree/bindings/phy/samsung,usb2-phy.yaml
-+++ b/Documentation/devicetree/bindings/phy/samsung,usb2-phy.yaml
-@@ -20,6 +20,7 @@ description: |
-     2 - HSIC0 ("hsic0"),
-     3 - HSIC1 ("hsic1"),
-   Exynos3250 has only USB device phy available as phy 0.
-+  Exynos7420 has only the HSIC PHY available as phy 0.
+diff --git a/drivers/phy/samsung/phy-samsung-usb2.c b/drivers/phy/samsung/phy-samsung-usb2.c
+index 307d33a..1d2d364 100644
+--- a/drivers/phy/samsung/phy-samsung-usb2.c
++++ b/drivers/phy/samsung/phy-samsung-usb2.c
+@@ -12,7 +12,7 @@
+ #include <linux/of.h>
+ #include <linux/phy/phy.h>
+ #include <linux/platform_device.h>
+-#include <linux/spinlock.h>
++#include <linux/mutex.h>
+ #include "phy-samsung-usb2.h"
  
-   Exynos4210 and Exynos4212 use mode switching and require that mode switch
-   register is supplied.
-@@ -32,17 +33,34 @@ properties:
-       - samsung,exynos4x12-usb2-phy
-       - samsung,exynos5250-usb2-phy
-       - samsung,exynos5420-usb2-phy
-+      - samsung,exynos7420-usb2-phy
-       - samsung,s5pv210-usb2-phy
+ static int samsung_usb2_phy_power_on(struct phy *phy)
+@@ -37,9 +37,9 @@ static int samsung_usb2_phy_power_on(struct phy *phy)
+ 	if (ret)
+ 		goto err_instance_clk;
+ 	if (inst->cfg->power_on) {
+-		spin_lock(&drv->lock);
++		mutex_lock(&drv->lock);
+ 		ret = inst->cfg->power_on(inst);
+-		spin_unlock(&drv->lock);
++		mutex_unlock(&drv->lock);
+ 		if (ret)
+ 			goto err_power_on;
+ 	}
+@@ -66,9 +66,9 @@ static int samsung_usb2_phy_power_off(struct phy *phy)
+ 	dev_dbg(drv->dev, "Request to power_off \"%s\" usb phy\n",
+ 		inst->cfg->label);
+ 	if (inst->cfg->power_off) {
+-		spin_lock(&drv->lock);
++		mutex_lock(&drv->lock);
+ 		ret = inst->cfg->power_off(inst);
+-		spin_unlock(&drv->lock);
++		mutex_unlock(&drv->lock);
+ 		if (ret)
+ 			return ret;
+ 	}
+@@ -162,7 +162,7 @@ static int samsung_usb2_phy_probe(struct platform_device *pdev)
+ 		return -ENOMEM;
  
-   clocks:
-+    minItems: 2
-     items:
--      - description: PHY module gate clock.
--      - description: Reference rate clock of PHY module.
-+      - description: PHY module gate clock
-+      - description: PHY reference clock
-+      - description: USB high speed AHB bus clock
-+      - description: USB high speed AHB to AXI bridge clock
-+      - description: USB high speed AXI upsizer clock
-+      - description: HSIC PLL output gate at 480 MHz
-+      - description: USB host clock at 48 MHz
-+      - description: HSIC free-running clock at 60 MHz
-+      - description: HSIC PHY clock at 60 MHz
+ 	dev_set_drvdata(dev, drv);
+-	spin_lock_init(&drv->lock);
++	mutex_init(&drv->lock);
  
-   clock-names:
-+    minItems: 2
-     items:
-       - const: phy
-       - const: ref
-+      - const: ahb
-+      - const: ahb2axi
-+      - const: axius
-+      - const: hsic
-+      - const: usbhost
-+      - const: free
-+      - const: hsic_phy
+ 	drv->cfg = cfg;
+ 	drv->dev = dev;
+diff --git a/drivers/phy/samsung/phy-samsung-usb2.h b/drivers/phy/samsung/phy-samsung-usb2.h
+index ebaf43b..e5d8832 100644
+--- a/drivers/phy/samsung/phy-samsung-usb2.h
++++ b/drivers/phy/samsung/phy-samsung-usb2.h
+@@ -13,7 +13,7 @@
+ #include <linux/phy/phy.h>
+ #include <linux/device.h>
+ #include <linux/regmap.h>
+-#include <linux/spinlock.h>
++#include <linux/mutex.h>
+ #include <linux/regulator/consumer.h>
  
-   "#phy-cells":
-     const: 1
-@@ -73,6 +91,25 @@ required:
-   - samsung,pmureg-phandle
+ #define KHZ 1000
+@@ -42,7 +42,8 @@ struct samsung_usb2_phy_driver {
+ 	void __iomem *reg_phy;
+ 	struct regmap *reg_pmu;
+ 	struct regmap *reg_sys;
+-	spinlock_t lock;
++	/* Serialize PHY register sequences shared by all instances. */
++	struct mutex lock;
+ 	struct samsung_usb2_phy_instance instances[];
+ };
  
- allOf:
-+  - if:
-+      properties:
-+        compatible:
-+          const: samsung,exynos7420-usb2-phy
-+    then:
-+      properties:
-+        clocks:
-+          minItems: 9
-+        clock-names:
-+          minItems: 9
-+        samsung,sysreg-phandle: false
-+        vbus-supply: false
-+    else:
-+      properties:
-+        clocks:
-+          maxItems: 2
-+        clock-names:
-+          maxItems: 2
-+
-   - if:
-       properties:
-         compatible:
-@@ -100,3 +137,15 @@ examples:
-         samsung,sysreg-phandle = <&sysreg_system_controller>;
-         samsung,pmureg-phandle = <&pmu_system_controller>;
-     };
-+
-+  - |
-+    phy@15530000 {
-+        compatible = "samsung,exynos7420-usb2-phy";
-+        reg = <0x15530000 0x100>;
-+        #phy-cells = <1>;
-+        clocks = <&host_aclk>, <&hsic_ref>, <&ahb>, <&ahb2axi>, <&axius>,
-+                 <&hsic_480m>, <&host_48m>, <&freeclk>, <&phyclk>;
-+        clock-names = "phy", "ref", "ahb", "ahb2axi", "axius",
-+                      "hsic", "usbhost", "free", "hsic_phy";
-+        samsung,pmureg-phandle = <&pmu_system_controller>;
-+    };
 
 -- 
 2.56.1
