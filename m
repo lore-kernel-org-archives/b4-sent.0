@@ -1,380 +1,206 @@
 From: Igor Velkov <iav@iav.lv>
-Date: Mon, 21 Dec 2026 18:54:41 +0000
-Subject: [PATCH v4] spi: sf: Probe a flash at the requested speed and mode
+Date: Mon, 21 Dec 2026 19:42:41 +0000
+Subject: [PATCH v2] PCI: meson: Raise N_FTS and advertise the matching L0s
+ exit latency
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-spi-probe-speed-v4-1-3647dfdfba49@iav.lv>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4XNQQqDMBAF0KtI1k1JJhpNV71H6cKYSR0oKkkJL
- eLdG10IpZTu5n94f2YWMRBGdipmFjBRpHHIoTwUrOvb4YacXM4MBGhhlOBxIj6F0WK+EB2XGpp
- ONyVqKFlWU0BPz23xcs25p/gYw2t7kOTa/t5KkkvuvWnRerTOmzO16XhPbB1KsGMpoP7GkDF4q
- J2zuhXKfmD1B6uMlUJR6RqEgWrHy7K8AdZYZN0lAQAA
-X-Change-ID: 20260930-spi-probe-speed-1628c684e624
-To: Tom Rini <trini@konsulko.com>, Vignesh R <vigneshr@ti.com>
-Cc: Takahiro Kuwano <takahiro.kuwano@infineon.com>, 
- Simon Glass <sjg@chromium.org>, Marek Vasut <marek.vasut@mailbox.org>, 
- Dario Binacchi <dario.binacchi@amarulasolutions.com>, 
- u-boot@lists.u-boot-project.org, Nia Su <nia.su@sifive.com>, 
- Peng Fan <peng.fan@nxp.com>, Quentin Schulz <quentin.schulz@cherry.de>, 
- Cole Munz <Munzzyy1@proton.me>, Boon Khai Ng <boon.khai.ng@altera.com>, 
- Daniel Golle <daniel@makrotopia.org>, 
- =?utf-8?q?Jo=C3=A3o_Loureiro?= <joaofl@gmail.com>, Igor Velkov <iav@iav.lv>
+Message-Id: <20261221-b4-pci-meson-n-fts-v2-1-55d95465c3c9@iav.lv>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/32NQQ6CMBBFr0Jm7Rin2EpZeQ/DouBUJtFCWtJoC
+ He3cgCX7yX//RUSR+EEbbVC5CxJplBAHSoYRhcejHIvDOqkDCmy2J9xHgRfnKaAAf2SsLfsanP
+ hRhsLZThH9vLeo7eu8ChpmeJn/8j0s39zmZDQaNto9g3RUF/F5eMzQ7dt2xepyPbCsQAAAA==
+X-Change-ID: 20261219-b4-pci-meson-n-fts-b9ea367e8569
+To: Yue Wang <yue.wang@Amlogic.com>, 
+ Lorenzo Pieralisi <lpieralisi@kernel.org>, 
+ =?utf-8?q?Krzysztof_Wilczy=C5=84ski?= <kwilczynski@kernel.org>, 
+ Manivannan Sadhasivam <mani@kernel.org>, Rob Herring <robh@kernel.org>, 
+ Bjorn Helgaas <bhelgaas@google.com>, 
+ Neil Armstrong <neil.armstrong@linaro.org>, 
+ Kevin Hilman <khilman@baylibre.com>, Jerome Brunet <jbrunet@baylibre.com>, 
+ Martin Blumenstingl <martin.blumenstingl@googlemail.com>, 
+ Heiko Stuebner <heiko@sntech.de>, Hanjie Lin <hanjie.lin@amlogic.com>
+Cc: linux-pci@vger.kernel.org, linux-amlogic@lists.infradead.org, 
+ linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org, 
+ Lucas Tanure <tanure@linux.com>, 
+ Krishna Chaitanya Chundru <krishna.chundru@oss.qualcomm.com>, 
+ linux-rockchip@lists.infradead.org, stable@vger.kernel.org, 
+ Igor Velkov <iav@iav.lv>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=openpgp-sha256; l=13459; i=iav@iav.lv;
- h=from:subject:message-id; bh=eeBxLp6lrJCZNwQ+vyHaiq1QimTpFoi3YQndPsEXW/o=;
- b=owGbwMvMwCVmNH1q96v4SmbG02pJDNmapZ+059+/Y3U1smFLRuOnLe926gd/u7/a7G7Q7eu32
- V0K509e1VHKwiDGxSArpsgy4ZDGrYwlV//6e5g/gJnDygQyhIGLUwAmIqrN8D+mVLmwS009sPSL
- zoUJ00zF4vY/PFZ360jmo+oFW7rFOR0Y/kpsB4qt4r8olPip99SWs4/bubsy/8ul/W/Zx+rRkKH
- HAgA=
+X-Developer-Signature: v=1; a=openpgp-sha256; l=5903; i=iav@iav.lv;
+ h=from:subject:message-id; bh=VZbKPDjT8aNjIvKMQV144GSzTbguutdCg/CD/vDw/bg=;
+ b=owGbwMvMwCVmNH1q96v4SmbG02pJDNmajcbbfnyfZFz2uveB5GaNRZcrlCq15TnSryYHTt8gz
+ 36v+VFYRykLgxgXg6yYIsuEQxq3MpZc/evvYf4AZg4rE8gQBi5OAZhIZznDX2kTZ8Gpy/dmVjv/
+ //5vZbf009d2h9fvOTvZa+6z+xtP3WRl+B9l732pgXFO6W7nlEkr3Js36YfNzNjQxHTnkKTNptw
+ L7xkB
 X-Developer-Key: i=iav@iav.lv; a=openpgp;
  fpr=90C228DA68A4D5FD4F4837E03297958BEA5F7903
 X-Endpoint-Received: by B4 Relay for iav@iav.lv/default with auth_id=1060
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-'sf probe <bus>:<cs> <speed> [<mode>]' ignores the speed and the mode
-for a flash that has a device tree node: the probe, and with it the
-JEDEC ID read, runs at spi-max-frequency and in the device tree mode.
-The requested values reach the controller only after the probe, through
-spi_set_speed_mode(), while slave->max_hz and slave->mode keep the
-device tree values. Without a mode, sf probe passes
-CONFIG_SF_DEFAULT_MODE, so after the probe the controller runs in that
-mode rather than in the device tree one. A mode given once also stays
-in the controller for later probes without one, since the bus still
-caches the device tree mode and the bus claim does not reprogram it.
+The driver leaves N_FTS, the number of Fast Training Sequences the Root
+Port needs to get out of L0s, at the hardware default of 44.  On
+ODROID-HC4 (SM1, ASM1061 SATA behind the port, 5 GT/s x1) the link then
+drops when ASPM L0s and L1 are both on: rebinding ahci, which resets the
+SATA ports, loses the ASM1061 after 2 to 17 rounds, and it stays lost
+until PERST#.
+Since v6.18 the ASPM core turns both states on by default on devicetree
+platforms if both ends of the link support them.
 
-On ROCK Pi 4A the device tree sets spi-max-frequency = <108000000> and
-the flash does not answer at the resulting clock, at any requested
-speed:
+More FTS make the loss rarer: it came in rounds 6 and 11 with 128, in
+round 101 with 192, and not at all in 1700 rounds with 255.  Set 255, the
+maximum, as pcie-dw-rockchip does.
 
-  => sf probe 1:0 1000000
-  jedec_spi_nor flash@0: unrecognized JEDEC id bytes: ff, ff, ff
+255 FTS take 4.08 us at 2.5 GT/s, but the Root Port advertises an L0s
+exit latency of 512 ns to 1 us.  Advertise more than 4 us, so that the
+ASPM core leaves L0s towards the Root Port off for any endpoint that sets
+a limit.  The ASM1061 accepts at most 1 us; ODROID-HC4 now runs with L1
+only.
 
-Add _spi_get_bus_and_cs_at() to the SPI uclass. It probes a slave that
-has platform data with the requested speed and mode and restores the
-platform data right after the probe, so the slave keeps the requested
-values and the platform data stays as the device tree set it. With
-dt_mode it keeps the device tree mode. Add spi_flash_probe_at() on top
-of it and use it in sf probe with an explicit speed; without a mode
-argument the device tree mode stays. A speed above spi-max-frequency is
-honoured, as it already is after the probe. The other callers of
-spi_flash_probe() and _spi_get_bus_and_cs() do not change.
+Keep both values in match data, so that a controller that needs other
+ones can have them.
 
-With this change:
-
-  => sf probe 1:0 1000000
-  SF: Detected xt25f32 with page size 256 Bytes, erase size 4 KiB, total 4 MiB
-
-Add a sandbox test for it.
-
+Fixes: 9c0ef6d34fdb ("PCI: amlogic: Add the Amlogic Meson PCIe controller driver")
+Cc: stable@vger.kernel.org # 6.18.x
 Signed-off-by: Igor Velkov <iav@iav.lv>
-Reviewed-by: Simon Glass <sjg@chromium.org>
 ---
-Tested in sandbox (the new test fails at slave->max_hz without the
-change, and at the controller mode with v2) and, with v3, on ROCK Pi 4A
-with U-Boot proper chainloaded: sf probe 1:0 at 1 and 10 MHz detects
-the flash, without a speed it reads ff ff ff at the DT 108 MHz, modes 0
-and 3 detect it, modes 1 and 2 read ff ff ff. With v2, modes 1 and 2
-detect it, and the next 'sf probe 1:0 1000000' reads ff ff ff.
+This is the N_FTS change that the cover letter of the meson PCIe suspend
+series v3 mentions; it does not depend on that series.
+
+The 1700 rounds with 255 were run with L0s on and the old latency.  With
+v2, L0s stays off on ODROID-HC4: 200 rebinds, then 3 s2idle, 5
+suspend-to-RAM and 3 hibernation cycles (on top of the suspend series),
+no loss and no error in AER.
+
+On SM1 the common clock N_FTS field of PORT_AFAC (bits 23:16) still
+reads 44 after the write; the other two N_FTS fields read 255.
+
+The 6.18 backport needs dw_pcie_find_capability() instead of
+dw_pcie_get_pcie_cap(); I will send it.
+
+With L0s on, the Root Port logged a Replay Timer Timeout in every round I
+checked, with N_FTS 44, 128, 192 and 255, and with 255 mostly a replay
+number rollover too; with L1 alone there was none.  I do not know which
+end of the link is at fault.
+
+Tested on one board with one endpoint, at 5 GT/s only.  I have no G12A,
+G12B or AXG board to try it on.  If you have one and see a device drop
+off the link with ASPM on, please try this patch.
+
+Yue, which N_FTS does Amlogic recommend for this controller?
 ---
-Changes in v4:
-- Rebase on next (conflict in test/dm/sf.c), no code change
-- Add the SPI-NOR maintainers, missing in v3
-- Link to v3: https://lore.kernel.org/r/20261027-spi-probe-speed-v3-1-33e056720925@iav.lv
-
-Changes in v3:
-- Move the override into _spi_get_bus_and_cs_at() in the SPI uclass,
-  with spi_flash_probe_at() for sf probe, so the command does not touch
-  the platform data (Simon)
-- Probe in the requested mode too: in v2 it reached the controller only
-  after the probe, and slave->mode kept the DT mode (Simon)
-- Without a mode, keep the DT mode after the probe as well, instead of
-  switching to SF_DEFAULT_MODE
-- Test the controller mode and plat->mode as well
-- Link to v2: https://lore.kernel.org/r/20261027-spi-probe-speed-v2-1-2f27ddb6a03b@iav.lv
-
 Changes in v2:
-- Move the override from _spi_get_bus_and_cs() to sf probe, so only an
-  explicit speed from the shell changes; other callers keep probing at
-  the DT speed (Simon)
-- Override only max_hz and keep the DT mode (Simon)
-- Test through sf probe on spi.bin@1 (spi-cpol, spi-cpha) that
-  plat->max_hz and the DT mode bits survive (Simon)
-- Drop the wrong v1 claim that the next bus claim returns to the DT speed
-- Leave the post-probe spi_set_speed_mode() from e2e95e5e2542 as is:
-  SF_DEFAULT_SPEED takes effect there, and 117 of 153 SPL_SPI_LOAD
-  defconfigs set it
-- Link to v1: https://lore.kernel.org/r/20260930-spi-probe-speed-v1-1-ff9aebfebdf9@iav.lv
+- Keep N_FTS and the L0s exit latency in match data (Krishna)
+- Advertise an L0s exit latency of more than 4 us instead of 2 us to
+  4 us: 255 FTS take 4.08 us at 2.5 GT/s (Sashiko)
+- Link to v1: https://lore.kernel.org/r/20261219-b4-pci-meson-n-fts-v1-1-65985ef811c3@iav.lv
 ---
- cmd/sf.c                    |  2 +-
- drivers/mtd/spi/sf-uclass.c | 33 +++++++++++++++++++++++++++++----
- drivers/spi/spi-uclass.c    | 41 ++++++++++++++++++++++++++++++++++++++---
- include/spi.h               | 23 +++++++++++++++++++++++
- include/spi_flash.h         | 18 ++++++++++++++++++
- test/dm/sf.c                | 42 ++++++++++++++++++++++++++++++++++++++++++
- 6 files changed, 151 insertions(+), 8 deletions(-)
+ drivers/pci/controller/dwc/pci-meson.c | 38 ++++++++++++++++++++++++++++++++++
+ 1 file changed, 38 insertions(+)
 
-diff --git a/cmd/sf.c b/cmd/sf.c
-index ec9ebde2aaf..fb5b9627444 100644
---- a/cmd/sf.c
-+++ b/cmd/sf.c
-@@ -146,7 +146,7 @@ static int do_spi_flash_probe(int argc, char *const argv[])
- 			}
- 		}
- 	} else {
--		flash = spi_flash_probe(bus, cs, speed, mode);
-+		flash = spi_flash_probe_at(bus, cs, speed, mode, argc < 4);
- 	}
+diff --git a/drivers/pci/controller/dwc/pci-meson.c b/drivers/pci/controller/dwc/pci-meson.c
+index fcfdd032d925..a1c2ffcb7db3 100644
+--- a/drivers/pci/controller/dwc/pci-meson.c
++++ b/drivers/pci/controller/dwc/pci-meson.c
+@@ -9,6 +9,7 @@
+ #include <linux/clk.h>
+ #include <linux/delay.h>
+ #include <linux/gpio/consumer.h>
++#include <linux/of.h>
+ #include <linux/pci.h>
+ #include <linux/platform_device.h>
+ #include <linux/reset.h>
+@@ -59,6 +60,11 @@ struct meson_pcie_rc_reset {
+ 	struct reset_control *apb;
+ };
  
- 	if (!flash) {
-diff --git a/drivers/mtd/spi/sf-uclass.c b/drivers/mtd/spi/sf-uclass.c
-index a9db5296b2d..7b487b8aff8 100644
---- a/drivers/mtd/spi/sf-uclass.c
-+++ b/drivers/mtd/spi/sf-uclass.c
-@@ -44,12 +44,16 @@ int spl_flash_get_sw_write_prot(struct udevice *dev)
-  * TODO(sjg@chromium.org): This is an old-style function. We should remove
-  * it when all SPI flash drivers use dm
-  */
--struct spi_flash *spi_flash_probe(unsigned int busnum, unsigned int cs,
--				  unsigned int max_hz, unsigned int spi_mode)
-+static struct spi_flash *spi_flash_probe_common(unsigned int busnum,
-+						unsigned int cs,
-+						unsigned int max_hz,
-+						unsigned int spi_mode, bool at,
-+						bool dt_mode)
- {
- 	struct spi_slave *slave;
- 	struct udevice *bus;
- 	char *str;
-+	int ret;
++struct meson_pcie_of_data {
++	u8 n_fts;		/* N_FTS for Gen1 and Gen2 */
++	u8 l0s_exit_latency;	/* PCI_EXP_LNKCAP_L0SEL value that covers n_fts */
++};
++
+ struct meson_pcie {
+ 	struct dw_pcie pci;
+ 	void __iomem *cfg_base;
+@@ -66,6 +72,7 @@ struct meson_pcie {
+ 	struct meson_pcie_rc_reset mrst;
+ 	struct gpio_desc *reset_gpio;
+ 	struct phy *phy;
++	const struct meson_pcie_of_data *data;
+ };
  
- #if defined(CONFIG_XPL_BUILD) && CONFIG_IS_ENABLED(USE_TINY_PRINTF)
- 	str = "spi_flash";
-@@ -60,13 +64,34 @@ struct spi_flash *spi_flash_probe(unsigned int busnum, unsigned int cs,
- 	str = strdup(name);
- #endif
- 
--	if (_spi_get_bus_and_cs(busnum, cs, max_hz, spi_mode,
--				"jedec_spi_nor", str, &bus, &slave))
-+	if (at)
-+		ret = _spi_get_bus_and_cs_at(busnum, cs, max_hz, spi_mode,
-+					     dt_mode, "jedec_spi_nor", str,
-+					     &bus, &slave);
-+	else
-+		ret = _spi_get_bus_and_cs(busnum, cs, max_hz, spi_mode,
-+					  "jedec_spi_nor", str, &bus, &slave);
-+	if (ret)
- 		return NULL;
- 
- 	return dev_get_uclass_priv(slave->dev);
+ static struct reset_control *meson_pcie_get_reset(struct meson_pcie *mp,
+@@ -287,6 +294,21 @@ static void meson_set_max_rd_req_size(struct meson_pcie *mp, int size)
+ 	dw_pcie_writel_dbi(pci, offset + PCI_EXP_DEVCTL, val);
  }
  
-+struct spi_flash *spi_flash_probe(unsigned int busnum, unsigned int cs,
-+				  unsigned int max_hz, unsigned int spi_mode)
++static void meson_set_l0s_exit_latency(struct meson_pcie *mp)
 +{
-+	return spi_flash_probe_common(busnum, cs, max_hz, spi_mode, false,
-+				      false);
++	struct dw_pcie *pci = &mp->pci;
++	u8 offset = dw_pcie_get_pcie_cap(pci);
++	u32 val;
++
++	dw_pcie_dbi_ro_wr_en(pci);
++
++	val = dw_pcie_readl_dbi(pci, offset + PCI_EXP_LNKCAP);
++	FIELD_MODIFY(PCI_EXP_LNKCAP_L0SEL, &val, mp->data->l0s_exit_latency);
++	dw_pcie_writel_dbi(pci, offset + PCI_EXP_LNKCAP, val);
++
++	dw_pcie_dbi_ro_wr_dis(pci);
 +}
 +
-+struct spi_flash *spi_flash_probe_at(unsigned int busnum, unsigned int cs,
-+				     unsigned int max_hz,
-+				     unsigned int spi_mode, bool dt_mode)
-+{
-+	return spi_flash_probe_common(busnum, cs, max_hz, spi_mode, true,
-+				      dt_mode);
-+}
-+
- int spi_flash_probe_bus_cs(unsigned int busnum, unsigned int cs,
- 			   struct udevice **devp)
+ static int meson_pcie_start_link(struct dw_pcie *pci)
  {
-diff --git a/drivers/spi/spi-uclass.c b/drivers/spi/spi-uclass.c
-index dd1843ffac1..b8f8e021019 100644
---- a/drivers/spi/spi-uclass.c
-+++ b/drivers/spi/spi-uclass.c
-@@ -476,9 +476,11 @@ err:
- 	return ret;
- }
+ 	struct meson_pcie *mp = to_meson_pcie(pci);
+@@ -346,6 +368,7 @@ static int meson_pcie_host_init(struct dw_pcie_rp *pp)
+ 	pp->bridge->ops = &meson_pci_ops;
  
--int _spi_get_bus_and_cs(int busnum, int cs, int speed, int mode,
--			const char *drv_name, const char *dev_name,
--			struct udevice **busp, struct spi_slave **devp)
-+static int spi_get_bus_and_cs_common(int busnum, int cs, int speed, int mode,
-+				     bool at, bool dt_mode,
-+				     const char *drv_name, const char *dev_name,
-+				     struct udevice **busp,
-+				     struct spi_slave **devp)
- {
- 	struct udevice *bus, *dev;
- 	struct dm_spi_slave_plat *plat;
-@@ -529,12 +531,28 @@ int _spi_get_bus_and_cs(int busnum, int cs, int speed, int mode,
- 		return ret;
- 	} else if (dev) {
- 		plat = dev_get_parent_plat(dev);
-+		if (at && dt_mode)
-+			mode = plat->mode;
- 	}
+ 	meson_set_max_rd_req_size(mp, MAX_READ_REQ_SIZE);
++	meson_set_l0s_exit_latency(mp);
  
- 	if (!device_active(dev)) {
-+		bool override = at && !created;
-+		uint saved_max_hz = 0, saved_mode = 0;
- 		struct spi_slave *slave;
- 
-+		/* A flash reads its ID in the probe: probe at the requested values */
-+		if (override) {
-+			saved_max_hz = plat->max_hz;
-+			saved_mode = plat->mode;
-+			if (speed)
-+				plat->max_hz = speed;
-+			plat->mode = mode;
-+		}
- 		ret = device_probe(dev);
-+		if (override) {
-+			plat->max_hz = saved_max_hz;
-+			plat->mode = saved_mode;
-+		}
- 		if (ret)
- 			goto err;
- 		slave = dev_get_parent_priv(dev);
-@@ -588,6 +606,23 @@ err:
- 	return ret;
- }
- 
-+int _spi_get_bus_and_cs(int busnum, int cs, int speed, int mode,
-+			const char *drv_name, const char *dev_name,
-+			struct udevice **busp, struct spi_slave **devp)
-+{
-+	return spi_get_bus_and_cs_common(busnum, cs, speed, mode, false, false,
-+					 drv_name, dev_name, busp, devp);
-+}
-+
-+int _spi_get_bus_and_cs_at(int busnum, int cs, int speed, int mode,
-+			   bool dt_mode, const char *drv_name,
-+			   const char *dev_name, struct udevice **busp,
-+			   struct spi_slave **devp)
-+{
-+	return spi_get_bus_and_cs_common(busnum, cs, speed, mode, true, dt_mode,
-+					 drv_name, dev_name, busp, devp);
-+}
-+
- /* Compatibility function - to be removed */
- struct spi_slave *spi_setup_slave(unsigned int busnum, unsigned int cs,
- 				  unsigned int speed, unsigned int mode)
-diff --git a/include/spi.h b/include/spi.h
-index f477763bdc6..698ca8c8358 100644
---- a/include/spi.h
-+++ b/include/spi.h
-@@ -644,6 +644,29 @@ int _spi_get_bus_and_cs(int busnum, int cs, int speed, int mode,
- 			const char *drv_name, const char *dev_name,
- 			struct udevice **busp, struct spi_slave **devp);
- 
-+/**
-+ * _spi_get_bus_and_cs_at() - Find and activate a slave at the requested speed
-+ *
-+ * As _spi_get_bus_and_cs(), but a slave that is not active and has plat
-+ * (from the device tree) is probed with the requested speed and mode instead,
-+ * and keeps them after the probe. Its plat is left unchanged.
-+ *
-+ * @busnum:	SPI bus number
-+ * @cs:		Chip select to look for
-+ * @speed:	SPI speed to use for this slave, or 0 for the plat value
-+ * @mode:	SPI mode to use for this slave
-+ * @dt_mode:	Use the plat mode of a slave that has plat, rather than @mode
-+ * @drv_name:	Name of driver to attach to this chip select
-+ * @dev_name:	Name of the new device thus created
-+ * @busp:	Returns bus device
-+ * @devp:	Return slave device
-+ * Return: 0 if found, -ve on error
-+ */
-+int _spi_get_bus_and_cs_at(int busnum, int cs, int speed, int mode,
-+			   bool dt_mode, const char *drv_name,
-+			   const char *dev_name, struct udevice **busp,
-+			   struct spi_slave **devp);
-+
- /**
-  * spi_chip_select() - Get the chip select for a slave
-  *
-diff --git a/include/spi_flash.h b/include/spi_flash.h
-index 2e703e85250..1109df01700 100644
---- a/include/spi_flash.h
-+++ b/include/spi_flash.h
-@@ -108,6 +108,24 @@ int spi_flash_probe_bus_cs(unsigned int busnum, unsigned int cs,
- struct spi_flash *spi_flash_probe(unsigned int bus, unsigned int cs,
- 				  unsigned int max_hz, unsigned int spi_mode);
- 
-+/**
-+ * spi_flash_probe_at() - Probe a flash at the requested speed and mode
-+ *
-+ * As spi_flash_probe(), but a flash with a device tree node reads its ID
-+ * and runs at @max_hz and @spi_mode instead of the device tree values.
-+ *
-+ * @bus:	SPI bus number
-+ * @cs:		Chip select
-+ * @max_hz:	SPI speed, or 0 for the device tree value
-+ * @spi_mode:	SPI mode
-+ * @dt_mode:	Use the device tree mode of a flash that has a node, rather
-+ *		than @spi_mode
-+ * Return: the flash, or NULL on error
-+ */
-+struct spi_flash *spi_flash_probe_at(unsigned int bus, unsigned int cs,
-+				     unsigned int max_hz,
-+				     unsigned int spi_mode, bool dt_mode);
-+
- /* Compatibility function - this is the old U-Boot API */
- static inline void spi_flash_free(struct spi_flash *flash)
- {
-diff --git a/test/dm/sf.c b/test/dm/sf.c
-index 5c3a02d6f79..4e2de72b252 100644
---- a/test/dm/sf.c
-+++ b/test/dm/sf.c
-@@ -138,3 +138,45 @@ static int dm_test_spi_flash_reprobe_blk(struct unit_test_state *uts)
  	return 0;
  }
- DM_TEST(dm_test_spi_flash_reprobe_blk, UTF_SCAN_PDATA | UTF_SCAN_FDT);
+@@ -370,9 +393,15 @@ static int meson_pcie_probe(struct platform_device *pdev)
+ 	if (!mp)
+ 		return -ENOMEM;
+ 
++	mp->data = of_device_get_match_data(dev);
++	if (!mp->data)
++		return -EINVAL;
 +
-+/* Test that 'sf probe' with a speed and mode probes a DT flash with them */
-+static int dm_test_spi_flash_probe_speed(struct unit_test_state *uts)
-+{
-+	struct dm_spi_slave_plat *plat;
-+	struct spi_slave *slave;
-+	struct udevice *bus, *dev;
+ 	pci = &mp->pci;
+ 	pci->dev = dev;
+ 	pci->ops = &dw_pcie_ops;
++	pci->n_fts[0] = mp->data->n_fts; /* Gen1 */
++	pci->n_fts[1] = mp->data->n_fts; /* Gen2 */
+ 	pci->pp.ops = &meson_pcie_host_ops;
+ 	pci->num_lanes = 1;
+ 
+@@ -441,12 +470,21 @@ static void meson_pcie_remove(struct platform_device *pdev)
+ 	meson_pcie_power_off(mp);
+ }
+ 
++/* With the default N_FTS of 44 the link can drop with L0s and L1 on */
++static const struct meson_pcie_of_data meson_pcie_data = {
++	.n_fts = 255,
++	/* More than 4 us: 255 FTS take 4.08 us at 2.5 GT/s */
++	.l0s_exit_latency = 0x7,
++};
 +
-+	/* spi.bin@1 has spi-max-frequency = <50000000>, spi-cpol and spi-cpha */
-+	ut_assertok(run_command("host save hostfs - 0 spi.bin 200000", 0));
-+
-+	/* Without a mode, the DT mode stays */
-+	ut_assertok(run_command("sf probe 0:1 1000000", 0));
-+	ut_assertok(spi_find_bus_and_cs(0, 1, &bus, &dev));
-+	slave = dev_get_parent_priv(dev);
-+	ut_asserteq(1000000, slave->max_hz);
-+	ut_asserteq(SPI_CPOL | SPI_CPHA, slave->mode);
-+	ut_asserteq(1000000, sandbox_spi_get_speed(bus));
-+	ut_asserteq(SPI_CPOL | SPI_CPHA, sandbox_spi_get_mode(bus));
-+
-+	ut_assertok(run_command("sf probe 0:1 1000000 0", 0));
-+	ut_assertok(spi_find_bus_and_cs(0, 1, &bus, &dev));
-+	slave = dev_get_parent_priv(dev);
-+	plat = dev_get_parent_plat(dev);
-+	ut_asserteq(1000000, slave->max_hz);
-+	ut_asserteq(0, slave->mode);
-+	ut_asserteq(0, sandbox_spi_get_mode(bus));
-+	ut_asserteq(50000000, plat->max_hz);
-+	ut_asserteq(SPI_CPOL | SPI_CPHA, plat->mode);
-+
-+	/* Without a speed, the DT values apply again */
-+	ut_assertok(run_command("sf probe 0:1", 0));
-+	ut_assertok(spi_find_bus_and_cs(0, 1, &bus, &dev));
-+	slave = dev_get_parent_priv(dev);
-+	ut_asserteq(50000000, slave->max_hz);
-+	ut_asserteq(SPI_CPOL | SPI_CPHA, slave->mode);
-+
-+	sandbox_sf_unbind_emul(state_get_current(), 0, 1);
-+
-+	return 0;
-+}
-+DM_TEST(dm_test_spi_flash_probe_speed, UTF_SCAN_PDATA | UTF_SCAN_FDT);
+ static const struct of_device_id meson_pcie_of_match[] = {
+ 	{
+ 		.compatible = "amlogic,axg-pcie",
++		.data = &meson_pcie_data,
+ 	},
+ 	{
+ 		.compatible = "amlogic,g12a-pcie",
++		.data = &meson_pcie_data,
+ 	},
+ 	{},
+ };
 
 ---
-base-commit: b93210ed5f54bd80c4f42c451731613526beb517
-change-id: 20260930-spi-probe-speed-1628c684e624
+base-commit: 42afe1f0e3020f9235be74e308c649a25470ac51
+change-id: 20261219-b4-pci-meson-n-fts-b9ea367e8569
 
 Best regards,
 -- 
