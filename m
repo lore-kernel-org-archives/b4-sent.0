@@ -1,187 +1,72 @@
-From: David Heidelberg <david@ixit.cz>
-Date: Mon, 21 Dec 2026 14:44:19 +0100
-Subject: [PATCH v2] spmi: pmic-arb: Clear stale unmapped arbiter IRQs on
- IRQ activation
+From: Alexandre Rapaille <arapaille@atlr-engineering.com>
+Date: Mon, 21 Dec 2026 15:19:35 +0100
+Subject: [PATCH] clk: qcom: mmcc-msm8974: Parent mmss_s0_axi_clk to
+ mmss_mmssnoc_axi_clk
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-b4-spmi-pmic-arb-clear-stale-v2-1-0cc23cf43848@ixit.cz>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42NQQ6CMBBFr0K6dkynkEJceQ/Doq2jjEEgbSUo6
- d0teAEXf/GSn/dWEcgzBXEqVuFp5sDjkEEdCuE6M9wJ+JpZKKk0KqzBVhCmJ0OeA+MtuJ6MhxB
- NT1CWqBtJRutaiqyYPN142fWX9sfhZR/k4ubcHh2HOPr33p9x+/2ZmhEQbGOUlUjSVvbMC8ej+
- 4g2pfQFLPGyRtgAAAA=
-X-Change-ID: 20261217-b4-spmi-pmic-arb-clear-stale-331680ea6670
-To: Abel Vesa <abelvesa@kernel.org>, Stephen Boyd <sboyd@kernel.org>
-Cc: linux-arm-msm@vger.kernel.org, linux-kernel@vger.kernel.org, 
- David Heidelberg <david@ixit.cz>
+Message-Id: <20261221-mmssnoc-s0-axi-v1-1-60d7b7c6b508@atlr-engineering.com>
+X-B4-Tracking: v=1; b=H4sIAHY1KWsC/yWN2wqDMBBEf0X2uQu5YCz9ldKHJG7rFowla0tA/
+ Pcm+niGmTMbCGUmgVu3QaYfCy+pgr50ECefXoQ8VgajjNPGaJxnkbREFIW+MDozOjso2/d2gDr
+ 6ZHpyOYT3x8nyDW+Ka7O0RvBCGLJPcWrRgYnKiueFvsK+/wErEF20lwAAAA==
+X-Change-ID: 20261221-mmssnoc-s0-axi-62d637035537
+To: Bjorn Andersson <andersson@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
+ Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
+ Jerome Brunet <jbrunet+clk@baylibre.com>
+Cc: linux-arm-msm@vger.kernel.org, linux-clk@vger.kernel.org, 
+ Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>, 
+ Konrad Dybcio <konradybcio@kernel.org>, 
+ Alexandre Rapaille <arapaille@atlr-engineering.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=5618; i=david@ixit.cz;
- h=from:subject:message-id; bh=RJ725VlZqlz/7y0JQ9OJPJVsEziErFpyfHgARqyIYGU=;
- b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrKS088Mjoy49q842MBnz/4FkPBQ8QRVwxtfoMP
- +7bKO10RK2JAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCayktPAAKCRBgAj/E00kg
- cs8VD/wLUJKfdIzlg8bXJxu+aMwOUJg5anN4JXRCmo58qSIJStz1nzl1dRd8xJecVasBUHqK0GV
- pcSF9pzLtAck1xcOUQvBCRsOpT9B68dqnxKqGNTY/MMAgM555gyyrOTWeNuNizvdZaD7xD1lAOw
- LKrwjqf1ZZR+xSZaHEEexGjknx2iRBDosPdY/RfUwRCDsKKE1IHGj4q2yWAW3ofc2F7xWWCILiJ
- tiB+ZYkb9R0AlVHYaaKunfGCdTKb7mt+ZgZblC0MFFAPYJcg4z6d+p72DvC/mxYoca4ywQ96uZv
- jJmT9NREAXkgiMTxgdK920kJQsYXaqXAoYBiidAIygwRdvn5PWLqA+cFEgCbnMMGz2Nez2maJ3P
- yOf8mNP53BHqEPxJTFtkBdqS6VwYyia7nQsZUAl8Y1g+AHyO1cWSUSspm5nB6CZUVhv5vlrCBdx
- u79ZFQgWmqq2N628tOM7s/msvsKDPoDGUfT7t9zKQSj4lczMEcacOGql51S6SUgeMNypyIFZC9N
- ErctuzzROv4RhQDz4q1KxZlvmB0pvactvSmokQnZbsYfGOBM+aiEU/5wioLsZNt1vTyIJpPddN4
- IIsvd0LLx+whLwbTYtklK4pwzkfhSY80Glp8rO5xkrTll9YGhIYmONRXrvNkoBQ4gJENhbc3vfX
- TDTyzkj2je17gHA==
-X-Developer-Key: i=david@ixit.cz; a=openpgp;
- fpr=D77A09CFEEDC2BBD53A7047460023FC4D3492072
-X-Endpoint-Received: by B4 Relay for david@ixit.cz/default with auth_id=355
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797862774; l=1521;
+ i=arapaille@atlr-engineering.com; s=20261118; h=from:subject:message-id;
+ bh=dtixFd4a/uQsKoqUBb3RAp4jxSYdfWHeRFyaX1c3jws=;
+ b=ya3b0t2bmr+JXT6kXj4UiHPY0V70caheRbj/ktFjjt+Hvrb6Ltkk1MORcaat1rA2lOnbtSbuQ
+ 5T2136q3CXrAKOvUa4N9AnUISbelZay8E0M5yQCKdUprcqxR+FpjHdy
+X-Developer-Key: i=arapaille@atlr-engineering.com; a=ed25519;
+ pk=xskH/sIiNU/aZCeGeBB1TK/AuiG3MXlX0m2wMlbMl08=
+X-Endpoint-Received: by B4 Relay for arapaille@atlr-engineering.com/20261118 with auth_id=1560
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The SPMI PMIC arbiter enables interrupt accumulation (ACC_ENABLE) per
-peripheral (APID) rather than per individual IRQ line, while IRQ_STATUS
-holds 8 latched interrupt bits independently of the PMIC peripheral's
-own LATCHED_STS register.
+mmss_s0_axi_clk stays halted while mmss_mmssnoc_axi_clk is off, so the
+multimedia NoC fails to probe:
 
-Because qpnpint_irq_domain_activate() only clears the requested bit in
-the PMIC and never clears the arbiter's IRQ_STATUS, unmasking any IRQ on
-that APID sets ACC_ENABLE and immediately raises the parent chained IRQ
-for any stale unmapped bits, triggering cleanup_irq() and a
-bad_chained_irq dump at boot. For example, on PMI8998 with unused
-fuel-gauge BATT_SOC lines (msoc-low, msoc-high, msoc-full):
+  mmss_s0_axi_clk status stuck at 'off'
 
-spmi spmi-0: cleanup_irq apid=219 sid=0x2 per=0x40 irq=4
-spmi spmi-0: cleanup_irq apid=219 sid=0x2 per=0x40 irq=6
-spmi spmi-0: cleanup_irq apid=219 sid=0x2 per=0x40 irq=7
-irq 84, desc: 00000000b5e0b9ef, depth: 0, count: 0, unhandled: 0
- ->handle_irq():  0000000026ba2ac1, pmic_arb_chained_irq+0x0/0x2ec
- ->irq_data.chip(): 000000006692380f, qcom_pdc_gic_chip+0x0/0x118
- ->action(): 00000000f3da14a0
- ->action->handler(): 0000000049e7e57f, bad_chained_irq+0x0/0x4c
-     IRQ_LEVEL set
-    IRQ_NOPROBE set
-  IRQ_NOREQUEST set
- IRQ_NOTHREAD set
+Make mmss_mmssnoc_axi_clk its parent, matching the dependency in the
+downstream driver. On a Fairphone 2 the NoC now probes on 20 of 20
+boots, 0 of 20 before.
 
-In qpnpint_irq_domain_activate(), clear the arbiter's IRQ_STATUS bit for
-the IRQ being activated (dropping any edge latched before request_irq())
-together with any stale unmapped IRQ_STATUS bits for the same APID in a
-single IRQ_CLEAR write. Other mapped IRQs on the APID are left untouched,
-preserving the cleanup_irq() behavior introduced by commit b6c176172119
-("spmi: pmic-arb: do not ack and clear peripheral interrupts in cleanup_irq").
-
-Signed-off-by: David Heidelberg <david@ixit.cz>
+Fixes: d8b212014e69 ("clk: qcom: Add support for MSM8974's multimedia clock controller (MMCC)")
+Signed-off-by: Alexandre Rapaille <arapaille@atlr-engineering.com>
 ---
-Question: I'm using the SID GENMASK(12, 8), which is more or less V8
-PPID_MASK, but since it's only for reading, I assume I don't have to do
-any acrobatics about (11, 8) x (12, 8) bits in v8?
+Tested on next-20261218 plus the pending smem fix [1]. msm8226 shares
+these clocks and has the same downstream dependency, but is untested.
 
-Thanks!
+[1] https://lore.kernel.org/r/20261218-smem-msgram-device-v1-1-7866eb6a692d@atlr-engineering.com
 ---
-Changes in v2:
-- Drop qpnpint_irq_unmask() clearing and locking; clear in activate() only.
-  (Abel)
-- Rename helper to pmic_arb_clear_stale_irqs() next to cleanup_irq().
-  (Abel)
-- Drop redundant FIELD_MAX() mask (Abel); use for_each_set_bit().
-- Fold activating IRQ bit into a single IRQ_CLEAR write. (Abel)
-- Clarify commit message and include boot log. (Abel)
-- Lower case hex.
-- Link to v1: https://patch.msgid.link/20261217-b4-spmi-pmic-arb-clear-stale-v1-1-b8a2b01e0b4b@ixit.cz
+ drivers/clk/qcom/mmcc-msm8974.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
-To: Abel Vesa <abelvesa@kernel.org>
-To: Stephen Boyd <sboyd@kernel.org>
-Cc: linux-arm-msm@vger.kernel.org
-Cc: linux-kernel@vger.kernel.org
----
- drivers/spmi/spmi-pmic-arb.c | 28 ++++++++++++++++++++++++++++
- 1 file changed, 28 insertions(+)
-
-diff --git a/drivers/spmi/spmi-pmic-arb.c b/drivers/spmi/spmi-pmic-arb.c
-index 78b63fdae5b14..c0d38c01b5899 100644
---- a/drivers/spmi/spmi-pmic-arb.c
-+++ b/drivers/spmi/spmi-pmic-arb.c
-@@ -101,16 +101,19 @@ enum pmic_arb_channel {
- #define PMIC_ARB_MAX_PERIPHS_V8		8192
- #define PMIC_ARB_TIMEOUT_US		1000
- #define PMIC_ARB_MAX_TRANS_BYTES	(8)
- 
- #define PMIC_ARB_APID_MASK		0xFF
- #define PMIC_ARB_PPID_MASK		GENMASK(11, 0)
- #define PMIC_ARB_V8_PPID_MASK		GENMASK(12, 0)
- 
-+#define PMIC_ARB_PPID_SID_MASK		GENMASK(12, 8)
-+#define PMIC_ARB_PPID_PER_MASK		GENMASK(7, 0)
-+
- /* interrupt enable bit */
- #define SPMI_PIC_ACC_ENABLE_BIT		BIT(0)
- 
- #define HWIRQ_SID_MASK	GENMASK(28, 24)
- #define HWIRQ_PID_MASK	GENMASK(23, 16)
- #define HWIRQ_IRQID_MASK	GENMASK(15, 13)
- #define HWIRQ_APID_MASK	GENMASK(12, 0)
- 
-@@ -721,16 +724,40 @@ static void cleanup_irq(struct spmi_pmic_arb_bus *bus, u16 apid, int id)
- 	u8 per = ppid & 0xFF;
- 	u8 irq_mask = BIT(id);
- 
- 	dev_err_ratelimited(&bus->spmic->dev, "%s apid=%d sid=0x%x per=0x%x irq=%d\n",
- 			    __func__, apid, sid, per, id);
- 	writel_relaxed(irq_mask, pmic_arb->ver_ops->irq_clear(bus, apid));
- }
- 
-+static void pmic_arb_clear_stale_irqs(struct spmi_pmic_arb_bus *bus, u16 apid,
-+				      u32 clear)
-+{
-+	struct spmi_pmic_arb *pmic_arb = bus->pmic_arb;
-+	const struct pmic_arb_ver_ops *ver_ops = pmic_arb->ver_ops;
-+	u16 ppid = bus->apid_data[apid].ppid;
-+	u8 sid = FIELD_GET(PMIC_ARB_PPID_SID_MASK, ppid);
-+	u8 per = FIELD_GET(PMIC_ARB_PPID_PER_MASK, ppid);
-+	unsigned long status;
-+	unsigned long id;
-+
-+	status = readl_relaxed(ver_ops->irq_status(bus, apid))
-+		   & PMIC_ARB_PPID_PER_MASK;
-+	status &= ~clear;
-+	for_each_set_bit(id, &status, BITS_PER_BYTE) {
-+		if (!irq_find_mapping(bus->domain,
-+				      spec_to_hwirq(sid, per, id, apid)))
-+			clear |= BIT(id);
-+	}
-+
-+	if (clear)
-+		writel_relaxed(clear, ver_ops->irq_clear(bus, apid));
-+}
-+
- static int periph_interrupt(struct spmi_pmic_arb_bus *bus, u16 apid)
- {
- 	struct spmi_pmic_arb *pmic_arb = bus->pmic_arb;
- 	unsigned int irq;
- 	u32 status, id;
- 	int handled = 0;
- 	u8 sid = (bus->apid_data[apid].ppid >> 8) & 0x1F;
- 	u8 per = bus->apid_data[apid].ppid & 0xFF;
-@@ -951,16 +978,17 @@ static int qpnpint_irq_domain_activate(struct irq_domain *domain,
- 			sid, periph, irq, pmic_arb->ee,
- 			bus->apid_data[apid].irq_ee);
- 		return -ENODEV;
- 	}
- 
- 	buf = BIT(irq);
- 	qpnpint_spmi_write(d, QPNPINT_REG_EN_CLR, &buf, 1);
- 	qpnpint_spmi_write(d, QPNPINT_REG_LATCHED_CLR, &buf, 1);
-+	pmic_arb_clear_stale_irqs(bus, apid, buf);
- 
- 	return 0;
- }
- 
- static struct irq_chip pmic_arb_irqchip = {
- 	.name		= "pmic_arb",
- 	.irq_ack	= qpnpint_irq_ack,
- 	.irq_mask	= qpnpint_irq_mask,
+diff --git a/drivers/clk/qcom/mmcc-msm8974.c b/drivers/clk/qcom/mmcc-msm8974.c
+index f2e802cf6afc..919de28afd0f 100644
+--- a/drivers/clk/qcom/mmcc-msm8974.c
++++ b/drivers/clk/qcom/mmcc-msm8974.c
+@@ -2162,7 +2162,7 @@ static struct clk_branch mmss_s0_axi_clk = {
+ 		.hw.init = &(struct clk_init_data){
+ 			.name = "mmss_s0_axi_clk",
+ 			.parent_hws = (const struct clk_hw*[]){
+-				&mmss_axi_clk_src.clkr.hw
++				&mmss_mmssnoc_axi_clk.clkr.hw
+ 			},
+ 			.num_parents = 1,
+ 			.ops = &clk_branch2_ops,
 
 ---
-base-commit: b9e6e52465c9671bf006314041a9f8fd5277f9b1
-change-id: 20261217-b4-spmi-pmic-arb-clear-stale-331680ea6670
+base-commit: 1c7085b7b1c1af7a491a7c8275f02acb853e4045
+change-id: 20261221-mmssnoc-s0-axi-62d637035537
 
 Best regards,
 --  
-David Heidelberg <david@ixit.cz>
+Alexandre Rapaille <arapaille@atlr-engineering.com>
 
