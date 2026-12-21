@@ -1,104 +1,90 @@
-From: Shivam Kalra <shivamkalra98@zohomail.in>
-Date: Tue, 22 Dec 2026 02:29:06 +0530
-Subject: [PATCH] drm/nouveau/disp: Ignore ACPI_VIDEO_NOTIFY_PROBE for other
- GPUs
+From: Peder Bergan <peder.bergan@gmail.com>
+Subject: [PATCH v2 0/4] btrfs: speed up defrag of files with many extents
+Date: Mon, 21 Dec 2026 22:21:40 +0100
+Message-Id: <20261221-perf-btrfs-defrag-series-v2-0-af971d47c46c@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-b4-nouveau-acpi-probe-filter-v1-1-bad7230b6774@zohomail.in>
-X-B4-Tracking: v=1; b=H4sIABmTKWsC/yXMwQrCMAwA0F8ZORuwUXrwV8RDE1ONSFvadQzG/
- t2qx3d5GzStpg0u0wZVF2uW04A7TCDPkB6Kdh8GOpJ3RIR8xpT7oqFjkGJYambFaO9ZK0pkz+L
- dKQYPoyhVo62//nr7u3V+qczfE/b9Ayi4d5qAAAAA
-X-Change-ID: 20261222-b4-nouveau-acpi-probe-filter-cfb6bc613fa6
-To: Lyude Paul <lyude.paul@maintainer.cc>, 
- Danilo Krummrich <dakr@kernel.org>, 
- Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
- Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
- Hans de Goede <hansg@kernel.org>
-Cc: dri-devel@lists.freedesktop.org, nouveau@lists.freedesktop.org, 
- linux-kernel@vger.kernel.org, stable@vger.kernel.org, 
- Shivam Kalra <shivamkalra98@zohomail.in>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797886827; l=3069;
- i=shivamkalra98@zohomail.in; s=20260402; h=from:subject:message-id;
- bh=mycAbcsdIxl1d2YdPT5knaXih7/DE+9xeW5Lx9QilhY=;
- b=3mB79QgXe5brfQAT0f1a80u5cN4AX5Z7eM+WHEexVJgmkRmHUI1StLG8r7bl5pgGttG7lg+DL
- kO7gh0hY114BK2xBOk088Hxe3TLa849MP4Ag9UQe/813JIFBNZOq73W
-X-Developer-Key: i=shivamkalra98@zohomail.in; a=ed25519;
- pk=U8kQSxcte8P8iZ6zB7phIj+Yl+i/5ntifBGuclgypx8=
-X-Endpoint-Received: by B4 Relay for shivamkalra98@zohomail.in/20260402 with auth_id=716
+X-B4-Tracking: v=1; b=H4sIAGSYKWsC/3WOQQ6CMBBFr0K6dpQ2IMGV9zAsOu0UahBIi42Gc
+ HdbcOPC5Zu8efkL8+QseXbJFuYoWG/HIYI4ZEx1cmgJrI7MRC7OXPAaJnIGcHbGgybjZAt7AUx
+ RiVpQXhQaWXyfHBn72tK3Zmf/xDupOfWSgdIToJOD6tJpHl2Qvfann3qSktxZH4X3NjTwFP1uE
+ vn/TYFDDmiwwpIqVZd0bR/S9kc1PlizrusHGkV2nv8AAAA=
+X-Change-ID: 20261219-perf-btrfs-defrag-series-f47292e044db
+To: David Sterba <dsterba@suse.com>
+Cc: Chris Mason <mason@kernel.org>, Qu Wenruo <wqu@suse.com>, 
+ linux-btrfs@vger.kernel.org
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797888109; l=2729;
+ i=peder.bergan@gmail.com; s=kernel-contributions; h=from:subject:message-id;
+ bh=dmYQDzYbRbni8Ux93VKlH+bhACp7idHhG25Qqn9nvqc=;
+ b=4lAL/Au17rh7xjhfFooIo4Id/QPU9NVPqUVUBLYn/OzWJW72yb9Pt86V3P4MR6ixzO9gvzlpM
+ ngy497RskNvCLbxfQdHdHjlubZq6PvPDc2GHSAJjwjU9XSAUX3H0ZW2
+X-Developer-Key: i=peder.bergan@gmail.com; a=ed25519;
+ pk=39790pn1YZCulHBoUG1uiQI1Hm01EvhBEa2zVrS/yN0=
+X-Endpoint-Received: by B4 Relay for peder.bergan@gmail.com/kernel-contributions with auth_id=1395
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-nouveau_display_acpi_ntfy() handles every ACPI_VIDEO_NOTIFY_PROBE (0x81)
-event on the global ACPI notifier chain regardless of which ACPI video
-device emitted it.
+This series cut the time to run btrfs filesystem defragment on a
+cached 32 MiB file by 49% with 4 KiB extents and 53% with 64 KiB
+extents. Including a subsequent fsync, the time saved on those
+files was 10% and 11% respectively.
 
-On hybrid AMD + NVIDIA laptops (observed on an HP OMEN 16), power-source
-changes emit AMD ATIF's Notify(VGA_, 0x81) for the AMD iGPU. Ignoring
-info->bus_id causes nouveau to spuriously wake the dGPU from D3cold and
-return NOTIFY_BAD, stopping the notifier chain so amdgpu_acpi_event()
-never receives the event when nouveau registers first.
+                         Base       Patched    Time saved
+  Cached,  4 KiB         3.05 ms     1.55 ms       49.1%
+  Cached, 64 KiB         1.99 ms     0.94 ms       53.0%
+  Cold,    4 KiB        21.96 ms    20.49 ms        6.7%
+  Cold,   64 KiB         9.35 ms     8.23 ms       12.0%
 
-When the nouveau device's ACPI companion is an ACPI video device, check
-info->bus_id against acpi_device_bid(adev) and return NOTIFY_DONE on
-mismatch. Keep the existing behavior when no ACPI video companion exists.
+Patch 1 skips the next extent lookup when the current extent can
+extend the last target. Patch 2 reuses the result of a lookahead
+on the next iteration of the same scan.
 
-Fixes: 3a6536c51d5d ("drm/nouveau: Intercept ACPI_VIDEO_NOTIFY_PROBE")
-Cc: stable@vger.kernel.org # v7.3+
-Signed-off-by: Shivam Kalra <shivamkalra98@zohomail.in>
----
-Tested on an HP OMEN 16 (AMD Rembrandt iGPU at VGA_, NVIDIA GA104 dGPU
-at PEGP) with nouveau probing ahead of amdgpu, tracing an AC unplug via
-ftrace on a TTY (display manager stopped to isolate kernel ACPI handling):
+Patch 3 avoids walking overlapping readahead windows until the
+first gap in the page cache. Patch 4 checks for ordered extents
+once per target when all folios are ready. This helps when a
+target spans several folios.
 
-Before (nouveau wakes 0000:01:00.0 from D3cold and returns NOTIFY_BAD,
-skipping amdgpu_acpi_event on the acpi_video_bus_notify kworker):
-  kworker/6:2-236   [006]  405.219556: acpi_video_bus_notify
-  kworker/6:2-236   [006]  405.220653: nouveau_display_acpi_ntfy
-  kworker/6:2-236   [006]  405.220659: rpm_resume: 0000:01:00.0 flags-5 cnt-1 ...
+I compared the series with a7074f67f842 in two-vCPU KVM guests
+using a virtio disk backed by NVMe with the host page cache
+bypassed. I wrote alternating blocks in two passes separated by
+fsync, dropped caches and read the file back for the cached runs.
+The table shows command times before fsync, using geometric means
+of per-boot medians from three trials per layout in 12 paired
+rounds.
 
-After (nouveau returns NOTIFY_DONE, amdgpu_acpi_event receives the event,
-and 0000:01:00.0 has zero rpm_resume events and remains suspended):
-  kworker/8:1-45434 [008] 8330.037814: acpi_video_bus_notify
-  kworker/8:1-45434 [008] 8330.038678: nouveau_display_acpi_ntfy
-  kworker/8:1-45434 [008] 8330.038686: amdgpu_acpi_event
----
- drivers/gpu/drm/nouveau/nouveau_display.c | 8 ++++++++
- 1 file changed, 8 insertions(+)
-
-diff --git a/drivers/gpu/drm/nouveau/nouveau_display.c b/drivers/gpu/drm/nouveau/nouveau_display.c
-index 07882624a7f6..ae397a73ac5d 100644
---- a/drivers/gpu/drm/nouveau/nouveau_display.c
-+++ b/drivers/gpu/drm/nouveau/nouveau_display.c
-@@ -36,6 +36,8 @@
- #include <drm/drm_probe_helper.h>
- #include <drm/drm_vblank.h>
- 
-+#include <linux/acpi.h>
-+
- #include "nouveau_crtc.h"
- #include "nouveau_gem.h"
- #include "nouveau_connector.h"
-@@ -517,6 +519,12 @@ nouveau_display_acpi_ntfy(struct notifier_block *nb, unsigned long val,
- 
- 	if (!strcmp(info->device_class, ACPI_VIDEO_CLASS)) {
- 		if (info->type == ACPI_VIDEO_NOTIFY_PROBE) {
-+			struct acpi_device *adev = ACPI_COMPANION(drm->dev->dev);
-+
-+			if (acpi_dev_is_video_device(adev) &&
-+			    strcmp(info->bus_id, acpi_device_bid(adev)))
-+				return NOTIFY_DONE;
-+
- 			ret = pm_runtime_get(drm->dev->dev);
- 			if (ret == 1 || ret == -EACCES) {
- 				/* If the GPU is already awake, or in a state
+All 16 tests in the Btrfs defrag group and six related fstests
+passed on the patched kernel. I also checked file contents after
+concurrent writes, forced compression and decompression, partial
+defrag and defrag with mixed folio sizes.
 
 ---
-base-commit: 5fe591913550e288e3f19ef56d22f50481b397e8
-change-id: 20261222-b4-nouveau-acpi-probe-filter-cfb6bc613fa6
+Changes in v2:
+- Restore the early jump for compression in patch 1 and adapt the
+  lookahead in patch 2 to the revised control flow.
+- Use filemap_get_folio() in patch 3 and include timings against
+  its parent.
+- Explain the effect of large folios in patch 4 and include lookup
+  counts for folios from 4 KiB to 2 MiB.
+- Repeat the benchmarks on the revised series.
+
+Thanks to Qu Wenruo for the review and the large folio test case.
+
+Link to v1: https://patch.msgid.link/20261220-perf-btrfs-defrag-series-v1-0-bfb7b5e7c95e@gmail.com
+
+---
+Peder Bergan (4):
+      btrfs: defrag: skip the next extent lookup when extending a target
+      btrfs: defrag: reuse the extent map from the lookahead
+      btrfs: defrag: skip readahead until the first page cache gap
+      btrfs: defrag: check ordered extents once for ready folios
+
+ fs/btrfs/defrag.c | 235 ++++++++++++++++++++++++++++++++++--------------------
+ 1 file changed, 150 insertions(+), 85 deletions(-)
+---
+base-commit: a7074f67f842e58e67310f62c9c6cf7f575798ec
+change-id: 20261219-perf-btrfs-defrag-series-f47292e044db
 
 Best regards,
 --  
-Shivam Kalra <shivamkalra98@zohomail.in>
+Peder Bergan <peder.bergan@gmail.com>
 
