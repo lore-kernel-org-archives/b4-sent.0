@@ -1,11 +1,11 @@
 From: Alex Ainscow <aainscow@uk.ibm.com>
-Date: Mon, 21 Dec 2026 16:35:23 +0000
-Subject: [PATCH v2 25/30] libceph: count a migration target's full flags in
- ceph_pg_pool_flags()
+Date: Mon, 21 Dec 2026 16:35:24 +0000
+Subject: [PATCH v2 26/30] libceph: name a migrated pool's stub by the pool
+ that holds its data
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-libceph-ec-direct-reads-pool-migration-v2-25-4de0cb4bf3e1@uk.ibm.com>
+Message-Id: <20261221-libceph-ec-direct-reads-pool-migration-v2-26-4de0cb4bf3e1@uk.ibm.com>
 References: <20261221-libceph-ec-direct-reads-pool-migration-v2-0-4de0cb4bf3e1@uk.ibm.com>
 In-Reply-To: <20261221-libceph-ec-direct-reads-pool-migration-v2-0-4de0cb4bf3e1@uk.ibm.com>
 To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
@@ -17,85 +17,58 @@ Cc: Jeff Layton <jlayton@kernel.org>, Kees Cook <kees@kernel.org>,
  linux-kernel@vger.kernel.org, linux-hardening@vger.kernel.org, 
  Alex Ainscow <aainscow@uk.ibm.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797871077; l=2587;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797871077; l=1644;
  i=aainscow@uk.ibm.com; s=20261119; h=from:subject:message-id;
- bh=ezq4VHBNXhk97074NVVvvOAosXWH10pq0T5jFcqE89I=;
- b=l6QLYV6h75GPl5adhjVAWyEblpPBJhQ9Lcrk5cVNEIW5y3cg+M2/0OYkzpfE3I9zFatFMLfUv
- zpKKxUeNBunB2JHG3RUaqDSmTwu1tSCI/mWXl0cuyqBbOkmJSyHhlz+
+ bh=Em4f2V7AIWtbivQ+aRJ5766KDkNLm6pOfawnwNjp4pI=;
+ b=LcwbY0EBA7v7s3p4Zfw3LGEtVVuO4hdmHf4q+DgVRNZ4SYBRIFCnVbZvJsKvxUCpYiB71eiVK
+ AAyBTAA9lc5DPB0ZG714V6uNH6KiDiRc3rxyzT6+DlN/PjPk+qDKPTn
 X-Developer-Key: i=aainscow@uk.ibm.com; a=ed25519;
  pk=VlrkYHn/ahAgYEx7wjI3JQeBO/6/uCw4k8oYcEnn6dE=
 X-Endpoint-Received: by B4 Relay for aainscow@uk.ibm.com/20261119 with auth_id=1568
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ceph_write_iter() fails a write with -ENOSPC up front, and makes it
-synchronous when near full, by the flags of the pool in the file's
-layout.  After a pool migration that pool is the source stub: it keeps
-its id but none of the data, and never gets a full flag, which the pool
-that holds the data now, the migration target, gets instead.  So while
-the target is full a buffered write still goes into the page cache and
-fails only at writeback, where on a pool that has not migrated write()
-fails.
+After a pool migration the pool's name belongs to the migration target,
+and the source keeps its id as a stub named .migrate-N.  Ids stored
+before the migration are the stub's: a CephFS file layout's pool and an
+RBD clone's parent pool.  So the ceph.file.layout and ceph.dir.layout
+xattrs, and the pool_name in an rbd device's parent attribute, showed
+.migrate-N instead of the pool's name.
 
-Every stub of a migration chain names the newest pool as its migration
-target.  Add that pool's full flags to the stub's in
-ceph_pg_pool_flags(), whose only caller is that check.
+Name a stub by its migration target in ceph_pg_pool_name_by_id(), whose
+callers are those.
 
 Written with the help of Claude Code, an AI coding assistant.
 
 Signed-off-by: Alex Ainscow <aainscow@uk.ibm.com>
 ---
- net/ceph/osdmap.c | 27 ++++++++++++++++++++++++++-
- 1 file changed, 26 insertions(+), 1 deletion(-)
+ net/ceph/osdmap.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
 
 diff --git a/net/ceph/osdmap.c b/net/ceph/osdmap.c
-index 4cd5799e18dd..53745f7aa9f4 100644
+index 53745f7aa9f4..aa09cadedc60 100644
 --- a/net/ceph/osdmap.c
 +++ b/net/ceph/osdmap.c
-@@ -775,6 +775,21 @@ struct ceph_pg_pool_info *ceph_pg_pool_by_id(struct ceph_osdmap *map, u64 id)
- 	return lookup_pg_pool(&map->pg_pools, id);
+@@ -790,6 +790,12 @@ migration_tip(struct ceph_osdmap *map, struct ceph_pg_pool_info *pi)
+ 	return tpi ?: pi;
  }
  
 +/*
-+ * The pool that holds the data of pool @pi now: a pool migration source
-+ * stub keeps its id but none of the data, and every stub of a migration
-+ * chain names the newest pool as its target.
++ * After a pool migration the pool's name belongs to the migration target
++ * and a source stub is named .migrate-N, while ids stored before it (a
++ * file layout's, a clone's parent's) are the stub's: name a stub by the
++ * pool that holds its data now.
 + */
-+static struct ceph_pg_pool_info *
-+migration_tip(struct ceph_osdmap *map, struct ceph_pg_pool_info *pi)
-+{
-+	struct ceph_pg_pool_info *tpi = NULL;
-+
-+	if (pi->migration_target >= 0)
-+		tpi = lookup_pg_pool(&map->pg_pools, pi->migration_target);
-+	return tpi ?: pi;
-+}
-+
  const char *ceph_pg_pool_name_by_id(struct ceph_osdmap *map, u64 id)
  {
  	struct ceph_pg_pool_info *pi;
-@@ -804,12 +819,22 @@ int ceph_pg_poolid_by_name(struct ceph_osdmap *map, const char *name)
- }
- EXPORT_SYMBOL(ceph_pg_poolid_by_name);
- 
-+/*
-+ * The flags of pool @id, with the full flags of the pool that holds its
-+ * data if it has migrated: a file layout keeps the id of the pool it was
-+ * made for, which is then a stub that never gets full.
-+ */
- u64 ceph_pg_pool_flags(struct ceph_osdmap *map, u64 id)
- {
- 	struct ceph_pg_pool_info *pi;
+@@ -801,7 +807,7 @@ const char *ceph_pg_pool_name_by_id(struct ceph_osdmap *map, u64 id)
+ 		return NULL;
  
  	pi = lookup_pg_pool(&map->pg_pools, id);
--	return pi ? pi->flags : 0;
-+	if (!pi)
-+		return 0;
-+
-+	return pi->flags | (migration_tip(map, pi)->flags &
-+			    (CEPH_POOL_FLAG_FULL | CEPH_POOL_FLAG_FULL_QUOTA |
-+			     CEPH_POOL_FLAG_NEARFULL));
+-	return pi ? pi->name : NULL;
++	return pi ? migration_tip(map, pi)->name : NULL;
  }
- EXPORT_SYMBOL(ceph_pg_pool_flags);
+ EXPORT_SYMBOL(ceph_pg_pool_name_by_id);
  
 
 -- 
