@@ -1,118 +1,95 @@
-From: Daejun Park <daejun7.park@samsung.com>
-Date: Mon, 21 Dec 2026 17:27:36 +0900
-Subject: [PATCH v2] xfs: punch delalloc blocks past EOF before mapping a
- pNFS layout
+From: Peng Shun <pengshun2007@gmail.com>
+Subject: [PATCH v2 0/3] Add CAN support for SpacemiT K3
+Date: Mon, 21 Dec 2026 16:34:59 +0800
+Message-Id: <20261221-k3-flexcan-v2-0-1fbf9acd43e6@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-xfs-pnfs-delalloc-eof-v2-1-a6448b23eb5d@samsung.com>
-X-B4-Tracking: v=1; b=H4sIAPfiKGsC/4WNQQqDMBBFryKz7hSTkohd9R7FRYwTDWgimTZYx
- Ls39QLdfHgf/vs7MCVPDPdqh0TZs4+hgLxUYCcTRkI/FAZZSy2E1Lg5xjWUGGg28xwtUnTYqP4
- mdW3I9hbKdk3k/HZ6n13hyfMrps95k8Wv/WfMAgWquh2ob1ojlXqwWfgdxquNC3THcXwB8TTei
- bwAAAA=
-To: Carlos Maiolino <cem@kernel.org>, linux-xfs@vger.kernel.org
-Cc: "Darrick J. Wong" <djwong@kernel.org>, Dave Chinner <dgc@kernel.org>, 
- Christoph Hellwig <hch@lst.de>, Chuck Lever <cel@kernel.org>, 
- Jeff Layton <jlayton@kernel.org>, linux-nfs@vger.kernel.org, 
- linux-kernel@vger.kernel.org, pdaejun@gmail.com, stable@vger.kernel.org, 
- Daejun Park <daejun7.park@samsung.com>
-X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797841655; l=3390;
- i=daejun7.park@samsung.com; s=20261006; h=from:subject:message-id;
- bh=JsDPam6KvlaWJ30EOVIn/wJS6n26HTIVBJn4X+9JYKg=;
- b=k4q18iFhZ5HqiCNFry7m8ZVRWZ/WtfqKmvV6Rs/xbiRA5Ds6cbvUZ1jcI+kNG1KcdpmHO86Vb
- 7cKDJrI702fBF08muUc0kK6RnWsPfNpkPbI0pvOGVT6z67eNKh0GSA/
-X-Developer-Key: i=daejun7.park@samsung.com; a=ed25519;
- pk=4yUfDqGRZTIj0Ik43z1GoMZRWCNm/rgX6uJuM9dtNIg=
-X-Endpoint-Received: by B4 Relay for daejun7.park@samsung.com/20261006 with auth_id=1122
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/22OTQ6CMBCFr0K6dkxbSwFX3sOwKGWAUSimRYIh3
+ F2KW5ffy/tbWUBPGNg1WZnHmQKNbgd5SpjtjGsRqN6ZSS61kKKA5wWaHhdrHCiVK1Nokdc6Y3v
+ g5bGh5Si7lz8O7+qBdooN0VGZgFB542wXpYhR7ihMo/8cJ2YR43/3ZgEclORNymVqdKZv7WCoP
+ 9txYOW2bV8qcx//zQAAAA==
+X-Change-ID: 20261219-k3-flexcan-4484a9618d67
+To: Marc Kleine-Budde <mkl@pengutronix.de>, Yixun Lan <dlan@kernel.org>
+Cc: Vincent Mailhol <mailhol@kernel.org>, Rob Herring <robh@kernel.org>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, 
+ Troy Mitchell <troy.mitchell@linux.spacemit.com>, 
+ Paul Walmsley <pjw@kernel.org>, Palmer Dabbelt <palmer@dabbelt.com>, 
+ Albert Ou <aou@eecs.berkeley.edu>, Alexandre Ghiti <alex@ghiti.fr>, 
+ linux-can@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, linux-riscv@lists.infradead.org, 
+ spacemit@lists.linux.dev, Liu Changjie <liucj1228@outlook.com>, 
+ Peng Shun <pengshun2007@gmail.com>, 
+ Conor Dooley <conor.dooley@microchip.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797842107; l=2657;
+ i=pengshun2007@gmail.com; h=from:subject:message-id;
+ bh=QmjgKKE/X644g5EzE3pEpIxz3OkaroLxt/JYPX5tsUQ=;
+ b=fbDAd8Gswao89IjFGCHrr8JN4e/IUKd3Fx84uv73I/2xAVqrsmfsXnBYVybQiCGNpBb7S3kq9
+ VCpaJKg/lGfD/oRhb76XoO9criZTOyzIl1qaamg+ajyAGuEk9XFn2wd
+X-Developer-Key: i=pengshun2007@gmail.com; a=ed25519;
+ pk=PcxB1P611n3ND8UiPiuKGNas9VBq2nchxephyca3YYk=
+X-Endpoint-Received: by B4 Relay for pengshun2007@gmail.com/default with auth_id=1927
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Writeback on fragmented free space can leave speculative preallocation
-past EOF as delalloc. A LAYOUTGET over it warns in nfsd and fails. A
-LAYOUTCOMMIT beyond it moves EOF past it. Reclaiming the inode then
-leaks the reservation, and the free block count on disk stays too low
-after a clean unmount. XFS_DEBUG kernels assert in both cases.
+Add the five FlexCAN controllers in the application processor domain
+of the SpacemiT K3. The separate RCPU controllers are out of scope.
 
-Wait for direct I/O to settle i_size, then punch these blocks before the
-lookup. Also clear the eofblocks tag of preallocated and append-only
-files, as xfs_free_eofblocks() does.
+Patches 1 and 2 are based on the K1 series [1] in Marc's
+flexcan-spacemit branch (3e4f6134a287). Please take them through
+the CAN tree. Patch 3 also applies to SpacemiT for-next
+(88a521f887ab) and can go through the SpacemiT tree once the
+binding is in place.
 
-Fixes: 527851124d10 ("xfs: implement pNFS export operations")
-Cc: stable@vger.kernel.org
-Signed-off-by: Daejun Park <daejun7.park@samsung.com>
+I tested the unchanged binding and DTS on a K3 BS01DCMA with a
+7.4-rc1 based kernel and the K1 driver. I enabled all five ports
+in a test copy of the RV2768 DTB and ran internal loopback on each
+in turn. With SocketCAN local echo disabled, each port passed 100
+Classical CAN frames, 100 CAN FD frames without BRS and 100 with
+BRS (500 kbit/s nominal, 2 Mbit/s data). No RX/TX errors or drops
+were reported. I had no external bus.
+
+I also tested CAN0 on the vendor kernel with an instrumented
+FlexCAN module. With local echo disabled, the RX mailbox received
+100 standard and 100 extended RTR frames in internal loopback.
+
+The K3 interrupt table [2] lists INT0 and INT1 for each port.
+Only INT0 fired during CAN0 loopback. I couldn't trigger a warning
+or error-passive transition with the pins disconnected, so I left
+both interrupt columns as '?' and asked SpacemiT about INT1.
+
+The binding and DTS passed dt_binding_check for fsl,flexcan.yaml
+and riscv dtbs_check in v1.
+
+I used OpenAI Codex to compare the BSP with the K1 series, draft the
+patches and commit messages, and run tests over SSH and serial.
+
+[1] https://lore.kernel.org/r/CH5PR19MB997156F41FAD95AC9CE2D38588AC4C2@CH5PR19MB997156.namprd19.prod.outlook.com/
+[2] https://github.com/spacemit-com/docs-chip/blob/main/en/key_stone/k3/k3_docs/k3_usermanual/07_interrupts.md
+
 ---
 Changes in v2:
- - Wait for direct I/O after taking the iolock (Christoph).
- - Clear the eofblocks tag after the punch (Christoph), but only for
-   preallocated and append-only files. With the tag cleared for all
-   files, XFS_IOC_FREE_EOFBLOCKS left 512 KiB allocated past EOF.
- - Rebase to for-next, and describe the effect without XFS_DEBUG.
-
-Tested with pynfs on XFS_DEBUG: a LAYOUTGET over the delalloc blocks no
-longer asserts, and xfs_repair -n no longer finds sb_fdblocks 132 blocks
-too low after a LAYOUTCOMMIT past them. pynfs and fstests over pNFS show
-no new failures. generic/075, 112 and 127 fail with NFSv4.2 either way,
-and pass with two NFS client fixes that are not in this tree.
----
- fs/xfs/xfs_pnfs.c | 25 +++++++++++++++++++++++++
- 1 file changed, 25 insertions(+)
-
-diff --git a/fs/xfs/xfs_pnfs.c b/fs/xfs/xfs_pnfs.c
-index de7b8ac884f..e77c24ed69b 100644
---- a/fs/xfs/xfs_pnfs.c
-+++ b/fs/xfs/xfs_pnfs.c
-@@ -11,6 +11,8 @@
- #include "xfs_inode.h"
- #include "xfs_trans.h"
- #include "xfs_bmap.h"
-+#include "xfs_bmap_util.h"
-+#include "xfs_icache.h"
- #include "xfs_iomap.h"
- #include "xfs_pnfs.h"
- #include <linux/exportfs_block.h>
-@@ -159,6 +161,9 @@ xfs_fs_map_blocks(
- 	 */
- 	xfs_ilock(ip, XFS_IOLOCK_EXCL | XFS_MMAPLOCK_EXCL);
- 
-+	/* Wait on dio to ensure i_size has settled. */
-+	inode_dio_wait(inode);
-+
- 	/*
- 	 * We can't export inodes residing on the realtime device.  The realtime
- 	 * device doesn't have a UUID to identify it, so the client has no way
-@@ -192,6 +197,26 @@ xfs_fs_map_blocks(
- 	if (WARN_ON_ONCE(error))
- 		goto out_unlock;
- 
-+	/*
-+	 * Writeback stops allocating a delalloc extent once the page it writes
-+	 * is covered, so speculative preallocation past EOF can stay delalloc.
-+	 * Delalloc past EOF never holds data. Punch all of it, as
-+	 * xfs_free_eofblocks() does for preallocated files, so that neither a
-+	 * layout nor the LAYOUTCOMMIT of its blocks has to deal with it.
-+	 */
-+	if (ip->i_delayed_blks)
-+		xfs_bmap_punch_delalloc_range(ip, XFS_DATA_FORK,
-+				round_up(XFS_ISIZE(ip), mp->m_sb.sb_blocksize),
-+				LLONG_MAX, NULL);
-+
-+	/*
-+	 * Preallocated and append-only files keep their allocated blocks past
-+	 * EOF, so blockgc has nothing left to free in them. In other files it
-+	 * may.
-+	 */
-+	if (ip->i_diflags & (XFS_DIFLAG_PREALLOC | XFS_DIFLAG_APPEND))
-+		xfs_inode_clear_eofblocks_tag(ip);
-+
- 	end_fsb = XFS_B_TO_FSB(mp, (xfs_ufsize_t)offset + length);
- 	offset_fsb = XFS_B_TO_FSBT(mp, offset);
- 
+- Add the K3 hardware feature row to flexcan.h at Marc's request.
+- Pick up Conor's Acked-by on the binding.
+- No changes to the binding or DTS diffs.
+- Link to v1: https://patch.msgid.link/20261219-k3-flexcan-v1-0-420f5025a676@gmail.com
 
 ---
-base-commit: 22d6f14a698a1c2d5cc96be523c466e928016272
-change-id: 20261126-xfs-pnfs-delalloc-eof-75b3260aecbc
+Peng Shun (3):
+      dt-bindings: can: flexcan: Document the SpacemiT K3 controller
+      can: flexcan: document SpacemiT K3 hardware features
+      riscv: dts: spacemit: k3: Describe the five AP CAN controllers
+
+ .../devicetree/bindings/net/can/fsl,flexcan.yaml   |  3 ++
+ arch/riscv/boot/dts/spacemit/k3.dtsi               | 60 ++++++++++++++++++++++
+ drivers/net/can/flexcan/flexcan.h                  |  1 +
+ 3 files changed, 64 insertions(+)
+---
+base-commit: 3e4f6134a287b47d13b6a67841be2e3b50f2c837
+change-id: 20261219-k3-flexcan-4484a9618d67
 
 Best regards,
--- 
-Daejun Park <daejun7.park@samsung.com>
+--  
+Peng Shun <pengshun2007@gmail.com>
 
