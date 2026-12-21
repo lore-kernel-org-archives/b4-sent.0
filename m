@@ -1,864 +1,414 @@
-From: Jiebing Chen <jiebing.chen@amlogic.com>
-Date: Mon, 21 Dec 2026 17:05:41 +0800
-Subject: [PATCH v12] arm64: dts: amlogic: Add Amlogic S4 Audio
+From: Mark Korenberg <socketpair@gmail.com>
+Date: Mon, 21 Dec 2026 14:15:41 +0500
+Subject: [PATCH] btrfs-progs: mkfs: add --keep-compressed option for
+ --rootdir
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261221-audio_drvier-v12-1-edd696305f7f@amlogic.com>
-X-B4-Tracking: v=1; b=H4sIAOTrKGsC/23S207DMAwG4FeZek2RnTgHc8V7IITSNN0isRW1U
- IGmvTvepNEtQbmKo++P5eTYzGnKaW6eNsdmSkue83iQDaqHTRN34bBNbe6l0ChQBhChDV99Ht/
- 6aclpasEFoz1GYuoaIR9TGvL3Je/lVfa7PH+O088lfsFz9Rqk74MWbKH1Eck5GLQP8Bz27+M2x
- 8c47ptz1KJWrpAKroRr5z0OQbvIqeb6hitfcC2874ZegwGXKNacVq6RC07CrZflhtA75Jqblbt
- yiIs5305ozIDJkaWa2yu3gMoW3ApnTtqAN6aLqubuj6PMruBOuOo4pJA4dj7U3K+8+gGLF47kW
- RHK4LyuOa9cQXk7C4+hkzOSdwdXc4RbX45e+sFW/g0DB0UJ/T8BeBOAZQNSQHm80BEEtpbxPuB
- 0Ov0Cf7yDLiUDAAA=
-X-Change-ID: 20250110-audio_drvier-07a5381c494b
-To: Jerome Brunet <jbrunet@baylibre.com>, 
- Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Jaroslav Kysela <perex@perex.cz>, 
- Takashi Iwai <tiwai@suse.com>, Neil Armstrong <neil.armstrong@linaro.org>, 
- Kevin Hilman <khilman@baylibre.com>, 
- Martin Blumenstingl <martin.blumenstingl@googlemail.com>, 
- Michael Turquette <mturquette@baylibre.com>, 
- Stephen Boyd <sboyd@kernel.org>
-Cc: linux-sound@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-kernel@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- linux-amlogic@lists.infradead.org, linux-clk@vger.kernel.org, 
- jian.xu@amlogic.com, shuai.li@amlogic.com, zhe.wang@amlogic.com, 
- Jiebing Chen <jiebing.chen@amlogic.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797843954; l=26738;
- i=jiebing.chen@amlogic.com; s=20250110; h=from:subject:message-id;
- bh=H3sjGFR8FycUg2RPb/X865hsa5TiNIwJPM0Xbl4hmpU=;
- b=5DR7gcySnq3sn5JMiCdKlj94kYJLxmOulRxYPy0ykbVCNATJRD7BafcDVAWak3K6mFpODnF5I
- 0ZNjd2CNn8dC1YqB6JtaUpb4PeiT8AHkTpbrbYxtJQaJWY/ingEdMwH
-X-Developer-Key: i=jiebing.chen@amlogic.com; a=ed25519;
- pk=6rFvvF45A84pLNRy03hfUHeROxHCnZ+1KAGw/DoqKic=
-X-Endpoint-Received: by B4 Relay for jiebing.chen@amlogic.com/20250110 with auth_id=316
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261221-mkfs-keep-compressed-v1-1-f7e107cc7fab@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDIyND3dzstGLd7NTUAt3k/NyCotTi4tQU3RRjc1NjYxNzy6RUCyWgVqB
+ 4WmYF2Njo2NpaABRcY7NmAAAA
+X-Change-ID: 20261221-mkfs-keep-compressed-d37533479be8
+To: linux-btrfs@vger.kernel.org
+Cc: David Sterba <dsterba@suse.com>, Mark Korenberg <socketpair@gmail.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797844540; l=15296;
+ i=socketpair@gmail.com; s=20261221; h=from:subject:message-id;
+ bh=FYSr06LeIM6rAtISxwar88pnuilbipMHeK1hUQQw1Qo=;
+ b=yEj7TEtFksfVr+NyHWh2qbWIeECEcdQFFkFSckVMXtCJGStmY1MzioU4hGBf379Sbe4sMbYeG
+ kb5VhROcShLDS5tAsJniJ7LtIfx4Wwk/sGArKHaWha+cWj9+wXiINVm
+X-Developer-Key: i=socketpair@gmail.com; a=ed25519;
+ pk=wsSr4x+6RODps8jIyUqEEoQJyGcF13SK5Wj8cVy8c/0=
+X-Endpoint-Received: by B4 Relay for socketpair@gmail.com/20261221 with auth_id=1946
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add basic audio driver support for the Amlogic S4 based
-Amlogic AQ222 board.
+Currently, compressed extents of source files are read decompressed and
+then either written uncompressed or recompressed with --compress.
 
-Signed-off-by: Jiebing Chen <jiebing.chen@amlogic.com>
+With --keep-compressed, if the source is on btrfs, read its compressed
+extents with BTRFS_IOC_ENCODED_READ and write them to the image as is,
+keeping their compression algorithm.  Other data is written as before,
+following --compress and --reflink.
+
+Encoded reads require CAP_SYS_ADMIN; if one fails, mkfs fails.  LZO
+extents are kept only if the sector sizes match, since the LZO format
+depends on it.
+
+The data backref offset now accounts for the file extent offset, which
+is non-zero for partially referenced source extents.
+
+Signed-off-by: Mark Korenberg <socketpair@gmail.com>
 ---
-Describe the S4 audio devices and enable them on the AQ222 board.
-The SoC node adds the audio clock controller, TDM, SPDIF, analog
-codec, to-ACODEC, to-HDMITX, and PDM, all disabled by default. AQ222
-enables the devices it uses and connects them with an AXG sound card
-for HDMI, coaxial SPDIF, and analog line output.
+Tested as root with zstd, zlib and lzo compressed sources, with
+--compress, --reflink and -s 16k: btrfs check is clean and btrfs restore
+output matches the source.
 ---
-Changes in v12:
-- TDMIN_LB is back on the card and enabled. TDM_A/B/C Loopback go to TDMIN_LB IN 0/1/2, TDM_A/B/C Capture go to IN 3/4/5,
-  and TDMIN_LB OUT goes to TODDR_A/B/C IN 6.
-- TDM C is enabled (tdmif_c, tdmout_c). Playback is FRDDR_* OUT 2 → TDMOUT_C → TDM_C Playback, on dai-link-8 to toacodec IN_C with four slot masks.
-  Capture is TDMIN_A/B/C IN 2. Loopback is TDMIN_A/B/C IN 15. S/PDIF is dai-link-9, and the internal codec is dai-link-10.
-- Link to v11: https://patch.msgid.link/20261211-audio_drvier-v11-1-68ab40a96691@amlogic.com
+ Documentation/mkfs.btrfs.rst |   7 ++
+ mkfs/main.c                  |  16 +++--
+ mkfs/rootdir.c               | 168 ++++++++++++++++++++++++++++++++++++-------
+ mkfs/rootdir.h               |   3 +-
+ 4 files changed, 163 insertions(+), 31 deletions(-)
 
-Changes in v11:
-- Removed the S/PDIF input path. AQ222 has no S/PDIF input connector, so spdif_dir, the &spdifin enable,
-and the SPDIFIN Capture routes are gone. Those routes pointed at a widget that was never bound,
-and snd_soc_bind_card() would fail with -ENODEV.
-- The HDMI playback path is left out for now because the HDMI TX driver has not been added yet.
-TDM A and TDM B connect only to toacodec. Coaxial S/PDIF stays on spdifout_a. TDM C, spdifout_b, and &tohdmitx stay disabled.
-The DAI links are numbered 0 through 9.
-- Renamed the S/PDIF transmitter node from audio-spdif-out to audio-codec-0, which matches the names used on the other Amlogic boards.
-- Link to v10: https://patch.msgid.link/20261209-audio_drvier-v10-1-c14909a24e18@amlogic.com
-
-Changes in v10:
-- Remove SPDIF in sound card node due to AP222 does not have an SPDIF IN AUX port
-- Fixed the incorrect SPDIF IN interrupt.
-- Link to v9: https://patch.msgid.link/20261201-audio_drvier-v9-0-cab2614f3807@amlogic.com
-
-Changes in v9:
-- Separate out the clk-related patches for independent submission. .
-- Link to v8: https://patch.msgid.link/20261110-audio_drvier-v8-0-1489241e4c83@amlogic.com
-
-Changes in v8: 
-- The S4 clock-enable macros now have an _S4 suffix, and S4 uses its own source mux at the correct bit instead of the SM1 one.
-- Align the new CTRL0_BCLK_ENABLE_SHIFT and CTRL0_MCLK_ENABLE_SHIFT macros with the existing style: two spaces after #define, 
-  and the values lined up with the other CTRL0_* macros.
-- Rename the DAPM supplies from I2S BCLK Gate and I2S MCLK Gate to I2S BCLK EN and I2S MCLK EN.
-- Connect both clock supplies directly to OUT EN. They are no longer chained, so the audio path does not pass through them. 
-  OUT EN enables BCLK and MCLK when it is powered on. The audio path remains IN -> SRC -> OUT EN -> OUT Capture.
-- 5 V regulator. Drop regulator-boot-on and regulator-always-on from vcc5v_reg. It stays the amplifier VCC-supply and is enabled only when the amplifier is in use.
-- Unused codec. Remove the dmics node. Nothing referenced it.
-- Amplifier name. Change sound-name-prefix from 10U2 to Analog_PA, and update the audio-routing entries to Analog_PA INL, 
-  Analog_PA INR, Analog_PA OUTL, and Analog_PA OUTR.
-- 64 kHz clocks. Keep CLKID_HIFI_PLL at 1179648000 for the 48 kHz family and CLKID_MPLL0 at 270950400 for the 44.1 kHz family. Add CLKID_MPLL1 at 393216000 for the 64 kHz family.
-- Coaxial SPDIF output. Add spdif_out_h_pins in meson-s4.dtsi. GPIOH_4 is muxed as spdif_out_h / spdif_out, with a 3 mA drive and the bias disabled. 
-  &spdifout_a uses that pinctrl so the coaxial output can be enabled.
-- Disabled by default. Mark the audio controllers, the audio clock controller, and the audio arbiter as status = "disabled" in meson-s4.dtsi. AQ222 enables only the instances it uses.
-- Codec supply. Move AVDD-supply = <&vddio_ao1v8> out of the SoC dtsi and onto the board-level &acodec node.
-- Add the missing blank lines after the new power-domains property and after the new allOf conditional block.
-- Link to v7: https://patch.msgid.link/20261021-audio_drvier-v7-0-2b9aeae9cb8a@amlogic.com
-
-Changes in v7:
-- Use the supply widget to manage the tocodec clock enable signal.
-- Remove redundant MPLL frequencies.
-- Fixed dt_binding warning
-- Link to v6: https://lore.kernel.org/r/20260126-audio_drvier-v6-0-99e350855bc2@amlogic.com
-
-Changes in v6:
-- Fix the problem of string for Documentation/devicetree/bindings/clock/amlogic,axg-audio-clkc.yaml
-- Remove clock pad register, and it will be submitted as an independent patch.
-- Redescribe sound/soc/meson/g12a-toacodec.c
-- Link to v5: https://lore.kernel.org/r/20250710-audio_drvier-v5-0-d4155f1e7464@amlogic.com
-
-Changes in v5:
-- Fix warning Documentation/devicetree/bindings/clock/amlogic,axg-audio-clkc.yam when make dt_binding_check
-- The audio reg is mounted below the APB bus in dts file.
-- Deal with pad clock in a distinct controller.
-- Fix warning for sound/soc/meson/g12a-toacodec.c
-- Link to v4: https://lore.kernel.org/r/20250319-audio_drvier-v4-0-686867fad719@amlogic.com
-
-Changes in v4:
-- fix dtb check warning 
-- add maxItems of power domain for dt-bindings
-- fixed audio clock pads regmap base and reg offset 
-- use dapm widget to control tocodec bclk and mclk enable
-- Link to v3: https://lore.kernel.org/r/20250228-audio_drvier-v3-0-dbfd30507e4c@amlogic.com
-
-Changes in v3:
-- remove g12a tocodec switch event
-- Modify the incorrect title for dt-bindings
-- Link to v2: https://lore.kernel.org/r/20250214-audio_drvier-v2-0-37881fa37c9e@amlogic.com
-
-Changes in v2:
-- remove tdm pad control and change tocodec base on g12a
-- change hifipll rate to support 24bit
-- add s4 audio clock
-- Link to v1: https://lore.kernel.org/r/20250113-audio_drvier-v1-0-8c14770f38a0@amlogic.com
-
-To: Neil Armstrong <neil.armstrong@linaro.org>
-To: Jerome Brunet <jbrunet@baylibre.com>
-To: Michael Turquette <mturquette@baylibre.com>
-To: Stephen Boyd <sboyd@kernel.org>
-To: Rob Herring <robh@kernel.org>
-To: Krzysztof Kozlowski <krzk+dt@kernel.org>
-To: Conor Dooley <conor+dt@kernel.org>
-To: Liam Girdwood <lgirdwood@gmail.com>
-To: Mark Brown <broonie@kernel.org>
-To: Jaroslav Kysela <perex@perex.cz>
-To: Takashi Iwai <tiwai@suse.com>
-To: Kevin Hilman <khilman@baylibre.com>
-To: Martin Blumenstingl <martin.blumenstingl@googlemail.com>
-Cc: linux-amlogic@lists.infradead.org
-Cc: linux-clk@vger.kernel.org
-Cc: devicetree@vger.kernel.org
-Cc: linux-kernel@vger.kernel.org
-Cc: linux-sound@vger.kernel.org
-Cc: linux-arm-kernel@lists.infradead.org
----
- .../boot/dts/amlogic/meson-s4-s805x2-aq222.dts     | 258 ++++++++++++++
- arch/arm64/boot/dts/amlogic/meson-s4.dtsi          | 395 +++++++++++++++++++++
- 2 files changed, 653 insertions(+)
-
-diff --git a/arch/arm64/boot/dts/amlogic/meson-s4-s805x2-aq222.dts b/arch/arm64/boot/dts/amlogic/meson-s4-s805x2-aq222.dts
-index 0a3f81ea0fb0..882c3a7c5f61 100644
---- a/arch/arm64/boot/dts/amlogic/meson-s4-s805x2-aq222.dts
-+++ b/arch/arm64/boot/dts/amlogic/meson-s4-s805x2-aq222.dts
-@@ -75,6 +75,17 @@ vddio_ao1v8: regulator-vddio-ao1v8 {
- 	       regulator-always-on;
- 	};
+diff --git a/Documentation/mkfs.btrfs.rst b/Documentation/mkfs.btrfs.rst
+index 43ed0ffa..96e85612 100644
+--- a/Documentation/mkfs.btrfs.rst
++++ b/Documentation/mkfs.btrfs.rst
+@@ -248,6 +248,13 @@ OPTIONS
+         ioctl instead of copying the bytes. This requires the source files and
+         the final image to exist on the same filesystem.
  
-+	vcc5v_reg: regulator-vcc-5v {
-+		compatible = "regulator-fixed";
-+		vin-supply = <&main_12v>;
-+		regulator-name = "VCC5V";
-+		regulator-min-microvolt = <5000000>;
-+		regulator-max-microvolt = <5000000>;
-+		gpio = <&gpio GPIOH_7 GPIO_ACTIVE_HIGH>;
-+		startup-delay-us = <7000>;
-+		enable-active-high;
-+	};
++--keep-compressed
++        When used with *--rootdir*, copy compressed extents of source files on
++        btrfs as is, without decompressing and recompressing them, keeping
++        their compression algorithm regardless of *--compress*. This uses the
++        BTRFS_IOC_ENCODED_READ ioctl, which requires CAP_SYS_ADMIN and kernel
++        5.18 or newer; mkfs fails if a compressed extent cannot be read.
 +
- 	/* SY8120B1ABC DC/DC Regulator. */
- 	vddcpu: regulator-vddcpu {
- 		compatible = "pwm-regulator";
-@@ -129,6 +140,166 @@ vddcpu: regulator-vddcpu {
- 				<699000 98>,
- 				<689000 100>;
- 	};
-+
-+	dioo2133: audio-amplifier-0 {
-+		compatible = "simple-audio-amplifier";
-+		enable-gpios = <&gpio GPIOH_8 GPIO_ACTIVE_HIGH>;
-+		VCC-supply = <&vcc5v_reg>;
-+		sound-name-prefix = "Analog_PA";
-+	};
-+
-+	spdif_dit: audio-codec-0 {
-+		compatible = "linux,spdif-dit";
-+		#sound-dai-cells = <0>;
-+		sound-name-prefix = "DIT";
-+	};
-+
-+	sound {
-+		compatible = "amlogic,axg-sound-card";
-+		model = "aq222";
-+		audio-widgets = "Line", "Lineout";
-+		audio-aux-devs = <&tdmout_a>, <&tdmout_b>, <&tdmout_c>,
-+				 <&tdmin_a>, <&tdmin_b>, <&tdmin_c>,
-+				 <&tdmin_lb>, <&dioo2133>;
-+		audio-routing = "TDMOUT_A IN 0", "FRDDR_A OUT 0",
-+				"TDMOUT_A IN 1", "FRDDR_B OUT 0",
-+				"TDMOUT_A IN 2", "FRDDR_C OUT 0",
-+				"TDM_A Playback", "TDMOUT_A OUT",
-+				"TDMOUT_B IN 0", "FRDDR_A OUT 1",
-+				"TDMOUT_B IN 1", "FRDDR_B OUT 1",
-+				"TDMOUT_B IN 2", "FRDDR_C OUT 1",
-+				"TDM_B Playback", "TDMOUT_B OUT",
-+				"TDMOUT_C IN 0", "FRDDR_A OUT 2",
-+				"TDMOUT_C IN 1", "FRDDR_B OUT 2",
-+				"TDMOUT_C IN 2", "FRDDR_C OUT 2",
-+				"TDM_C Playback", "TDMOUT_C OUT",
-+				"SPDIFOUT_A IN 0", "FRDDR_A OUT 3",
-+				"SPDIFOUT_A IN 1", "FRDDR_B OUT 3",
-+				"SPDIFOUT_A IN 2", "FRDDR_C OUT 3",
-+				"TDMIN_A IN 0", "TDM_A Capture",
-+				"TDMIN_B IN 0", "TDM_A Capture",
-+				"TDMIN_C IN 0", "TDM_A Capture",
-+				"TDMIN_A IN 13", "TDM_A Loopback",
-+				"TDMIN_B IN 13", "TDM_A Loopback",
-+				"TDMIN_C IN 13", "TDM_A Loopback",
-+				"TDMIN_A IN 1", "TDM_B Capture",
-+				"TDMIN_B IN 1", "TDM_B Capture",
-+				"TDMIN_C IN 1", "TDM_B Capture",
-+				"TDMIN_A IN 14", "TDM_B Loopback",
-+				"TDMIN_B IN 14", "TDM_B Loopback",
-+				"TDMIN_C IN 14", "TDM_B Loopback",
-+				"TDMIN_A IN 2", "TDM_C Capture",
-+				"TDMIN_B IN 2", "TDM_C Capture",
-+				"TDMIN_C IN 2", "TDM_C Capture",
-+				"TDMIN_A IN 15", "TDM_C Loopback",
-+				"TDMIN_B IN 15", "TDM_C Loopback",
-+				"TDMIN_C IN 15", "TDM_C Loopback",
-+				"TDMIN_LB IN 0", "TDM_A Capture",
-+				"TDMIN_LB IN 1", "TDM_B Capture",
-+				"TDMIN_LB IN 2", "TDM_C Capture",
-+				"TDMIN_LB IN 12", "TDM_A Loopback",
-+				"TDMIN_LB IN 13", "TDM_B Loopback",
-+				"TDMIN_LB IN 14", "TDM_C Loopback",
-+				"TODDR_A IN 0", "TDMIN_A OUT",
-+				"TODDR_B IN 0", "TDMIN_A OUT",
-+				"TODDR_C IN 0", "TDMIN_A OUT",
-+				"TODDR_A IN 1", "TDMIN_B OUT",
-+				"TODDR_B IN 1", "TDMIN_B OUT",
-+				"TODDR_C IN 1", "TDMIN_B OUT",
-+				"TODDR_A IN 2", "TDMIN_C OUT",
-+				"TODDR_B IN 2", "TDMIN_C OUT",
-+				"TODDR_C IN 2", "TDMIN_C OUT",
-+				"TODDR_A IN 6", "TDMIN_LB OUT",
-+				"TODDR_B IN 6", "TDMIN_LB OUT",
-+				"TODDR_C IN 6", "TDMIN_LB OUT",
-+				"Analog_PA INL", "ACODEC LOLP",
-+				"Analog_PA INR", "ACODEC LORP",
-+				"Lineout", "Analog_PA OUTL",
-+				"Lineout", "Analog_PA OUTR";
-+		clocks = <&clkc_pll CLKID_HIFI_PLL>,
-+			 <&clkc_pll CLKID_MPLL0>,
-+			 <&clkc_pll CLKID_MPLL1>;
-+		assigned-clocks = <&clkc_pll CLKID_HIFI_PLL>,
-+				  <&clkc_pll CLKID_MPLL0>,
-+				  <&clkc_pll CLKID_MPLL1>;
-+		assigned-clock-rates = <1179648000>,
-+				       <270950400>,
-+				       <393216000>;
-+
-+		dai-link-0 {
-+			sound-dai = <&frddr_a>;
-+		};
-+
-+		dai-link-1 {
-+			sound-dai = <&frddr_b>;
-+		};
-+
-+		dai-link-2 {
-+			sound-dai = <&frddr_c>;
-+		};
-+
-+		dai-link-3 {
-+			sound-dai = <&toddr_a>;
-+		};
-+
-+		dai-link-4 {
-+			sound-dai = <&toddr_b>;
-+		};
-+
-+		dai-link-5 {
-+			sound-dai = <&toddr_c>;
-+		};
-+
-+		dai-link-6 {
-+			sound-dai = <&tdmif_a>;
-+			dai-format = "i2s";
-+			dai-tdm-slot-tx-mask-0 = <1 1>;
-+			mclk-fs = <256>;
-+			codec {
-+				sound-dai = <&toacodec TOACODEC_IN_A>;
-+			};
-+		};
-+
-+		dai-link-7 {
-+			sound-dai = <&tdmif_b>;
-+			dai-format = "i2s";
-+			dai-tdm-slot-tx-mask-0 = <1 1>;
-+			mclk-fs = <256>;
-+			codec {
-+				sound-dai = <&toacodec TOACODEC_IN_B>;
-+			};
-+		};
-+
-+		dai-link-8 {
-+			sound-dai = <&tdmif_c>;
-+			dai-format = "i2s";
-+			dai-tdm-slot-tx-mask-0 = <1 1>;
-+			dai-tdm-slot-tx-mask-1 = <1 1>;
-+			dai-tdm-slot-tx-mask-2 = <1 1>;
-+			dai-tdm-slot-tx-mask-3 = <1 1>;
-+			mclk-fs = <256>;
-+			codec {
-+				sound-dai = <&toacodec TOACODEC_IN_C>;
-+			};
-+		};
-+
-+		/* spdif coax output */
-+		dai-link-9 {
-+			sound-dai = <&spdifout_a>;
-+
-+			codec {
-+				sound-dai = <&spdif_dit>;
-+			};
-+		};
-+
-+		dai-link-10 {
-+			sound-dai = <&toacodec TOACODEC_OUT>;
-+
-+			codec {
-+				sound-dai = <&acodec>;
-+			};
-+		};
-+	};
- };
+ --shrink
+         Shrink the filesystem to its minimal size, only works with *--rootdir* option.
  
- &pwm_ef {
-@@ -235,3 +406,90 @@ &ethmac {
- 	phy-handle = <&internal_ephy>;
- 	phy-mode = "rmii";
- };
-+
-+&acodec {
-+	AVDD-supply = <&vddio_ao1v8>;
-+	status = "okay";
-+};
-+
-+&arb {
-+	status = "okay";
-+};
-+
-+&clkc_audio {
-+	status = "okay";
-+};
-+
-+&frddr_a {
-+	status = "okay";
-+};
-+
-+&frddr_b {
-+	status = "okay";
-+};
-+
-+&frddr_c {
-+	status = "okay";
-+};
-+
-+&spdifout_a {
-+	pinctrl-0 = <&spdif_out_h_pins>;
-+	pinctrl-names = "default";
-+	status = "okay";
-+};
-+
-+&tdmif_a {
-+	status = "okay";
-+};
-+
-+&tdmif_b {
-+	status = "okay";
-+};
-+
-+&tdmif_c {
-+	status = "okay";
-+};
-+
-+&tdmin_a {
-+	status = "okay";
-+};
-+
-+&tdmin_b {
-+	status = "okay";
-+};
-+
-+&tdmin_c {
-+	status = "okay";
-+};
-+
-+&tdmin_lb {
-+	status = "okay";
-+};
-+
-+&tdmout_a {
-+	status = "okay";
-+};
-+
-+&tdmout_b {
-+	status = "okay";
-+};
-+
-+&tdmout_c {
-+	status = "okay";
-+};
-+
-+&toacodec {
-+	status = "okay";
-+};
-+
-+&toddr_a {
-+	status = "okay";
-+};
-+
-+&toddr_b {
-+	status = "okay";
-+};
-+
-+&toddr_c {
-+	status = "okay";
-+};
-diff --git a/arch/arm64/boot/dts/amlogic/meson-s4.dtsi b/arch/arm64/boot/dts/amlogic/meson-s4.dtsi
-index dfc0a30a6e61..252c011a0007 100644
---- a/arch/arm64/boot/dts/amlogic/meson-s4.dtsi
-+++ b/arch/arm64/boot/dts/amlogic/meson-s4.dtsi
-@@ -11,6 +11,10 @@
- #include <dt-bindings/clock/amlogic,s4-peripherals-clkc.h>
- #include <dt-bindings/power/meson-s4-power.h>
- #include <dt-bindings/reset/amlogic,meson-s4-reset.h>
-+#include <dt-bindings/clock/axg-audio-clkc.h>
-+#include <dt-bindings/reset/amlogic,meson-axg-audio-arb.h>
-+#include <dt-bindings/reset/amlogic,meson-g12a-audio-reset.h>
-+#include <dt-bindings/sound/meson-g12a-toacodec.h>
- 
- / {
- 	cpus {
-@@ -584,6 +588,16 @@ mux {
- 					};
- 				};
- 
-+				/* SPDIF coax output on GPIOH_4 */
-+				spdif_out_h_pins: spdif-out-h {
-+					mux {
-+						groups = "spdif_out_h";
-+						function = "spdif_out";
-+						drive-strength-microamp = <3000>;
-+						bias-disable;
-+					};
-+				};
-+
- 			};
- 
- 			gpio_intc: interrupt-controller@4080 {
-@@ -863,4 +877,385 @@ emmc: mmc@fe08c000 {
- 			assigned-clock-rates = <24000000>;
+diff --git a/mkfs/main.c b/mkfs/main.c
+index 49b00996..bf2436be 100644
+--- a/mkfs/main.c
++++ b/mkfs/main.c
+@@ -490,6 +490,7 @@ static const char * const mkfs_usage[] = {
+ 	OPTLINE("", "- nodatacow - disable data CoW, implies nodatasum for regular files"),
+ 	OPTLINE("", "- nodatasum - disable data checksum only"),
+ 	OPTLINE("--reflink", "(with --rootdir) write file data by cloning ranges"),
++	OPTLINE("--keep-compressed", "(with --rootdir) keep compressed extents of a btrfs source as is"),
+ 	OPTLINE("--shrink", "(with --rootdir) shrink the filled filesystem to minimal size"),
+ 	OPTLINE("-K, --nodiscard", "do not perform whole device TRIM"),
+ 	OPTLINE("-f, --force", "force overwrite of existing filesystem"),
+@@ -1514,7 +1515,7 @@ int BOX_MAIN(mkfs)(int argc, char **argv)
+ 	int close_ret;
+ 	int i;
+ 	bool ssd = false;
+-	bool shrink_rootdir = false, do_reflink = false;
++	bool shrink_rootdir = false, do_reflink = false, keep_compressed = false;
+ 	u64 source_dir_size = 0;
+ 	u64 min_dev_size;
+ 	u64 shrink_size;
+@@ -1567,6 +1568,7 @@ int BOX_MAIN(mkfs)(int argc, char **argv)
+ 			GETOPT_VAL_INODE_FLAGS,
+ 			GETOPT_VAL_COMPRESS,
+ 			GETOPT_VAL_REFLINK,
++			GETOPT_VAL_KEEP_COMPRESSED,
  		};
- 	};
+ 		static const struct option long_options[] = {
+ 			{ "byte-count", required_argument, NULL, 'b' },
+@@ -1597,6 +1599,8 @@ int BOX_MAIN(mkfs)(int argc, char **argv)
+ 			{ "compress", required_argument, NULL,
+ 				GETOPT_VAL_COMPRESS },
+ 			{ "reflink", no_argument, NULL, GETOPT_VAL_REFLINK },
++			{ "keep-compressed", no_argument, NULL,
++				GETOPT_VAL_KEEP_COMPRESSED },
+ #if EXPERIMENTAL
+ 			{ "param", required_argument, NULL, GETOPT_VAL_PARAM },
+ 			{ "num-global-roots", required_argument, NULL, GETOPT_VAL_GLOBAL_ROOTS },
+@@ -1774,6 +1778,9 @@ int BOX_MAIN(mkfs)(int argc, char **argv)
+ 			case GETOPT_VAL_REFLINK:
+ 				do_reflink = true;
+ 				break;
++			case GETOPT_VAL_KEEP_COMPRESSED:
++				keep_compressed = true;
++				break;
+ 			case GETOPT_VAL_HELP:
+ 			default:
+ 				usage(&mkfs_cmd, c != GETOPT_VAL_HELP);
+@@ -1811,8 +1818,9 @@ int BOX_MAIN(mkfs)(int argc, char **argv)
+ 		ret = 1;
+ 		goto error;
+ 	}
+-	if (do_reflink && source_dir == NULL) {
+-		error("the option --reflink must be used with --rootdir");
++	if ((do_reflink || keep_compressed) && source_dir == NULL) {
++		error("the option %s must be used with --rootdir",
++		      do_reflink ? "--reflink" : "--keep-compressed");
+ 		ret = 1;
+ 		goto error;
+ 	}
+@@ -2498,7 +2506,7 @@ raid_groups:
+ 		ret = btrfs_mkfs_fill_dir(trans, source_dir, root,
+ 					  &subvols, &inode_flags_list,
+ 					  compression, compression_level,
+-					  do_reflink);
++					  do_reflink, keep_compressed);
+ 		if (ret) {
+ 			errno = -ret;
+ 			error("error while filling filesystem: %m");
+diff --git a/mkfs/rootdir.c b/mkfs/rootdir.c
+index 47837ab0..20918191 100644
+--- a/mkfs/rootdir.c
++++ b/mkfs/rootdir.c
+@@ -20,6 +20,10 @@
+ #include <sys/stat.h>
+ #include <sys/xattr.h>
+ #include <sys/ioctl.h>
++#include <sys/statfs.h>
++#include <linux/fiemap.h>
++#include <linux/fs.h>
++#include <linux/magic.h>
+ #include <dirent.h>
+ #include <unistd.h>
+ #include <fcntl.h>
+@@ -165,6 +169,7 @@ static bool g_do_reflink;
+ static int g_get_csums_supported = -1; /* -1 = unknown, 0 = no, 1 = yes */
+ static dev_t g_last_csums_dev;
+ static bool g_last_csums_dev_ok;
++static bool g_keep_compressed;
+ 
+ static inline struct inode_entry *rootdir_path_last(struct rootdir_path *path)
+ {
+@@ -495,7 +500,7 @@ static int insert_reserved_file_extent(struct btrfs_trans_handle *trans,
+ 
+ 	ret = btrfs_inc_extent_ref(trans, disk_bytenr, disk_num_bytes,
+ 				   0, root->root_key.objectid, ino,
+-				   file_pos);
++				   file_pos - btrfs_stack_file_extent_offset(stack_fi));
+ 	if (ret)
+ 		goto fail;
+ 	ret = 0;
+@@ -831,6 +836,44 @@ static s32 read_from_source(const struct btrfs_fs_info *fs_info, const char *pat
+ 	return length;
+ }
+ 
++/*
++ * Write @len bytes of compressed data from @buf to a new data extent and
++ * insert it at @file_pos, using the other file extent fields from @fi.
++ * @buf must have room for padding @len up to the sector size.
++ */
++static int insert_compressed_extent(struct btrfs_trans_handle *trans,
++				    struct btrfs_root *root,
++				    struct btrfs_inode_item *btrfs_inode,
++				    u64 objectid, u64 file_pos, char *buf,
++				    u32 len, struct btrfs_file_extent_item *fi)
++{
++	struct btrfs_fs_info *fs_info = root->fs_info;
++	const u32 blocksize = fs_info->sectorsize;
++	const u32 to_write = round_up(len, blocksize);
++	struct btrfs_key key;
++	int ret;
 +
-+	tdmif_a: audio-controller-0 {
-+		compatible = "amlogic,axg-tdm-iface";
-+		#sound-dai-cells = <0>;
-+		sound-name-prefix = "TDM_A";
-+		clocks = <&clkc_audio AUD_CLKID_MST_A_SCLK>,
-+			 <&clkc_audio AUD_CLKID_MST_A_LRCLK>,
-+			 <&clkc_audio AUD_CLKID_MST_A_MCLK>;
-+		clock-names = "sclk", "lrclk", "mclk";
-+		status = "disabled";
-+	};
++	memset(buf + len, 0, to_write - len);
++	ret = btrfs_reserve_extent(trans, root, to_write, 0, 0, (u64)-1, &key, 1);
++	if (ret < 0)
++		return ret;
++	ret = write_data_to_disk(fs_info, buf, key.objectid, to_write);
++	if (ret < 0)
++		return ret;
++	for (unsigned int i = 0; i < to_write / blocksize; i++) {
++		ret = btrfs_csum_file_block(trans, key.objectid + (i * blocksize),
++				BTRFS_EXTENT_CSUM_OBJECTID, fs_info->csum_type,
++				buf + (i * blocksize));
++		if (ret)
++			return ret;
++	}
++	btrfs_set_stack_file_extent_type(fi, BTRFS_FILE_EXTENT_REG);
++	btrfs_set_stack_file_extent_disk_bytenr(fi, key.objectid);
++	btrfs_set_stack_file_extent_disk_num_bytes(fi, to_write);
++	return insert_reserved_file_extent(trans, root, objectid, btrfs_inode,
++					   file_pos, fi);
++}
 +
-+	tdmif_b: audio-controller-1 {
-+		compatible = "amlogic,axg-tdm-iface";
-+		#sound-dai-cells = <0>;
-+		sound-name-prefix = "TDM_B";
-+		clocks = <&clkc_audio AUD_CLKID_MST_B_SCLK>,
-+			 <&clkc_audio AUD_CLKID_MST_B_LRCLK>,
-+			 <&clkc_audio AUD_CLKID_MST_B_MCLK>;
-+		clock-names = "sclk", "lrclk", "mclk";
-+		status = "disabled";
-+	};
+ /*
+  * Return >0 for the number of bytes read from @source and submitted as
+  * compressed write.
+@@ -846,13 +889,11 @@ static int try_compressed_write(struct btrfs_trans_handle *trans,
+ {
+ 	struct btrfs_fs_info *fs_info = root->fs_info;
+ 	struct btrfs_file_extent_item stack_fi = { 0 };
+-	struct btrfs_key key;
+ 	const u32 blocksize = fs_info->sectorsize;
+ 	const bool first_sector = !(btrfs_stack_inode_flags(btrfs_inode) &
+ 				    BTRFS_INODE_COMPRESS);
+ 	u64 inode_flags = btrfs_stack_inode_flags(btrfs_inode);
+ 	u64 sb_flags = btrfs_super_incompat_flags(fs_info->super_copy);
+-	u32 to_write;
+ 	ssize_t comp_ret;
+ 	int ret;
+ 
+@@ -893,40 +934,106 @@ static int try_compressed_write(struct btrfs_trans_handle *trans,
+ 	if (comp_ret < 0)
+ 		return comp_ret;
+ 
+-	to_write = round_up(comp_ret, blocksize);
+-	memset(source->comp_buf + comp_ret, 0, to_write - comp_ret);
+ 	inode_flags |= BTRFS_INODE_COMPRESS;
+ 	btrfs_set_stack_inode_flags(btrfs_inode, inode_flags);
+ 	btrfs_set_super_incompat_flags(fs_info->super_copy, sb_flags);
+ 
+-	ret = btrfs_reserve_extent(trans, root, to_write, 0, 0, (u64)-1, &key, 1);
+-	if (ret < 0)
+-		return ret;
+-	ret = write_data_to_disk(fs_info, source->comp_buf, key.objectid, to_write);
+-	if (ret < 0)
+-		return ret;
+-	for (unsigned int i = 0; i < to_write / blocksize; i++) {
+-		ret = btrfs_csum_file_block(trans, key.objectid + (i * blocksize),
+-				BTRFS_EXTENT_CSUM_OBJECTID,
+-				root->fs_info->csum_type,
+-				source->comp_buf + (i * blocksize));
+-		if (ret)
+-			return ret;
+-	}
+-	btrfs_set_stack_file_extent_type(&stack_fi, BTRFS_FILE_EXTENT_REG);
+-	btrfs_set_stack_file_extent_disk_bytenr(&stack_fi, key.objectid);
+-	btrfs_set_stack_file_extent_disk_num_bytes(&stack_fi, to_write);
+ 	btrfs_set_stack_file_extent_num_bytes(&stack_fi, round_up(length, blocksize));
+ 	btrfs_set_stack_file_extent_ram_bytes(&stack_fi, round_up(length, blocksize));
+ 	btrfs_set_stack_file_extent_compression(&stack_fi, g_compression);
+-
+-	ret = insert_reserved_file_extent(trans, root, objectid, btrfs_inode,
+-					  filepos, &stack_fi);
++	ret = insert_compressed_extent(trans, root, btrfs_inode, objectid, filepos,
++				       source->comp_buf, comp_ret, &stack_fi);
+ 	if (ret < 0)
+ 		return ret;
+ 	return length;
+ }
+ 
++/*
++ * Copy the compressed extent at @file_pos of a btrfs source as is, using
++ * BTRFS_IOC_ENCODED_READ.  Return the number of file bytes it covers, 0 if
++ * the range up to @next must be copied the normal way, or <0 on error.
++ * @next is cut at the end of an uncompressed source extent, so that a
++ * following compressed extent is not copied decompressed.
++ */
++static int try_encoded_copy(struct btrfs_trans_handle *trans,
++			    struct btrfs_root *root,
++			    struct btrfs_inode_item *btrfs_inode,
++			    u64 objectid,
++			    const struct source_descriptor *source,
++			    u64 file_pos, off_t *next)
++{
++	struct btrfs_fs_info *fs_info = root->fs_info;
++	const u32 blocksize = fs_info->sectorsize;
++	u64 sb_flags = btrfs_super_incompat_flags(fs_info->super_copy);
++	struct {
++		struct fiemap fm;
++		struct fiemap_extent fe;
++	} map = { .fm = { .fm_start = file_pos, .fm_length = 1,
++			  .fm_flags = FIEMAP_FLAG_SYNC, .fm_extent_count = 1 } };
++	struct iovec iov = { source->buf, BTRFS_MAX_COMPRESSED };
++	struct btrfs_ioctl_encoded_io_args args = {
++		.iov = &iov, .iovcnt = 1, .offset = file_pos };
++	struct btrfs_file_extent_item fi = { 0 };
++	struct statfs stfs;
++	ssize_t len;
++	u8 type;
++	int ret;
 +
-+	tdmif_c: audio-controller-2 {
-+		compatible = "amlogic,axg-tdm-iface";
-+		#sound-dai-cells = <0>;
-+		sound-name-prefix = "TDM_C";
-+		clocks = <&clkc_audio AUD_CLKID_MST_C_SCLK>,
-+			 <&clkc_audio AUD_CLKID_MST_C_LRCLK>,
-+			 <&clkc_audio AUD_CLKID_MST_C_MCLK>;
-+		clock-names = "sclk", "lrclk", "mclk";
-+		status = "disabled";
-+	};
-+};
++	if (ioctl(source->fd, FS_IOC_FIEMAP, &map) < 0)
++		return 0;
++	if (!(map.fe.fe_flags & FIEMAP_EXTENT_ENCODED)) {
++		u64 end = round_down(map.fe.fe_logical + map.fe.fe_length,
++				     blocksize);
 +
-+&apb4 {
-+	acodec: audio-controller@1a000 {
-+		compatible = "amlogic,t9015";
-+		reg = <0x0 0x1a000 0x0 0x14>;
-+		#sound-dai-cells = <0>;
-+		sound-name-prefix = "ACODEC";
-+		clocks = <&clkc_periphs CLKID_ACODEC>;
-+		clock-names = "pclk";
-+		resets = <&reset RESET_ACODEC>;
-+		status = "disabled";
-+	};
++		if (end > file_pos && end < *next)
++			*next = end;
++		return 0;
++	}
++	if (fstatfs(source->fd, &stfs) < 0 || stfs.f_type != BTRFS_SUPER_MAGIC)
++		return 0;
 +
-+	clkc_audio: clock-controller@330000 {
-+		compatible = "amlogic,s4-audio-clkc";
-+		reg = <0x0 0x330000 0x0 0xd8>;
-+		#clock-cells = <1>;
-+		#reset-cells = <1>;
-+		power-domains = <&pwrc PWRC_S4_AUDIO_ID>;
-+		clocks = <&clkc_periphs CLKID_AUDIO>,
-+			 <&clkc_pll CLKID_MPLL0>,
-+			 <&clkc_pll CLKID_MPLL1>,
-+			 <&clkc_pll CLKID_MPLL2>,
-+			 <&clkc_pll CLKID_MPLL3>,
-+			 <&clkc_pll CLKID_HIFI_PLL>,
-+			 <&clkc_pll CLKID_FCLK_DIV3>,
-+			 <&clkc_pll CLKID_FCLK_DIV4>,
-+			 <&clkc_pll CLKID_FCLK_DIV5>;
-+		clock-names = "pclk",
-+				  "mst_in0",
-+				  "mst_in1",
-+				  "mst_in2",
-+				  "mst_in3",
-+				  "mst_in4",
-+				  "mst_in5",
-+				  "mst_in6",
-+				  "mst_in7";
-+		resets = <&reset RESET_AUDIO>;
-+		status = "disabled";
-+	};
++	len = ioctl(source->fd, BTRFS_IOC_ENCODED_READ, &args);
++	if (len < 0) {
++		ret = -errno;
++		error("cannot read compressed extent of %s: %m%s", source->path_name,
++		      ret == -EPERM ? " (CAP_SYS_ADMIN is required)" : "");
++		return ret;
++	}
 +
-+	toddr_a: audio-controller@330100 {
-+		compatible = "amlogic,sm1-toddr",
-+				 "amlogic,axg-toddr";
-+		reg = <0x0 0x330100 0x0 0x2c>;
-+		#sound-dai-cells = <0>;
-+		sound-name-prefix = "TODDR_A";
-+		interrupts = <GIC_SPI 32 IRQ_TYPE_EDGE_RISING>;
-+		clocks = <&clkc_audio AUD_CLKID_TODDR_A>;
-+		resets = <&arb AXG_ARB_TODDR_A>,
-+			 <&clkc_audio AUD_RESET_TODDR_A>;
-+		reset-names = "arb", "rst";
-+		amlogic,fifo-depth = <8192>;
-+		status = "disabled";
-+	};
++	switch (args.compression) {
++	case BTRFS_ENCODED_IO_COMPRESSION_ZLIB:
++		type = BTRFS_COMPRESS_ZLIB;
++		break;
++	case BTRFS_ENCODED_IO_COMPRESSION_ZSTD:
++		type = BTRFS_COMPRESS_ZSTD;
++		sb_flags |= BTRFS_FEATURE_INCOMPAT_COMPRESS_ZSTD;
++		break;
++	case BTRFS_ENCODED_IO_COMPRESSION_LZO_4K ... BTRFS_ENCODED_IO_COMPRESSION_LZO_64K:
++		/* The LZO format depends on the sector size. */
++		if (SZ_4K << (args.compression - BTRFS_ENCODED_IO_COMPRESSION_LZO_4K) !=
++		    blocksize)
++			return 0;
++		type = BTRFS_COMPRESS_LZO;
++		sb_flags |= BTRFS_FEATURE_INCOMPAT_COMPRESS_LZO;
++		break;
++	default:
++		return 0;
++	}
++	/* Our sector size may be larger than the source one. */
++	if (!IS_ALIGNED(args.unencoded_offset | args.unencoded_len, blocksize) ||
++	    (!IS_ALIGNED(args.len, blocksize) && file_pos + args.len < source->size))
++		return 0;
 +
-+	toddr_b: audio-controller@330140 {
-+		compatible = "amlogic,sm1-toddr",
-+				 "amlogic,axg-toddr";
-+		reg = <0x0 0x330140 0x0 0x2c>;
-+		#sound-dai-cells = <0>;
-+		sound-name-prefix = "TODDR_B";
-+		interrupts = <GIC_SPI 33 IRQ_TYPE_EDGE_RISING>;
-+		clocks = <&clkc_audio AUD_CLKID_TODDR_B>;
-+		resets = <&arb AXG_ARB_TODDR_B>,
-+			 <&clkc_audio AUD_RESET_TODDR_B>;
-+		reset-names = "arb", "rst";
-+		amlogic,fifo-depth = <256>;
-+		status = "disabled";
-+	};
++	btrfs_set_super_incompat_flags(fs_info->super_copy, sb_flags);
++	btrfs_set_stack_file_extent_offset(&fi, args.unencoded_offset);
++	btrfs_set_stack_file_extent_num_bytes(&fi, round_up(args.len, blocksize));
++	btrfs_set_stack_file_extent_ram_bytes(&fi, args.unencoded_len);
++	btrfs_set_stack_file_extent_compression(&fi, type);
++	ret = insert_compressed_extent(trans, root, btrfs_inode, objectid,
++				       file_pos, source->buf, len, &fi);
++	return ret < 0 ? ret : args.len;
++}
 +
-+	toddr_c: audio-controller@330180 {
-+		compatible = "amlogic,sm1-toddr",
-+				 "amlogic,axg-toddr";
-+		reg = <0x0 0x330180 0x0 0x2c>;
-+		#sound-dai-cells = <0>;
-+		sound-name-prefix = "TODDR_C";
-+		interrupts = <GIC_SPI 34 IRQ_TYPE_EDGE_RISING>;
-+		clocks = <&clkc_audio AUD_CLKID_TODDR_C>;
-+		resets = <&arb AXG_ARB_TODDR_C>,
-+			 <&clkc_audio AUD_RESET_TODDR_C>;
-+		reset-names = "arb", "rst";
-+		amlogic,fifo-depth = <256>;
-+		status = "disabled";
-+	};
+ static int add_file_item_extent(struct btrfs_trans_handle *trans,
+ 				struct btrfs_root *root,
+ 				struct btrfs_inode_item *btrfs_inode,
+@@ -988,6 +1095,13 @@ static int add_file_item_extent(struct btrfs_trans_handle *trans,
+ 	if (next == (off_t)-1 || !IS_ALIGNED(next, sectorsize) || next > source->size)
+ 		next = source->size;
+ 
++	if (g_keep_compressed && datasum) {
++		ret = try_encoded_copy(trans, root, btrfs_inode, objectid,
++				       source, file_pos, &next);
++		if (ret)
++			return ret;
++	}
 +
-+	frddr_a: audio-controller@3301c0 {
-+		compatible = "amlogic,sm1-frddr",
-+				 "amlogic,axg-frddr";
-+		reg = <0x0 0x3301c0 0x0 0x2c>;
-+		#sound-dai-cells = <0>;
-+		sound-name-prefix = "FRDDR_A";
-+		interrupts = <GIC_SPI 36 IRQ_TYPE_EDGE_RISING>;
-+		clocks = <&clkc_audio AUD_CLKID_FRDDR_A>;
-+		resets = <&arb AXG_ARB_FRDDR_A>,
-+			 <&clkc_audio AUD_RESET_FRDDR_A>;
-+		reset-names = "arb", "rst";
-+		amlogic,fifo-depth = <512>;
-+		status = "disabled";
-+	};
-+
-+	frddr_b: audio-controller@330200 {
-+		compatible = "amlogic,sm1-frddr",
-+				 "amlogic,axg-frddr";
-+		reg = <0x0 0x330200 0x0 0x2c>;
-+		#sound-dai-cells = <0>;
-+		sound-name-prefix = "FRDDR_B";
-+		interrupts = <GIC_SPI 37 IRQ_TYPE_EDGE_RISING>;
-+		clocks = <&clkc_audio AUD_CLKID_FRDDR_B>;
-+		resets = <&arb AXG_ARB_FRDDR_B>,
-+			 <&clkc_audio AUD_RESET_FRDDR_B>;
-+		reset-names = "arb", "rst";
-+		amlogic,fifo-depth = <256>;
-+		status = "disabled";
-+	};
-+
-+	frddr_c: audio-controller@330240 {
-+		compatible = "amlogic,sm1-frddr",
-+				 "amlogic,axg-frddr";
-+		reg = <0x0 0x330240 0x0 0x2c>;
-+		#sound-dai-cells = <0>;
-+		sound-name-prefix = "FRDDR_C";
-+		interrupts = <GIC_SPI 38 IRQ_TYPE_EDGE_RISING>;
-+		clocks = <&clkc_audio AUD_CLKID_FRDDR_C>;
-+		resets = <&arb AXG_ARB_FRDDR_C>,
-+			 <&clkc_audio AUD_RESET_FRDDR_C>;
-+		reset-names = "arb", "rst";
-+		amlogic,fifo-depth = <256>;
-+		status = "disabled";
-+	};
-+
-+	arb: reset-controller@330280 {
-+		compatible = "amlogic,meson-sm1-audio-arb";
-+		reg = <0x0 0x330280 0x0 0x4>;
-+		#reset-cells = <1>;
-+		clocks = <&clkc_audio AUD_CLKID_DDR_ARB>;
-+		status = "disabled";
-+	};
-+
-+	tdmin_a: audio-controller@330300 {
-+		compatible = "amlogic,sm1-tdmin";
-+		reg = <0x0 0x330300 0x0 0x40>;
-+		sound-name-prefix = "TDMIN_A";
-+		resets = <&clkc_audio AUD_RESET_TDMIN_A>;
-+		clocks = <&clkc_audio AUD_CLKID_TDMIN_A>,
-+			 <&clkc_audio AUD_CLKID_TDMIN_A_SCLK>,
-+			 <&clkc_audio AUD_CLKID_TDMIN_A_SCLK_SEL>,
-+			 <&clkc_audio AUD_CLKID_TDMIN_A_LRCLK>,
-+			 <&clkc_audio AUD_CLKID_TDMIN_A_LRCLK>;
-+		clock-names = "pclk", "sclk", "sclk_sel",
-+				  "lrclk", "lrclk_sel";
-+		status = "disabled";
-+	};
-+
-+	tdmin_b: audio-controller@330340 {
-+		compatible = "amlogic,sm1-tdmin";
-+		reg = <0x0 0x330340 0x0 0x40>;
-+		sound-name-prefix = "TDMIN_B";
-+		resets = <&clkc_audio AUD_RESET_TDMIN_B>;
-+		clocks = <&clkc_audio AUD_CLKID_TDMIN_B>,
-+			 <&clkc_audio AUD_CLKID_TDMIN_B_SCLK>,
-+			 <&clkc_audio AUD_CLKID_TDMIN_B_SCLK_SEL>,
-+			 <&clkc_audio AUD_CLKID_TDMIN_B_LRCLK>,
-+			 <&clkc_audio AUD_CLKID_TDMIN_B_LRCLK>;
-+		clock-names = "pclk", "sclk", "sclk_sel",
-+				  "lrclk", "lrclk_sel";
-+		status = "disabled";
-+	};
-+
-+	tdmin_c: audio-controller@330380 {
-+		compatible = "amlogic,sm1-tdmin";
-+		reg = <0x0 0x330380 0x0 0x40>;
-+		sound-name-prefix = "TDMIN_C";
-+		resets = <&clkc_audio AUD_RESET_TDMIN_C>;
-+		clocks = <&clkc_audio AUD_CLKID_TDMIN_C>,
-+			 <&clkc_audio AUD_CLKID_TDMIN_C_SCLK>,
-+			 <&clkc_audio AUD_CLKID_TDMIN_C_SCLK_SEL>,
-+			 <&clkc_audio AUD_CLKID_TDMIN_C_LRCLK>,
-+			 <&clkc_audio AUD_CLKID_TDMIN_C_LRCLK>;
-+		clock-names = "pclk", "sclk", "sclk_sel",
-+				  "lrclk", "lrclk_sel";
-+		status = "disabled";
-+	};
-+
-+	tdmin_lb: audio-controller@3303c0 {
-+		compatible = "amlogic,sm1-tdmin";
-+		reg = <0x0 0x3303c0 0x0 0x40>;
-+		sound-name-prefix = "TDMIN_LB";
-+		resets = <&clkc_audio AUD_RESET_TDMIN_LB>;
-+		clocks = <&clkc_audio AUD_CLKID_TDMIN_LB>,
-+			 <&clkc_audio AUD_CLKID_TDMIN_LB_SCLK>,
-+			 <&clkc_audio AUD_CLKID_TDMIN_LB_SCLK_SEL>,
-+			 <&clkc_audio AUD_CLKID_TDMIN_LB_LRCLK>,
-+			 <&clkc_audio AUD_CLKID_TDMIN_LB_LRCLK>;
-+		clock-names = "pclk", "sclk", "sclk_sel",
-+				  "lrclk", "lrclk_sel";
-+		status = "disabled";
-+	};
-+
-+	spdifin: audio-controller@330400 {
-+		compatible = "amlogic,g12a-spdifin",
-+				 "amlogic,axg-spdifin";
-+		reg = <0x0 0x330400 0x0 0x30>;
-+		#sound-dai-cells = <0>;
-+		sound-name-prefix = "SPDIFIN";
-+		interrupts = <GIC_SPI 35 IRQ_TYPE_EDGE_RISING>;
-+		clocks = <&clkc_audio AUD_CLKID_SPDIFIN>,
-+		<&clkc_audio AUD_CLKID_SPDIFIN_CLK>;
-+		clock-names = "pclk", "refclk";
-+		resets = <&clkc_audio AUD_RESET_SPDIFIN>;
-+		status = "disabled";
-+	};
-+
-+	spdifout_a: audio-controller@330480 {
-+		compatible = "amlogic,g12a-spdifout",
-+				 "amlogic,axg-spdifout";
-+		reg = <0x0 0x330480 0x0 0x50>;
-+		#sound-dai-cells = <0>;
-+		sound-name-prefix = "SPDIFOUT_A";
-+		clocks = <&clkc_audio AUD_CLKID_SPDIFOUT>,
-+		<&clkc_audio AUD_CLKID_SPDIFOUT_CLK>;
-+		clock-names = "pclk", "mclk";
-+		resets = <&clkc_audio AUD_RESET_SPDIFOUT>;
-+		status = "disabled";
-+	};
-+
-+	tdmout_a: audio-controller@330500 {
-+		compatible = "amlogic,sm1-tdmout";
-+		reg = <0x0 0x330500 0x0 0x40>;
-+		sound-name-prefix = "TDMOUT_A";
-+		resets = <&clkc_audio AUD_RESET_TDMOUT_A>;
-+		clocks = <&clkc_audio AUD_CLKID_TDMOUT_A>,
-+			 <&clkc_audio AUD_CLKID_TDMOUT_A_SCLK>,
-+			 <&clkc_audio AUD_CLKID_TDMOUT_A_SCLK_SEL>,
-+			 <&clkc_audio AUD_CLKID_TDMOUT_A_LRCLK>,
-+			 <&clkc_audio AUD_CLKID_TDMOUT_A_LRCLK>;
-+		clock-names = "pclk", "sclk", "sclk_sel",
-+				  "lrclk", "lrclk_sel";
-+		status = "disabled";
-+	};
-+
-+	tdmout_b: audio-controller@330540 {
-+		compatible = "amlogic,sm1-tdmout";
-+		reg = <0x0 0x330540 0x0 0x40>;
-+		sound-name-prefix = "TDMOUT_B";
-+		resets = <&clkc_audio AUD_RESET_TDMOUT_B>;
-+		clocks = <&clkc_audio AUD_CLKID_TDMOUT_B>,
-+			 <&clkc_audio AUD_CLKID_TDMOUT_B_SCLK>,
-+			 <&clkc_audio AUD_CLKID_TDMOUT_B_SCLK_SEL>,
-+			 <&clkc_audio AUD_CLKID_TDMOUT_B_LRCLK>,
-+			 <&clkc_audio AUD_CLKID_TDMOUT_B_LRCLK>;
-+		clock-names = "pclk", "sclk", "sclk_sel",
-+				  "lrclk", "lrclk_sel";
-+		status = "disabled";
-+	};
-+
-+	tdmout_c: audio-controller@330580 {
-+		compatible = "amlogic,sm1-tdmout";
-+		reg = <0x0 0x330580 0x0 0x40>;
-+		sound-name-prefix = "TDMOUT_C";
-+		resets = <&clkc_audio AUD_RESET_TDMOUT_C>;
-+		clocks = <&clkc_audio AUD_CLKID_TDMOUT_C>,
-+			 <&clkc_audio AUD_CLKID_TDMOUT_C_SCLK>,
-+			 <&clkc_audio AUD_CLKID_TDMOUT_C_SCLK_SEL>,
-+			 <&clkc_audio AUD_CLKID_TDMOUT_C_LRCLK>,
-+			 <&clkc_audio AUD_CLKID_TDMOUT_C_LRCLK>;
-+		clock-names = "pclk", "sclk", "sclk_sel",
-+				  "lrclk", "lrclk_sel";
-+		status = "disabled";
-+	};
-+
-+	spdifout_b: audio-controller@330680 {
-+		compatible = "amlogic,g12a-spdifout",
-+				 "amlogic,axg-spdifout";
-+		reg = <0x0 0x330680 0x0 0x50>;
-+		#sound-dai-cells = <0>;
-+		sound-name-prefix = "SPDIFOUT_B";
-+		clocks = <&clkc_audio AUD_CLKID_SPDIFOUT_B>,
-+			 <&clkc_audio AUD_CLKID_SPDIFOUT_B_CLK>;
-+		clock-names = "pclk", "mclk";
-+		resets = <&clkc_audio AUD_RESET_SPDIFOUT_B>;
-+		status = "disabled";
-+	};
-+
-+	toacodec: audio-controller@330740 {
-+		compatible = "amlogic,s4-toacodec",
-+				 "amlogic,g12a-toacodec";
-+		reg = <0x0 0x330740 0x0 0x4>;
-+		sound-name-prefix = "TOACODEC";
-+		#sound-dai-cells = <1>;
-+		resets = <&clkc_audio AUD_RESET_TOACODEC>;
-+		status = "disabled";
-+	};
-+
-+	tohdmitx: audio-controller@330744 {
-+		compatible = "amlogic,sm1-tohdmitx",
-+				 "amlogic,g12a-tohdmitx";
-+		reg = <0x0 0x330744 0x0 0x4>;
-+		#sound-dai-cells = <1>;
-+		sound-name-prefix = "TOHDMITX";
-+		resets = <&clkc_audio AUD_RESET_TOHDMITX>;
-+		status = "disabled";
-+	};
-+
-+	toddr_d: audio-controller@330840 {
-+		compatible = "amlogic,sm1-toddr",
-+				 "amlogic,axg-toddr";
-+		reg = <0x0 0x330840 0x0 0x2c>;
-+		#sound-dai-cells = <0>;
-+		sound-name-prefix = "TODDR_D";
-+		interrupts = <GIC_SPI 45 IRQ_TYPE_EDGE_RISING>;
-+		clocks = <&clkc_audio AUD_CLKID_TODDR_D>;
-+		resets = <&arb AXG_ARB_TODDR_D>,
-+			 <&clkc_audio AUD_RESET_TODDR_D>;
-+		reset-names = "arb", "rst";
-+		amlogic,fifo-depth = <256>;
-+		status = "disabled";
-+	};
-+
-+	frddr_d: audio-controller@330880 {
-+		 compatible = "amlogic,sm1-frddr",
-+				  "amlogic,axg-frddr";
-+		reg = <0x0 0x330880 0x0 0x2c>;
-+		#sound-dai-cells = <0>;
-+		sound-name-prefix = "FRDDR_D";
-+		interrupts = <GIC_SPI 46 IRQ_TYPE_EDGE_RISING>;
-+		clocks = <&clkc_audio AUD_CLKID_FRDDR_D>;
-+		resets = <&arb AXG_ARB_FRDDR_D>,
-+			 <&clkc_audio AUD_RESET_FRDDR_D>;
-+		reset-names = "arb", "rst";
-+		amlogic,fifo-depth = <256>;
-+		status = "disabled";
-+	};
-+
-+	pdm: audio-controller@331000 {
-+		compatible = "amlogic,sm1-pdm",
-+			     "amlogic,axg-pdm";
-+		reg = <0x0 0x331000 0x0 0x34>;
-+		#sound-dai-cells = <0>;
-+		sound-name-prefix = "PDM";
-+		clocks = <&clkc_audio AUD_CLKID_PDM>,
-+			 <&clkc_audio AUD_CLKID_PDM_DCLK>,
-+			 <&clkc_audio AUD_CLKID_PDM_SYSCLK>;
-+		clock-names = "pclk", "dclk", "sysclk";
-+		resets = <&clkc_audio AUD_RESET_PDM>;
-+		status = "disabled";
-+	};
- };
+ 	if (do_comp && next - file_pos > sectorsize) {
+ 		ret = try_compressed_write(trans, root, btrfs_inode, objectid,
+ 					   source, file_pos, next - file_pos);
+@@ -2159,7 +2273,8 @@ int btrfs_mkfs_fill_dir(struct btrfs_trans_handle *trans, const char *source_dir
+ 			struct btrfs_root *root, struct list_head *subvols,
+ 			struct list_head *inode_flags_list,
+ 			enum btrfs_compression_type compression,
+-			unsigned int compression_level, bool do_reflink)
++			unsigned int compression_level, bool do_reflink,
++			bool keep_compressed)
+ {
+ 	int ret;
+ 	struct stat root_st;
+@@ -2208,6 +2323,7 @@ int btrfs_mkfs_fill_dir(struct btrfs_trans_handle *trans, const char *source_dir
+ 	g_compression = compression;
+ 	g_compression_level = compression_level;
+ 	g_do_reflink = do_reflink;
++	g_keep_compressed = keep_compressed;
+ 	INIT_LIST_HEAD(&current_path.inode_list);
+ 
+ 	/*
+diff --git a/mkfs/rootdir.h b/mkfs/rootdir.h
+index 00c6c41f..9a21bd48 100644
+--- a/mkfs/rootdir.h
++++ b/mkfs/rootdir.h
+@@ -69,7 +69,8 @@ int btrfs_mkfs_fill_dir(struct btrfs_trans_handle *trans, const char *source_dir
+ 			struct btrfs_root *root, struct list_head *subvols,
+ 			struct list_head *inode_flags_list,
+ 			enum btrfs_compression_type compression,
+-			unsigned int compression_level, bool do_reflink);
++			unsigned int compression_level, bool do_reflink,
++			bool keep_compressed);
+ u64 btrfs_mkfs_size_dir(const char *dir_name, u32 sectorsize, u64 min_dev_size,
+ 			u64 meta_profile, u64 data_profile);
+ int btrfs_mkfs_shrink_fs(struct btrfs_fs_info *fs_info, u64 *new_size_ret,
 
 ---
-base-commit: a0c666c25aeefd16f4b088c6549a6fb6b65a8a1d
-change-id: 20250110-audio_drvier-07a5381c494b
+base-commit: 6555b613c0daa20a860acfb7c9d65a935b05504c
+change-id: 20261221-mkfs-keep-compressed-d37533479be8
 
 Best regards,
---  
-Jiebing Chen <jiebing.chen@amlogic.com>
+-- 
+Mark Korenberg <socketpair@gmail.com>
 
