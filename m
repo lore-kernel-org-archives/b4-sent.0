@@ -1,11 +1,10 @@
 From: Jiang Tianyou <jiangtianyou189@gmail.com>
-Date: Mon, 21 Dec 2026 13:27:32 +0000
-Subject: [PATCH v4 1/4] mfd: sec: Skip IRQ handling during sleep without an
- IRQ chip
+Date: Mon, 21 Dec 2026 13:27:33 +0000
+Subject: [PATCH v4 2/4] dt-bindings: mfd: Describe Samsung S2MPB02
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-regulator-s2mpb02-v4-1-23b95da1b2c9@gmail.com>
+Message-Id: <20261221-regulator-s2mpb02-v4-2-23b95da1b2c9@gmail.com>
 References: <20261221-regulator-s2mpb02-v4-0-23b95da1b2c9@gmail.com>
 In-Reply-To: <20261221-regulator-s2mpb02-v4-0-23b95da1b2c9@gmail.com>
 To: lee@kernel.org, broonie@kernel.org, krzk+dt@kernel.org, robh@kernel.org, 
@@ -14,64 +13,159 @@ Cc: linux-samsung-soc@vger.kernel.org, linux-kernel@vger.kernel.org,
  devicetree@vger.kernel.org, linux-leds@vger.kernel.org, mfd@lists.linux.dev, 
  dsankouski@gmail.com
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797859651; l=1674;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797859651; l=3930;
  i=jiangtianyou189@gmail.com; s=default; h=from:subject:message-id;
- bh=yRmPzols3B0hH0x16nCDzROeUKa3VN23zsWoUOpdkEI=;
- b=j/htlj2pK7KtfXsYHCu6xv3sEmAkrHXrj0Iy3p1nk31b3ZxbG560f0GKQE2k6ZsLEapeoasCw
- pPjtEDVEKv4B7AOk2zaJRSBzTqQJp5A+Li47VVMUtAX8peUtVrZJWcA
+ bh=Cn39kdsGNpZSRVOvfWREokguL/BNCVdACKuJ0MBQEVQ=;
+ b=NdVKh0NqEac+34GKZMHxYfToyfCgout9PxJQDzqk1BntUw2N6msX9nSjNrb54dmJUvzmk4DS9
+ RBWw5uV0abCDmx0TXZD8TJ0qk38taLm4pVwSm6Xav5FHS00KcV3mT0s
 X-Developer-Key: i=jiangtianyou189@gmail.com; a=ed25519;
  pk=4uLehdKTyYvyZDq7e33C2k5cY7Jo95krjI//yU5NOKo=
 X-Endpoint-Received: by B4 Relay for jiangtianyou189@gmail.com/default with auth_id=1914
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-S2DOS05 was added without an IRQ chip. Its probe could succeed
-without an interrupt because the driver ignored the result of
-sec_irq_init(). The suspend and resume callbacks still operated on
-IRQ 0. Returning NULL explicitly for S2DOS05 later allowed the same
-callbacks to mask a supplied interrupt that the driver never owned.
+Describe the PMIC at its shared I2C address, including its interrupt,
+two buck regulators, the BB1 buck-boost regulator, eighteen LDOs and
+flash LED outputs.
 
-Clear the saved IRQ number when no IRQ chip was registered and skip
-both the wake and interrupt operations in that case.
-
-Fixes: bf231e5febcf ("mfd: sec-core: Add support for the Samsung s2dos05")
 Signed-off-by: Jiang Tianyou <jiangtianyou189@gmail.com>
 ---
- drivers/mfd/sec-common.c | 8 ++++++++
- 1 file changed, 8 insertions(+)
+ .../devicetree/bindings/mfd/samsung,s2mpb02.yaml   | 128 +++++++++++++++++++++
+ 1 file changed, 128 insertions(+)
 
-diff --git a/drivers/mfd/sec-common.c b/drivers/mfd/sec-common.c
-index f852564..81d8ea8 100644
---- a/drivers/mfd/sec-common.c
-+++ b/drivers/mfd/sec-common.c
-@@ -220,6 +220,8 @@ int sec_pmic_probe(struct device *dev, int device_type, unsigned int irq,
- 	irq_data = sec_irq_init(sec_pmic);
- 	if (IS_ERR(irq_data))
- 		return PTR_ERR(irq_data);
-+	if (!irq_data)
-+		sec_pmic->irq = 0;
- 
- 	dev->coherent_dma_mask = 0;
- 	dev->dma_mask = &dev->coherent_dma_mask;
-@@ -324,6 +326,9 @@ static int sec_pmic_suspend(struct device *dev)
- {
- 	struct sec_pmic_dev *sec_pmic = dev_get_drvdata(dev);
- 
-+	if (!sec_pmic->irq)
-+		return 0;
+diff --git a/Documentation/devicetree/bindings/mfd/samsung,s2mpb02.yaml b/Documentation/devicetree/bindings/mfd/samsung,s2mpb02.yaml
+new file mode 100644
+index 0000000..aabfcb0
+--- /dev/null
++++ b/Documentation/devicetree/bindings/mfd/samsung,s2mpb02.yaml
+@@ -0,0 +1,128 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/mfd/samsung,s2mpb02.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
 +
- 	if (device_may_wakeup(dev))
- 		enable_irq_wake(sec_pmic->irq);
- 	/*
-@@ -344,6 +349,9 @@ static int sec_pmic_resume(struct device *dev)
- {
- 	struct sec_pmic_dev *sec_pmic = dev_get_drvdata(dev);
- 
-+	if (!sec_pmic->irq)
-+		return 0;
++title: Samsung S2MPB02 Power Management IC
 +
- 	if (device_may_wakeup(dev))
- 		disable_irq_wake(sec_pmic->irq);
- 	enable_irq(sec_pmic->irq);
++maintainers:
++  - Jiang Tianyou <jiangtianyou189@gmail.com>
++
++description:
++  The S2MPB02 is an I2C-controlled companion PMIC with two buck
++  converters, a buck-boost converter (BB1), eighteen LDOs and a flash
++  LED controller. All functions share one I2C address.
++
++properties:
++  compatible:
++    const: samsung,s2mpb02
++
++  reg:
++    maxItems: 1
++
++  interrupts:
++    maxItems: 1
++
++  leds:
++    type: object
++    additionalProperties: false
++
++    properties:
++      "#address-cells":
++        const: 1
++      "#size-cells":
++        const: 0
++
++    patternProperties:
++      "^led@[01]$":
++        type: object
++        $ref: /schemas/leds/common.yaml#
++        unevaluatedProperties: false
++        properties:
++          reg:
++            description: Flash LED output index, starting at zero.
++            enum: [0, 1]
++        required:
++          - reg
++
++    required:
++      - "#address-cells"
++      - "#size-cells"
++
++  regulators:
++    type: object
++    additionalProperties: false
++
++    properties:
++      bb1:
++        type: object
++        $ref: /schemas/regulator/regulator.yaml#
++        unevaluatedProperties: false
++        description: Buck-boost regulator.
++
++    patternProperties:
++      "^buck[12]$":
++        type: object
++        $ref: /schemas/regulator/regulator.yaml#
++        unevaluatedProperties: false
++        description:
++          Properties for a single buck regulator.
++
++      "^ldo([1-9]|1[0-8])$":
++        type: object
++        $ref: /schemas/regulator/regulator.yaml#
++        unevaluatedProperties: false
++        description:
++          Properties for a single LDO regulator.
++
++required:
++  - compatible
++  - reg
++
++additionalProperties: false
++
++examples:
++  - |
++    #include <dt-bindings/interrupt-controller/irq.h>
++    #include <dt-bindings/leds/common.h>
++
++    i2c {
++        #address-cells = <1>;
++        #size-cells = <0>;
++
++        pmic@59 {
++            compatible = "samsung,s2mpb02";
++            reg = <0x59>;
++            interrupts = <5 IRQ_TYPE_LEVEL_LOW>;
++
++            leds {
++                #address-cells = <1>;
++                #size-cells = <0>;
++
++                led@0 {
++                    reg = <0>;
++                    function = LED_FUNCTION_FLASH;
++                    color = <LED_COLOR_ID_WHITE>;
++                };
++            };
++
++            regulators {
++                bb1 {
++                    regulator-name = "s2mpb02-bb1";
++                };
++
++                buck2 {
++                    regulator-name = "s2mpb02-buck2";
++                    regulator-min-microvolt = <1000000>;
++                    regulator-max-microvolt = <1200000>;
++                };
++
++                ldo1 {
++                    regulator-name = "s2mpb02-ldo1";
++                    regulator-min-microvolt = <1800000>;
++                    regulator-max-microvolt = <1800000>;
++                };
++            };
++        };
++    };
 
 -- 
 2.56.1
