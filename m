@@ -1,15 +1,13 @@
 From: Pavee Zheng <pavee.zheng@gmail.com>
-Subject: [PATCH 0/2] sched_ext: Fix two lockdep-invisible fork/hotplug
- deadlocks
-Date: Mon, 21 Dec 2026 18:29:32 +0800
-Message-Id: <20261221-patch-fix-kern4-scx-fork-hotplug-deadlock-v1-0-69cfb2ec7e8f@gmail.com>
+Date: Mon, 21 Dec 2026 18:29:33 +0800
+Subject: [PATCH 1/2] sched_ext: Enable __scx_tid_to_task_enabled outside
+ scx_fork_rwsem
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXNQQ7CIBCF4as0s3YSGQ0mXsW4oMO0IA0QoKZJ0
- 7uLuvwW7/07VCleKtyHHYq8ffUpdqjTAOxMnAW97QY6k1ZECrNp7HDyGwYp8YqVN5xSCehSy8s
- 6oxVjl8QBrVL6RprVhQz0v1ykz36tx/Pvuo4v4fYNwHF8APYGlcyNAAAA
-X-Change-ID: 20261221-patch-fix-kern4-scx-fork-hotplug-deadlock-d116726c132a
+Message-Id: <20261221-patch-fix-kern4-scx-fork-hotplug-deadlock-v1-1-69cfb2ec7e8f@gmail.com>
+References: <20261221-patch-fix-kern4-scx-fork-hotplug-deadlock-v1-0-69cfb2ec7e8f@gmail.com>
+In-Reply-To: <20261221-patch-fix-kern4-scx-fork-hotplug-deadlock-v1-0-69cfb2ec7e8f@gmail.com>
 To: Tejun Heo <tj@kernel.org>, David Vernet <void@manifault.com>, 
  Andrea Righi <arighi@nvidia.com>, Changwoo Min <changwoo@igalia.com>, 
  Ingo Molnar <mingo@redhat.com>, Peter Zijlstra <peterz@infradead.org>
@@ -29,84 +27,137 @@ Cc: Juri Lelli <juri.lelli@redhat.com>,
  bpf@vger.kernel.org, linux-mm@kvack.org, 
  Pavee Zheng <pavee.zheng@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797848976; l=3493;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797848976; l=5306;
  i=pavee.zheng@gmail.com; s=20261203; h=from:subject:message-id;
- bh=4sklmT1tTo6BvpTcrkYhaFl2JZTjUmwFCMmt9Wqqykg=;
- b=2ZP5VJgIm9xOdqUJZ68O7xG4r69sacapah/yCNZdS8X1V6t5sSuHjUP4r4Pi+xMKT6RtqxqIL
- pYZo0mQPct6Cow7V0ouuAz15At14e0/LNNKRha2PRY/e28k4eaVmm0R
+ bh=+MuONV2qC8U1RvnhdjNHYKOKy8k1s5jFuzL4W4ymD0E=;
+ b=D8ellbad6HI6GYOU0eQxnfLBEJUZPuJQygFf/vMSdwG/aMCa8nIcxR6S8/VFPAYqBBHG4fcCS
+ y4yUU+hlmZyAtqFKE2mwZUY+zluFzKpqD9/zUsmmzqLlWAjCq8aAckx
 X-Developer-Key: i=pavee.zheng@gmail.com; a=ed25519;
  pk=tKWX/JHvHgKJscWsVefc3+t39eSysVDI8/ZkQl1Rlyo=
 X-Endpoint-Received: by B4 Relay for pavee.zheng@gmail.com/20261203 with auth_id=1729
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This 2-patch series fixes two lockdep-invisible deadlocks in sched_ext
-between scx_fork_rwsem, CPU hotplug (kthreadd creation via completion),
-and cgroup_mutex:
+scx_root_enable_workfn() calls
+static_branch_enable(&__scx_tid_to_task_enabled) while holding
+scx_fork_rwsem for write. With CONFIG_JUMP_LABEL enabled,
+static_branch_enable() acquires cpu_hotplug_lock for read, which
+deadlocks against CPU hotplug creating per-CPU kthreads via kthreadd:
 
-1. Patch 1 moves static_branch_enable(&__scx_tid_to_task_enabled) out of
-   the scx_fork_rwsem write section in scx_root_enable_workfn() so
-   static_branch_enable() -> cpus_read_lock() cannot deadlock against
-   _cpu_up() -> kthread_create_on_cpu() -> kthreadd -> scx_pre_fork().
-   Keeping the static key avoids adding any acquire load to fork, exit,
-   or scx_bpf_tid_to_task(), while tolerating -EEXIST in the initial
-   enable task walk handles concurrent scx_post_fork() inserts cleanly.
+  scx_root_enable_workfn()  _cpu_up()                 kthreadd
+  ------------------------  ---------                 --------
+  down_write(fork_rwsem)    cpus_write_lock()
+  static_branch_enable()    smpboot_create_threads()
+    cpus_read_lock()          kthread_create_on_cpu()
+      [blocks on hotplug]       wait_for_completion() scx_pre_fork()
+                                                        down_read(fork)
+                                                          [blocks]
 
-2. Patch 2 defers scx_pre_fork() from sched_fork() to
-   sched_cgroup_fork() (re-evaluating p->sched_class under
-   CONFIG_SCHED_CLASS_EXT, scx_fork_rwsem, and p->pi_lock) and reorders
-   all four sched_ext writer paths (root/sub enable and disable) to take
-   scx_cgroup_lock() before percpu_down_write(&scx_fork_rwsem). This
-   eliminates the 4-thread deadlock involving scx_fork_rwsem,
-   cgroup_mutex, cpus_read_lock(), and kthreadd, and also closes the
-   window where scx_root_disable() called scx_cgroup_exit() before
-   excluding forks.
+Because _cpu_up() waits on kthreadd through a completion, lockdep does
+not detect this cycle.
 
-Based on tj/sched_ext.git for-next (31f4eeaf9b7b); verified clean
-against current for-next (b9029d4fb8e6) with no overlapping changes.
+Move static_branch_enable(&__scx_tid_to_task_enabled) before
+percpu_down_write(&scx_fork_rwsem) under scx_enable_mutex alone, keeping
+the zero-overhead static key on fork, exit, and scx_bpf_tid_to_task().
+rhashtable_init(&scx_tid_hash) has already completed, and static-key
+patching synchronizes visibility before any CPU enters the enabled
+branch.
 
-An AI coding assistant helped audit the locking paths, prepare the
-patches and commit messages, and run the container build and QEMU
-verification.
+Between static_branch_enable() and percpu_down_write(&scx_fork_rwsem), a
+concurrent scx_post_fork() may already insert a newly forked task into
+scx_tid_hash. Because p->scx.tid is globally unique and monotonic,
+rhashtable_lookup_insert_fast() returning -EEXIST during the initial
+enable task walk can only mean scx_post_fork() already inserted that
+task (and leaves the existing hash node untouched). Teach
+scx_tid_hash_insert() to allow -EEXIST only for the enable iterator. If
+a task inserted by scx_post_fork() exits before or during
+ops.init_task(), sched_ext_dead() removes it from both scx_tasks and
+scx_tid_hash under scx_tasks_lock and the !list_empty() check prevents
+re-insertion; if a fork misses the static-key flip,
+percpu_down_write(&scx_fork_rwsem) drains it before the enable walk
+inserts it.
 
-Verification (Debian 12 arm64 container, gcc 12.2.0, clang 14.0.6,
-pahole v1.24, qemu-system-aarch64):
-- W=1 build matrix (0 warnings in touched files):
-  - full (CONFIG_SCHED_CLASS_EXT=y, EXT_GROUP_SCHED=y, EXT_SUB_SCHED=y)
-  - CONFIG_SCHED_CLASS_EXT=n
-  - CONFIG_CGROUPS=n with CONFIG_SCHED_CLASS_EXT=y
-  - CONFIG_EXT_GROUP_SCHED=n with CONFIG_EXT_SUB_SCHED=y
-- Object inspection of kernel/sched/build_policy.o: confirmed
-  __scx_tid_to_task_enabled remains in __jump_table and scx_post_fork()
-  and sched_ext_dead() emit a single jump-label branch with no acquire
-  load.
-- arm64 QEMU runtime stress test (4 CPUs, CONFIG_PROVE_LOCKING=y,
-  CONFIG_LOCKDEP=y, CONFIG_DEBUG_ATOMIC_SLEEP=y, CONFIG_DETECT_HUNG_TASK=y,
-  CONFIG_JUMP_LABEL=y): loaded and attached/detached a sched_ext BPF
-  scheduler with SCX_OPS_TID_TO_TASK, init_task, cgroup_init, and
-  cgroup_exit 20 times while concurrently running 87 CPU offline/online
-  cycles, 311 forks, 313 clone3(CLONE_INTO_CGROUP) calls, and 314
-  cgroup.procs migrations: 0 deadlocks, 0 lockdep warnings, 0 hung
-  tasks, /proc/sys/kernel/tainted == 0.
-- Scope limitation: CONFIG_EXT_SUB_SCHED sub-scheduler paths were
-  compile-tested and lock-order audited, but not attached at runtime
-  because arm64 BPF JIT does not yet support private stacks.
-
+Fixes: 41e3312861ea ("sched_ext: add p->scx.tid and SCX_OPS_TID_TO_TASK lookup")
+Cc: stable@vger.kernel.org # v7.2+
+Signed-off-by: Pavee Zheng <pavee.zheng@gmail.com>
 ---
-Pavee Zheng (2):
-      sched_ext: Enable __scx_tid_to_task_enabled outside scx_fork_rwsem
-      sched_ext: Order scx_cgroup_lock() before scx_fork_rwsem
+ kernel/sched/ext/ext.c | 26 +++++++++++++++++---------
+ 1 file changed, 17 insertions(+), 9 deletions(-)
 
- kernel/fork.c          | 14 +++++++----
- kernel/sched/core.c    | 27 ++++++++++++++--------
- kernel/sched/ext/ext.c | 63 ++++++++++++++++++++++++++++++--------------------
- kernel/sched/ext/sub.c | 10 ++++----
- kernel/sched/ext/sub.h |  2 +-
- 5 files changed, 70 insertions(+), 46 deletions(-)
----
-base-commit: 31f4eeaf9b7bc78f210475a551e7d61840514c03
-change-id: 20261221-patch-fix-kern4-scx-fork-hotplug-deadlock-d116726c132a
+diff --git a/kernel/sched/ext/ext.c b/kernel/sched/ext/ext.c
+index 6e1ce8681352..49a4ef6ab6b2 100644
+--- a/kernel/sched/ext/ext.c
++++ b/kernel/sched/ext/ext.c
+@@ -4901,7 +4901,7 @@ static u64 scx_alloc_tid(void)
+ 	return ta->next++;
+ }
+ 
+-static void scx_tid_hash_insert(struct task_struct *p)
++static void scx_tid_hash_insert(struct task_struct *p, bool allow_exist)
+ {
+ 	int ret;
+ 
+@@ -4910,7 +4910,7 @@ static void scx_tid_hash_insert(struct task_struct *p)
+ 	ret = rhashtable_lookup_insert_fast(&scx_tid_hash,
+ 					    &p->scx.tid_hash_node,
+ 					    scx_tid_hash_params);
+-	WARN_ON_ONCE(ret);
++	WARN_ON_ONCE(ret && !(allow_exist && ret == -EEXIST));
+ }
+ 
+ void scx_pre_fork(struct task_struct *p)
+@@ -4976,7 +4976,7 @@ void scx_post_fork(struct task_struct *p)
+ 	scoped_guard(raw_spinlock_irq, &scx_tasks_lock) {
+ 		list_add_tail(&p->scx.tasks_node, &scx_tasks);
+ 		if (scx_tid_to_task_enabled())
+-			scx_tid_hash_insert(p);
++			scx_tid_hash_insert(p, false);
+ 	}
+ 
+ 	percpu_up_read(&scx_fork_rwsem);
+@@ -8951,6 +8951,16 @@ static void scx_root_enable_workfn(struct kthread_work *work)
+ 	if (sch->ops.cpu_acquire || sch->ops.cpu_release)
+ 		sch->ops.flags |= SCX_OPS_HAS_CPU_PREEMPT;
+ 
++	/*
++	 * Enable the tid hash static key before taking scx_fork_rwsem so
++	 * static_branch_enable() -> cpus_read_lock() cannot deadlock against
++	 * CPU hotplug creating kthreads via kthreadd -> scx_pre_fork().
++	 * Concurrent scx_post_fork() inserts before scx_fork_rwsem are handled
++	 * by tolerating -EEXIST in the enable task walk below.
++	 */
++	if (ops->flags & SCX_OPS_TID_TO_TASK)
++		static_branch_enable(&__scx_tid_to_task_enabled);
++
+ 	/*
+ 	 * Lock out forks, cgroup on/offlining and moves before opening the
+ 	 * floodgate so that they don't wander into the operations prematurely.
+@@ -8960,10 +8970,6 @@ static void scx_root_enable_workfn(struct kthread_work *work)
+ 	WARN_ON_ONCE(scx_init_task_enabled);
+ 	scx_init_task_enabled = true;
+ 
+-	/* flip under fork_rwsem; the iter below covers existing tasks */
+-	if (ops->flags & SCX_OPS_TID_TO_TASK)
+-		static_branch_enable(&__scx_tid_to_task_enabled);
+-
+ 	/*
+ 	 * Enable ops for every task. Fork is excluded by scx_fork_rwsem
+ 	 * preventing new tasks from being added. No need to exclude tasks
+@@ -9039,10 +9045,12 @@ static void scx_root_enable_workfn(struct kthread_work *work)
+ 		/*
+ 		 * Insert into the tid hash. scx_tasks_lock is held by the iter;
+ 		 * list_empty() guards against sched_ext_dead() having taken @p
+-		 * off the list while init ran unlocked.
++		 * off the list while init ran unlocked. A concurrent
++		 * scx_post_fork() may already have inserted @p before
++		 * scx_fork_rwsem was acquired, so allow -EEXIST here.
+ 		 */
+ 		if (scx_tid_to_task_enabled() && !list_empty(&p->scx.tasks_node))
+-			scx_tid_hash_insert(p);
++			scx_tid_hash_insert(p, true);
+ 
+ 		put_task_struct(p);
+ 	}
 
-Best regards,
---  
-Pavee Zheng <pavee.zheng@gmail.com>
+-- 
+Git-157)
 
