@@ -1,15 +1,13 @@
 From: =?utf-8?q?Geyslan_Greg=C3=B3rio?= <gg@condado.dev>
-Subject: [PATCH bpf-next 0/2] libbpf: Fix weak typed ksyms found only in
+Date: Mon, 21 Dec 2026 10:29:01 -0300
+Subject: [PATCH bpf-next 1/2] libbpf: Do not resolve typed ksyms through
  kallsyms
-Date: Mon, 21 Dec 2026 10:29:00 -0300
-Message-Id: <20261221-libbpf-typed-ksyms-kallsyms-v1-0-4bbeb7f63aa4@condado.dev>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/zWMQQqDMBQFrxLe2k81Uiu5Suki0W8NxlTyQ1HEu
- xeF7gaGmR3CybPAqB2Jv178J8KoqlDoRhvfTL6HUdClbiqtKwreuWWgvC3c0yTbLDTZEC5o2gf
- fdV3WbdmjUFgSD3697k+cVeQ141UoOCtMLtnYjef9726zlcwJx/ED49o/AZkAAAA=
-X-Change-ID: 20261221-libbpf-typed-ksyms-kallsyms-687e5230380d
+Message-Id: <20261221-libbpf-typed-ksyms-kallsyms-v1-1-4bbeb7f63aa4@condado.dev>
+References: <20261221-libbpf-typed-ksyms-kallsyms-v1-0-4bbeb7f63aa4@condado.dev>
+In-Reply-To: <20261221-libbpf-typed-ksyms-kallsyms-v1-0-4bbeb7f63aa4@condado.dev>
 To: bpf@vger.kernel.org
 Cc: Andrii Nakryiko <andrii@kernel.org>, 
  Eduard Zingerman <eddyz87@gmail.com>, 
@@ -23,60 +21,73 @@ Cc: Andrii Nakryiko <andrii@kernel.org>,
  linux-kernel@vger.kernel.org, tweek@google.com, Hao Luo <haoluo@google.com>, 
  =?utf-8?q?Geyslan_Greg=C3=B3rio?= <gg@condado.dev>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797859740; l=2114;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797859740; l=2115;
  i=gg@condado.dev; s=20261205; h=from:subject:message-id;
- bh=tMfPZ+K7g7Q4ZnPJ5f5b3JQ94pv74yeXcYtxqy0k9y0=;
- b=kLKJSQxyT8xvHnBue3yE+fgBLNcjc9cPdimI1iiA21lBD+L3KCSIvrcQOm/Lx4s1lZZDJdna2
- /RsQU92YP4TCWnNP7sGC/J8hAH9hrduDaCw9OsCKOttYpAtgegrPv8E
+ bh=4fDGAv6uAye2vduRa3qQni+KnU5QC3M45mUFNgQhxBE=;
+ b=yi5CwSKrH5XoEOo0BRcrm4jByH13agw/yBNYPnKdEnP/gaP3Jpokse9RXy7S9bxrRm+aPDCwM
+ eh0Zc9K+IH4D5iqPAy7VB1P+Yp5OGmf0088QNL3IJ4fdj8uvX4TUFs0
 X-Developer-Key: i=gg@condado.dev; a=ed25519;
  pk=iqdtnNU73f31AFToNb/1HhaWgNZlFWKaIzcm7iTVwI4=
 X-Endpoint-Received: by B4 Relay for gg@condado.dev/20261205 with auth_id=1757
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-An object with a typeless ksym and a weak typed ksym of a global
-variable fails to load on a kernel with BTF:
+libbpf reads /proc/kallsyms when an object has a typeless ksym, and
+kallsyms_cb() marks every variable ksym it finds there as set, typed
+ones too. Typed ksyms are resolved through kernel BTF, and the
+relocation of a typed ksym that is set uses its BTF id only.
+
+Kernel BTF describes only per-CPU variables: scripts/Makefile.btf does
+not ask pahole for global_var. A weak typed ksym of any other variable
+is left unresolved by bpf_object__resolve_ksym_var_btf_id(). If
+kallsyms has a symbol of that name, the extern is set all the same, and
+it is relocated as BPF_PSEUDO_BTF_ID with id 0. The verifier rejects
+the program:
 
   pseudo btf_id 0 in ldimm64 isn't KIND_VAR or KIND_FUNC
 
-Kernel BTF has only per-CPU variables, so the typed ksym stays
-unresolved. But libbpf reads /proc/kallsyms for the typeless one,
-kallsyms_cb() sets the typed one from it too, and it is relocated with
-BTF id 0. Patch 1 has kallsyms_cb() skip typed ksyms. Patch 2 adds such
-a ksym to test_ksyms_weak.
+For example:
 
-Patch 1 was the first patch of "libbpf: Load objects with weak typed
-ksyms on kernels without BTF" [1]. That series is dropped, but this bug
-needs no kernel without BTF, so I'm sending it on its own.
+  extern const struct task_struct init_task __ksym __weak;
+  extern const void bpf_prog_active __ksym;
 
-How this series was made: I wrote it with Claude Code, an LLM coding
-agent. From my instructions it wrote the patches and this letter, and
-built and ran the tests below. I reviewed the code, the tests and the
-results, and I answer for all of it.
+Have kallsyms_cb() skip typed ksyms. A function ksym always has a type,
+so this replaces the check that skipped functions. A weak typed
+variable missing from kernel BTF now reads as absent, as it already
+does in an object with no typeless ksym.
 
-Tested on x86_64 in QEMU with the BPF CI root filesystem, on bpf-next
-6eb627effe3d built with the selftests config. ksyms_btf/weak_ksyms
-fails with libbpf of bpf-next, with the error above, and passes with
-the series. The full test_progs differs only there: 897/9325 passed,
-169 skipped, 4/8 failed with the series, 896/9324, 169 and 5/9
-without. The other failing tests (attach_probe, file_reader,
-uprobe_autoattach, verifier_passes) fail without the series too.
-
-[1] https://lore.kernel.org/bpf/20261209-libbpf-weak-typed-ksyms-no-vmlinux-btf-v3-0-a2edc9dd0560@condado.dev/
-
+Fixes: 2211c825e7b6 ("libbpf: Support weak typed ksyms.")
+Signed-off-by: Geyslan Gregório <gg@condado.dev>
 ---
-Geyslan Gregório (2):
-      libbpf: Do not resolve typed ksyms through kallsyms
-      selftests/bpf: Test a weak typed ksym that only kallsyms has
+ tools/lib/bpf/libbpf.c | 8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
 
- tools/lib/bpf/libbpf.c                              |  8 +++++---
- tools/testing/selftests/bpf/prog_tests/ksyms_btf.c  |  2 ++
- tools/testing/selftests/bpf/progs/test_ksyms_weak.c | 10 ++++++++++
- 3 files changed, 17 insertions(+), 3 deletions(-)
----
-base-commit: 6eb627effe3d01088c29ad34b9d9434141efd8a3
-change-id: 20261221-libbpf-typed-ksyms-kallsyms-687e5230380d
+diff --git a/tools/lib/bpf/libbpf.c b/tools/lib/bpf/libbpf.c
+index 1efdd4bf1a9a..c5500656280b 100644
+--- a/tools/lib/bpf/libbpf.c
++++ b/tools/lib/bpf/libbpf.c
+@@ -9804,7 +9804,6 @@ static int kallsyms_cb(unsigned long long sym_addr, char sym_type,
+ 		       const char *sym_name, void *ctx)
+ {
+ 	struct bpf_object *obj = ctx;
+-	const struct btf_type *t;
+ 	struct extern_desc *ext;
+ 	const char *res;
+ 
+@@ -9816,8 +9815,11 @@ static int kallsyms_cb(unsigned long long sym_addr, char sym_type,
+ 	if (!ext || ext->type != EXT_KSYM)
+ 		return 0;
+ 
+-	t = btf__type_by_id(obj->btf, ext->btf_id);
+-	if (!btf_is_var(t))
++	/*
++	 * Typed ksyms, variables and functions, are resolved through kernel
++	 * BTF only.
++	 */
++	if (ext->ksym.type_id)
+ 		return 0;
+ 
+ 	if (ext->is_set && ext->ksym.addr != sym_addr) {
 
-Best regards,
 -- 
-Geyslan Gregório <gg@condado.dev>
+2.56.1
 
