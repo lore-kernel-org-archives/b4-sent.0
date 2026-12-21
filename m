@@ -1,159 +1,65 @@
-From: Vincent Jardin <vjardin@free.fr>
-Date: Mon, 21 Dec 2026 23:42:57 +0100
-Subject: [PATCH RFC iproute2-next] ip: vxlan: add the gbp_src option
+From: Artur Serhieiev <as211303@gmail.com>
+Date: Mon, 21 Dec 2026 23:19:27 +0000
+Subject: [PATCH] HID: input: Update stale Elan battery quirk comment
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-for-upstream-vxlan-gbp-src-v1-v1-1-ed0ab95c1367@free.fr>
-X-B4-Tracking: v=1; b=H4sIAHCrKWsC/x3MQQrCMBBA0auUWTtgBlqKW8EDuJUuYjOpA5qES
- VoCpXc3unx/8XfIrMIZLt0OyptkiaHBnDqYXzYsjOKagc40GCKDPiquKRdl+8Gtvm3A5Zkw64y
- bwd65cRxsbzwRtEdS9lL//wfcb9dfk6RxLUwYuBaYjuMLUag3JIUAAAA=
-To: David Ahern <dsahern@kernel.org>, 
- Stephen Hemminger <stephen@networkplumber.org>
-Cc: netdev@vger.kernel.org, Ido Schimmel <idosch@nvidia.com>, 
- Nikolay Aleksandrov <razor@blackwall.org>, 
- Matthieu Baerts <matttbe@kernel.org>, Vincent Jardin <vjardin@free.fr>
-X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797892984; l=4224;
- i=vjardin@free.fr; s=20260525; h=from:subject:message-id;
- bh=vOaJJ+f0rs8ACNDfRVTVCIdO9KD9wXd+xxbjOL+rMwc=;
- b=Td7Mgp7NFTlNZi5tha8LsK7s2fdDe3SalYVxhTsnbdp3gD6giTxIezaVUEWnezqh7U6SMZU67
- KSCivMaIPPbBwYE4l2CHCG9h+hFmZ0FJHtbS9g4tZTUreYxzK+Dxrsi
-X-Developer-Key: i=vjardin@free.fr; a=ed25519;
- pk=hppgLeFpGpKOi7LNwGEZ4jOYofJCoGd4Jf1ltAabiLw=
-X-Endpoint-Received: by B4 Relay for vjardin@free.fr/20260525 with auth_id=871
+Message-Id: <20261221-fix-elan-battery-comment-v1-1-5e73e227cc53@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMUQqDMBCE4avIPnfBhFLEq0gf4masKxpLkhZFv
+ HvT9vGDmf+ghKhI1FYHRbw16RoKzKUiGV14gNUXk63tzVhreNCNMbvAvcsZcWdZlwUhs1y9NIO
+ rPeCp3J8RZftLd/e/06ufIPnbo/P8ALEeS918AAAA
+X-Change-ID: 20261221-fix-elan-battery-comment-c4dc8fa0deed
+To: Jiri Kosina <jikos@kernel.org>, Benjamin Tissoires <bentiss@kernel.org>
+Cc: linux-input@vger.kernel.org, Hans de Goede <hansg@kernel.org>, 
+ Artur Serhieiev <as211303@gmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797895166; l=1707;
+ i=as211303@gmail.com; s=20261221; h=from:subject:message-id;
+ bh=i4skLetFCzwmaF7IxEfenZXcgJNqNMFMg1NcxQlt7dg=;
+ b=swHsQkeEznrjo0LBeenhpoJKzKLiSrDYWI62SH7AdV202RtX1hZBAgwS3Pg3NrZ5MNuNpgatL
+ BkVgYPblF1RAYLygBlag8tiZ8DiCp9X3l4lnmWNvVN1TRlY6trcfi1a
+X-Developer-Key: i=as211303@gmail.com; a=ed25519;
+ pk=oseO+TYUSXnekPutnatxoBBHJQJtL3v6MiPDrEoNTVc=
+X-Endpoint-Received: by B4 Relay for as211303@gmail.com/20261221 with auth_id=1955
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A VXLAN device with GBP in external mode sends a routed packet with
-only the Group Policy ID of a VXLAN option of its tunnel metadata: the
-group of the route, which every sender to that destination shares,
-while micro-segmentation needs the group of the sender.
+Commit 227312b4a65c ("HID: input: Add HID_BATTERY_QUIRK_DYNAMIC for
+Elan touchscreens") switched the generic Elan I2C and USB entries in
+hid_battery_quirks[] from HID_BATTERY_QUIRK_IGNORE to
+HID_BATTERY_QUIRK_DYNAMIC, but left the comment directly above them
+saying they set HID_BATTERY_QUIRK_IGNORE.
 
-Add the gbp_src option for the kernel attribute IFLA_VXLAN_GBP_SRC:
-with "gbp_src mark", the device sends the mark of a packet whose tunnel
-metadata has no VXLAN option, so that a rule can give each sender its
-group.
+Update the comment to state that Elan touchscreens use
+HID_BATTERY_QUIRK_DYNAMIC and only mark the stylus battery present
+once a valid battery report or charge status is received.
 
-"gbp_src none" is the default.
-
-  ip link add vx0 type vxlan external gbp gbp_src mark dstport 4789
-  ip route add 198.51.100.0/24 encap ip id 100 dst 192.0.2.2 dev vx0
-
-Signed-off-by: Vincent Jardin <vjardin@free.fr>
+Signed-off-by: Artur Serhieiev <as211303@gmail.com>
 ---
-The kernel part is the series "vxlan: send the mark as GBP in collect
-metadata mode", posted for net-next:
+ drivers/hid/hid-input.c | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
 
-  https://lore.kernel.org/r/20261221-for-upstream-vxlan-gbp-src-v1-v1-0-66700760c020@free.fr
-
-It adds IFLA_VXLAN_GBP_SRC to if_link.h. This patch does not update
-the uAPI header. The selftest of that series, test_vxlan_gbp_src.sh,
-uses this option.
-
-The uAPI variant is here:
-
-https://github.com/vjardin/iproute2/tree/vxlan-gbp-src-v1%2Buapi
----
- ip/iplink_vxlan.c     | 23 +++++++++++++++++++++++
- man/man8/ip-link.8.in | 24 ++++++++++++++++++++++++
- 2 files changed, 47 insertions(+)
-
-diff --git a/ip/iplink_vxlan.c b/ip/iplink_vxlan.c
-index a6e95398..be39be3e 100644
---- a/ip/iplink_vxlan.c
-+++ b/ip/iplink_vxlan.c
-@@ -67,6 +67,7 @@ static void print_explain(FILE *f)
- 		"		[ [no]remcsumtx ] [ [no]remcsumrx ]\n"
- 		"		[ [no]localbypass ]\n"
- 		"		[ [no]external ] [ gbp ] [ gpe ]\n"
-+		"		[ gbp_src { none | mark } ]\n"
- 		"		[ [no]vnifilter ]\n"
- 		"		[ [no]mcroute ]\n"
- 		"\n"
-@@ -365,6 +366,19 @@ static int vxlan_parse_opt(struct link_util *lu, int argc, char **argv,
- 			metadata = 0;
- 			addattr8(n, 1024, IFLA_VXLAN_COLLECT_METADATA,
- 				 metadata);
-+		} else if (strcmp(*argv, "gbp_src") == 0) {
-+			__u32 src;
-+
-+			NEXT_ARG();
-+			check_duparg(&attrs, IFLA_VXLAN_GBP_SRC, "gbp_src",
-+				     *argv);
-+			if (strcmp(*argv, "none") == 0)
-+				src = VXLAN_GBP_SRC_NONE;
-+			else if (strcmp(*argv, "mark") == 0)
-+				src = VXLAN_GBP_SRC_MARK;
-+			else
-+				invarg("gbp_src", *argv);
-+			addattr32(n, 1024, IFLA_VXLAN_GBP_SRC, src);
- 		} else if (!matches(*argv, "gbp")) {
- 			check_duparg(&attrs, IFLA_VXLAN_GBP, *argv, *argv);
- 			addattr_l(n, 1024, IFLA_VXLAN_GBP, NULL, 0);
-@@ -633,6 +647,15 @@ static void vxlan_print_opt(struct link_util *lu, FILE *f, struct rtattr *tb[])
- 
- 	if (tb[IFLA_VXLAN_GBP])
- 		print_null(PRINT_ANY, "gbp", "gbp ", NULL);
-+	if (tb[IFLA_VXLAN_GBP_SRC]) {
-+		__u32 src = rta_getattr_u32(tb[IFLA_VXLAN_GBP_SRC]);
-+
-+		if (src == VXLAN_GBP_SRC_MARK)
-+			print_string(PRINT_ANY, "gbp_src", "gbp_src %s ",
-+				     "mark");
-+		else
-+			print_string(PRINT_JSON, "gbp_src", NULL, "none");
-+	}
- 	if (tb[IFLA_VXLAN_GPE])
- 		print_null(PRINT_ANY, "gpe", "gpe ", NULL);
- 
-diff --git a/man/man8/ip-link.8.in b/man/man8/ip-link.8.in
-index 955f24dc..4a22b3cf 100644
---- a/man/man8/ip-link.8.in
-+++ b/man/man8/ip-link.8.in
-@@ -701,6 +701,8 @@ the following additional arguments are supported:
- ] [
- .B gbp
- ] [
-+.BR gbp_src " { " none " | " mark " }"
-+] [
- .B gpe
- ] [
- .RB [ no ] vnifilter
-@@ -890,6 +892,28 @@ Example:
- 
- .in -4
- 
-+.sp
-+.BR gbp_src " { " none " | " mark " }"
-+- selects the Group Policy ID of the packets that a device in
-+.B external
-+mode sends when their tunnel metadata has no VXLAN option, as with a route
-+that has an
-+.B encap ip
-+without
-+.BR vxlan_opts .
-+With
-+.BR none ,
-+the default, they have no Group Policy ID. With
-+.BR mark ,
-+they have the mark of the packet, as the packets of a device that is not in
-+.B external
-+mode. A VXLAN option of the tunnel metadata is always preferred. Only
-+supported together with the
-+.B external
-+and
-+.B gbp
-+keywords.
-+
- .sp
- .B gpe
- - enables the Generic Protocol extension (VXLAN-GPE). Currently, this is
+diff --git a/drivers/hid/hid-input.c b/drivers/hid/hid-input.c
+index 20d4cd8a6..9e34760e2 100644
+--- a/drivers/hid/hid-input.c
++++ b/drivers/hid/hid-input.c
+@@ -403,8 +403,9 @@ static const struct hid_device_id hid_battery_quirks[] = {
+ 	{ HID_I2C_DEVICE(USB_VENDOR_ID_ELAN, I2C_DEVICE_ID_SURFACE_PRO_12IN),
+ 	  HID_BATTERY_QUIRK_IGNORE },
+ 	/*
+-	 * Elan HID touchscreens seem to all report a non present battery,
+-	 * set HID_BATTERY_QUIRK_IGNORE for all Elan I2C and USB HID devices.
++	 * Elan HID touchscreens expose a stylus battery even when no stylus
++	 * is in range; use HID_BATTERY_QUIRK_DYNAMIC so it is only reported
++	 * as present once a valid battery report or charge status is received.
+ 	 */
+ 	{ HID_I2C_DEVICE(USB_VENDOR_ID_ELAN, HID_ANY_ID), HID_BATTERY_QUIRK_DYNAMIC },
+ 	{ HID_USB_DEVICE(USB_VENDOR_ID_ELAN, HID_ANY_ID), HID_BATTERY_QUIRK_DYNAMIC },
 
 ---
-base-commit: 69369c5c2f627718637aa0af5f3bf4501860194e
-change-id: 20261221-for-upstream-vxlan-gbp-src-v1-5dd886a51f22
+base-commit: 05d8c8475bbbe25471dce23ae7198321c11dc6fc
+change-id: 20261221-fix-elan-battery-comment-c4dc8fa0deed
 
 Best regards,
--- 
-Vincent Jardin <vjardin@free.fr>
+--  
+Artur Serhieiev <as211303@gmail.com>
 
