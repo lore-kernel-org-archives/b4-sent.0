@@ -1,76 +1,79 @@
 From: Erik Peterson <emcp@enser.io>
-Date: Mon, 21 Dec 2026 07:47:51 +0000
-Subject: [PATCH] arm64: dts: qcom: sm8250: Add the CDSP's interconnect path
+Subject: [PATCH 0/5] power: supply: max17042_battery: Fixes seen on the
+ MAX77705 gauge
+Date: Mon, 21 Dec 2026 07:48:24 +0000
+Message-Id: <20261221-b4-max17042-v1-0-90ae61a26cc5@enser.io>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-b4-sm8250-cdsp-icc-v1-1-bbaa1006f0dc@enser.io>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/zWOTQrCMBCFr1KydrANsQavIl0k06kZwbRkolRK7
- m6juPwe729TQolJ1KXZVKIXC89xh+7QKAwu3gh43FnpVved7ix4A/Kw+tQCjrIAI4KmXptxMmd
- nJ7UHl0QTr9/S6/Bjefo7Ya5N1eGdEPjkIoYqVTxGWjP8Z6opsOQ5veu1UsoHUbrxr6oAAAA=
-X-Change-ID: 20261218-b4-sm8250-cdsp-icc-2e624df47a8f
-To: Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>
-Cc: Abel Vesa <abelvesa@kernel.org>, Rob Herring <robh@kernel.org>, 
- Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, linux-arm-msm@vger.kernel.org, 
- devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Erik Peterson <emcp@enser.io>
+Content-Transfer-Encoding: 8bit
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/zWOwQ7CIBBEf6XZs8SCta3+ivEAuLVrIjUsGkzDv
+ 8tqPL7JzMuswBgJGY7NChFfxLSECnrTgJ9tuKKiS2Uwrem10aNynbrbrIe2M2pnDs7bSe/7cYC
+ 6eEScKH9tp/OP+elu6JMopOEso3LRBj9LJLgNmJP6+6U0E6clvuVTKeUDDdnI0qMAAAA=
+X-Change-ID: 20261218-b4-max17042-329bcaf15687
+To: Sebastian Reichel <sre@kernel.org>
+Cc: Hans de Goede <hansg@kernel.org>, Krzysztof Kozlowski <krzk@kernel.org>, 
+ Marek Szyprowski <m.szyprowski@samsung.com>, 
+ Sebastian Krzyszkowiak <sebastian.krzyszkowiak@puri.sm>, 
+ Purism Kernel Team <kernel@puri.sm>, Rob Herring <robh@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, 
+ =?utf-8?q?Andr=C3=A9_Draszik?= <andre.draszik@linaro.org>, 
+ linux-pm@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, Erik Peterson <emcp@enser.io>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797839294; l=1754;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797839314; l=2158;
  i=emcp@enser.io; s=ultron; h=from:subject:message-id;
- bh=k4jYs6lPvLRKWt6C/aqweegm+vI8QG7q+5xlxTmwUzk=;
- b=oTs3ernQ0GtdD8bb90AEjVtj9a9bHA3Tj87i4HvkNyjDaRBQYWMurTNbcLKLLSbFFt3s+9jpI
- N08zJzKriiNB2v0uG5G0gldYj+lYh6CU6oKLDBVKnI61IeKg5ZA/EGO
+ bh=EwuJZQp9ayjuxmr5fzZIo3RrCndLGlkA4QqhPpKpr3A=;
+ b=Zs6p75aH+mcGqt0pEqwXHD1SF3wnwiuzIHJGw+LM+5NCF4l4G9VcYWC7Us86t6EqrmAKZOmPU
+ J3Kai8a4eYQDKwAw6c2Bb9hgMpR3z3vTCTD2thlhjHzsXlKJgN9vUba
 X-Developer-Key: i=emcp@enser.io; a=ed25519;
  pk=5sG48Lul+Vn7OzXu3VZrCWk5uvEFPYMXYnAV0TZR/tY=
 X-Endpoint-Received: by B4 Relay for emcp@enser.io/ultron with auth_id=1598
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The CDSP node has no interconnects property, so once the compute NoC has
-synced its state, nothing votes the CDSP's path to DDR while it boots.
-On a Samsung Galaxy Tab S7+ running a v7.2-based kernel, the secure
-world then refused to authenticate the CDSP firmware:
+These patches fix four things in max17042_battery, found with the
+MAX77705 fuel gauge of a Samsung Galaxy Tab S7+ (SM8250), which the
+driver serves as a MAX17047:
 
-  qcom_q6v5_pas 8300000.remoteproc: failed to authenticate image and release reset
+ - Patch 1: a gauge cell without an interrupt logged two errors at probe
+   and passed -ENXIO on as its IRQ.
+ - Patch 2: cycle_count was reported in percent of a cycle, 100 times
+   too high.
+ - Patch 3: the Age register, the gauge's own health estimate, was not
+   exposed. It is now state_of_health.
+ - Patches 4 and 5: a board that wires the battery thermistor to an ADC
+   instead of the gauge can name that io-channel, and the driver reads
+   the temperature from it.
 
-The same image loads once the path is voted. The vendor kernel holds
-such a vote ("pil-cdsp", the compute DSP's master to EBI) next to its
-proxy clock and regulator votes.
+Tested on the Tab S7+ with next-20261218 and this series:
 
-qcom_q6v5_prepare() already votes the remoteproc's interconnect path
-from start until handover. Describe the path, from the compute NoC's
-NPU master (qnm_npu, which carries the CDSP's traffic on SM8250) to EBI,
-as sm8350.dtsi does for its CDSP.
+ - No IRQ errors at probe (two lines without patch 1).
+ - Cycles register 802 reads as cycle_count 8.
+ - Age 0x5c17 reads as state_of_health 92.
+ - temp reads 22.5 C against 22.544 C on the PM8150L thermistor channel,
+   and stays with it (22.6 to 22.7 C) while three minutes of CPU load
+   take the SoC from 28.4 to 61.6 C.
 
-The code and this changelog were prepared with the help of an AI coding
-assistant. The submitter has reviewed both and takes responsibility for
-them.
+Patch 2 divides by 100 for every chip type the driver serves, and patch 3
+assumes Age has the same meaning on all of them. The MAX17042 and
+MAX17047 datasheets support both; the other types were not checked.
+André, could you say whether this holds for the MAX77759?
 
-Signed-off-by: Erik Peterson <emcp@enser.io>
 ---
 ---
- arch/arm64/boot/dts/qcom/sm8250.dtsi | 3 +++
- 1 file changed, 3 insertions(+)
+Erik Peterson (5):
+      power: supply: max17042_battery: Treat a missing platform IRQ as no IRQ
+      power: supply: max17042_battery: Report cycle_count in full cycles
+      power: supply: max17042_battery: Report the Age register as state_of_health
+      dt-bindings: power: supply: max17042: Add a temperature io-channel
+      power: supply: max17042_battery: Read the temperature from an io-channel
 
-diff --git a/arch/arm64/boot/dts/qcom/sm8250.dtsi b/arch/arm64/boot/dts/qcom/sm8250.dtsi
-index 992284e64d38..3b73edb164b1 100644
---- a/arch/arm64/boot/dts/qcom/sm8250.dtsi
-+++ b/arch/arm64/boot/dts/qcom/sm8250.dtsi
-@@ -3812,6 +3812,9 @@ cdsp: remoteproc@8300000 {
- 
- 			power-domains = <&rpmhpd RPMHPD_CX>;
- 
-+			interconnects = <&compute_noc MASTER_NPU QCOM_ICC_TAG_ALWAYS
-+					 &mc_virt SLAVE_EBI_CH0 QCOM_ICC_TAG_ALWAYS>;
-+
- 			memory-region = <&cdsp_mem>;
- 
- 			qcom,qmp = <&aoss_qmp>;
-
+ .../bindings/power/supply/maxim,max17042.yaml      |  9 +++++
+ drivers/power/supply/Kconfig                       |  1 +
+ drivers/power/supply/max17042_battery.c            | 39 ++++++++++++++++++++--
+ 3 files changed, 47 insertions(+), 2 deletions(-)
 ---
 base-commit: 1c7085b7b1c1af7a491a7c8275f02acb853e4045
-change-id: 20261218-b4-sm8250-cdsp-icc-2e624df47a8f
+change-id: 20261218-b4-max17042-329bcaf15687
 
 Best regards,
 --  
