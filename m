@@ -1,11 +1,11 @@
 From: Alex Ainscow <aainscow@uk.ibm.com>
-Date: Mon, 21 Dec 2026 16:35:24 +0000
-Subject: [PATCH v2 26/30] libceph: name a migrated pool's stub by the pool
- that holds its data
+Date: Mon, 21 Dec 2026 16:35:25 +0000
+Subject: [PATCH v2 27/30] libceph: look up a pool migration chain's root
+ and an object's current PG
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-libceph-ec-direct-reads-pool-migration-v2-26-4de0cb4bf3e1@uk.ibm.com>
+Message-Id: <20261221-libceph-ec-direct-reads-pool-migration-v2-27-4de0cb4bf3e1@uk.ibm.com>
 References: <20261221-libceph-ec-direct-reads-pool-migration-v2-0-4de0cb4bf3e1@uk.ibm.com>
 In-Reply-To: <20261221-libceph-ec-direct-reads-pool-migration-v2-0-4de0cb4bf3e1@uk.ibm.com>
 To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
@@ -17,59 +17,172 @@ Cc: Jeff Layton <jlayton@kernel.org>, Kees Cook <kees@kernel.org>,
  linux-kernel@vger.kernel.org, linux-hardening@vger.kernel.org, 
  Alex Ainscow <aainscow@uk.ibm.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797871077; l=1644;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797871077; l=6142;
  i=aainscow@uk.ibm.com; s=20261119; h=from:subject:message-id;
- bh=Em4f2V7AIWtbivQ+aRJ5766KDkNLm6pOfawnwNjp4pI=;
- b=LcwbY0EBA7v7s3p4Zfw3LGEtVVuO4hdmHf4q+DgVRNZ4SYBRIFCnVbZvJsKvxUCpYiB71eiVK
- AAyBTAA9lc5DPB0ZG714V6uNH6KiDiRc3rxyzT6+DlN/PjPk+qDKPTn
+ bh=EOPgP+waXGG4XK4WNQQMPB4coUl6eBCWWPrexZ+DM+Q=;
+ b=jfAp0XJ5fjNLP6f4PuJoNIp4y2X4Q9D0sRPc48WunNa5fUKN+zuBt2ZRWZ5tXfKgwT4alqMM1
+ WZgV3SrKqg6BPQUVmgb7yoBH2/+WWR/PAYatBCpxWL47wSASC+2+XjH
 X-Developer-Key: i=aainscow@uk.ibm.com; a=ed25519;
  pk=VlrkYHn/ahAgYEx7wjI3JQeBO/6/uCw4k8oYcEnn6dE=
 X-Endpoint-Received: by B4 Relay for aainscow@uk.ibm.com/20261119 with auth_id=1568
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-After a pool migration the pool's name belongs to the migration target,
-and the source keeps its id as a stub named .migrate-N.  Ids stored
-before the migration are the stub's: a CephFS file layout's pool and an
-RBD clone's parent pool.  So the ceph.file.layout and ceph.dir.layout
-xattrs, and the pool_name in an rbd device's parent attribute, showed
-.migrate-N instead of the pool's name.
+A CephFS file layout keeps the id of the pool it was made for, which
+after a pool migration is a source stub that holds none of the data,
+while the pool's name then gives the migration target's id.
 
-Name a stub by its migration target in ceph_pg_pool_name_by_id(), whose
-callers are those.
+Add ceph_pg_pool_migration_root(), the id that names every pool of a
+migration chain, so that a stored id can be compared with one looked up
+by name, and ceph_object_locator_to_current_pg(), the PG that holds an
+object now.  The CephFS layout ioctls use them in the next patch.
 
 Written with the help of Claude Code, an AI coding assistant.
 
 Signed-off-by: Alex Ainscow <aainscow@uk.ibm.com>
 ---
- net/ceph/osdmap.c | 8 +++++++-
- 1 file changed, 7 insertions(+), 1 deletion(-)
+ include/linux/ceph/osd_client.h |  4 ++++
+ include/linux/ceph/osdmap.h     |  4 ++++
+ net/ceph/osd_client.c           | 38 ++++++++++++++++++++++++++++++++++++++
+ net/ceph/osdmap.c               | 29 +++++++++++++++++++++++++----
+ 4 files changed, 71 insertions(+), 4 deletions(-)
 
-diff --git a/net/ceph/osdmap.c b/net/ceph/osdmap.c
-index 53745f7aa9f4..aa09cadedc60 100644
---- a/net/ceph/osdmap.c
-+++ b/net/ceph/osdmap.c
-@@ -790,6 +790,12 @@ migration_tip(struct ceph_osdmap *map, struct ceph_pg_pool_info *pi)
- 	return tpi ?: pi;
+diff --git a/include/linux/ceph/osd_client.h b/include/linux/ceph/osd_client.h
+index 39340c41e401..ecdee651e1d5 100644
+--- a/include/linux/ceph/osd_client.h
++++ b/include/linux/ceph/osd_client.h
+@@ -481,6 +481,10 @@ extern void ceph_osdc_handle_map(struct ceph_osd_client *osdc,
+ 				 struct ceph_msg *msg);
+ void ceph_osdc_update_epoch_barrier(struct ceph_osd_client *osdc, u32 eb);
+ void ceph_osdc_abort_requests(struct ceph_osd_client *osdc, int err);
++int ceph_object_locator_to_current_pg(struct ceph_osdmap *map,
++				      const struct ceph_object_id *oid,
++				      const struct ceph_object_locator *oloc,
++				      struct ceph_pg *raw_pgid);
+ void ceph_osdc_clear_abort_err(struct ceph_osd_client *osdc);
+ 
+ #define osd_req_op_data(oreq, whch, typ, fld)				\
+diff --git a/include/linux/ceph/osdmap.h b/include/linux/ceph/osdmap.h
+index 669887c8a071..c3cde81dd38d 100644
+--- a/include/linux/ceph/osdmap.h
++++ b/include/linux/ceph/osdmap.h
+@@ -403,5 +403,9 @@ extern struct ceph_pg_pool_info *ceph_pg_pool_by_id(struct ceph_osdmap *map,
+ extern const char *ceph_pg_pool_name_by_id(struct ceph_osdmap *map, u64 id);
+ extern int ceph_pg_poolid_by_name(struct ceph_osdmap *map, const char *name);
+ u64 ceph_pg_pool_flags(struct ceph_osdmap *map, u64 id);
++struct ceph_pg_pool_info *
++ceph_pg_pool_migration_tip(struct ceph_osdmap *map,
++			   struct ceph_pg_pool_info *pi);
++u64 ceph_pg_pool_migration_root(struct ceph_osdmap *map, u64 id);
+ 
+ #endif
+diff --git a/net/ceph/osd_client.c b/net/ceph/osd_client.c
+index eca6cc76968e..6d8840ee7892 100644
+--- a/net/ceph/osd_client.c
++++ b/net/ceph/osd_client.c
+@@ -1812,6 +1812,44 @@ static bool has_pg_migrated(const struct ceph_pg_pool_info *pi, u32 seed)
+ 	       !is_pg_migrating(pi, seed);
  }
  
 +/*
-+ * After a pool migration the pool's name belongs to the migration target
-+ * and a source stub is named .migrate-N, while ids stored before it (a
-+ * file layout's, a clone's parent's) are the stub's: name a stub by the
-+ * pool that holds its data now.
++ * The PG that holds @oid now, for placement hints: after a pool migration
++ * the migration target's, unless the target is still migrating and the
++ * object's PG in its source has not migrated yet.  Requests are routed
++ * with more state, the watermarks of the PGs that are migrating.
 + */
- const char *ceph_pg_pool_name_by_id(struct ceph_osdmap *map, u64 id)
++int ceph_object_locator_to_current_pg(struct ceph_osdmap *map,
++				      const struct ceph_object_id *oid,
++				      const struct ceph_object_locator *oloc,
++				      struct ceph_pg *raw_pgid)
++{
++	struct ceph_object_locator loc = *oloc;
++	struct ceph_pg_pool_info *pi, *spi;
++
++	pi = ceph_pg_pool_by_id(map, oloc->pool);
++	if (!pi)
++		return -ENOENT;
++
++	pi = ceph_pg_pool_migration_tip(map, pi);
++	if (pi->id != oloc->pool && pi->migration_src >= 0) {
++		spi = ceph_pg_pool_by_id(map, pi->migration_src);
++		if (spi) {
++			loc.pool = spi->id;
++			__ceph_object_locator_to_pg(spi, oid, &loc, raw_pgid);
++			if (!has_pg_migrated(spi,
++					     ceph_stable_mod(raw_pgid->seed,
++							     spi->pg_num,
++							     spi->pg_num_mask)))
++				return 0;
++		}
++	}
++
++	loc.pool = pi->id;
++	__ceph_object_locator_to_pg(pi, oid, &loc, raw_pgid);
++	return 0;
++}
++EXPORT_SYMBOL(ceph_object_locator_to_current_pg);
++
+ /*
+  * While its pool takes part in a pool migration, send @t to the pool
+  * that holds the object, as Objecter does.  The tip of a migration chain
+diff --git a/net/ceph/osdmap.c b/net/ceph/osdmap.c
+index aa09cadedc60..2a6da64a8c02 100644
+--- a/net/ceph/osdmap.c
++++ b/net/ceph/osdmap.c
+@@ -780,8 +780,9 @@ struct ceph_pg_pool_info *ceph_pg_pool_by_id(struct ceph_osdmap *map, u64 id)
+  * stub keeps its id but none of the data, and every stub of a migration
+  * chain names the newest pool as its target.
+  */
+-static struct ceph_pg_pool_info *
+-migration_tip(struct ceph_osdmap *map, struct ceph_pg_pool_info *pi)
++struct ceph_pg_pool_info *
++ceph_pg_pool_migration_tip(struct ceph_osdmap *map,
++			   struct ceph_pg_pool_info *pi)
  {
- 	struct ceph_pg_pool_info *pi;
-@@ -801,7 +807,7 @@ const char *ceph_pg_pool_name_by_id(struct ceph_osdmap *map, u64 id)
+ 	struct ceph_pg_pool_info *tpi = NULL;
+ 
+@@ -807,7 +808,7 @@ const char *ceph_pg_pool_name_by_id(struct ceph_osdmap *map, u64 id)
  		return NULL;
  
  	pi = lookup_pg_pool(&map->pg_pools, id);
--	return pi ? pi->name : NULL;
-+	return pi ? migration_tip(map, pi)->name : NULL;
+-	return pi ? migration_tip(map, pi)->name : NULL;
++	return pi ? ceph_pg_pool_migration_tip(map, pi)->name : NULL;
  }
  EXPORT_SYMBOL(ceph_pg_pool_name_by_id);
  
+@@ -838,12 +839,32 @@ u64 ceph_pg_pool_flags(struct ceph_osdmap *map, u64 id)
+ 	if (!pi)
+ 		return 0;
+ 
+-	return pi->flags | (migration_tip(map, pi)->flags &
++	return pi->flags | (ceph_pg_pool_migration_tip(map, pi)->flags &
+ 			    (CEPH_POOL_FLAG_FULL | CEPH_POOL_FLAG_FULL_QUOTA |
+ 			     CEPH_POOL_FLAG_NEARFULL));
+ }
+ EXPORT_SYMBOL(ceph_pg_pool_flags);
+ 
++/*
++ * The id that names pool @id in comparisons: the root of its pool
++ * migration chain, else @id.  An id stored before a migration (the
++ * stub's) and one looked up by name after it (the target's) give the
++ * same value.
++ */
++u64 ceph_pg_pool_migration_root(struct ceph_osdmap *map, u64 id)
++{
++	struct ceph_pg_pool_info *pi;
++
++	pi = lookup_pg_pool(&map->pg_pools, id);
++	if (pi) {
++		pi = ceph_pg_pool_migration_tip(map, pi);
++		if (pi->migration_root >= 0)
++			return pi->migration_root;
++	}
++	return id;
++}
++EXPORT_SYMBOL(ceph_pg_pool_migration_root);
++
+ static void __remove_pg_pool(struct rb_root *root, struct ceph_pg_pool_info *pi)
+ {
+ 	erase_pg_pool(root, pi);
 
 -- 
 Git-155)
