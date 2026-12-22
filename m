@@ -1,65 +1,92 @@
-From: Artur Serhieiev <as211303@gmail.com>
-Date: Mon, 21 Dec 2026 23:19:27 +0000
-Subject: [PATCH] HID: input: Update stale Elan battery quirk comment
+From: Ernest Borowski <ernest.borowski.git@proton.me>
+Subject: [PATCH v6 00/11] ntfs: compressed write fixes
+Date: Tue, 22 Dec 2026 01:25:29 +0100
+Message-Id: <20261222-b4-ntfs-compress-fix-v6-0-3390e58438d8@proton.me>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-fix-elan-battery-comment-v1-1-5e73e227cc53@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMUQqDMBCE4avIPnfBhFLEq0gf4masKxpLkhZFv
- HvT9vGDmf+ghKhI1FYHRbw16RoKzKUiGV14gNUXk63tzVhreNCNMbvAvcsZcWdZlwUhs1y9NIO
- rPeCp3J8RZftLd/e/06ufIPnbo/P8ALEeS918AAAA
-X-Change-ID: 20261221-fix-elan-battery-comment-c4dc8fa0deed
-To: Jiri Kosina <jikos@kernel.org>, Benjamin Tissoires <bentiss@kernel.org>
-Cc: linux-input@vger.kernel.org, Hans de Goede <hansg@kernel.org>, 
- Artur Serhieiev <as211303@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/43RzW7DIAwH8FepOI8NEz6SnfYe1Q5AnIVJJRWkq
+ FOVdx+klyhapB1tzE9/yw+SMHpM5P30IBGzT34KpVAvJ+JGE76Q+r7UhDOuADhQK2iYh0TddLl
+ GTIkO/k45qgG0bgTjmpSv5aW0V/b8+azTzX6jm6tVJ6xJSG00wY21Vcm31Q14n+vA6NM8xZ81W
+ IYKPTNwYH9nyEAZRaGdsh0zXdN/XOM0T+H1gqRmyHyLHCySeUFkazrVMiGN0Xuk+Q/SFMRaZhq
+ pjFHI94jYIvIAEXUdMG3b9UyDhD0iN8jRXbKs64Duh05LLcBtkWVZfgEoslAP/wEAAA==
+X-Change-ID: 20261121-b4-ntfs-compress-fix-2e6f17734027
+To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
+ Baolin Liu <liubaolin12138@163.com>
+Cc: ntfs@lists.linux.dev, stable@vger.kernel.org, 
+ Ernest Borowski <ernest.borowski.git@proton.me>, 
+ Baolin Liu <liubaolin@kylinos.cn>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797895166; l=1707;
- i=as211303@gmail.com; s=20261221; h=from:subject:message-id;
- bh=i4skLetFCzwmaF7IxEfenZXcgJNqNMFMg1NcxQlt7dg=;
- b=swHsQkeEznrjo0LBeenhpoJKzKLiSrDYWI62SH7AdV202RtX1hZBAgwS3Pg3NrZ5MNuNpgatL
- BkVgYPblF1RAYLygBlag8tiZ8DiCp9X3l4lnmWNvVN1TRlY6trcfi1a
-X-Developer-Key: i=as211303@gmail.com; a=ed25519;
- pk=oseO+TYUSXnekPutnatxoBBHJQJtL3v6MiPDrEoNTVc=
-X-Endpoint-Received: by B4 Relay for as211303@gmail.com/20261221 with auth_id=1955
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2833;
+ i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
+ bh=UMTTpKpUbU36NQUER95sOQTt5/l9J/DS/iCE4GBshII=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmzNw5VV90p+9WTYzsuMncb9bH/o3/aXKsJmumrqWduL7
+ M9GT8jsKGVhEONikBVTZOn4fyPEJ+Tbp2VxWn0wc1iZQIYwcHEKwETatRh+swj+/vDy0yctr3i9
+ 8rnlpqw2fm0pwTeufZ9l83zisXthGxgZtuw5ZHQ0nt9Juu/x47o+lyMlkeuOMsuG92xheazE2i3
+ OAgA=
+X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
+ fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
+X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Commit 227312b4a65c ("HID: input: Add HID_BATTERY_QUIRK_DYNAMIC for
-Elan touchscreens") switched the generic Elan I2C and USB entries in
-hid_battery_quirks[] from HID_BATTERY_QUIRK_IGNORE to
-HID_BATTERY_QUIRK_DYNAMIC, but left the comment directly above them
-saying they set HID_BATTERY_QUIRK_IGNORE.
+Writing to a compressed file on a volume whose free space is fragmented
+overwrites other files, directory index blocks and MFT records.
+ntfs_write_cb() asks for one contiguous run, gets a shorter one, and
+still writes the whole compression block there. Patch 1 fixes that,
+and the other patches fix bugs found while testing it. Patches 1 to 9
+are unchanged since v5. Patches 10 and 11 are new.
 
-Update the comment to state that Elan touchscreens use
-HID_BATTERY_QUIRK_DYNAMIC and only mark the stylus battery present
-once a valid battery report or charge status is received.
+Each patch has a reproducer in https://github.com/xerrni/linux-ntfs
+(tests/ntfs_compressed_*.sh and tests/ntfs_punch_hole_errors.sh), run
+with KASAN, lockdep, UBSAN and fail-nth at every allocation site. All
+fail on ntfs-next and pass with this series, except for a double unlock
+in ntfs3, which one of them mounts to compare the data. It is fixed
+by [1].
 
-Signed-off-by: Artur Serhieiev <as211303@gmail.com>
----
- drivers/hid/hid-input.c | 5 +++--
- 1 file changed, 3 insertions(+), 2 deletions(-)
+This series conflicts with the delalloc series in
+ntfs_non_resident_attr_punch_hole(). I will rebase whichever lands
+second.
 
-diff --git a/drivers/hid/hid-input.c b/drivers/hid/hid-input.c
-index 20d4cd8a6..9e34760e2 100644
---- a/drivers/hid/hid-input.c
-+++ b/drivers/hid/hid-input.c
-@@ -403,8 +403,9 @@ static const struct hid_device_id hid_battery_quirks[] = {
- 	{ HID_I2C_DEVICE(USB_VENDOR_ID_ELAN, I2C_DEVICE_ID_SURFACE_PRO_12IN),
- 	  HID_BATTERY_QUIRK_IGNORE },
- 	/*
--	 * Elan HID touchscreens seem to all report a non present battery,
--	 * set HID_BATTERY_QUIRK_IGNORE for all Elan I2C and USB HID devices.
-+	 * Elan HID touchscreens expose a stylus battery even when no stylus
-+	 * is in range; use HID_BATTERY_QUIRK_DYNAMIC so it is only reported
-+	 * as present once a valid battery report or charge status is received.
- 	 */
- 	{ HID_I2C_DEVICE(USB_VENDOR_ID_ELAN, HID_ANY_ID), HID_BATTERY_QUIRK_DYNAMIC },
- 	{ HID_USB_DEVICE(USB_VENDOR_ID_ELAN, HID_ANY_ID), HID_BATTERY_QUIRK_DYNAMIC },
+[1] https://lore.kernel.org/all/tencent_DEBEA5691557400C67C2D73D54FA91054305@qq.com/
 
 ---
-base-commit: 05d8c8475bbbe25471dce23ae7198321c11dc6fc
-change-id: 20261221-fix-elan-battery-comment-c4dc8fa0deed
+Changes in v6:
+- New patch 10: the runlist of a damaged file can end after one cluster
+  without anyone noticing. A compressed write to it then left a run
+  of negative length. New reproducer:
+  tests/ntfs_compressed_short_runlist.sh.
+- New patch 11: writers that compete for the last clusters no longer all
+  fail with -ENOSPC when there is room for some. New reproducer:
+  tests/ntfs_compressed_enospc_race.sh.
+- Link to v5: https://patch.msgid.link/20261221-b4-ntfs-compress-fix-v5-0-517df975741c@proton.me
+
+---
+Ernest Borowski (11):
+      ntfs: allocate and write a compression block run by run
+      ntfs: allow index root resizes in compressed directories
+      ntfs: read pages past the initialized size of a compressed file as zeroes
+      ntfs: do not consume delalloc reservations for compressed writes
+      ntfs: fix compressed writes past 2 GiB
+      ntfs: hold mrec_lock while a compressed write updates the mapping pairs
+      ntfs: do not compress a file that has clusters allocated
+      ntfs: keep the old compression block until the new one is in place
+      ntfs: restore the runlist when a hole punch cannot be written
+      ntfs: check that a one-cluster extent covers its attribute
+      ntfs: reserve the clusters of a compression block before allocating
+
+ fs/ntfs/attrib.c   | 151 +++++++++++++++++++++---------
+ fs/ntfs/attrib.h   |   2 +
+ fs/ntfs/compress.c | 262 ++++++++++++++++++++++++++++++++++++++---------------
+ fs/ntfs/ea.c       |   9 ++
+ fs/ntfs/file.c     |   9 ++
+ fs/ntfs/runlist.c  |  57 +++++++-----
+ fs/ntfs/runlist.h  |   6 +-
+ 7 files changed, 357 insertions(+), 139 deletions(-)
+---
+base-commit: 2b1076d090983d56320f6054f2b6c2141997429a
+change-id: 20261121-b4-ntfs-compress-fix-2e6f17734027
 
 Best regards,
 --  
-Artur Serhieiev <as211303@gmail.com>
+Ernest Borowski <ernest.borowski.git@proton.me>
 
