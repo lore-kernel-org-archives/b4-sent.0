@@ -1,82 +1,129 @@
-From: Ronald Claveau <linux-kernel-dev@aliel.fr>
-Date: Tue, 22 Dec 2026 23:29:56 +0100
-Subject: [PATCH RFT 7/7] arm64: dts: amlogic: gxl: add VPU clocks
+From: Muness Castle <muness@gmail.com>
+Date: Tue, 22 Dec 2026 18:03:20 -0500
+Subject: [PATCH] blk-mq-sched: preserve nr_requests across nr_hw_queues
+ updates
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-aml-drm-to-ccf-v1-7-da0a6effd5ab@aliel.fr>
-References: <20261222-aml-drm-to-ccf-v1-0-da0a6effd5ab@aliel.fr>
-In-Reply-To: <20261222-aml-drm-to-ccf-v1-0-da0a6effd5ab@aliel.fr>
-To: Neil Armstrong <neil.armstrong@linaro.org>, 
- Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
- Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Kevin Hilman <khilman@baylibre.com>, 
- Jerome Brunet <jbrunet@baylibre.com>, 
- Martin Blumenstingl <martin.blumenstingl@googlemail.com>
-Cc: Lucas Tanure <tanure@linux.com>, dri-devel@lists.freedesktop.org, 
- linux-amlogic@lists.infradead.org, devicetree@vger.kernel.org, 
- linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org, 
- Ronald Claveau <linux-kernel-dev@aliel.fr>
+Message-Id: <20261222-preserve-nr-requests-v1-1-12e7943c7635@gmail.com>
+X-B4-Tracking: v=1; b=H4sIALcBK2sC/yWMQQ6CUAwFr0K6tgm/oiRexbiAz1Pr4qstEBLC3
+ a26nGRmVnKYwulUrWSY1fVZAtKuonzvyg2sQzBJLcckIvwyRDKDi7HhPcFH577N9UFS1+zRUqQ
+ hXXX5bc+XP/vUP5DH74u27QPCnKP5eAAAAA==
+X-Change-ID: 20261222-preserve-nr-requests-b7c0521a43e7
+To: Jens Axboe <axboe@kernel.dk>
+Cc: linux-block@vger.kernel.org, Nilay Shroff <nilay@linux.ibm.com>, 
+ Yu Kuai <yukuai3@huawei.com>, Ming Lei <ming.lei@redhat.com>, 
+ Muness Castle <muness@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1790;
- i=linux-kernel-dev@aliel.fr; h=from:subject:message-id;
- bh=Fg+8jvXB+ew2qsUVJ/bDqiEzUR3eJoOEyXctjjXlp2g=;
- b=owGbwMvMwCWm1SvKXP3cUInxtFoSQ7bWr+q+n1N9zHPMTgsfEFatF2NnLzOcbjrp4oLoj/umK
- lb3fbPuKGVhEONikBVTZOmfa3ni3eWjZ77uUU+BmcPKBDKEgYtTAC5ym+Gfxn7eNMfHRVaijgY5
- t7qZv+38uEc6YV73Rf+JKwTEHXbaMDI8mfX1XmLdTJ+Wx09yAvNPM947YG62MObWzz4RNiO3hbO
- YAA==
-X-Developer-Key: i=linux-kernel-dev@aliel.fr; a=openpgp;
- fpr=DFD863F61375BF917F0012173953305EF1D0EC3E
-X-Endpoint-Received: by B4 Relay for linux-kernel-dev@aliel.fr/default with auth_id=744
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797980601; l=3941;
+ i=muness@gmail.com; s=default; h=from:subject:message-id;
+ bh=q5Oe21TRMWpq9SDxACVz9ojdWC+45t0W+mzU2Zs8EmQ=;
+ b=5tYJw0hw4PxNFCcDzPfv3jGd9Qr2OGqgOJRLfiAEN6ero0IR5Mhu2c0wwg1hV/jZ+8UgbMDzE
+ B8yAMUKb67NBJ/yggUhHSFUey1NMEqX6J7caIixs7a1illgqQL+0qqS
+X-Developer-Key: i=muness@gmail.com; a=ed25519;
+ pk=CeuHI1uwRcea/uWSYKXSFiSA5Em8VgDH2xNX6HpjDpo=
+X-Endpoint-Received: by B4 Relay for muness@gmail.com/default with auth_id=1970
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Describe the video clocks the VPU driver configures through the common
-clock framework: the HDMI PLL chain, vid_pll, the VCLK/VCLK2 dividers
-and the ENCI/ENCP/VDAC/HDMI-TX muxes and gates.
+When __blk_mq_update_nr_hw_queues() reallocates scheduler resources for
+queues that already have an I/O scheduler attached,
+blk_mq_alloc_sched_res_batch() calls blk_mq_alloc_sched_res(), which
+always sizes scheduler tags using blk_mq_default_nr_requests(set). On
+reattach, blk_mq_init_sched() overwrites q->nr_requests with
+et->nr_requests, silently reverting any userspace queue/nr_requests
+tuning (and derived async_depth) back to the default after events such
+as controller resets, queue-count changes, or resume.
 
-This covers GXL and GXM.
+Pass nr_requests into blk_mq_alloc_sched_res(). Keep
+blk_mq_default_nr_requests(set) for explicit scheduler switches in
+elevator_change(), and pass q->nr_requests from
+blk_mq_alloc_sched_res_batch() so the existing queue depth is preserved
+across nr_hw_queues updates.
 
-Signed-off-by: Ronald Claveau <linux-kernel-dev@aliel.fr>
+Reading q->nr_requests in blk_mq_alloc_sched_res_batch() is serialized
+against queue_requests_store() and elevator switches by
+set->update_nr_hwq_lock (held for write), and q->nr_requests is already
+bounded to (set->reserved_tags, MAX_SCHED_RQ] while an elevator is
+attached.
+
+Tested with null_blk (hw_queue_depth=64) in QEMU arm64 with
+CONFIG_PROVE_LOCKING=y across submit_queues 1 -> 2 -> 1 for both
+non-shared and shared_tag_bitmap=1 tagsets with mq-deadline (1024 and
+32), kyber (512), and bfq (512); nr_requests and derived async_depth are
+preserved, while an explicit mq-deadline -> kyber switch still resets to
+the default (128).
+
+Signed-off-by: Muness Castle <muness@gmail.com>
 ---
- arch/arm64/boot/dts/amlogic/meson-gxl.dtsi | 22 ++++++++++++++++++++++
- 1 file changed, 22 insertions(+)
+ block/blk-mq-sched.c | 9 +++++----
+ block/blk-mq-sched.h | 3 ++-
+ block/elevator.c     | 3 ++-
+ 3 files changed, 9 insertions(+), 6 deletions(-)
 
-diff --git a/arch/arm64/boot/dts/amlogic/meson-gxl.dtsi b/arch/arm64/boot/dts/amlogic/meson-gxl.dtsi
-index f257fe3860f7..3bbb88252b10 100644
---- a/arch/arm64/boot/dts/amlogic/meson-gxl.dtsi
-+++ b/arch/arm64/boot/dts/amlogic/meson-gxl.dtsi
-@@ -965,6 +965,28 @@ &uart_C {
+diff --git a/block/blk-mq-sched.c b/block/blk-mq-sched.c
+index d7b45778732b..2ef2f2fca7ea 100644
+--- a/block/blk-mq-sched.c
++++ b/block/blk-mq-sched.c
+@@ -552,12 +552,12 @@ struct elevator_tags *blk_mq_alloc_sched_tags(struct blk_mq_tag_set *set,
+ int blk_mq_alloc_sched_res(struct request_queue *q,
+ 		struct elevator_type *type,
+ 		struct elevator_resources *res,
+-		unsigned int nr_hw_queues)
++		unsigned int nr_hw_queues,
++		unsigned int nr_requests)
+ {
+ 	struct blk_mq_tag_set *set = q->tag_set;
  
- &vpu {
- 	compatible = "amlogic,meson-gxl-vpu", "amlogic,meson-gx-vpu";
-+	clocks = <&clkc CLKID_HDMI_PLL_DCO>, <&clkc CLKID_HDMI_PLL_OD>, <&clkc CLKID_HDMI_PLL_OD2>,
-+		 <&clkc CLKID_HDMI_PLL>,
-+		 <&clkc CLKID_VID_PLL_DIV>, <&clkc CLKID_VID_PLL>,
-+		 <&clkc CLKID_VCLK_DIV>, <&clkc CLKID_VCLK2_DIV>,
-+		 <&clkc CLKID_VCLK_DIV1>, <&clkc CLKID_VCLK2_DIV1>,
-+		 <&clkc CLKID_CTS_ENCI_SEL>,
-+		 <&clkc CLKID_CTS_ENCI>, <&clkc CLKID_CTS_ENCP>, <&clkc CLKID_CTS_VDAC>,
-+		 <&clkc CLKID_HDMI_TX>,
-+		 <&clkc CLKID_VPU_INTR>;
-+	clock-names = "hdmi_pll_dco", "hdmi_pll_od", "hdmi_pll_od2",
-+		      "hdmi_pll",
-+		      "vid_pll_div", "vid_pll",
-+		      "vclk_div", "vclk2_div",
-+		      "vclk_div1", "vclk2_div1",
-+		      "cts_enci_sel",
-+		      "cts_enci", "cts_encp", "cts_vdac",
-+		      "hdmi_tx",
-+		      "vsync";
-+	assigned-clocks = <&clkc CLKID_VCLK_SEL>, <&clkc CLKID_VCLK2_SEL>,
-+			  <&clkc CLKID_CTS_VDAC_SEL>;
-+	assigned-clock-parents = <&clkc CLKID_VID_PLL>, <&clkc CLKID_VID_PLL>,
-+				 <&clkc CLKID_VCLK2_DIV1>;
- 	power-domains = <&pwrc PWRC_GXBB_VPU_ID>;
- };
+-	res->et = blk_mq_alloc_sched_tags(set, nr_hw_queues,
+-			blk_mq_default_nr_requests(set));
++	res->et = blk_mq_alloc_sched_tags(set, nr_hw_queues, nr_requests);
+ 	if (!res->et)
+ 		return -ENOMEM;
  
+@@ -595,7 +595,8 @@ int blk_mq_alloc_sched_res_batch(struct xarray *elv_tbl,
+ 			}
+ 
+ 			ret = blk_mq_alloc_sched_res(q, q->elevator->type,
+-					&ctx->res, nr_hw_queues);
++					&ctx->res, nr_hw_queues,
++					q->nr_requests);
+ 			if (ret)
+ 				goto out_unwind;
+ 		}
+diff --git a/block/blk-mq-sched.h b/block/blk-mq-sched.h
+index 5678e15bd33c..c085b49cb590 100644
+--- a/block/blk-mq-sched.h
++++ b/block/blk-mq-sched.h
+@@ -28,7 +28,8 @@ struct elevator_tags *blk_mq_alloc_sched_tags(struct blk_mq_tag_set *set,
+ int blk_mq_alloc_sched_res(struct request_queue *q,
+ 		struct elevator_type *type,
+ 		struct elevator_resources *res,
+-		unsigned int nr_hw_queues);
++		unsigned int nr_hw_queues,
++		unsigned int nr_requests);
+ int blk_mq_alloc_sched_res_batch(struct xarray *elv_tbl,
+ 		struct blk_mq_tag_set *set, unsigned int nr_hw_queues);
+ int blk_mq_alloc_sched_ctx_batch(struct xarray *elv_tbl,
+diff --git a/block/elevator.c b/block/elevator.c
+index 502858417175..6fa6fd4a9849 100644
+--- a/block/elevator.c
++++ b/block/elevator.c
+@@ -676,7 +676,8 @@ static int elevator_change(struct request_queue *q, struct elv_change_ctx *ctx)
+ 
+ 	if (strncmp(ctx->name, "none", 4)) {
+ 		ret = blk_mq_alloc_sched_res(q, ctx->type, &ctx->res,
+-				set->nr_hw_queues);
++				set->nr_hw_queues,
++				blk_mq_default_nr_requests(set));
+ 		if (ret)
+ 			return ret;
+ 	}
 
--- 
-2.56.1
+---
+base-commit: e46edab31f2e4aed7a7b44218c351b8e986f92f4
+change-id: 20261222-preserve-nr-requests-b7c0521a43e7
+
+Best regards,
+--  
+Muness Castle <muness@gmail.com>
 
