@@ -1,259 +1,101 @@
-From: Haipeng Lin <jimmie.lin@gmail.com>
-Date: Mon, 21 Dec 2026 21:54:45 -0500
-Subject: [PATCH v2 2/2] arm64: dts: qcom: Add Surface Pro 11 5G (LCD and
- OLED)
+From: Igor Velkov <iav@iav.lv>
+Subject: [PATCH v3 0/2] PCI: dwc: meson: Raise N_FTS and advertise the
+ matching L0s exit latency
+Date: Tue, 22 Dec 2026 05:04:08 +0000
+Message-Id: <20261222-b4-pci-meson-n-fts-v3-0-5f84858b41d5@iav.lv>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-sp11-5g-dt-v2-2-88a5dc3ecf74@gmail.com>
-References: <20261221-sp11-5g-dt-v2-0-88a5dc3ecf74@gmail.com>
-In-Reply-To: <20261221-sp11-5g-dt-v2-0-88a5dc3ecf74@gmail.com>
-To: Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>
-Cc: Dale Whinham <daleyo@gmail.com>, linux-arm-msm@vger.kernel.org, 
- devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Haipeng Lin <jimmie.lin@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/32NQQ6CMBBFr0K6dozT0kpdeQ/jAsogk2ghLWk0h
+ LtbWBgXxuX7yXt/FpECUxSnYhaBEkcefAa1K4Tra38j4DazkAdpUKKFpoTRMTwoDh48dFOExlK
+ tzJEqbazI4hio4+cWvVwz9xynIby2j4Tr+jeXEBCMtpWmrkJ06sx12t+TWFtJfvkSf/oy+1q3V
+ pdGO+Xsx1+W5Q3b+IK28QAAAA==
+X-Change-ID: 20261219-b4-pci-meson-n-fts-b9ea367e8569
+To: Yue Wang <yue.wang@Amlogic.com>, 
+ Lorenzo Pieralisi <lpieralisi@kernel.org>, 
+ =?utf-8?q?Krzysztof_Wilczy=C5=84ski?= <kwilczynski@kernel.org>, 
+ Manivannan Sadhasivam <mani@kernel.org>, Rob Herring <robh@kernel.org>, 
+ Bjorn Helgaas <bhelgaas@google.com>, 
+ Neil Armstrong <neil.armstrong@linaro.org>, 
+ Kevin Hilman <khilman@baylibre.com>, Jerome Brunet <jbrunet@baylibre.com>, 
+ Martin Blumenstingl <martin.blumenstingl@googlemail.com>, 
+ Heiko Stuebner <heiko@sntech.de>, Hanjie Lin <hanjie.lin@amlogic.com>, 
+ Jingoo Han <jingoohan1@gmail.com>
+Cc: linux-pci@vger.kernel.org, linux-amlogic@lists.infradead.org, 
+ linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org, 
+ Lucas Tanure <tanure@linux.com>, 
+ Krishna Chaitanya Chundru <krishna.chundru@oss.qualcomm.com>, 
+ Shawn Lin <shawn.lin@rock-chips.com>, linux-rockchip@lists.infradead.org, 
+ stable@vger.kernel.org, Igor Velkov <iav@iav.lv>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797908129; l=7836;
- i=jimmie.lin@gmail.com; s=20261011; h=from:subject:message-id;
- bh=lDYQpQr0ADZGhoMwEUsEKMNvGUp+it/G9Cd478NY9hg=;
- b=E3TrVfB4II5A7Cbi/LyWrBffKBD7B+IVMjTY0o+TBiKa2o29Yrx65W256YFQNLi/O7jHg0ZXz
- V5AuzYzmtdzD18z20im6/JawsHtgWqggJvIEKgww0Ry+5Oh5FDDYdTo
-X-Developer-Key: i=jimmie.lin@gmail.com; a=ed25519;
- pk=3KDRF1RQ/9A7ZUVTdRVEZnVrGltdmq1bRocsOYeXezI=
-X-Endpoint-Received: by B4 Relay for jimmie.lin@gmail.com/20261011 with auth_id=1164
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2550; i=iav@iav.lv;
+ h=from:subject:message-id; bh=qCQuyZDBX6IPS8TP8AW0Lj/yv3Rl8Rfvf+DP3J/+iu4=;
+ b=owGbwMvMwCVmNH1q96v4SmbG02pJDNlaLGdjrPK9+RY93BE5L2fr+z15v1W2uwisK22eJm29f
+ 9+DYLnHHaUsDGJcDLJiiiwTDmncylhy9a+/h/kDmDmsTCBDGLg4BWAi78IYGRraZ3etbHApKtnz
+ 8+PZi4bSblP3NCrOi341IWjmty6HP5cZGQ5JHJ2dW75jo7ufrtjDmkNrtzFGZedUKp1e0xsS+sH
+ hPgsA
+X-Developer-Key: i=iav@iav.lv; a=openpgp;
+ fpr=90C228DA68A4D5FD4F4837E03297958BEA5F7903
+X-Endpoint-Received: by B4 Relay for iav@iav.lv/default with auth_id=1060
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add devicetrees for the 5G variants of Surface Pro 11 (Snapdragon):
-LCD, X1P-64-100 and OLED, X1E-80-100.
+On ODROID-HC4 the SATA controller drops off the PCIe link with ASPM L0s
+and L1 on, because the Amlogic Root Port asks for too few FTS.  Patch 2
+raises N_FTS and advertises an L0s exit latency that covers it; patch 1
+lets a DWC driver set that latency next to N_FTS.
 
-The 5G variants have a Snapdragon X65 Modem (SDX65 17cb:0308) on pcie5.
-UEFI powers up the modem and leaves it running (gpio221 VPH load switch
-and PM8550VE gpio4 power-on high, PERST# released).
-Windows does not power it on from ACPI, only off or power cycles it.
+This is the N_FTS change that the cover letter of the meson PCIe suspend
+series v3 mentions; it does not depend on that series.
 
-Describe the pcie5 supplies and pins in the common
-x1-microsoft-denali.dtsi and model the VPH switch there as a boot-on
-fixed regulator, to keep modem power and the power-on line as left from
-UEFI (same behavior as X1 CRD, X13s, and SP9 5G). pcie5, its PHY and the
-regulator stay disabled in the common file. The LCD and OLED 5G board
-files include the corresponding non-5G board file and enables these
-nodes, to keep pcie5 or modem rail enablement out of non-5G units.
+The 1700 rounds with 255 in patch 2 were run with L0s on and the old
+latency.  With v3, L0s stays off on ODROID-HC4: 200 rebinds, then 3
+s2idle, 5 suspend-to-RAM and 3 hibernation cycles (on top of the suspend
+series), no loss and no error in AER.  The Root Port reads back L0SEL 7
+after each part.
 
-Also add EL2 variants similar to other X1 boards.
+On SM1 the common clock N_FTS field of PORT_AFAC (bits 23:16) still
+reads 44 after the write; the other two N_FTS fields read 255.
 
-The pins match the Qualcomm reference design and verified against
-Windows ACPI and UEFI state:
+The 6.18 backport of patch 1 needs dw_pcie_find_capability() instead of
+dw_pcie_get_pcie_cap(); I will send it.
 
-- CLKREQ# on gpio150 (pcie5_clk), pull-up, 2 mA, from the PCIe5 D0
-  power-engine entry in the DSDT.
-- PERST# on gpio149, no pull, from the PCIe port helper's per-port
-  reset list.
-- WAKE# on gpio151: ACPI exposes only a virtual interrupt for this port,
-  so this is the reference-design pin.
-- The modem's VPH load switch enable on gpio221, 4 mA, no pull, as
-  left from the UEFI.
+With L0s on, the Root Port logged a Replay Timer Timeout in every round I
+checked, with N_FTS 44, 128, 192 and 255, and with 255 mostly a replay
+number rollover too; with L1 alone there was none.  I do not know which
+end of the link is at fault.
 
-Tested on a Surface_Pro_with_5G_11th_Edition_2077 (LCD): the link
-trains at Gen3 x2 as under Windows, the modem boots its own firmware
-into mission mode, and with the matching MHI MBIM channel config it
-registers and passes data over 5G NR.
+Tested on one board with one endpoint, at 5 GT/s only.  I have no G12A,
+G12B or AXG board to try it on.  If you have one and see a device drop
+off the link with ASPM on, please try this series.
 
-Signed-off-by: Haipeng Lin <jimmie.lin@gmail.com>
+Yue, which N_FTS does Amlogic recommend for this controller?
+
 ---
- arch/arm64/boot/dts/qcom/Makefile                  |  4 ++
- arch/arm64/boot/dts/qcom/x1-microsoft-denali.dtsi  | 71 ++++++++++++++++++++++
- .../dts/qcom/x1e80100-microsoft-denali-oled-5g.dts | 24 ++++++++
- .../boot/dts/qcom/x1p64100-microsoft-denali-5g.dts | 24 ++++++++
- 4 files changed, 123 insertions(+)
+Changes in v3:
+- Program the L0s exit latency in dw_pcie_setup() instead of in the meson
+  driver: new patch 1 (Shawn)
+- Link to v2: https://lore.kernel.org/r/20261221-b4-pci-meson-n-fts-v2-1-55d95465c3c9@iav.lv
 
-diff --git a/arch/arm64/boot/dts/qcom/Makefile b/arch/arm64/boot/dts/qcom/Makefile
-index 9072da5c3848..e5ba2478587a 100644
---- a/arch/arm64/boot/dts/qcom/Makefile
-+++ b/arch/arm64/boot/dts/qcom/Makefile
-@@ -570,6 +570,8 @@ x1e80100-medion-sprchrgd-14-s1-el2-dtbs	:= x1e80100-medion-sprchrgd-14-s1.dtb x1
- dtb-$(CONFIG_ARCH_QCOM)	+= x1e80100-medion-sprchrgd-14-s1.dtb x1e80100-medion-sprchrgd-14-s1-el2.dtb
- x1e80100-microsoft-denali-oled-el2-dtbs	:= x1e80100-microsoft-denali-oled.dtb x1-el2.dtbo
- dtb-$(CONFIG_ARCH_QCOM)	+= x1e80100-microsoft-denali-oled.dtb x1e80100-microsoft-denali-oled-el2.dtb
-+x1e80100-microsoft-denali-oled-5g-el2-dtbs	:= x1e80100-microsoft-denali-oled-5g.dtb x1-el2.dtbo
-+dtb-$(CONFIG_ARCH_QCOM)	+= x1e80100-microsoft-denali-oled-5g.dtb x1e80100-microsoft-denali-oled-5g-el2.dtb
- x1e80100-microsoft-romulus13-el2-dtbs	:= x1e80100-microsoft-romulus13.dtb x1-el2.dtbo
- dtb-$(CONFIG_ARCH_QCOM)	+= x1e80100-microsoft-romulus13.dtb x1e80100-microsoft-romulus13-el2.dtb
- x1e80100-microsoft-romulus15-el2-dtbs	:= x1e80100-microsoft-romulus15.dtb x1-el2.dtbo
-@@ -596,5 +598,7 @@ x1p42100-lenovo-thinkbook-16-el2-dtbs	:= x1p42100-lenovo-thinkbook-16.dtb x1-el2
- dtb-$(CONFIG_ARCH_QCOM)	+= x1p42100-lenovo-thinkbook-16.dtb x1p42100-lenovo-thinkbook-16-el2.dtb
- x1p64100-microsoft-denali-el2-dtbs	:= x1p64100-microsoft-denali.dtb x1-el2.dtbo
- dtb-$(CONFIG_ARCH_QCOM)	+= x1p64100-microsoft-denali.dtb x1p64100-microsoft-denali-el2.dtb
-+x1p64100-microsoft-denali-5g-el2-dtbs	:= x1p64100-microsoft-denali-5g.dtb x1-el2.dtbo
-+dtb-$(CONFIG_ARCH_QCOM)	+= x1p64100-microsoft-denali-5g.dtb x1p64100-microsoft-denali-5g-el2.dtb
- x1p42100-microsoft-sp12in-el2-dtbs	:= x1p42100-microsoft-sp12in.dtb x1-el2.dtbo
- dtb-$(CONFIG_ARCH_QCOM)	+= x1p42100-microsoft-sp12in.dtb x1p42100-microsoft-sp12in-el2.dtb
-diff --git a/arch/arm64/boot/dts/qcom/x1-microsoft-denali.dtsi b/arch/arm64/boot/dts/qcom/x1-microsoft-denali.dtsi
-index cc7cbd46c0d7..a545ee86234d 100644
---- a/arch/arm64/boot/dts/qcom/x1-microsoft-denali.dtsi
-+++ b/arch/arm64/boot/dts/qcom/x1-microsoft-denali.dtsi
-@@ -324,6 +324,29 @@ vreg_wcn_1p9: regulator-wcn-1p9 {
- 		vin-supply = <&vreg_wcn_3p3>;
- 	};
- 
-+	/*
-+	 * Switched VPH rail for the SDX65 modem, only populated on 5G SKUs.
-+	 * UEFI powers the modem up and leaves it on.
-+	 * Leave its power-on line (PM8550VE GPIO 4) untouched.
-+	 */
-+	vreg_wwan: regulator-wwan {
-+		compatible = "regulator-fixed";
-+
-+		regulator-name = "SDX_VPH_PWR";
-+		regulator-min-microvolt = <3300000>;
-+		regulator-max-microvolt = <3300000>;
-+
-+		gpio = <&tlmm 221 GPIO_ACTIVE_HIGH>;
-+		enable-active-high;
-+
-+		pinctrl-0 = <&wwan_sw_en>;
-+		pinctrl-names = "default";
-+
-+		regulator-boot-on;
-+
-+		status = "disabled";
-+	};
-+
- 	sound {
- 		compatible = "qcom,x1e80100-sndcard";
- 		model = "X1E80100-Microsoft-Surface-Pro-11";
-@@ -1016,6 +1039,24 @@ wifi@0 {
- 	};
- };
- 
-+/* SDX65 modem, only populated on 5G SKUs which enable pcie5 and its PHY */
-+&pcie5 {
-+	vddpe-3v3-supply = <&vreg_wwan>;
-+
-+	pinctrl-0 = <&pcie5_default>;
-+	pinctrl-names = "default";
-+};
-+
-+&pcie5_phy {
-+	vdda-phy-supply = <&vreg_l3i_0p8>;
-+	vdda-pll-supply = <&vreg_l3e_1p2>;
-+};
-+
-+&pcie5_port0 {
-+	reset-gpios = <&tlmm 149 GPIO_ACTIVE_LOW>;
-+	wake-gpios = <&tlmm 151 GPIO_ACTIVE_LOW>;
-+};
-+
- &pcie6a {
- 	vddpe-3v3-supply = <&vreg_nvme>;
- 
-@@ -1258,6 +1299,29 @@ wake-n-pins {
- 		};
- 	};
- 
-+	pcie5_default: pcie5-default-state {
-+		perst-n-pins {
-+			pins = "gpio149";
-+			function = "gpio";
-+			drive-strength = <2>;
-+			bias-disable;
-+		};
-+
-+		clkreq-n-pins {
-+			pins = "gpio150";
-+			function = "pcie5_clk";
-+			drive-strength = <2>;
-+			bias-pull-up;
-+		};
-+
-+		wake-n-pins {
-+			pins = "gpio151";
-+			function = "gpio";
-+			drive-strength = <2>;
-+			bias-pull-up;
-+		};
-+	};
-+
- 	pcie6a_default: pcie6a-default-state {
- 		perst-n-pins {
- 			pins = "gpio152";
-@@ -1309,6 +1373,13 @@ wcn_sw_en: wcn-sw-en-state {
- 		bias-disable;
- 	};
- 
-+	wwan_sw_en: wwan-sw-en-state {
-+		pins = "gpio221";
-+		function = "gpio";
-+		drive-strength = <4>;
-+		bias-disable;
-+	};
-+
- 	cam_indicator_en: cam-indicator-en-state {
- 		pins = "gpio225";
- 		function = "gpio";
-diff --git a/arch/arm64/boot/dts/qcom/x1e80100-microsoft-denali-oled-5g.dts b/arch/arm64/boot/dts/qcom/x1e80100-microsoft-denali-oled-5g.dts
-new file mode 100644
-index 000000000000..93d6a346e063
---- /dev/null
-+++ b/arch/arm64/boot/dts/qcom/x1e80100-microsoft-denali-oled-5g.dts
-@@ -0,0 +1,24 @@
-+// SPDX-License-Identifier: BSD-3-Clause
-+/*
-+ * Copyright (c) 2026 Haipeng Lin <jimmie.lin@gmail.com>
-+ */
-+
-+#include "x1e80100-microsoft-denali-oled.dts"
-+
-+/ {
-+	model = "Microsoft Surface Pro 11th Edition (OLED, 5G)";
-+	compatible = "microsoft,denali-oled-5g", "microsoft,denali-oled",
-+		     "microsoft,denali", "qcom,x1e80100";
-+};
-+
-+&pcie5 {
-+	status = "okay";
-+};
-+
-+&pcie5_phy {
-+	status = "okay";
-+};
-+
-+&vreg_wwan {
-+	status = "okay";
-+};
-diff --git a/arch/arm64/boot/dts/qcom/x1p64100-microsoft-denali-5g.dts b/arch/arm64/boot/dts/qcom/x1p64100-microsoft-denali-5g.dts
-new file mode 100644
-index 000000000000..d62c329f9c10
---- /dev/null
-+++ b/arch/arm64/boot/dts/qcom/x1p64100-microsoft-denali-5g.dts
-@@ -0,0 +1,24 @@
-+// SPDX-License-Identifier: BSD-3-Clause
-+/*
-+ * Copyright (c) 2026 Haipeng Lin <jimmie.lin@gmail.com>
-+ */
-+
-+#include "x1p64100-microsoft-denali.dts"
-+
-+/ {
-+	model = "Microsoft Surface Pro 11th Edition (LCD, 5G)";
-+	compatible = "microsoft,denali-lcd-5g", "microsoft,denali-lcd",
-+		     "microsoft,denali", "qcom,x1p64100", "qcom,x1e80100";
-+};
-+
-+&pcie5 {
-+	status = "okay";
-+};
-+
-+&pcie5_phy {
-+	status = "okay";
-+};
-+
-+&vreg_wwan {
-+	status = "okay";
-+};
+Changes in v2:
+- Keep N_FTS and the L0s exit latency in match data (Krishna)
+- Advertise an L0s exit latency of more than 4 us instead of 2 us to
+  4 us: 255 FTS take 4.08 us at 2.5 GT/s (Sashiko)
+- Link to v1: https://lore.kernel.org/r/20261219-b4-pci-meson-n-fts-v1-1-65985ef811c3@iav.lv
 
+---
+Igor Velkov (2):
+      PCI: dwc: Let drivers set the advertised L0s exit latency
+      PCI: meson: Raise N_FTS and advertise the matching L0s exit latency
+
+ drivers/pci/controller/dwc/pci-meson.c       | 23 +++++++++++++++++++++++
+ drivers/pci/controller/dwc/pcie-designware.c |  9 +++++++++
+ drivers/pci/controller/dwc/pcie-designware.h |  1 +
+ 3 files changed, 33 insertions(+)
+---
+base-commit: 42afe1f0e3020f9235be74e308c649a25470ac51
+change-id: 20261219-b4-pci-meson-n-fts-b9ea367e8569
+
+Best regards,
 -- 
-2.56.1
+Igor Velkov <iav@iav.lv>
 
