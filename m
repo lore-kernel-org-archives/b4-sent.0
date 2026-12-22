@@ -1,14 +1,12 @@
 From: Devon Openheim <devopenm@proton.me>
-Subject: [PATCH 0/3] media: venus: add support for Qualcomm MSM8937
-Date: Tue, 22 Dec 2026 07:46:49 +0100
-Message-Id: <20261222-b4-msm8937-venus-v1-0-269c86b48b28@proton.me>
+Date: Tue, 22 Dec 2026 07:46:50 +0100
+Subject: [PATCH 1/3] dt-bindings: media: qcom: Document MSM8937 Venus
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQ6CMBBFr0JmbSOtUsGrGBfTMsCYtJgOEBPC3
- W11+X7+ezsIJSaBe7VDoo2F55hBnyrwE8aRFPeZwdTGamO0clcVJLTd5aY2iquoxmJbd421OPS
- QtXeigT+/5OP5Z1ndi/xSOuXhUEi5hNFPZZoTjxzPAWWhBMfxBWmhdsKUAAAA
-X-Change-ID: 20261221-b4-msm8937-venus-56a809566afd
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261222-b4-msm8937-venus-v1-1-269c86b48b28@proton.me>
+References: <20261222-b4-msm8937-venus-v1-0-269c86b48b28@proton.me>
+In-Reply-To: <20261222-b4-msm8937-venus-v1-0-269c86b48b28@proton.me>
 To: Bryan O'Donoghue <bod@kernel.org>, 
  Vikash Garodia <vikash.garodia@oss.qualcomm.com>, 
  Dikshita Agarwal <dikshita.agarwal@oss.qualcomm.com>, 
@@ -20,61 +18,135 @@ Cc: linux-media@vger.kernel.org, linux-arm-msm@vger.kernel.org,
  devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Devon Openheim <devopenm@proton.me>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797922010; l=2109;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797922010; l=3322;
  i=devopenm@proton.me; s=20261208; h=from:subject:message-id;
- bh=x0hf0UNjHuBwwDFGqbP/LmInASGgxuapzy/zEbN3cco=;
- b=ROtroDZ1mcQqYBVRVUNlmeZ26qe92JNJBETyU1H55H91vJWxGn/3ae8ZE7QNv6eIqw/uRwv0n
- wnhCpWvGcamCjq3eeX7nF5Guze+vOYENi7Z1ySSmexi5R2cD3WkZlxv
+ bh=q4zPEnR3rOVxnStObGuPoud5CaSZxn464j9myfbsRHM=;
+ b=6Jp9cJwPwmtIxDTUqxNTt+VBq3mIg4OzZn15RPXQiEtD2af/Zb0qVp2lMcdbVpLwLOrXn+fsc
+ uFa0lphyS7wAmHUDjavvWZVn/nZHLyKvAl8Gb9KNPJ8XOYml8AX3Rpm
 X-Developer-Key: i=devopenm@proton.me; a=ed25519;
  pk=5QN9wX/PLHcvwrRZJtOUPxIcu+sgtgwwMGDIbYnlbeM=
 X-Endpoint-Received: by B4 Relay for devopenm@proton.me/20261208 with auth_id=1792
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This series adds Venus hardware video encode and decode support for
-Qualcomm MSM8937:
-
-1. Document the qcom,msm8937-venus devicetree binding schema.
-2. Add MSM8937 frequency, bandwidth, and resource tables using
-   HFI_VERSION_3XX and the default qcom/venus-3.0/venus.mbn firmware
-   in the venus driver.
-3. Add the disabled-by-default video-codec@1d00000 node and OPP table
-   to msm8937.dtsi, and switch iommu-ctx@16000 (VENUS_NS) to
-   qcom,msm-iommu-v1-sec so qcom_iommu_sec_ptbl_init() runs before
-   PAS authentication.
-
-Runtime dependency: this series depends at runtime on the separate
-gcc-msm8917 clock fix series (clk: qcom: gcc-msm8917: fix Venus
-vcodec0 clock configuration) authored by Barnabás Czémán, which fixes
-the vcodec0_clk_src parent map and marks gcc_venus0_core0_vcodec0_clk
-with BRANCH_HALT_SKIP:
-
-https://patch.msgid.link/20261221-b4-gcc-msm8917-venus-clks-v1-0-3ce1fb96cab8@proton.me
-
-Tested on Motorola Moto G5S (motorola-montana, MSM8937) running Linux
-7.4.0 with the separate gcc-msm8917 clock fixes applied:
-- Default qcom/venus-3.0/venus.mbn firmware and 4 MiB venus_mem region
-  initialized cleanly with iommu sec page table size 135168.
-- /dev/video0 (encoder) and /dev/video1 (decoder) registered cleanly
-  with unpatched mainline hfi_parser.c.
-- mpv --hwdec=v4l2m2m-copy decoded 720p30 H.264 cleanly to EOF with
-  zero Venus, HFI, or IOMMU errors in dmesg.
+Add a device tree binding schema for the Venus video encode and decode
+accelerator on Qualcomm MSM8937, modeled on qcom,msm8939-venus.yaml with
+4 clocks (core, iface, bus, vcodec0_core), 2 power domains (venus,
+vcodec0), iommus, memory-region, operating-points-v2, and optional
+interconnects.
 
 Signed-off-by: Devon Openheim <devopenm@proton.me>
 ---
-Devon Openheim (3):
-      dt-bindings: media: qcom: Document MSM8937 Venus
-      media: venus: add MSM8937 resources
-      arm64: dts: qcom: msm8937: add Venus video codec node
-
  .../bindings/media/qcom,msm8937-venus.yaml         | 101 +++++++++++++++++++++
- arch/arm64/boot/dts/qcom/msm8937.dtsi              |  49 +++++++++-
- drivers/media/platform/qcom/venus/core.c           |  49 ++++++++++
- 3 files changed, 198 insertions(+), 1 deletion(-)
----
-base-commit: 36727e33dc6a7655d52370afb22696a0b418d70c
-change-id: 20261221-b4-msm8937-venus-56a809566afd
+ 1 file changed, 101 insertions(+)
 
-Best regards,
---  
-Devon Openheim <devopenm@proton.me>
+diff --git a/Documentation/devicetree/bindings/media/qcom,msm8937-venus.yaml b/Documentation/devicetree/bindings/media/qcom,msm8937-venus.yaml
+new file mode 100644
+index 000000000..18fd77d86
+--- /dev/null
++++ b/Documentation/devicetree/bindings/media/qcom,msm8937-venus.yaml
+@@ -0,0 +1,101 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/media/qcom,msm8937-venus.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: Qualcomm MSM8937 Venus video encode and decode accelerators
++
++maintainers:
++  - Devon Openheim <devopenm@proton.me>
++
++description:
++  The Venus IP is a video encode and decode accelerator present
++  on Qualcomm platforms.
++
++allOf:
++  - $ref: qcom,venus-common.yaml#
++
++properties:
++  compatible:
++    const: qcom,msm8937-venus
++
++  power-domains:
++    maxItems: 2
++
++  power-domain-names:
++    items:
++      - const: venus
++      - const: vcodec0
++
++  clocks:
++    maxItems: 4
++
++  clock-names:
++    items:
++      - const: core
++      - const: iface
++      - const: bus
++      - const: vcodec0_core
++
++  iommus:
++    maxItems: 1
++
++  interconnects:
++    maxItems: 2
++
++  interconnect-names:
++    items:
++      - const: video-mem
++      - const: cpu-cfg
++
++  operating-points-v2: true
++
++  opp-table:
++    type: object
++
++required:
++  - compatible
++  - iommus
++  - power-domain-names
++
++unevaluatedProperties: false
++
++examples:
++  - |
++    #include <dt-bindings/clock/qcom,gcc-msm8917.h>
++    #include <dt-bindings/interrupt-controller/arm-gic.h>
++
++    video-codec@1d00000 {
++        compatible = "qcom,msm8937-venus";
++        reg = <0x01d00000 0xff000>;
++        interrupts = <GIC_SPI 44 IRQ_TYPE_LEVEL_HIGH>;
++        clocks = <&gcc GCC_VENUS0_VCODEC0_CLK>,
++                 <&gcc GCC_VENUS0_AHB_CLK>,
++                 <&gcc GCC_VENUS0_AXI_CLK>,
++                 <&gcc GCC_VENUS0_CORE0_VCODEC0_CLK>;
++        clock-names = "core",
++                      "iface",
++                      "bus",
++                      "vcodec0_core";
++        power-domains = <&gcc VENUS_GDSC>,
++                        <&gcc VENUS_CORE0_GDSC>;
++        power-domain-names = "venus", "vcodec0";
++        iommus = <&apps_iommu 0x16>;
++        memory-region = <&venus_mem>;
++        operating-points-v2 = <&venus_opp_table>;
++
++        venus_opp_table: opp-table {
++            compatible = "operating-points-v2";
++
++            opp-166150000 {
++                opp-hz = /bits/ 64 <166150000>;
++                required-opps = <&rpmpd_opp_min_svs>;
++            };
++
++            opp-360000000 {
++                opp-hz = /bits/ 64 <360000000>;
++                required-opps = <&rpmpd_opp_turbo>;
++            };
++        };
++    };
+
+-- 
+2.56.1
 
