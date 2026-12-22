@@ -1,181 +1,83 @@
-From: =?utf-8?q?Eren_=C3=96zen?= <erenozen@protonmail.com>
-Date: Tue, 22 Dec 2026 21:48:53 +0300
-Subject: [PATCH 4/4] drm/tests: Add KUnit tests for the DP AUX I2C adapter
+From: Jens Glathe <jens.glathe@oldschoolsolutions.biz>
+Subject: [PATCH v2 0/2] usb: typec: mux: ps883x: Fix firmware-configured
+ probe and cleanup
+Date: Tue, 22 Dec 2026 20:05:14 +0100
+Message-Id: <20261222-ps883x_probe_cleanup-v2-0-170db63202e2@oldschoolsolutions.biz>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261222-dp-i2c-10bit-v1-4-f08a46b7f6ee@protonmail.com>
-References: <20261222-dp-i2c-10bit-v1-0-f08a46b7f6ee@protonmail.com>
-In-Reply-To: <20261222-dp-i2c-10bit-v1-0-f08a46b7f6ee@protonmail.com>
-To: Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
- Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
- Jani Nikula <jani.nikula@intel.com>, Thierry Reding <treding@nvidia.com>, 
- Alex Deucher <alexander.deucher@amd.com>
-Cc: Tom Chung <chiahsuan.chung@amd.com>, dri-devel@lists.freedesktop.org, 
- linux-i2c@vger.kernel.org, linux-kernel@vger.kernel.org, 
- =?utf-8?q?Eren_=C3=96zen?= <erenozen@protonmail.com>
+Content-Transfer-Encoding: 7bit
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4WOWwqDMBREtyL5bkoeqKFf3YeIRL2pgeANuSq24
+ t6buoF+noE5MwcjSB6IPYqDJdg8eZwzqFvBhsnOL+B+zMyUUJVUUvNIxui9iwl76IYAdl4jt9r
+ 0QtS1Kp1juRoTOL9f2qbNPHlaML2vlU3+0j/CTXLBjR5d7SpZOmueGEYaJsRAGNYlv6R77z+sP
+ c/zC7p+mIbFAAAA
+X-Change-ID: 20261213-ps883x_probe_cleanup-a38b007725ff
+To: Heikki Krogerus <heikki.krogerus@linux.intel.com>, 
+ Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
+ Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>
+Cc: linux-usb@vger.kernel.org, 
+ =?utf-8?q?Ram=C3=B3n_Jes=C3=BAs_Miranda_Hern=C3=A1ndez?= <ramonjesusmiranda@gmail.com>, 
+ Jens Glathe <jens.glathe@oldschoolsolutions.biz>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797965332; l=5019;
- i=erenozen@protonmail.com; s=20261110; h=from:subject:message-id;
- bh=HI+WAXHiGTLpC1v9fnqdl/ILeJjnfJKn4TVbrBYSR7k=;
- b=CduErADolXypK6CHhfChDxUfGPvL7bykVNr1hjlkHCjhNGJbShbjie4a2Ks4QQneLKMcqVCdn
- 17QQt/xd4OVBeSsFK0TM5NtHI/HfvsMLIWqouWg32ZOtAdu/d201RnP
-X-Developer-Key: i=erenozen@protonmail.com; a=ed25519;
- pk=tPAwfVmIbYF3QziJ3LcoTIZDU12BsjVK+EkAB9nN1gA=
-X-Endpoint-Received: by B4 Relay for erenozen@protonmail.com/20261110 with auth_id=1479
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797966324; l=2464;
+ i=jens.glathe@oldschoolsolutions.biz; s=20240919; h=from:subject:message-id;
+ bh=uagM4khQptrE+K8FKdeONgCZd6h25Kz9Vl1/FYmpazY=;
+ b=WVvD9KBXg4Qt5YQcQ6gWj6yEEJFUffXBErsfeI8okxEQaygOV96aAf1v2sO286+mFLShFdC6n
+ Fpi4pbRCotxBrFhta8lP7muhjxzryNW9rt/QGRU03O5k0MKBgLpOjlT
+X-Developer-Key: i=jens.glathe@oldschoolsolutions.biz; a=ed25519;
+ pk=JcRJqJc/y8LsxOlPakALD3juGfOKmFBWtO+GfELMJVg=
+X-Endpoint-Received: by B4 Relay for jens.glathe@oldschoolsolutions.biz/20240919 with auth_id=216
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Check that a 7-bit transfer reaches the AUX transfer hook with its
-address, and that 10-bit messages, addresses above 0x7f and SMBus block
-reads fail before anything is sent. Also check that the adapter does
-not report 10-bit addresses or SMBus block reads.
+Two fixes for ps883x regressions introduced by the change that powers
+the retimer off when not in use:
 
-Signed-off-by: Eren Özen <erenozen@protonmail.com>
+commit b38fa168a848 ("usb: typec: mux: ps883x: Power the retimer off when not in use")
+
+Patch 1: ps883x_retimer_probe() skips the reset sequence when the
+firmware has already configured the retimer, but that change added an
+unconditional ps883x_reset() right after that check. When ps883x is
+loaded as a module after booting from a USB device on a Type-C port,
+this powers the retimer off and drops the link. Only power the retimer
+off at the end of probe if it was not already configured.
+
+Ramon Jesus Miranda found that v1 regresses idle power on the Surface
+Pro 11: its UEFI leaves CONN_STATUS_0_CONNECTION_PRESENT set on both
+retimers with nothing plugged in. The Type-C controller then only
+reports TYPEC_ORIENTATION_NONE for these ports and no mode switch
+follows, so the retimers stayed powered until the first plug/unplug.
+v2 initializes the cached orientation from CONN_STATUS_0 for a
+firmware-configured retimer and puts the retimer in reset when the
+orientation changes to TYPEC_ORIENTATION_NONE.
+
+Patch 2: since that change, the probe error path and remove() still
+disable the supplies unconditionally, so they disable them a second time
+if the retimer is already powered off, which triggers "unbalanced
+disables" warnings from the regulator core.
+
+Signed-off-by: Jens Glathe <jens.glathe@oldschoolsolutions.biz>
 ---
- drivers/gpu/drm/tests/Makefile             |   1 +
- drivers/gpu/drm/tests/drm_dp_helper_test.c | 120 +++++++++++++++++++++++++++++
- 2 files changed, 121 insertions(+)
+Changes in v2:
+- Rebased on next-20261221
+- Patch 1: initialize the orientation from CONN_STATUS_0 when probe
+  skips the reset, and power the retimer off on TYPEC_ORIENTATION_NONE,
+  so firmware-configured empty ports no longer stay powered (Ramon)
+- Patch 1: dropped Tested-by (Ramon), Reviewed-by (Konrad) and Acked-by
+  (Heikki), as the logic changed
+- Patch 2: unchanged, picked up trailers
+- Link to v1: https://lore.kernel.org/r/20261213-ps883x_probe_cleanup-v1-0-83df7f615fa8@oldschoolsolutions.biz
 
-diff --git a/drivers/gpu/drm/tests/Makefile b/drivers/gpu/drm/tests/Makefile
-index e7193b49cf91..8c89107e7780 100644
---- a/drivers/gpu/drm/tests/Makefile
-+++ b/drivers/gpu/drm/tests/Makefile
-@@ -10,6 +10,7 @@ obj-$(CONFIG_DRM_KUNIT_TEST) += \
- 	drm_cmdline_parser_test.o \
- 	drm_connector_test.o \
- 	drm_damage_helper_test.o \
-+	drm_dp_helper_test.o \
- 	drm_dp_mst_helper_test.o \
- 	drm_exec_test.o \
- 	drm_format_helper_test.o \
-diff --git a/drivers/gpu/drm/tests/drm_dp_helper_test.c b/drivers/gpu/drm/tests/drm_dp_helper_test.c
-new file mode 100644
-index 000000000000..64271769a45c
---- /dev/null
-+++ b/drivers/gpu/drm/tests/drm_dp_helper_test.c
-@@ -0,0 +1,120 @@
-+// SPDX-License-Identifier: GPL-2.0-only
-+/*
-+ * Test cases for the I2C-over-AUX bus of the DRM DP helpers
-+ */
-+
-+#include <kunit/test.h>
-+
-+#include <linux/i2c.h>
-+
-+#include <drm/display/drm_dp_helper.h>
-+
-+struct drm_dp_i2c_test_aux {
-+	struct drm_dp_aux aux;
-+	unsigned int transfers;
-+	unsigned int address;
-+};
-+
-+static ssize_t drm_dp_i2c_test_transfer(struct drm_dp_aux *aux,
-+					struct drm_dp_aux_msg *msg)
-+{
-+	struct drm_dp_i2c_test_aux *test_aux =
-+		container_of(aux, struct drm_dp_i2c_test_aux, aux);
-+
-+	test_aux->transfers++;
-+	test_aux->address = msg->address;
-+	msg->reply = DP_AUX_NATIVE_REPLY_ACK | DP_AUX_I2C_REPLY_ACK;
-+
-+	return msg->size;
-+}
-+
-+static struct drm_dp_i2c_test_aux *drm_dp_i2c_test_init(struct kunit *test)
-+{
-+	struct drm_dp_i2c_test_aux *test_aux;
-+
-+	test_aux = kunit_kzalloc(test, sizeof(*test_aux), GFP_KERNEL);
-+	KUNIT_ASSERT_NOT_NULL(test, test_aux);
-+
-+	test_aux->aux.name = "drm_dp_i2c_test";
-+	test_aux->aux.transfer = drm_dp_i2c_test_transfer;
-+	drm_dp_aux_init(&test_aux->aux);
-+
-+	return test_aux;
-+}
-+
-+static void drm_test_dp_i2c_7bit_address(struct kunit *test)
-+{
-+	struct drm_dp_i2c_test_aux *test_aux = drm_dp_i2c_test_init(test);
-+	u8 buf = 0;
-+	struct i2c_msg msg = {
-+		.addr = 0x50, .flags = I2C_M_RD, .len = 1, .buf = &buf,
-+	};
-+
-+	KUNIT_EXPECT_EQ(test, i2c_transfer(&test_aux->aux.ddc, &msg, 1), 1);
-+	KUNIT_EXPECT_EQ(test, test_aux->address, 0x50);
-+}
-+
-+static void drm_test_dp_i2c_10bit_rejected(struct kunit *test)
-+{
-+	struct drm_dp_i2c_test_aux *test_aux = drm_dp_i2c_test_init(test);
-+	u8 buf = 0;
-+	struct i2c_msg msg = {
-+		.addr = 0x50, .flags = I2C_M_TEN | I2C_M_RD, .len = 1, .buf = &buf,
-+	};
-+
-+	KUNIT_EXPECT_EQ(test, i2c_transfer(&test_aux->aux.ddc, &msg, 1), -EINVAL);
-+	KUNIT_EXPECT_EQ(test, test_aux->transfers, 0);
-+}
-+
-+static void drm_test_dp_i2c_address_above_7bit_rejected(struct kunit *test)
-+{
-+	struct drm_dp_i2c_test_aux *test_aux = drm_dp_i2c_test_init(test);
-+	u8 buf[2] = {};
-+	struct i2c_msg msgs[] = {
-+		{ .addr = 0x50, .len = 1, .buf = &buf[0] },
-+		{ .addr = 0x150, .flags = I2C_M_RD, .len = 1, .buf = &buf[1] },
-+	};
-+
-+	KUNIT_EXPECT_EQ(test, i2c_transfer(&test_aux->aux.ddc, msgs, 2), -EINVAL);
-+	KUNIT_EXPECT_EQ(test, test_aux->transfers, 0);
-+}
-+
-+static void drm_test_dp_i2c_block_read_rejected(struct kunit *test)
-+{
-+	struct drm_dp_i2c_test_aux *test_aux = drm_dp_i2c_test_init(test);
-+	union i2c_smbus_data data = {};
-+
-+	KUNIT_EXPECT_EQ(test, i2c_smbus_xfer(&test_aux->aux.ddc, 0x50, 0, I2C_SMBUS_READ,
-+					     0, I2C_SMBUS_BLOCK_DATA, &data), -EOPNOTSUPP);
-+	KUNIT_EXPECT_EQ(test, test_aux->transfers, 0);
-+}
-+
-+static void drm_test_dp_i2c_functionality(struct kunit *test)
-+{
-+	struct drm_dp_i2c_test_aux *test_aux = drm_dp_i2c_test_init(test);
-+	struct i2c_adapter *ddc = &test_aux->aux.ddc;
-+
-+	KUNIT_EXPECT_TRUE(test, i2c_check_functionality(ddc, I2C_FUNC_I2C));
-+	KUNIT_EXPECT_FALSE(test, i2c_check_functionality(ddc, I2C_FUNC_10BIT_ADDR));
-+	KUNIT_EXPECT_FALSE(test, i2c_check_functionality(ddc, I2C_FUNC_SMBUS_READ_BLOCK_DATA));
-+	KUNIT_EXPECT_FALSE(test, i2c_check_functionality(ddc, I2C_FUNC_SMBUS_BLOCK_PROC_CALL));
-+}
-+
-+static struct kunit_case drm_dp_i2c_tests[] = {
-+	KUNIT_CASE(drm_test_dp_i2c_7bit_address),
-+	KUNIT_CASE(drm_test_dp_i2c_10bit_rejected),
-+	KUNIT_CASE(drm_test_dp_i2c_address_above_7bit_rejected),
-+	KUNIT_CASE(drm_test_dp_i2c_block_read_rejected),
-+	KUNIT_CASE(drm_test_dp_i2c_functionality),
-+	{ }
-+};
-+
-+static struct kunit_suite drm_dp_i2c_test_suite = {
-+	.name = "drm_dp_i2c",
-+	.test_cases = drm_dp_i2c_tests,
-+};
-+
-+kunit_test_suite(drm_dp_i2c_test_suite);
-+
-+MODULE_DESCRIPTION("Test cases for the DRM DP I2C-over-AUX bus");
-+MODULE_LICENSE("GPL");
+---
+Jens Glathe (2):
+      usb: typec: mux: ps883x: Don't reset a retimer configured by firmware
+      usb: typec: mux: ps883x: Fix unbalanced regulator disable on cleanup
 
+ drivers/usb/typec/mux/ps883x.c | 30 ++++++++++++++++++++++++------
+ 1 file changed, 24 insertions(+), 6 deletions(-)
+---
+base-commit: 742bc5bf1c12d4ca86de3d45fc3347781332dd54
+change-id: 20261213-ps883x_probe_cleanup-a38b007725ff
+
+Best regards,
 -- 
-2.56.1
+Jens Glathe <jens.glathe@oldschoolsolutions.biz>
 
