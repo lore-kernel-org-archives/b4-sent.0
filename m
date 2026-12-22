@@ -1,119 +1,79 @@
-From: Pavee Zheng <pavee.zheng@gmail.com>
-Date: Tue, 22 Dec 2026 22:54:57 +0800
-Subject: [PATCH] tracing: Fix trigger_data leak on enable_event trigger
- failure
+From: Vincent Lemaire <vincent@sshmoi.com>
+Date: Tue, 22 Dec 2026 16:04:36 +0100
+Subject: [PATCH] platform/x86: int3472: Add MSI Prestige 13 AI+ Ukiyoe
+ Edition
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-fix-trace-enable-trigger-leak-v1-1-09060c5bc0a8@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQrCMBBG4auUWTtgxlDEq4iLafobR0uUpIpQe
- ndHXX6L9xZqqIZGh26hipc1uxdH2HSULloy2EY3yVb6ICJ8tjfPVRMYRYcJDssZlSfojVMMonE
- 3auz35I9HhQe///H0d3sOV6T5O6V1/QB0unrigQAAAA==
-X-Change-ID: 20261222-fix-trace-enable-trigger-leak-c412a43da468
-To: Steven Rostedt <rostedt@goodmis.org>, 
- Masami Hiramatsu <mhiramat@kernel.org>
-Cc: Mathieu Desnoyers <mathieu.desnoyers@efficios.com>, 
- linux-kernel@vger.kernel.org, linux-trace-kernel@vger.kernel.org, 
- Pavee Zheng <pavee.zheng@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797951298; l=3919;
- i=pavee.zheng@gmail.com; s=20261203; h=from:subject:message-id;
- bh=xr41SjyP5UHkNl2bbIRfgEnYba058dryWB5Xa616BTo=;
- b=yhjkcWQ00+tpFj196uqHLu/G/5GFWbOrmxFCxtN1Fn3Gpzc3yOr0cbGbaOsp2URkJXzOj7c/e
- ZxR6ApM21v6Bx+vJqoqdQM1EQheQva5Ti3r2Radv87+WH4LM2GAl8eO
-X-Developer-Key: i=pavee.zheng@gmail.com; a=ed25519;
- pk=tKWX/JHvHgKJscWsVefc3+t39eSysVDI8/ZkQl1Rlyo=
-X-Endpoint-Received: by B4 Relay for pavee.zheng@gmail.com/20261203 with auth_id=1729
+Message-Id: <20261222-ukiyoe-v1-1-1af40dec965d@sshmoi.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQrCQAxFr1KyNtCJVsSriIvJGG2sTCVpRSm9u
+ zO6fI/3/wIupuJwbBYweanrmAuETQOpj/kmqJfCQC3tAxHhPOhnFGxDSFuOfOi6HZT4aXLV9+/
+ odP6zz3yXNNV1LTi6IFvMqa9qEMvywGphXb9wI9TjiAAAAA==
+X-Change-ID: 20261222-ukiyoe-011c3bab8554
+To: Daniel Scally <dan.scally@ideasonboard.com>, 
+ Sakari Ailus <sakari.ailus@linux.intel.com>, 
+ Hans de Goede <hansg@kernel.org>, 
+ =?utf-8?q?Ilpo_J=C3=A4rvinen?= <ilpo.jarvinen@linux.intel.com>
+Cc: linux-media@vger.kernel.org, platform-driver-x86@vger.kernel.org, 
+ Vincent Lemaire <vincent@sshmoi.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797951908; l=2036;
+ i=vincent@sshmoi.com; s=ukiyoe; h=from:subject:message-id;
+ bh=TTURPKJrqropOvBaq+mS+ANsPoT6YRKDp3iqbfKJegU=;
+ b=wiYWqjGu8UDMbsAHOpEktKhqyKCMzlv50XjB0O0W6dXPQoT+lLoiKougREJ3PCPyYq6MjH+gG
+ 5Cjm761q1WxBNTof/qoy26LmBDWnm5q/yICDFHChxFZ26KNl4ozPs9v
+X-Developer-Key: i=vincent@sshmoi.com; a=ed25519;
+ pk=DjTiHMcBm7T8dRC0sy455a3IpSkwWrqiHgK1s88Laqc=
+X-Endpoint-Received: by B4 Relay for vincent@sshmoi.com/ukiyoe with auth_id=1966
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-event_enable_trigger_parse() holds a reference on trigger_data across
-registration, and event_enable_register_trigger() takes another one via
-cmd_ops->init(). If enabling the triggering event then fails, the
-register function unlinks the trigger but keeps its reference, while
-the error path in event_enable_trigger_parse() drops only its own, so
-trigger_data is leaked. The disable_event, enable_hist and disable_hist
-triggers are affected in the same way.
+The MSI Prestige 13 AI+ Ukiyoe Edition A2VMG uses the same MS-13Q3
+board and OV5675 camera as the Prestige 13 AI+ Evo A2VMG. Its DMI
+product name differs, so the existing exact match misses it and the
+TPS68470 driver fails to probe i2c-INT3472:06 with -ENODEV.
 
-For example, with an fprobe event whose target module is gone, each
-failing write leaks a trigger_data:
+Add an exact match for the Ukiyoe Edition and reuse the Evo board
+data. With this entry the OV5675 binds to the IPU7 and the front
+camera streams video on the Ukiyoe Edition.
 
-  cd /sys/kernel/tracing
-  modprobe trace-events-sample
-  echo 'f:fprobes/testfp sample_timer_cb' >> dynamic_events
-  rmmod trace-events-sample
-  echo 'enable_event:sched:sched_switch' > events/fprobes/testfp/trigger
-
-kmemleak reports:
-
-  unreferenced object 0xffff000003b9db00 (size 128):
-    backtrace (crc bd4ef4cc):
-      __kmalloc_cache_noprof+0x124/0x244
-      trigger_data_alloc+0x54/0x1bc
-      event_enable_trigger_parse+0x2ac/0x4d4
-      trigger_process_regex+0x18c/0x1dc
-      event_trigger_write+0x88/0xec
-
-On this error path the trigger is not on the trigger list, so nothing
-else references trigger_data. Free it unconditionally with
-trigger_data_free(), as event_trigger_parse() does.
-
-Fixes: 15cc78644d00 ("tracing: Fix possible double free in event_enable_trigger_func()")
-Cc: stable@vger.kernel.org
-Signed-off-by: Pavee Zheng <pavee.zheng@gmail.com>
+Signed-off-by: Vincent Lemaire <vincent@sshmoi.com>
 ---
-The issue was found and the changelog edited with an AI coding
-assistant; the fix was made and verified manually.
+Tested on an MS-13Q3 running Arch Linux 7.3.9. The original driver
+reported "No board-data found for this model". With the new entry,
+cam -l lists the front camera and live video works.
 
-Based on trace/for-next, which includes commit df45ede8c0d6
-("tracing/trigger: Roll back trigger-mode refs on register failure").
-Without that commit, only the first failing write to a trigger file
-leaks, as later writes take the tm_ref fast path (by code inspection).
-This patch does not depend on it.
-
-Tested on arm64 and x86_64 QEMU (gcc 12.2.0) with KASAN, PROVE_LOCKING
-and DEBUG_KMEMLEAK:
-- Repeated failing enable_event writes leaked trigger_data objects from
-  event_enable_trigger_parse() in kmemleak before the patch and 0 after
-  on both architectures.
-- On arm64, kmem:kmalloc/kmem:kfree tracing confirmed that 5 failing
-  writes each of enable_event, disable_event, enable_hist and
-  disable_hist freed 0/5 trigger_data objects before and 5/5 after.
-- Adding filtered/duplicate triggers and removing them still work with
-  no KASAN or lockdep reports. ftracetest test.d/trigger gave identical
-  per-test results before and after on both architectures (x86_64: 25
-  passed, 8 failed, 4 unresolved, 8 unsupported; the 8 inter-event hist
-  failures on the minimal busybox setup were pre-existing and not
-  investigated).
-- W=1 build of trace_events_trigger.o is clean (arm64).
-
-Stable kernels were not booted. The same error path exists on v7.4,
-v7.3 and active LTS trees (v6.18 through v6.1). This patch applies
-cleanly to v7.3/v7.4; on v6.18 and older trees, out_free still calls
-kfree(enable_data) (removed in v7.3 by commit a8aaf7445bfc), so
-backports will need that context preserved.
+I used an AI coding assistant to compare the logs and DMI strings with
+the driver, draft the table entry and patch description, and check the
+build. I verified live video on the laptop.
 ---
- kernel/trace/trace_events_trigger.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+ drivers/platform/x86/intel/int3472/tps68470_board_data.c | 8 ++++++++
+ 1 file changed, 8 insertions(+)
 
-diff --git a/kernel/trace/trace_events_trigger.c b/kernel/trace/trace_events_trigger.c
-index af68ded77445..4adaefd11322 100644
---- a/kernel/trace/trace_events_trigger.c
-+++ b/kernel/trace/trace_events_trigger.c
-@@ -1859,7 +1859,7 @@ int event_enable_trigger_parse(struct event_command *cmd_ops,
- 	trace_event_put_ref(event_enable_file->event_call);
-  out_free:
- 	event_trigger_reset_filter(cmd_ops, trigger_data);
--	event_trigger_free(trigger_data);
-+	trigger_data_free(trigger_data);
- 
- 	return ret;
- }
+diff --git a/drivers/platform/x86/intel/int3472/tps68470_board_data.c b/drivers/platform/x86/intel/int3472/tps68470_board_data.c
+index 9009473..3710b48 100644
+--- a/drivers/platform/x86/intel/int3472/tps68470_board_data.c
++++ b/drivers/platform/x86/intel/int3472/tps68470_board_data.c
+@@ -654,6 +654,14 @@ static const struct dmi_system_id int3472_tps68470_board_data_table[] = {
+ 		},
+ 		.driver_data = (void *)&msi_prestige_ai_evo_tps68470_board_data,
+ 	},
++	{
++		.matches = {
++			DMI_EXACT_MATCH(DMI_SYS_VENDOR, "Micro-Star International Co., Ltd."),
++			DMI_EXACT_MATCH(DMI_PRODUCT_NAME, "Prestige 13 AI+ Ukiyoe Edition A2VMG"),
++			DMI_EXACT_MATCH(DMI_BOARD_NAME, "MS-13Q3"),
++		},
++		.driver_data = (void *)&msi_prestige_ai_evo_tps68470_board_data,
++	},
+ 	{
+ 		.matches = {
+ 			DMI_EXACT_MATCH(DMI_SYS_VENDOR, "Micro-Star International Co., Ltd."),
 
 ---
-base-commit: 8adacc632295826572c52e8780d967ad38d6d93f
-change-id: 20261222-fix-trace-enable-trigger-leak-c412a43da468
+base-commit: c912c0c963de8cfd561de2f7711a06eb3a623f6c
+change-id: 20261222-ukiyoe-011c3bab8554
 
 Best regards,
 --  
-Pavee Zheng <pavee.zheng@gmail.com>
+Vincent Lemaire <vincent@sshmoi.com>
 
