@@ -1,284 +1,96 @@
 From: Ernest Borowski <ernest.borowski.git@proton.me>
-Date: Tue, 22 Dec 2026 17:37:28 +0100
-Subject: [PATCH v8 02/16] ntfs: allocate and write a compression block run
- by run
+Date: Tue, 22 Dec 2026 17:37:29 +0100
+Subject: [PATCH v8 03/16] ntfs: reserve the clusters of a compression block
+ before allocating
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-b4-ntfs-compress-fix-v8-2-5d8186590318@proton.me>
+Message-Id: <20261222-b4-ntfs-compress-fix-v8-3-5d8186590318@proton.me>
 References: <20261222-b4-ntfs-compress-fix-v8-0-5d8186590318@proton.me>
 In-Reply-To: <20261222-b4-ntfs-compress-fix-v8-0-5d8186590318@proton.me>
 To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
  Baolin Liu <liubaolin12138@163.com>
 Cc: ntfs@lists.linux.dev, stable@vger.kernel.org, 
- Ernest Borowski <ernest.borowski.git@proton.me>, 
- Baolin Liu <liubaolin@kylinos.cn>
+ Ernest Borowski <ernest.borowski.git@proton.me>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=8791;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2902;
  i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=uMlym+Jz2fafeOdnguz+ANi/7U0WxTghKmQpdxvoBVM=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmyt5e4pk/19Q0/k3Jzp/+tB79e0y5ULRXhXOS2JOfGOy
- YVF50dLRykLgxgXg6yYIkvH/xshPiHfPi2L0+qDmcPKBDKEgYtTACYicpLhfyzP9+VKi3kTVr9z
- kGopmacy5bZaysymB/0BRmImQYKb5zD8Dz6cqs5ufLLiu2+AWQzf6QNHj+od1Ti8otXiWujd859
- XsgIA
+ bh=zjhUJj4OBGZKqywy0Mz5R5Ya0lydnTouxULx9m6HuwY=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmyt5R63L5hmVum15PRuU5u1di7b1oWP05yVjXQLgt5aF
+ nb8LZ/aUcrCIMbFICumyNLx/0aIT8i3T8vitPpg5rAygQxh4OIUgInUJjIyHPgknDxL1kFYePWa
+ +TL++0T/qXAwqU3+u6skR1m8hDOkm+F/mlbU+wbTGUvD34pMnlS+KKxtW1yCno76E82m+S/Oxf5
+ jAgA=
 X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
  fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
 X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ntfs_write_cb() allocates the clusters for a compression block with
-a contiguous request and then writes the whole block in one bio starting
-at the first allocated cluster. A contiguous request returns a single
-run, but that run can be shorter than requested: ntfs_cluster_alloc()
-stops at the first cluster in use. On a volume whose free space is split
-into holes smaller than the block, the bio runs past the allocated
-clusters and overwrites whatever follows them, including data of other
-files, directory index blocks and MFT records. Only the short run
-is mapped into the file, so reading the block back fails too.
+Since the previous patch, a compression block takes its clusters run
+by run. When several compressed writes compete for the last free
+clusters of a fragmented volume, each can take a part of them. Then none
+finds the rest, and all fail with -ENOSPC although there is room
+for some.
 
-With 512-byte clusters a compression block needs up to 16 clusters,
-so writing a few hundred kilobytes to a compressed file on such a volume
-is enough to corrupt other files. ntfsck then reports corrupted index
-blocks, and other compressed files fail to read with -EIO in ntfs-3g and
--EOVERFLOW in this driver.
+With 40 clusters free in holes of two, four writers that need 16 each
+should always see two writes succeed. In 141 of 300 rounds with 512-byte
+clusters fewer did, and in 51 of 300 with 4 KiB clusters.
 
-Keep asking for the rest of the clusters until the block is covered, and
-write the block run by run, each part to the clusters that were
-allocated for it. A single non-contiguous request is not an option:
-on a fragmented volume ntfs_cluster_alloc() takes only one run from each
-bitmap page per pass and fails with -ENOSPC long before the free space
-runs out. Each run gets its own bio. Each bio is submitted before
-the next one is allocated, as block/bio.c requires of callers that need
-several bios from the same pool, and a single wait covers all of them,
-so the runs are written together and not one after another.
+Reserve the whole block before allocating its first run, as delayed
+allocation does, and take the runs out of that reservation.
 
-The data is filled in through a vmap() of the pages in the bios, so flush
-that mapping first, for machines whose caches need it.
-
-Reproduced in QEMU on a 32 MiB volume with 512-byte clusters whose free
-space consists of 2-cluster holes: writing 256 KiB of text to an empty
-file marked compressed changed the contents of other files
-on the volume.
-
-Fixes: 495e90fa3348 ("ntfs: update attrib operations")
 Cc: stable@vger.kernel.org
 Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
-Reviewed-by: Baolin Liu <liubaolin@kylinos.cn>
-Tested-by: Baolin Liu <liubaolin@kylinos.cn>
 ---
- fs/ntfs/compress.c | 163 +++++++++++++++++++++++++++++++++++++++++++----------
- 1 file changed, 134 insertions(+), 29 deletions(-)
+ fs/ntfs/compress.c | 25 +++++++++++++++++++++----
+ 1 file changed, 21 insertions(+), 4 deletions(-)
 
 diff --git a/fs/ntfs/compress.c b/fs/ntfs/compress.c
-index 0decbf93517..f5317fbc51c 100644
+index f5317fbc51c..79f81ed7924 100644
 --- a/fs/ntfs/compress.c
 +++ b/fs/ntfs/compress.c
-@@ -17,6 +17,7 @@
+@@ -1348,7 +1348,9 @@ static void ntfs_copy_cb(struct page **pages, int pages_per_cb,
+  *
+  * A contiguous request returns a single run, which can be shorter than asked
+  * for when the free space is fragmented.  Ask again for the rest until @count
+- * clusters are allocated, and return them as one runlist.
++ * clusters are allocated, and return them as one runlist.  All of them are
++ * reserved first, so that writers that compete for the last free clusters do
++ * not each take a part and then all fail.
+  */
+ static struct runlist_element *ntfs_cb_cluster_alloc(struct ntfs_volume *vol,
+ 						     s64 vcn, s64 count)
+@@ -1362,13 +1364,28 @@ static struct runlist_element *ntfs_cb_cluster_alloc(struct ntfs_volume *vol,
+ 		return ERR_PTR(-ENOMEM);
  
- #include <linux/fs.h>
- #include <linux/blkdev.h>
-+#include <linux/completion.h>
- #include <linux/vmalloc.h>
- #include <linux/slab.h>
- 
-@@ -1339,6 +1340,133 @@ static void ntfs_copy_cb(struct page **pages, int pages_per_cb,
- 	}
- }
- 
-+/*
-+ * ntfs_cb_cluster_alloc - allocate the clusters for a compression block
-+ * @vol:	ntfs volume
-+ * @vcn:	first vcn of the compression block
-+ * @count:	number of clusters needed
-+ *
-+ * A contiguous request returns a single run, which can be shorter than asked
-+ * for when the free space is fragmented.  Ask again for the rest until @count
-+ * clusters are allocated, and return them as one runlist.
-+ */
-+static struct runlist_element *ntfs_cb_cluster_alloc(struct ntfs_volume *vol,
-+						     s64 vcn, s64 count)
-+{
-+	struct runlist_element *rlc, *rl;
-+	s64 got = 0;
-+	int n = 0;
-+
-+	rlc = kvzalloc_objs(*rlc, count + 1, GFP_NOFS);
-+	if (!rlc)
-+		return ERR_PTR(-ENOMEM);
-+
-+	/*
-+	 * Compressed data is written right away and never reserved delayed
-+	 * allocation: the clusters reserved for other files are not free.
-+	 */
-+	while (got < count) {
-+		rl = ntfs_cluster_alloc(vol, vcn + got, count - got, -1,
-+					DATA_ZONE, false, true, false);
-+		if (IS_ERR(rl)) {
-+			if (n && ntfs_cluster_free_from_rl(vol, rlc))
-+				ntfs_error(vol->sb, "Failed to free hot clusters.");
-+			kvfree(rlc);
-+			return rl;
-+		}
-+		if (n && rlc[n - 1].lcn + rlc[n - 1].length == rl->lcn) {
-+			rlc[n - 1].length += rl->length;
-+		} else {
-+			rlc[n].vcn = vcn + got;
-+			rlc[n].lcn = rl->lcn;
-+			rlc[n].length = rl->length;
-+			n++;
-+		}
-+		got += rl->length;
-+		kvfree(rl);
-+		rlc[n].vcn = vcn + got;
-+		rlc[n].lcn = LCN_RL_NOT_MAPPED;
-+		rlc[n].length = 0;
-+	}
-+	return rlc;
-+}
-+
-+/* The bios of one compression block, see ntfs_cb_write_runs(). */
-+struct ntfs_cb_io {
-+	atomic_t pending;
-+	blk_status_t status;
-+	struct completion done;
-+};
-+
-+static void ntfs_cb_end_io(struct bio *bio)
-+{
-+	struct ntfs_cb_io *io = bio->bi_private;
-+
-+	if (bio->bi_status)
-+		WRITE_ONCE(io->status, bio->bi_status);
-+	bio_put(bio);
-+	if (atomic_dec_and_test(&io->pending))
-+		complete(&io->done);
-+}
-+
-+/*
-+ * Write @size bytes from @pages to the clusters of @rl, one bio per run, and
-+ * wait for all of them.  Each bio is submitted before the next one is
-+ * allocated: holding one back while waiting for another from the same pool
-+ * can deadlock when memory is low.
-+ */
-+static int ntfs_cb_write_runs(struct ntfs_volume *vol, struct page **pages,
-+			      const struct runlist_element *rl, u32 size)
-+{
-+	struct ntfs_cb_io io = { .pending = ATOMIC_INIT(1) };
-+	struct blk_plug plug;
-+	u32 done = 0;
-+	int err = 0;
-+
-+	init_completion(&io.done);
-+	blk_start_plug(&plug);
-+	for (; rl->length && done < size; rl++) {
-+		u32 run_size = min_t(s64, size - done,
-+				     ntfs_cluster_to_bytes(vol, rl->length));
-+		s64 pos = ntfs_cluster_to_bytes(vol, rl->lcn);
-+		struct bio *bio;
-+
-+		bio = bio_alloc(vol->sb->s_bdev,
-+				DIV_ROUND_UP(offset_in_page(done) + run_size,
-+					     PAGE_SIZE),
-+				REQ_OP_WRITE | REQ_SYNC, GFP_NOIO);
-+		bio->bi_iter.bi_sector = ntfs_bytes_to_bio_sector(pos);
-+		bio->bi_private = &io;
-+		bio->bi_end_io = ntfs_cb_end_io;
-+
-+		while (run_size) {
-+			unsigned int off = offset_in_page(done);
-+			unsigned int len = min_t(u32, run_size, PAGE_SIZE - off);
-+
-+			if (bio_add_page(bio, pages[done >> PAGE_SHIFT], len,
-+					 off) != len) {
-+				err = -EIO;
-+				break;
-+			}
-+			done += len;
-+			run_size -= len;
-+		}
-+		if (err) {
-+			bio_put(bio);
-+			break;
-+		}
-+		atomic_inc(&io.pending);
-+		submit_bio(bio);
-+	}
-+	blk_finish_plug(&plug);
-+
-+	if (!atomic_dec_and_test(&io.pending))
-+		wait_for_completion_io(&io.done);
-+	if (!err && done != size)
-+		err = -EIO;
-+	return err ? err : blk_status_to_errno(io.status);
-+}
-+
- static int ntfs_write_cb(struct ntfs_inode *ni, loff_t pos, struct page **pages,
- 		int pages_per_cb, unsigned int page_offset,
- 		struct compress_context *ctx, struct ntfs_compress_workspace *ws)
-@@ -1346,7 +1474,7 @@ static int ntfs_write_cb(struct ntfs_inode *ni, loff_t pos, struct page **pages,
- 	struct ntfs_volume *vol = ni->vol;
- 	char *outbuf = ws->outbuf, *pbuf;
- 	u32 compsz, p, insz = ni->itype.compressed.block_size;
--	s32 rounded, bio_size;
-+	u32 rounded, bio_size;
- 	int sz;
- 	unsigned int bsz;
- 	bool fail = false, allzeroes;
-@@ -1356,12 +1484,10 @@ static int ntfs_write_cb(struct ntfs_inode *ni, loff_t pos, struct page **pages,
- 	static char twozeroes[] = {0x02, 0xb0, 0x00, 0x00, 0x00};
- 	/* more compressed zeroes, to be followed by some count */
- 	static char morezeroes[] = {0x03, 0xb0, 0x02, 0x00};
--	s64 bio_lcn, bio_pos;
- 	struct runlist_element *rlc, *rl;
--	int i, err;
-+	int err;
- 	u32 cb_clusters = ni->itype.compressed.block_clusters;
- 	size_t new_rl_count;
--	struct bio *bio = NULL;
- 	loff_t cb_pos, new_length;
- 	s64 new_vcn;
- 
-@@ -1431,36 +1557,15 @@ static int ntfs_write_cb(struct ntfs_inode *ni, loff_t pos, struct page **pages,
- 
- 	new_length = ntfs_bytes_to_cluster(vol, round_up(bio_size, vol->cluster_size));
- 
--	/*
+ 	/*
 -	 * Compressed data is written right away and never reserved delayed
 -	 * allocation: the clusters reserved for other files are not free.
--	 */
--	rlc = ntfs_cluster_alloc(vol, new_vcn, new_length, -1, DATA_ZONE,
--			false, true, false);
-+	rlc = ntfs_cb_cluster_alloc(vol, new_vcn, new_length);
- 	if (IS_ERR(rlc)) {
- 		err = PTR_ERR(rlc);
- 		goto out;
- 	}
- 
--	bio_lcn = rlc->lcn;
--	bio_pos = ntfs_cluster_to_bytes(vol, bio_lcn);
--	bio = bio_alloc(vol->sb->s_bdev, DIV_ROUND_UP(bio_size, PAGE_SIZE),
--			REQ_OP_WRITE, GFP_NOIO);
--	bio->bi_iter.bi_sector = ntfs_bytes_to_bio_sector(bio_pos);
--
--	for (i = 0; bio_size; i++) {
--		unsigned int len = min_t(unsigned int, bio_size, PAGE_SIZE);
--
--		if (bio_add_page(bio, ws->pages[i], len, 0) != len) {
--			err = -EIO;
--			bio_put(bio);
--			goto free_rlc;
--		}
--		bio_size -= len;
--	}
--
--	err = submit_bio_wait(bio);
--	bio_put(bio);
-+	/* The bios take the pages that outbuf maps. */
-+	flush_kernel_vmap_range(outbuf, bio_size);
-+	err = ntfs_cb_write_runs(vol, ws->pages, rlc, bio_size);
- 	if (err)
- 		goto free_rlc;
- 
++	 * The clusters reserved for the delayed allocation of other files are
++	 * not free.  The lock keeps the check and the reservation together.
+ 	 */
++	if (!NVolFreeClusterKnown(vol))
++		wait_event(vol->free_waitq, NVolFreeClusterKnown(vol));
++	down_write(&vol->lcnbmp_lock);
++	if (ntfs_available_clusters_count(vol, count) < count) {
++		up_write(&vol->lcnbmp_lock);
++		kvfree(rlc);
++		return ERR_PTR(-ENOSPC);
++	}
++	ntfs_hold_dirty_clusters(vol, count);
++	up_write(&vol->lcnbmp_lock);
++
+ 	while (got < count) {
++		/* This takes the clusters out of the reservation. */
+ 		rl = ntfs_cluster_alloc(vol, vcn + got, count - got, -1,
+-					DATA_ZONE, false, true, false);
++					DATA_ZONE, false, true, true);
+ 		if (IS_ERR(rl)) {
++			down_write(&vol->lcnbmp_lock);
++			ntfs_release_dirty_clusters(vol, count - got);
++			up_write(&vol->lcnbmp_lock);
+ 			if (n && ntfs_cluster_free_from_rl(vol, rlc))
+ 				ntfs_error(vol->sb, "Failed to free hot clusters.");
+ 			kvfree(rlc);
 
 -- 
 2.56.1
