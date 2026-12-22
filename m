@@ -1,146 +1,69 @@
-From: James Sawyer <james@jamessawyer.co.uk>
-Date: Tue, 22 Dec 2026 19:59:57 +0000
-Subject: [PATCH RFC net-next v3] vsockmon: require CAP_NET_ADMIN in the
- initial user namespace
+From: =?utf-8?q?Eren_=C3=96zen?= <erenozen@protonmail.com>
+Subject: [PATCH 0/2] drm/dp_mst: Bound the size of remote I2C sideband
+ requests
+Date: Tue, 22 Dec 2026 23:19:43 +0300
+Message-Id: <20261222-dp-mst-i2c-len-v1-0-1566eb2224e5@protonmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-vsockmon-init-cap-v3-1-528f5f7a6bc2@jamessawyer.co.uk>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/32OsQ6CMBiEX8V0toRWQHAyMfEBXI1DKacWY0vaU
- iGEdxdwcTCO999/391AHKyCI7vVQCyCcsroSWzWKyLvQt9AVTVpwmOeMR4XNDgjH0+jqdLKUyk
- aupUQFQpkRVqRKddYXFW3MM/kdDzMNw1PNTpPLp8H15Y1pJ/Js31XzhvbLysCW4J/CgOjjCY83
- TKgRJ4k+1o84Zx49bCRNFH7WHoC/yKx+BeJT6ScX6VAkueixC/SOI5vybgy/icBAAA=
-X-Change-ID: 20261209-vsockmon-init-cap-7ceade9e695d
-To: Stefano Garzarella <sgarzare@osdev.it>, 
- Bobby Eshleman <bobbyeshleman@meta.com>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>
-Cc: Andrew Lunn <andrew+netdev@lunn.ch>, Simon Horman <horms@kernel.org>, 
- Stefan Hajnoczi <stefanha@redhat.com>, virtualization@lists.linux.dev, 
- kvm@vger.kernel.org, netdev@vger.kernel.org, linux-kernel@vger.kernel.org, 
- James Sawyer <james@jamessawyer.co.uk>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797969597; l=5060;
- i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
- bh=XuqYRebZfEaDheia3TOsb18AwI1MGG9QfyjENCs5H/g=;
- b=5R6Y8Db4sbALYmTCzTJ2M1+K4Xaau9gsdQGDtECH+FEdSFqsU8TJKaSjGc4Ksbbf8tty2/sYN
- dEYXSXAf0DzBK/LEKQUV6NqrEbSPRXEF7FEjUuVWaCABpeFcknOm6Wn
-X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
- pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
-X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
+Content-Transfer-Encoding: 8bit
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/x3MUQpAQBAG4KtM/7MpO+JhryIPrMEUS7uSkrsr3
+ wG+B1mTaYanB0kvy7ZHeHIFISx9nJVthCdIKY0TER4P3vLJJoFXjSxDqGqZXBmqBgXhSDrZ/Yd
+ t974fC7zHFmAAAAA=
+X-Change-ID: 20261222-dp-mst-i2c-len-2bc352f10c36
+To: Lyude Paul <lyude@redhat.com>, 
+ Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
+ Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>
+Cc: =?utf-8?q?Ville_Syrj=C3=A4l=C3=A4?= <ville.syrjala@linux.intel.com>, 
+ Sam McNally <sammc@chromium.org>, Imre Deak <imre.deak@intel.com>, 
+ Wayne Lin <Wayne.Lin@amd.com>, dri-devel@lists.freedesktop.org, 
+ linux-kernel@vger.kernel.org, stable@vger.kernel.org, 
+ =?utf-8?q?Eren_=C3=96zen?= <erenozen@protonmail.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797970802; l=1467;
+ i=erenozen@protonmail.com; s=20261110; h=from:subject:message-id;
+ bh=vmja/YqXqXUvN45MbG3d47X8j01gIbrJDf+HR8/CMXY=;
+ b=RjtQMrk7G0AVfBE5aS51C+TZVhMtLm1oB6vXe61LVAvm1B8BDXIyOWf1V3jUnGKww9q0L8mip
+ WZZpLJ0snO2DwzeLIYy4r3w7NG0TG8YGw/vjFGhvQN/OkrH6fh1MNGO
+X-Developer-Key: i=erenozen@protonmail.com; a=ed25519;
+ pk=tPAwfVmIbYF3QziJ3LcoTIZDU12BsjVK+EkAB9nN1gA=
+X-Endpoint-Received: by B4 Relay for erenozen@protonmail.com/20261110 with auth_id=1479
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-vsock taps copy every packet the virtio, vhost and loopback transports
-send or receive to the vsockmon devices of every namespace that can reach
-it, which by default is every namespace. Creating a vsockmon only needs
-CAP_NET_ADMIN in the caller's network namespace, which RTM_NEWLINK checks
-against the namespace's owning user namespace. Any user gets that by
-creating a user namespace, so an unprivileged user can capture vsock
-traffic, payload included: host agents talking to guests over vhost-vsock,
-a guest's channel to its host, and other users' loopback streams.
+drm_dp_mst_i2c_xfer() accepts remote I2C requests that don't fit in the
+256 byte sideband message buffer, and drm_dp_encode_sideband_req() then
+writes past the end of it. Patch 1 adds the missing size checks and
+patch 2 adds KUnit tests for them.
 
-This predates vsock namespace support. Taps were global before it, and
-creating the device never required more than namespace-local
-CAP_NET_ADMIN, so the check that "CAP_NET_ADMIN is needed to sniff"
-appeared to give has not held since vsockmon was added.
+This doesn't depend on my series "drm/dp: Reject 10-bit addresses and
+SMBus block reads on DP I2C adapters" from earlier today and applies
+with or without it.
 
-Commit 2388bb763e32 ("vsock: only deliver taps to namespaces that can
-reach the device") filters taps by vsock namespace mode, which protects
-local-mode namespaces. A new namespace is in global mode unless an
-administrator opts in to local mode, and global namespaces reach each
-other, so the default configuration stays open after that commit.
+Not tested on MST hardware, I have none. Tested with the drm KUnit tests
+on UML (639/639), also under KASAN. With the checks from patch 1
+reverted, both new tests fail. A reproducer is available on request.
 
-Require CAP_NET_ADMIN in the initial user namespace to create a vsockmon.
+The series is based on amd-staging-drm-next and applies to
+drm-misc-next and mainline.
 
-The only behaviour change is for a vsockmon created from a non-initial
-user namespace, which now fails with an extack message. Root in the
-initial user namespace, including privileged containers that share it,
-is unaffected.
-
-This issue was found and the fix written with AI assistance.
-
-Fixes: 0b2e66448ba2 ("VSOCK: Add vsockmon device")
-Signed-off-by: James Sawyer <james@jamessawyer.co.uk>
----
-Notes for reviewers (not for the commit):
-- RFC only because net-next is closed for the merge window. I will
-  repost it as PATCH net-next when net-next reopens. The code is final
-  unless review changes it.
-- v3 addresses Jakub's review of v2: the netns_immutable flag is gone
-  (with the capable() check, only root can create a vsockmon, and where
-  root moves it is root's call), and the comment keeps only the sentence
-  that explains why.
-  https://lore.kernel.org/all/20261218162511.3b9b2d30@kernel.org/
-- Background, unchanged from v2: this follows Stefano's question on
-  2388bb763e32 ("vsock: only deliver taps to namespaces that can reach
-  the device"). Creating a vsockmon has always passed only RTM_NEWLINK's
-  netlink_net_capable(), so the initial-user-namespace requirement is
-  new, not a restoration of something the netns series removed.
-- The Fixes tag is there because netdev asks for one on fixes. If you
-  would rather this not reach stable because of the behaviour change,
-  I'm happy to drop it.
-- Tested on x86_64 net-next 52ea7895c537 (QEMU, KASAN), with and without
-  the patch. Without it, an unprivileged user in a new user and network
-  namespace created a vsockmon. With it, that fails with the extack
-  message; root in the initial namespace can still create a vsockmon,
-  capture loopback vsock traffic (payload seen) and move the device to
-  another netns. No KASAN or WARN reports in either kernel.
-- Found and fixed with AI assistance, per
-  Documentation/process/coding-assistants.rst.
----
-Changes in v3:
-- Drop the netns_immutable flag (Jakub).
-- Drop the comment sentence that restated the code (Jakub).
-- Update the commit message to match.
-- Sent as RFC while net-next is closed.
-- Link to v2: https://patch.msgid.link/20261210-vsockmon-init-cap-v2-1-82fcae488abe@jamessawyer.co.uk
-
-Changes in v2:
-- Add the missing Signed-off-by. No code change.
-- Link to v1: https://patch.msgid.link/20261209-vsockmon-init-cap-v1-1-42571eebe844@jamessawyer.co.uk
----
- drivers/net/vsockmon.c | 18 ++++++++++++++++++
- 1 file changed, 18 insertions(+)
-
-diff --git a/drivers/net/vsockmon.c b/drivers/net/vsockmon.c
-index 53fb76d574c6..2ef95c5775ef 100644
---- a/drivers/net/vsockmon.c
-+++ b/drivers/net/vsockmon.c
-@@ -97,10 +97,28 @@ static void vsockmon_setup(struct net_device *dev)
- 	dev->pcpu_stat_type = NETDEV_PCPU_STAT_LSTATS;
- }
- 
-+static int vsockmon_newlink(struct net_device *dev,
-+			    struct rtnl_newlink_params *params,
-+			    struct netlink_ext_ack *extack)
-+{
-+	/* vsock taps receive packets from every network namespace that can
-+	 * reach the sender, and on kernels or configurations without vsock
-+	 * namespace isolation that is all of them.
-+	 */
-+	if (!capable(CAP_NET_ADMIN)) {
-+		NL_SET_ERR_MSG(extack,
-+			       "vsockmon requires CAP_NET_ADMIN in the initial user namespace");
-+		return -EPERM;
-+	}
-+
-+	return register_netdevice(dev);
-+}
-+
- static struct rtnl_link_ops vsockmon_link_ops __read_mostly = {
- 	.kind			= "vsockmon",
- 	.priv_size		= sizeof(struct vsockmon),
- 	.setup			= vsockmon_setup,
-+	.newlink		= vsockmon_newlink,
- };
- 
- static __init int vsockmon_register(void)
+AI note: prepared with help from Claude (claude-opus-5-5); reviewed
+and tested by me.
 
 ---
-base-commit: 52ea7895c537e60cb3b6e15831ab729d3f9fac2e
-change-id: 20261209-vsockmon-init-cap-7ceade9e695d
+Eren Özen (2):
+      drm/dp_mst: Bound the size of remote I2C sideband requests
+      drm/tests: Add KUnit tests for the MST remote I2C request limits
+
+ drivers/gpu/drm/display/drm_dp_mst_topology.c      | 29 +++++++++---
+ .../gpu/drm/display/drm_dp_mst_topology_internal.h |  5 ++
+ drivers/gpu/drm/tests/drm_dp_mst_helper_test.c     | 55 ++++++++++++++++++++++
+ include/drm/display/drm_dp_mst_helper.h            |  3 +-
+ 4 files changed, 85 insertions(+), 7 deletions(-)
+---
+base-commit: e7b61e848adbfe70a19a9505852d853cd9c8ffde
+change-id: 20261222-dp-mst-i2c-len-2bc352f10c36
 
 Best regards,
---  
-James Sawyer <james@jamessawyer.co.uk>
+-- 
+Eren Özen <erenozen@protonmail.com>
 
