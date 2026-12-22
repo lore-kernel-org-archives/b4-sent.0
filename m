@@ -1,154 +1,119 @@
 From: Wais Abawi <info@algorism.eu>
-Date: Tue, 22 Dec 2026 22:55:30 +0100
-Subject: [meta-oe][PATCH 2/4] opencv: fix CVE-2026-137083
+Date: Tue, 22 Dec 2026 22:55:31 +0100
+Subject: [meta-oe][PATCH 3/4] opencv4: fix CVE-2026-135290
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-opencv-cve-master-b4-v1-2-e6237c264c82@algorism.eu>
+Message-Id: <20261222-opencv-cve-master-b4-v1-3-e6237c264c82@algorism.eu>
 References: <20261222-opencv-cve-master-b4-v1-0-e6237c264c82@algorism.eu>
 In-Reply-To: <20261222-opencv-cve-master-b4-v1-0-e6237c264c82@algorism.eu>
 To: openembedded-devel@lists.openembedded.org
 Cc: Khem Raj <khem.raj@oss.qualcomm.com>, Wais Abawi <info@algorism.eu>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797976528; l=5998;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797976528; l=4468;
  i=info@algorism.eu; s=20261222; h=from:subject:message-id;
- bh=YIl+96O4Z+HOq9LSldXeK9ucIM0uewJYN9RZzGZPejM=;
- b=EW+RowsJEf8wqRwnOeAsuHkFMNGRbGbnSELZz31E2HuMlshpPx5EMMaeeZfgTmCr6SqQ9muir
- dXvTDp2yXmbBv6S60xqtiXAWqfU6qfSKgnKu2pngdwTRUPZmUAUATJ9
+ bh=GJAuzXKxE1EGILDZL34wBL3YE5dtsa6XrL5d7c0EOik=;
+ b=/gbpRv9OwxHN3bUxVIEaXNcqkQYSSsz7MsPJfoW17MfyqmOpKu4+knJfchKI1DlfGWEg2Plgk
+ LYu4dwrILbbBqu7A3VifKlGLgNBcn5xkaMT1BlPQGofxp8+NXBS/Aun
 X-Developer-Key: i=info@algorism.eu; a=ed25519;
  pk=/GXOawBxhobKhuFkVIiJsqVg3eMeboj4dpQmP4nWMfU=
 X-Endpoint-Received: by B4 Relay for info@algorism.eu/20261222 with auth_id=1969
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-OpenCV 3.0.0 through 4.14.0 and 5.0.0 through 5.1.0 contains an
-out-of-bounds read in the built-in MJPEG encoder when writing grayscale
-frames, due to incorrect level shifting in convertToYUV(). Pixel content
-written as grayscale MJPEG video can trigger unchecked cat_table and
-huff_dc_tab lookups, leaking adjacent memory into the output file or
-crashing the process.
+OpenCV through 4.14.0 and 5.0.0 through 5.1.0 contains an infinite loop
+vulnerability in YAMLParser::parse that allows attackers to cause denial
+of service via crafted YAML dash lines. A line that starts with '-' but
+is not '---' after the first document, opened through cv::FileStorage,
+hangs the thread at full CPU.
 
-Backport the 5.x port [1] (PR #31525) of the upstream fix from
-PR #31094. It applies to 5.1.0 without changes.
+Backport the upstream fix [1] from PR #31041, which reports a parse
+error for such a line. It applies to 4.14.0 without changes apart from
+line offsets.
 
 Reference:
-https://nvd.nist.gov/vuln/detail/CVE-2026-137083
+https://nvd.nist.gov/vuln/detail/CVE-2026-135290
 
-[1] https://github.com/opencv/opencv/commit/85fbc208373d793c58ac40a926e1f2e3f7cffa62
+[1] https://github.com/opencv/opencv/commit/ede3313ae7157662b6c038adf758ad409cfedf40
 
 Signed-off-by: Wais Abawi <info@algorism.eu>
 ---
- .../opencv/opencv/CVE-2026-137083.patch            | 90 ++++++++++++++++++++++
- meta-oe/recipes-support/opencv/opencv_5.1.0.bb     |  1 +
- 2 files changed, 91 insertions(+)
+ .../opencv/opencv4/CVE-2026-135290.patch           | 55 ++++++++++++++++++++++
+ meta-oe/recipes-support/opencv/opencv4_4.14.0.bb   |  1 +
+ 2 files changed, 56 insertions(+)
 
-diff --git a/meta-oe/recipes-support/opencv/opencv/CVE-2026-137083.patch b/meta-oe/recipes-support/opencv/opencv/CVE-2026-137083.patch
+diff --git a/meta-oe/recipes-support/opencv/opencv4/CVE-2026-135290.patch b/meta-oe/recipes-support/opencv/opencv4/CVE-2026-135290.patch
 new file mode 100644
-index 0000000000..406c16ad1c
+index 0000000000..d7c61355b0
 --- /dev/null
-+++ b/meta-oe/recipes-support/opencv/opencv/CVE-2026-137083.patch
-@@ -0,0 +1,90 @@
-+From 85fbc208373d793c58ac40a926e1f2e3f7cffa62 Mon Sep 17 00:00:00 2001
-+From: Abhishek Gola <abhishek@opencv.org>
-+Date: Thu, 10 Dec 2026 17:22:09 +0530
-+Subject: [PATCH] videoio: fix grayscale scaling in the built-in MJPEG encoder
-+ for 5.x (#31525)
++++ b/meta-oe/recipes-support/opencv/opencv4/CVE-2026-135290.patch
+@@ -0,0 +1,55 @@
++From 29a31a187daa221ab80537417b3136c199db2b55 Mon Sep 17 00:00:00 2001
++From: Pu Cheng <geekpupu@gmail.com>
++Date: Sun, 22 Nov 2026 03:39:22 +0800
++Subject: [PATCH] core: report an error for a '-' line after the first YAML
++ document
 +
-+Codex prepared this port and description at Abhishek Gola's request. This PR is a draft for author review.
++After the first document, YAMLParser::parse() expects the next one to
++start with '---'. A line that starts with an alphanumeric character is
++rejected with "The YAML streams must start with '---', except the first
++one", but a line that starts with '-' and is not '---' is neither
++consumed nor rejected, so the loop that looks for the next document
++never advances and FileStorage::open() does not return.
 +
-+Ports #31094 from 4.x to 5.x, preserving the original authorship and cherry-pick references for both commits:
++Report the same parse error for such a line.
 +
-+af03528c87642e9a1af98685c2334fe4a0b65a9e: correct grayscale luma scaling in the built-in MJPEG encoder from pixel * 4 - 128 * 4 to pixel - 128.
-+6bc0ed605ef0feac702f2ae6cc9ba4922bbb9223: retain the final regression-test tolerance of 16 for ARM64 compatibility.
-+Both commits applied cleanly on upstream 5.x at eb35acd606b677dd9cf03556f580e1d210132316. No API changes or additional test data are required.
-+
-+Validation on Linux x86-64, GCC 13.3, Release build:
-+
-+Built opencv_test_videoio successfully.
-+All 6 targeted MJPEG tests passed: grayscale round trips at qualities 75, 90, and 100; the existing put_bits_no_heap_overflow test; and the two existing color MJPEG synthetic round-trip tests.
-+git diff upstream/5.x --check passed.
-+
-+CVE: CVE-2026-137083
-+Upstream-Status: Backport [https://github.com/opencv/opencv/commit/85fbc208373d793c58ac40a926e1f2e3f7cffa62]
++CVE: CVE-2026-135290
++Upstream-Status: Backport [https://github.com/opencv/opencv/commit/ede3313ae7157662b6c038adf758ad409cfedf40]
 +
 +Signed-off-by: Wais Abawi <info@algorism.eu>
 +---
-+ modules/videoio/src/cap_mjpeg_encoder.cpp |  2 +-
-+ modules/videoio/test/test_video_io.cpp    | 39 +++++++++++++++++++++++
-+ 2 files changed, 40 insertions(+), 1 deletion(-)
++ modules/core/src/persistence_yml.cpp | 2 ++
++ modules/core/test/test_io.cpp        | 7 +++++++
++ 2 files changed, 9 insertions(+)
 +
-+diff --git a/modules/videoio/src/cap_mjpeg_encoder.cpp b/modules/videoio/src/cap_mjpeg_encoder.cpp
-+index 41eabb4d37..31910bf424 100644
-+--- a/modules/videoio/src/cap_mjpeg_encoder.cpp
-++++ b/modules/videoio/src/cap_mjpeg_encoder.cpp
-+@@ -1138,7 +1138,7 @@ inline void convertToYUV(int colorspace, int channels, int input_channels, short
-+         for( i = 0; i < y_limit; i++, pix_data += step, Y_data += Y_step )
-+         {
-+             for( j = 0; j < x_limit; j++ )
-+-                Y_data[j] = (short)(pix_data[j]*4 - 128*4);
-++                Y_data[j] = (short)(pix_data[j] - 128);
-+         }
-+     }
-+ }
-+diff --git a/modules/videoio/test/test_video_io.cpp b/modules/videoio/test/test_video_io.cpp
-+index 4acd2ddf32..2296ae35c5 100644
-+--- a/modules/videoio/test/test_video_io.cpp
-++++ b/modules/videoio/test/test_video_io.cpp
-+@@ -1304,4 +1304,43 @@ TEST(Videoio_MJPEG, put_bits_no_heap_overflow)
-+     remove(filename.c_str());
++diff --git a/modules/core/src/persistence_yml.cpp b/modules/core/src/persistence_yml.cpp
++index d926fd0b2e..82123036a3 100644
++--- a/modules/core/src/persistence_yml.cpp
+++++ b/modules/core/src/persistence_yml.cpp
++@@ -818,6 +818,8 @@ public:
++                     }
++                     else if( first )
++                         break;
+++                    else
+++                        CV_PARSE_ERROR_CPP( "The YAML streams must start with '---', except the first one" );
++                 }
++                 else if( cv_isalnum(*ptr) || *ptr=='_')
++                 {
++diff --git a/modules/core/test/test_io.cpp b/modules/core/test/test_io.cpp
++index 3a696a6ef1..a6a7c7ec71 100644
++--- a/modules/core/test/test_io.cpp
+++++ b/modules/core/test/test_io.cpp
++@@ -1743,6 +1743,13 @@ TEST(Core_InputOutput, FileStorage_YAML_empty_key)
++     ASSERT_EQ(0, std::remove(fileName.c_str()));
 + }
 + 
-++typedef testing::TestWithParam<int> Videoio_MJPEG_Gray;
-++
-++// Grayscale frames should be read back with the values that were written.
-++TEST_P(Videoio_MJPEG_Gray, roundtrip)
+++TEST(Core_InputOutput, FileStorage_YAML_dash_line_after_first_document)
 ++{
-++    if (!videoio_registry::hasBackend(CAP_OPENCV_MJPEG))
-++        throw SkipTestException("CAP_OPENCV_MJPEG is not available");
-++
-++    // 8 pixel wide stripes with large and small steps between neighbour 8x8 blocks
-++    Mat frame(24, 32, CV_8UC1, Scalar::all(0));
-++    frame.colRange(8, 16).setTo(Scalar::all(255));
-++    frame.colRange(16, 24).setTo(Scalar::all(100));
-++    frame.colRange(24, 32).setTo(Scalar::all(155));
-++    frame(Rect(0, 0, 4, 4)).setTo(Scalar::all(255));
-++
-++    const std::string filename = cv::tempfile(".avi");
-++    {
-++        VideoWriter writer(filename, CAP_OPENCV_MJPEG, VideoWriter::fourcc('M', 'J', 'P', 'G'), 25.0, frame.size(), false);
-++        ASSERT_TRUE(writer.isOpened());
-++        ASSERT_TRUE(writer.set(VIDEOWRITER_PROP_QUALITY, GetParam()));
-++        ASSERT_NO_THROW(writer.write(frame));
-++    }
-++
-++    Mat decoded;
-++    {
-++        VideoCapture cap(filename, CAP_OPENCV_MJPEG);
-++        ASSERT_TRUE(cap.isOpened());
-++        ASSERT_TRUE(cap.read(decoded));
-++    }
-++    remove(filename.c_str());
-++
-++    ASSERT_EQ(frame.size(), decoded.size());
-++    if (decoded.channels() == 3)
-++        cvtColor(decoded, decoded, COLOR_BGR2GRAY);
-++    EXPECT_LE(cvtest::norm(frame, decoded, NORM_INF), 16.0);
+++    // a line that starts with '-' but is not '---' after the first document
+++    const std::string content = "%YAML:1.0\n---\na: 1\n...\n- 2\n";
+++    EXPECT_THROW(FileStorage(content, FileStorage::READ | FileStorage::MEMORY), cv::Exception);
 ++}
 ++
-++INSTANTIATE_TEST_CASE_P(/**/, Videoio_MJPEG_Gray, testing::Values(75, 90, 100));
-++
-+ } // namespace
-diff --git a/meta-oe/recipes-support/opencv/opencv_5.1.0.bb b/meta-oe/recipes-support/opencv/opencv_5.1.0.bb
-index dd7761d932..5f49e34bee 100644
---- a/meta-oe/recipes-support/opencv/opencv_5.1.0.bb
-+++ b/meta-oe/recipes-support/opencv/opencv_5.1.0.bb
-@@ -36,6 +36,7 @@ SRC_URI = "git://github.com/opencv/opencv.git;name=opencv;branch=5.x;protocol=ht
++ TEST(Core_InputOutput, FileStorage_write_to_sequence)
++ {
++     const std::vector<std::string> formatExts = { ".yml", ".json", ".xml" };
+diff --git a/meta-oe/recipes-support/opencv/opencv4_4.14.0.bb b/meta-oe/recipes-support/opencv/opencv4_4.14.0.bb
+index 82c5279ab4..5cf9e92133 100644
+--- a/meta-oe/recipes-support/opencv/opencv4_4.14.0.bb
++++ b/meta-oe/recipes-support/opencv/opencv4_4.14.0.bb
+@@ -40,6 +40,7 @@ SRC_URI = "git://github.com/opencv/opencv.git;name=opencv;branch=4.x;protocol=ht
             file://0001-Make-ts-module-external.patch \
             file://0008-Do-not-embed-build-directory-in-binaries.patch \
-            file://CVE-2026-135290.patch \
-+           file://CVE-2026-137083.patch \
+            file://29533.patch \
++           file://CVE-2026-135290.patch \
             "
- UPSTREAM_CHECK_GITTAGREGEX = "^(?P<pver>\d+(\.\d+)+)$"
- 
+ SRC_URI:append:riscv64 = " file://0001-Use-Os-to-compile-tinyxml2.cpp.patch;patchdir=contrib"
+ SRC_URI:append:aarch64 = " git://gitlab.arm.com/kleidi/kleidicv;branch=main;tag=26.03;destsuffix=${BB_GIT_DEFAULT_DESTSUFFIX}/3rdparty/kleidicv;name=kleidicv;protocol=https"
 
 -- 
 2.53.0
