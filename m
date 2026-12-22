@@ -1,325 +1,174 @@
-From: Anuj Tripathi <anuj.tripathi@oss.qualcomm.com>
-Date: Tue, 22 Dec 2026 17:36:56 +0530
-Subject: [PATCH 2/2] arm64: dts: qcom: kalambo: Drop absent thermal zones
+From: Juha Jeon <jjuha@vt.edu>
+Date: Tue, 22 Dec 2026 12:28:24 +0000
+Subject: [PATCH v2] rust: opp: hold the required device in ConfigToken to
+ fix a use-after-free
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-mahua_kalambo_dt_changes-v1-2-021a4fa31b3b@oss.qualcomm.com>
-References: <20261222-mahua_kalambo_dt_changes-v1-0-021a4fa31b3b@oss.qualcomm.com>
-In-Reply-To: <20261222-mahua_kalambo_dt_changes-v1-0-021a4fa31b3b@oss.qualcomm.com>
-To: Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>
-Cc: linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-kernel@vger.kernel.org, anuj.tripathi@oss.qualcomm.com, 
- manaf.pallikunhi@oss.qualcomm.com, gaurav.kohli@oss.qualcomm.com
-X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797941218; l=7098;
- i=anuj.tripathi@oss.qualcomm.com; s=20261222; h=from:subject:message-id;
- bh=fmXbscoRc0YzMbCS8ZWeG662wzVkdRKoJxe3bs2BJMc=;
- b=QrKRArDNkI9Yj2Em0rYvNZfQ/EsWS4gcLu+74gnyqpNH2wi7Oz5OUTCbyoH2B75GaaAHKamac
- KjialS+jxd0CQGXlcyAQENKr9+rjHFz8F7nBdEZx/Ks70uufdwO2mMQ
-X-Developer-Key: i=anuj.tripathi@oss.qualcomm.com; a=ed25519;
- pk=1JuZ92kX+aAIZW1F95wqhbVN5B1IIE+XmkGFlma26bw=
-X-Endpoint-Received: by B4 Relay for anuj.tripathi@oss.qualcomm.com/20261222 with auth_id=1961
+Message-Id: <20261222-opp-required-dev-v2-1-87a7b33583d4@vt.edu>
+X-B4-Tracking: v=1; b=H4sIAOdsKmsC/32Nyw6CMBBFf4XM2jFtDU1x5X8YFkAHGReAfUVD+
+ u9S3Ls8ybnnbuDJMXm4Vhs4Sux5mXdQpwqGqZsfhGx3BiWUlkrWuKwrOnpFdmTRUkLT0SAa25h
+ ajLDPVkcjv4/kvf2xj/2ThlA6xZjYh8V9js8ki/cnnyRK7GphjRSm1/pyS+FMNkKbc/4CPFnnS
+ L8AAAA=
+X-Change-ID: 20261215-opp-required-dev-8aec09d9850f
+To: Viresh Kumar <vireshk@kernel.org>, Nishanth Menon <nm@ti.com>, 
+ Stephen Boyd <sboyd@kernel.org>
+Cc: Miguel Ojeda <ojeda@kernel.org>, Boqun Feng <boqun@kernel.org>, 
+ Gary Guo <gary@garyguo.net>, 
+ =?utf-8?q?Bj=C3=B6rn_Roy_Baron?= <bjorn3_gh@protonmail.com>, 
+ Benno Lossin <lossin@kernel.org>, Andreas Hindborg <a.hindborg@kernel.org>, 
+ Alice Ryhl <aliceryhl@google.com>, Trevor Gross <tmgross@umich.edu>, 
+ Danilo Krummrich <dakr@kernel.org>, 
+ Daniel Almeida <daniel.almeida@collabora.com>, 
+ Tamir Duberstein <tamird@kernel.org>, 
+ Alexandre Courbot <acourbot@nvidia.com>, 
+ =?utf-8?q?Onur_=C3=96zkan?= <work@onurozkan.dev>, linux-pm@vger.kernel.org, 
+ rust-for-linux@vger.kernel.org, stable@vger.kernel.org, 
+ Zhongqiu Han <zhongqiu.han@oss.qualcomm.com>, Juha Jeon <jjuha@vt.edu>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797942522; l=6373;
+ i=jjuha@vt.edu; s=mir6; h=from:subject:message-id;
+ bh=Zun64/XS4fHlUixuxFjz76w+OlTMePgxDWa1i7N78Do=;
+ b=65Q0RlyKVEXBnaYlrQB71d1CspOjiBoEE9LB2YBDWit+ftdoDukm94GVxKp4oXy2ibZRRL7D6
+ qmpmGTQqbTCAW/KxxVScQUxzQdbiD5gRFzjlxbj8L8Gtj79MpzDloAG
+X-Developer-Key: i=jjuha@vt.edu; a=ed25519;
+ pk=+Su1nHA9TVNSDwJn1gukeF/8lCMOto+hEOEZR8XHrvU=
+X-Endpoint-Received: by B4 Relay for jjuha@vt.edu/mir6 with auth_id=1882
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Kalambo does not have tsens2 and tsens3, so those nodes are deleted
-along with the thermal zone nodes that reference them. The GPU zones
-gpu-2-x and gpuss-2/3/4 added by Mahua are not present either.
+Config::set() passes the raw pointer of the device stored by
+Config::set_required_dev() to dev_pm_opp_set_config() and then drops
+the Config, and with it the ARef it holds to that device. The OPP core
+takes no reference either: _opp_set_required_dev() stores the pointer
+in opp_table->required_devs[], and _set_required_opps() uses it on
+every OPP change until the configuration is cleared. If the required
+device is freed before that, the next OPP change reads freed memory.
+Safe Rust code can get there. So, the abstraction is unsound and the
+SAFETY comment on the dev_pm_opp_set_config() call is wrong for the
+required device.
 
-Also limit tsens5 to the sensors present on Kalambo and move the
-gpuss-0/1 thermal zones to their Kalambo sensor channels.
+Keep a clone of the ARef in ConfigToken. Fields are dropped after
+Drop::drop() returns, so the reference is released after
+dev_pm_opp_clear_config(). Update the SAFETY comment to match.
 
-Signed-off-by: Anuj Tripathi <anuj.tripathi@oss.qualcomm.com>
+No in-tree driver calls set_required_dev() today. In a test, a module
+with no unsafe code calls set_opp() after the required device has been
+removed. On v7.4-rc5 (arm64 QEMU virt, KASAN), every iteration gave
+this report:
+
+  BUG: KASAN: slab-use-after-free in dev_pm_domain_set_performance_state+0x3c/0x8c
+  Read of size 8
+  Call trace:
+   dev_pm_domain_set_performance_state
+   _set_opp
+   dev_pm_opp_set_opp
+
+With this change, none did.
+
+Fixes: ce32e2d47ce6 ("rust: opp: Add abstractions for the configuration options")
+Cc: stable@vger.kernel.org
+Reviewed-by: Zhongqiu Han <zhongqiu.han@oss.qualcomm.com>
+Signed-off-by: Juha Jeon <jjuha@vt.edu>
 ---
- arch/arm64/boot/dts/qcom/glymur.dtsi  | 42 +++++++++++++++++------------------
- arch/arm64/boot/dts/qcom/kalambo.dtsi | 41 ++++++++++++++++++++++++++++++++++
- arch/arm64/boot/dts/qcom/mahua.dtsi   |  6 ++---
- 3 files changed, 65 insertions(+), 24 deletions(-)
+The fix could instead go in the OPP core with get_device() in
+_opp_set_required_dev() and put_device() in _opp_put_required_dev().
+That would cover every user of required_dev, but the C users today
+(genpd and dev_pm_domain_attach_list()) clear the configuration before
+the required device goes away, so they do not need it. I can send the
+C version instead if you prefer it.
 
-diff --git a/arch/arm64/boot/dts/qcom/glymur.dtsi b/arch/arm64/boot/dts/qcom/glymur.dtsi
-index 2e347c7e8f43..6d438ff39f02 100644
---- a/arch/arm64/boot/dts/qcom/glymur.dtsi
-+++ b/arch/arm64/boot/dts/qcom/glymur.dtsi
-@@ -9144,7 +9144,7 @@ video-1-critical {
- 			};
- 		};
- 
--		aoss-2-thermal {
-+		thermal_aoss_2: aoss-2-thermal {
- 			thermal-sensors = <&tsens2 0>;
- 
- 			trips {
-@@ -9156,7 +9156,7 @@ aoss-2-critical {
- 			};
- 		};
- 
--		cpu-1-0-0-thermal {
-+		thermal_cpu_1_0_0: cpu-1-0-0-thermal {
- 			thermal-sensors = <&tsens2 1>;
- 
- 			trips {
-@@ -9168,7 +9168,7 @@ cpu-1-0-0-critical {
- 			};
- 		};
- 
--		cpu-1-0-1-thermal {
-+		thermal_cpu_1_0_1: cpu-1-0-1-thermal {
- 			thermal-sensors = <&tsens2 2>;
- 
- 			trips {
-@@ -9180,7 +9180,7 @@ cpu-1-0-1-critical {
- 			};
- 		};
- 
--		cpu-1-1-0-thermal {
-+		thermal_cpu_1_1_0: cpu-1-1-0-thermal {
- 			thermal-sensors = <&tsens2 3>;
- 
- 			trips {
-@@ -9192,7 +9192,7 @@ cpu-1-1-0-critical {
- 			};
- 		};
- 
--		cpu-1-1-1-thermal {
-+		thermal_cpu_1_1_1: cpu-1-1-1-thermal {
- 			thermal-sensors = <&tsens2 4>;
- 
- 			trips {
-@@ -9204,7 +9204,7 @@ cpu-1-1-1-critical {
- 			};
- 		};
- 
--		cpu-1-2-0-thermal {
-+		thermal_cpu_1_2_0: cpu-1-2-0-thermal {
- 			thermal-sensors = <&tsens2 5>;
- 
- 			trips {
-@@ -9216,7 +9216,7 @@ cpu-1-2-0-critical {
- 			};
- 		};
- 
--		cpu-1-2-1-thermal {
-+		thermal_cpu_1_2_1: cpu-1-2-1-thermal {
- 			thermal-sensors = <&tsens2 6>;
- 
- 			trips {
-@@ -9228,7 +9228,7 @@ cpu-1-2-1-critical {
- 			};
- 		};
- 
--		cpu-1-3-0-thermal {
-+		thermal_cpu_1_3_0: cpu-1-3-0-thermal {
- 			thermal-sensors = <&tsens2 7>;
- 
- 			trips {
-@@ -9240,7 +9240,7 @@ cpu-1-3-0-critical {
- 			};
- 		};
- 
--		cpu-1-3-1-thermal {
-+		thermal_cpu_1_3_1: cpu-1-3-1-thermal {
- 			thermal-sensors = <&tsens2 8>;
- 
- 			trips {
-@@ -9252,7 +9252,7 @@ cpu-1-3-1-critical {
- 			};
- 		};
- 
--		cpu-1-4-0-thermal {
-+		thermal_cpu_1_4_0: cpu-1-4-0-thermal {
- 			thermal-sensors = <&tsens2 9>;
- 
- 			trips {
-@@ -9264,7 +9264,7 @@ cpu-1-4-0-critical {
- 			};
- 		};
- 
--		cpu-1-4-1-thermal {
-+		thermal_cpu_1_4_1: cpu-1-4-1-thermal {
- 			thermal-sensors = <&tsens2 10>;
- 
- 			trips {
-@@ -9276,7 +9276,7 @@ cpu-1-4-1-critical {
- 			};
- 		};
- 
--		cpu-1-5-0-thermal {
-+		thermal_cpu_1_5_0: cpu-1-5-0-thermal {
- 			thermal-sensors = <&tsens2 11>;
- 
- 			trips {
-@@ -9288,7 +9288,7 @@ cpu-1-5-0-critical {
- 			};
- 		};
- 
--		cpu-1-5-1-thermal {
-+		thermal_cpu_1_5_1: cpu-1-5-1-thermal {
- 			thermal-sensors = <&tsens2 12>;
- 
- 			trips {
-@@ -9300,7 +9300,7 @@ cpu-1-5-1-critical {
- 			};
- 		};
- 
--		aoss-3-thermal {
-+		thermal_aoss_3: aoss-3-thermal {
- 			thermal-sensors = <&tsens3 0>;
- 
- 			trips {
-@@ -9312,7 +9312,7 @@ aoss-3-critical {
- 			};
- 		};
- 
--		cpullc-1-0-thermal {
-+		thermal_cpullc_1_0: cpullc-1-0-thermal {
- 			thermal-sensors = <&tsens3 1>;
- 
- 			trips {
-@@ -9324,7 +9324,7 @@ cpullc-1-0-critical {
- 			};
- 		};
- 
--		cpullc-1-1-thermal {
-+		thermal_cpullc_1_1: cpullc-1-1-thermal {
- 			thermal-sensors = <&tsens3 2>;
- 
- 			trips {
-@@ -9336,7 +9336,7 @@ cpullc-1-1-critical {
- 			};
- 		};
- 
--		qmx-1-0-thermal {
-+		thermal_qmx_1_0: qmx-1-0-thermal {
- 			thermal-sensors = <&tsens3 3>;
- 
- 			trips {
-@@ -9348,7 +9348,7 @@ qmx-1-0-critical {
- 			};
- 		};
- 
--		qmx-1-1-thermal {
-+		thermal_qmx_1_1: qmx-1-1-thermal {
- 			thermal-sensors = <&tsens3 4>;
- 
- 			trips {
-@@ -9360,7 +9360,7 @@ qmx-1-1-critical {
- 			};
- 		};
- 
--		qmx-1-2-thermal {
-+		thermal_qmx_1_2: qmx-1-2-thermal {
- 			thermal-sensors = <&tsens3 5>;
- 
- 			trips {
-@@ -9372,7 +9372,7 @@ qmx-1-2-critical {
- 			};
- 		};
- 
--		qmx-1-3-thermal {
-+		thermal_qmx_1_3: qmx-1-3-thermal {
- 			thermal-sensors = <&tsens3 6>;
- 
- 			trips {
-@@ -9384,7 +9384,7 @@ qmx-1-3-critical {
- 			};
- 		};
- 
--		qmx-1-4-thermal {
-+		thermal_qmx_1_4: qmx-1-4-thermal {
- 			thermal-sensors = <&tsens3 7>;
- 
- 			trips {
-diff --git a/arch/arm64/boot/dts/qcom/kalambo.dtsi b/arch/arm64/boot/dts/qcom/kalambo.dtsi
-index 868b924c4734..ad30ee8a6bd2 100644
---- a/arch/arm64/boot/dts/qcom/kalambo.dtsi
-+++ b/arch/arm64/boot/dts/qcom/kalambo.dtsi
-@@ -20,6 +20,35 @@
- /delete-node/ &cpu_pd4;
- /delete-node/ &cpu_pd5;
- /delete-node/ &cpu_scp_lpri1;
-+/delete-node/ &thermal_aoss_2;
-+/delete-node/ &thermal_aoss_3;
-+/delete-node/ &thermal_cpu_1_0_0;
-+/delete-node/ &thermal_cpu_1_0_1;
-+/delete-node/ &thermal_cpu_1_1_0;
-+/delete-node/ &thermal_cpu_1_1_1;
-+/delete-node/ &thermal_cpu_1_2_0;
-+/delete-node/ &thermal_cpu_1_2_1;
-+/delete-node/ &thermal_cpu_1_3_0;
-+/delete-node/ &thermal_cpu_1_3_1;
-+/delete-node/ &thermal_cpu_1_4_0;
-+/delete-node/ &thermal_cpu_1_4_1;
-+/delete-node/ &thermal_cpu_1_5_0;
-+/delete-node/ &thermal_cpu_1_5_1;
-+/delete-node/ &thermal_cpullc_1_0;
-+/delete-node/ &thermal_cpullc_1_1;
-+/delete-node/ &thermal_gpu_2_0;
-+/delete-node/ &thermal_gpu_2_1;
-+/delete-node/ &thermal_gpu_2_2;
-+/delete-node/ &thermal_gpuss_2;
-+/delete-node/ &thermal_gpuss_3;
-+/delete-node/ &thermal_gpuss_4;
-+/delete-node/ &thermal_qmx_1_0;
-+/delete-node/ &thermal_qmx_1_1;
-+/delete-node/ &thermal_qmx_1_2;
-+/delete-node/ &thermal_qmx_1_3;
-+/delete-node/ &thermal_qmx_1_4;
-+/delete-node/ &tsens2;
-+/delete-node/ &tsens3;
- 
- &bwmon_cluster0 {
- 	status = "disabled";
-@@ -121,3 +150,15 @@ &pdp0_mbox {
- 	reg = <0x0 0x17610000 0x0 0x8000>,
- 	      <0x0 0x1a980000 0x0 0x8000>;
- };
-+
-+&thermal_gpuss_0 {
-+	thermal-sensors = <&tsens5 7>;
-+};
-+
-+&thermal_gpuss_1 {
-+	thermal-sensors = <&tsens5 8>;
-+};
-+
-+&tsens5 {
-+	#qcom,sensors = <9>;
-+};
-diff --git a/arch/arm64/boot/dts/qcom/mahua.dtsi b/arch/arm64/boot/dts/qcom/mahua.dtsi
-index a3cbb7e3aa98..fa9dcab318d3 100644
---- a/arch/arm64/boot/dts/qcom/mahua.dtsi
-+++ b/arch/arm64/boot/dts/qcom/mahua.dtsi
-@@ -348,7 +348,7 @@ &thermal_video_0 {
- };
- 
- &thermal_zones {
--	gpuss-2-thermal {
-+	thermal_gpuss_2: gpuss-2-thermal {
- 		polling-delay-passive = <100>;
- 
- 		thermal-sensors = <&tsens5 12>;
-@@ -375,7 +375,7 @@ gpuss-2-critical {
- 		};
- 	};
- 
--	gpuss-3-thermal {
-+	thermal_gpuss_3: gpuss-3-thermal {
- 		polling-delay-passive = <100>;
- 
- 		thermal-sensors = <&tsens5 13>;
-@@ -402,7 +402,7 @@ gpuss-3-critical {
- 		};
- 	};
- 
--	gpuss-4-thermal {
-+	thermal_gpuss_4: gpuss-4-thermal {
- 		polling-delay-passive = <100>;
- 
- 		thermal-sensors = <&tsens5 14>;
+With either fix the removed device stays allocated until the
+configuration is cleared. genpd has taken it off the domain and set its
+pm_domain to NULL by then, so later OPP changes skip it.
 
--- 
-2.43.0
+ConfigToken does not hold the device passed to set() either. The OPP
+core keeps bare pointers to it in four places. The clocks named in the
+configuration and the table's own clock keep a pointer to its name,
+which clk_summary in debugfs prints. The table's interconnect paths
+keep the device, and interconnect_summary and the icc_set_bw
+tracepoints read its name. The tracepoints also read it when the paths
+are put as the table is freed, which can happen inside
+dev_pm_opp_clear_config(). The table's device list keeps the device
+until the table is freed, and debugfs reads it there when a table
+shared by several devices is released. So, a ConfigToken kept after its
+device is freed can lead to reads of freed memory, but only through
+debugfs or tracing. None of these is reproduced. C callers have the
+same rule. Holding a reference to the device in ConfigToken the same
+way as the required device would cover the usual case where only one
+device uses the table. I can send that as a separate patch.
+
+Tested on v7.4-rc5 (arm64 QEMU virt, KASAN) with a test module that has
+no unsafe code and test-only scaffolding, a genpd provider without
+hardware and a bus whose unbind removes the required device. The
+control keeps its own reference to the required device. Each case ran
+15 times, 2000 iterations per run. Iterations with a KASAN report, the
+same in every run:
+
+    v7.4-rc5               test      2000
+    v7.4-rc5               control      0
+    v7.4-rc5 + this patch  test         0
+    v7.4-rc5 + this patch  control      0
+
+rust/kernel/opp.rs and drivers/opp/core.c are the same in v7.4-rc7. The
+patch builds on v7.4-rc7 and applies to next-20261211. The test module
+is at https://github.com/jjuha0/rust-opp-required-dev-test/tree/v1.
+---
+Changes in v2:
+- Add Cc: stable (Andreas Hindborg)
+- Reword the SAFETY comment as Andreas Hindborg suggested
+- Add Reviewed-by from Zhongqiu Han
+- Link to v1: https://patch.msgid.link/20261215-opp-required-dev-v1-1-a50d8108b663@vt.edu
+---
+ rust/kernel/opp.rs | 17 +++++++++++++----
+ 1 file changed, 13 insertions(+), 4 deletions(-)
+
+diff --git a/rust/kernel/opp.rs b/rust/kernel/opp.rs
+index 62e44676125d..c18af86e6be2 100644
+--- a/rust/kernel/opp.rs
++++ b/rust/kernel/opp.rs
+@@ -314,12 +314,17 @@ fn config_regulators(
+ ///
+ /// Returned by the OPP core when configuration is applied to a [`Device`]. The associated
+ /// configuration is automatically cleared when the token is dropped.
+-pub struct ConfigToken(i32);
++pub struct ConfigToken {
++    token: i32,
++    // The OPP core keeps the required device's pointer until the configuration is cleared, and
++    // takes no reference to it. Keep one here; it is dropped after `dev_pm_opp_clear_config`.
++    _required_dev: Option<ARef<Device>>,
++}
+ 
+ impl Drop for ConfigToken {
+     fn drop(&mut self) {
+         // SAFETY: This is the same token value returned by the C code via `dev_pm_opp_set_config`.
+-        unsafe { bindings::dev_pm_opp_clear_config(self.0) };
++        unsafe { bindings::dev_pm_opp_clear_config(self.token) };
+     }
+ }
+ 
+@@ -492,10 +497,14 @@ pub fn set(self, dev: &Device) -> Result<ConfigToken> {
+ 
+             // SAFETY: The requirements are satisfied by the existence of [`Device`] and its safety
+             // requirements. The OPP core guarantees not to access fields of [`Config`] after this
+-            // call and so we don't need to save a copy of them for future use.
++            // call, except the required device, which it uses until the configuration is cleared.
++            // The returned [`ConfigToken`] keeps a reference to the device until then.
+             let ret = unsafe { bindings::dev_pm_opp_set_config(dev.as_raw(), &mut config) };
+ 
+-            to_result(ret).map(|()| ConfigToken(ret))
++            to_result(ret).map(|()| ConfigToken {
++                token: ret,
++                _required_dev: self.required_dev.as_ref().map(|(req, _)| req.clone()),
++            })
+         };
+ 
+         // Ensure the closure does not accidentally drop owned data; if violated, the compiler
+
+---
+base-commit: 0c2bc7e77f8a46125d6da37a048612fe7dd4be24
+change-id: 20261215-opp-required-dev-8aec09d9850f
+
+Best regards,
+--  
+Juha Jeon <jjuha@vt.edu>
 
