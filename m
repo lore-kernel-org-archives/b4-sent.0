@@ -1,157 +1,114 @@
-From: Jens Glathe <jens.glathe@oldschoolsolutions.biz>
-Date: Tue, 22 Dec 2026 21:53:35 +0100
-Subject: [PATCH] clk: qcom: branch: only report branches as enabled when
- they are running
+From: Muzaffer Kadir <muzafferkadir@mainlining.org>
+Subject: [PATCH v2 00/10] Add Initial support for MSM8952 camss
+Date: Wed, 23 Dec 2026 00:07:55 +0300
+Message-Id: <20261223-msm8952-camss-support-v2-0-840b98d8183a@mainlining.org>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-clk_qcom_branch_enabled_only-v1-1-8e2870bd5ba1@oldschoolsolutions.biz>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x3MUQqDMAwA0KtIvleoQRx6lTFKm2Ya7NKtBdkQ7
- 76yz/fzDqhchCvM3QGFd6mStaG/dECr14WNxGZAi2OPiIbS5t6Uny4Ur7Q6Vh8SR5c1fc3AYbo
- OEcnaEVrxKvyQz7+/3c/zB/g9IARuAAAA
-X-Change-ID: 20261222-clk_qcom_branch_enabled_only-4eb974d2c006
-To: Bjorn Andersson <andersson@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
- Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
- Jerome Brunet <jbrunet+clk@baylibre.com>
-Cc: linux-arm-msm@vger.kernel.org, linux-clk@vger.kernel.org, 
- Ethan RAMSEY <132889564+3thanRam@users.noreply.github.com>, 
- Jens Glathe <jens.glathe@oldschoolsolutions.biz>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797972827; l=5119;
- i=jens.glathe@oldschoolsolutions.biz; s=20240919; h=from:subject:message-id;
- bh=Y67vLLRNvB5jxooyDyelp4K+OxqiIGCdaGqivgTQu9c=;
- b=qwOsGumSh9n7j6YO/SidRBLGSEOghlls+CB02EsoqJmvOwt0n5hw/avj8lxmPXfpQO+ZsGGCY
- DZknKdRnuy6DTyj9aqXQuhtIHYyA8zbD/dSglM5IWmyhBFiF7SE/5Yl
-X-Developer-Key: i=jens.glathe@oldschoolsolutions.biz; a=ed25519;
- pk=JcRJqJc/y8LsxOlPakALD3juGfOKmFBWtO+GfELMJVg=
-X-Endpoint-Received: by B4 Relay for jens.glathe@oldschoolsolutions.biz/20240919 with auth_id=216
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WQ3WrEIBBGXyV43SnRxI0uS+l7lL0wapIpa5KqG
+ 1KWvHvND1so9PLDz3Nm5kGC9WgDOWcP4u2EAYc+BfaSEd2pvrWAJmXCcnaijEpwwQnJGWjlQoB
+ wH8fBRzgZqXhRU8llQ9Lf0dsG5437cd1zuNefVscVdjS8/bonYdxrv76kT7ZcMA7oZsYFKGMgE
+ WyEdsQBRhV1B7oshDEFb6TW56lcoc6GoA7G5RiZP0fGHiOq23PoieaQQ1kpLUReSS7qd6ewv6V
+ e374Ovn1bmbUKFvTgHMZz1ts5wgEWZN2swxAH/70dcKLbIvs7Y//caqLJqqpcalpSU8jij5Vcl
+ 2X5AbHzhgGZAQAA
+X-Change-ID: 20261219-msm8952-camss-support-6d9a53b1959f
+To: Loic Poulain <loic.poulain@oss.qualcomm.com>, 
+ Robert Foss <rfoss@kernel.org>, Andi Shyti <andi.shyti@kernel.org>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, 
+ Bryan O'Donoghue <bryan.odonoghue@linaro.org>, 
+ Vladimir Zapolskiy <vladimir.zapolskiy@linaro.org>, 
+ Mauro Carvalho Chehab <mchehab@kernel.org>, 
+ Bjorn Andersson <andersson@kernel.org>, 
+ Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
+ Bryan O'Donoghue <bod@kernel.org>
+Cc: linux-arm-msm@vger.kernel.org, linux-i2c@vger.kernel.org, 
+ phone-devel@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-media@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Muzaffer Kadir <muzafferkadir@mainlining.org>, 
+ Krzysztof Kozlowski <krzysztof.kozlowski@oss.qualcomm.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797973819; l=3581;
+ i=muzafferkadir@mainlining.org; s=20260816; h=from:subject:message-id;
+ bh=evj8WeYsXokh+MouFopgwN3INfwI6EuPXzsYd3BuMV8=;
+ b=3P9RaCLiR5iFNRfwp1oWMAwc3qqWe3zeoCz6s4s024cft3y4aEdFYHzs5D0kANtiSS1bP+/v6
+ mIhQmUGqM6qCUJ6XCrexgon2rOlNSEDSlHPQdFCeZwhx1Pd/5I+dpQk
+X-Developer-Key: i=muzafferkadir@mainlining.org; a=ed25519;
+ pk=4zkv4suQ3cYcO4Z7CrV8JSSjEGLBGepUtvQCFjgnYIU=
+X-Endpoint-Received: by B4 Relay for muzafferkadir@mainlining.org/20260816 with auth_id=954
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-clk_branch2_ops and its variants implement .is_enabled (and
-.is_prepared) with clk_is_enabled_regmap(), which only reads the CBCR
-enable bit.  Firmware can leave that bit set on a branch that has
-stopped since, e.g. because the PHY sourcing the clock was reset before
-handover.  The clock core then treats the branch as enabled in
-clk_disable_unused(), clk_summary and clk_hw_is_enabled() /
-__clk_is_enabled(), although CLK_OFF in the same register says that it
-is halted.
+This series adds initial CAMSS and CCI support for MSM8952,
+along with rear camera support for the General Mobile GM 5 Plus.
 
-This was seen on a Dell Latitude 5455 (X1P), where the UEFI leaves the
-enable bits of disp_cc_mdss_dptx3_link_clk and
-disp_cc_mdss_dptx3_pixel0_clk set while CLK_OFF reads 1.  A consumer
-that uses __clk_is_enabled() to find the clocks left running by the
-bootloader, and then takes them over, ends up calling clk_enable() on a
-halted branch, and the halt check of the enable path times out:
+The series includes:
 
-  disp_cc_mdss_dptx3_link_clk status stuck at 'off'
-  WARNING: ... clk_branch_toggle
+- CCI OPP table binding support
+- MSM8952 CAMSS DT bindings
+- MSM8952 CAMSS hardware resources
+- MSM8952 CAMSS and CCI device tree nodes
+- Rear camera support for the General Mobile GM 5 Plus.
 
-Add clk_branch2_is_enabled(), which additionally requires the branch
-status to report "on", using the same check that clk_branch2_enable()
-waits for. The status is only consulted for BRANCH_HALT and
-BRANCH_HALT_ENABLE branches that are not in hardware clock gating mode.
-Voted branches (the enable bit is this master's vote, the status the
-aggregate of all voters), branches without a usable status bit
-(BRANCH_HALT_DELAY, BRANCH_HALT_SKIP) and branches under hardware clock
-gating keep reporting the plain enable bit.
+Tested with qcam.
 
-Use the helper for .is_enabled of clk_branch2_ops, clk_branch2_aon_ops
-and clk_branch2_mem_ops, and for .is_prepared of
-clk_branch2_prepare_ops. clk_branch_ops and clk_branch_simple_ops are
-left alone.
+This series depends on initial MSM8952 series and imx258 patch:
+https://lore.kernel.org/all/20261215-msm8952-initial-support-v10-0-47ac8807958b@mainlining.org
+https://lore.kernel.org/all/20261219-imx258-add-reset-gpio-patch-v3-0-73b646022b18@mainlining.org
 
-As a consequence, clk_disable_unused() no longer clears a stale enable
-bit on a branch that is halted when it runs.
-
-Tested on a Lenovo IdeaCentre Mini 01Q8X10 (X1P42100) and a Lenovo
-ThinkPad T14s (X1E78100).
-
-Reported-by: Ethan RAMSEY <132889564+3thanRam@users.noreply.github.com>
-Link: https://github.com/jglathe/linux_ms_dev_kit/issues/105
-Signed-off-by: Jens Glathe <jens.glathe@oldschoolsolutions.biz>
+Signed-off-by: Muzaffer Kadir <muzafferkadir@mainlining.org>
 ---
- drivers/clk/qcom/clk-branch.c | 38 ++++++++++++++++++++++++++++++++++----
- 1 file changed, 34 insertions(+), 4 deletions(-)
-
-diff --git a/drivers/clk/qcom/clk-branch.c b/drivers/clk/qcom/clk-branch.c
-index 444e7d8648d42..68c7f31e7fd6f 100644
---- a/drivers/clk/qcom/clk-branch.c
-+++ b/drivers/clk/qcom/clk-branch.c
-@@ -59,6 +59,36 @@ static bool clk_branch2_check_halt(const struct clk_branch *br, bool enabling)
- 	return (val & CBCR_CLK_OFF) == (invert ? 0 : CBCR_CLK_OFF);
- }
- 
-+/*
-+ * The enable bit only says that a clock was requested. Firmware may leave it
-+ * set on a branch that has stopped since, e.g. because its PHY source was
-+ * powered down. Report such a branch as disabled, so that "enabled" means
-+ * the clock is actually running.
-+ *
-+ * The status bit is only consulted when it describes this branch alone and
-+ * is checked on enable anyway: not for voted branches, where the enable bit
-+ * is our vote and the status is the aggregate of all voters; not for
-+ * branches without a usable status bit (BRANCH_HALT_DELAY, BRANCH_HALT_SKIP);
-+ * and not under hardware clock gating, which may halt the branch at any time.
-+ */
-+static int clk_branch2_is_enabled(struct clk_hw *hw)
-+{
-+	struct clk_branch *br = to_clk_branch(hw);
-+	int ret;
-+
-+	ret = clk_is_enabled_regmap(hw);
-+	if (ret <= 0)
-+		return ret;
-+
-+	if (br->halt_check != BRANCH_HALT && br->halt_check != BRANCH_HALT_ENABLE)
-+		return 1;
-+
-+	if (clk_branch_in_hwcg_mode(br))
-+		return 1;
-+
-+	return clk_branch2_check_halt(br, true);
-+}
-+
- static int clk_branch_wait(const struct clk_branch *br, bool enabling,
- 		bool (check_halt)(const struct clk_branch *, bool))
- {
-@@ -168,20 +198,20 @@ static void clk_branch2_mem_disable(struct clk_hw *hw)
- const struct clk_ops clk_branch2_mem_ops = {
- 	.enable = clk_branch2_mem_enable,
- 	.disable = clk_branch2_mem_disable,
--	.is_enabled = clk_is_enabled_regmap,
-+	.is_enabled = clk_branch2_is_enabled,
- };
- EXPORT_SYMBOL_GPL(clk_branch2_mem_ops);
- 
- const struct clk_ops clk_branch2_ops = {
- 	.enable = clk_branch2_enable,
- 	.disable = clk_branch2_disable,
--	.is_enabled = clk_is_enabled_regmap,
-+	.is_enabled = clk_branch2_is_enabled,
- };
- EXPORT_SYMBOL_GPL(clk_branch2_ops);
- 
- const struct clk_ops clk_branch2_aon_ops = {
- 	.enable = clk_branch2_enable,
--	.is_enabled = clk_is_enabled_regmap,
-+	.is_enabled = clk_branch2_is_enabled,
- };
- EXPORT_SYMBOL_GPL(clk_branch2_aon_ops);
- 
-@@ -195,6 +225,6 @@ EXPORT_SYMBOL_GPL(clk_branch_simple_ops);
- const struct clk_ops clk_branch2_prepare_ops = {
- 	.prepare = clk_branch2_enable,
- 	.unprepare = clk_branch2_disable,
--	.is_prepared = clk_is_enabled_regmap,
-+	.is_prepared = clk_branch2_is_enabled,
- };
- EXPORT_SYMBOL_GPL(clk_branch2_prepare_ops);
+Changes in v2:
+- Tried to improve nearly all commit messages.
+- Correct CAMSS dt-binding and dtsi property ordering.
+- Changed fix patch to make sure relaxing only applies to 2-phase
+  csiphy.
+- Added a new patch to silence the warning of cci with opp-table.
+- Changed clock-lanes from 7 to 1 to make it more hw like.
+- Dropped gpio35 from cam_sensor_rear_default as it is not used.
+- Renamed cam_vana_rear_vreg to vreg_cam_vana_rear.
+- Link to v1: https://patch.msgid.link/20261222-msm8952-camss-support-v1-0-a709c141d393@mainlining.org
 
 ---
-base-commit: 742bc5bf1c12d4ca86de3d45fc3347781332dd54
-change-id: 20261222-clk_qcom_branch_enabled_only-4eb974d2c006
+Muzaffer Kadir (10):
+      dt-bindings: i2c: qcom-cci: Document opp table properties
+      i2c: qcom-cci: Check only i2c-bus nodes
+      dt-bindings: media: camss: Add MSM8952 CAMSS
+      dt-bindings: i2c: qcom-cci: Document MSM8952 compatible
+      media: qcom: camss: Fix data-lane check
+      media: qcom: camss: vfe-4.1: Add Danger/Safe write
+      media: qcom: camss: Make VBIF settings SoC-specific
+      media: qcom: camss: Add MSM8952 resources
+      arm64: dts: qcom: msm8952: Add CAMSS and CCI support
+      arm64: dts: qcom: generalmobile-shamrock: Add support for rear camera
+
+ .../devicetree/bindings/i2c/qcom,i2c-cci.yaml      |   6 +
+ .../bindings/media/qcom,msm8952-camss.yaml         | 274 +++++++++++++++++++++
+ .../dts/qcom/msm8952-generalmobile-shamrock.dts    |  89 +++++++
+ arch/arm64/boot/dts/qcom/msm8952.dtsi              | 208 ++++++++++++++++
+ drivers/i2c/busses/i2c-qcom-cci.c                  |   3 +
+ drivers/media/platform/qcom/camss/camss-csiphy.c   |   1 +
+ drivers/media/platform/qcom/camss/camss-ispif.c    |   7 +-
+ drivers/media/platform/qcom/camss/camss-vfe-4-1.c  |  43 +++-
+ drivers/media/platform/qcom/camss/camss-vfe-vbif.c |  12 +-
+ drivers/media/platform/qcom/camss/camss-vfe.c      |   1 +
+ drivers/media/platform/qcom/camss/camss-vfe.h      |  12 +
+ drivers/media/platform/qcom/camss/camss.c          | 204 ++++++++++++++-
+ drivers/media/platform/qcom/camss/camss.h          |   1 +
+ 13 files changed, 850 insertions(+), 11 deletions(-)
+---
+base-commit: a4dd24199129da616e98d6840b96b652bd7c2e9d
+change-id: 20261219-msm8952-camss-support-6d9a53b1959f
+prerequisite-change-id: 20260825-imx258-add-reset-gpio-patch-c438dd35f9cc:v4
+prerequisite-patch-id: 011ba1e43e9b2ed557d5197eb532852070127bb7
+prerequisite-patch-id: d390d4afec2fb84524cdfa39b3a65146e2f478cd
+prerequisite-message-id: <20261215-msm8952-initial-support-v10-0-47ac8807958b@mainlining.org>
+prerequisite-patch-id: 1bb2eced67a633c02bb5ff3c9d4b913879f17771
+prerequisite-patch-id: c49dbfd5e58352fc4422be22c610cd7524608d08
+prerequisite-patch-id: 7fc49f003018c3a4415afe8b4ede8cff2ad07a70
+prerequisite-patch-id: 89573e4521ea8576ed015f8859f18b5036d3fbb4
+prerequisite-patch-id: dee2a15994e1427cf5f3389ccf4c3de2c177a6fc
 
 Best regards,
--- 
-Jens Glathe <jens.glathe@oldschoolsolutions.biz>
+--  
+Muzaffer Kadir <muzafferkadir@mainlining.org>
 
