@@ -1,175 +1,107 @@
-From: Muzaffer Kadir <muzafferkadir@mainlining.org>
-Date: Tue, 22 Dec 2026 11:16:22 +0300
-Subject: [PATCH 9/9] arm64: dts: qcom: generalmobile-shamrock: Add support
- for rear camera
+From: Alexandre Rapaille <alexandre@rapaille.org>
+Date: Tue, 22 Dec 2026 09:29:44 +0100
+Subject: [PATCH] cpufreq: qcom-hw: Fix reported frequency when not
+ throttled
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-msm8952-camss-support-v1-9-a709c141d393@mainlining.org>
-References: <20261222-msm8952-camss-support-v1-0-a709c141d393@mainlining.org>
-In-Reply-To: <20261222-msm8952-camss-support-v1-0-a709c141d393@mainlining.org>
-To: Loic Poulain <loic.poulain@oss.qualcomm.com>, 
- Robert Foss <rfoss@kernel.org>, Andi Shyti <andi.shyti@kernel.org>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, 
- Bryan O'Donoghue <bryan.odonoghue@linaro.org>, 
- Vladimir Zapolskiy <vladimir.zapolskiy@linaro.org>, 
- Mauro Carvalho Chehab <mchehab@kernel.org>, 
- Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
- Bryan O'Donoghue <bod@kernel.org>
-Cc: linux-arm-msm@vger.kernel.org, linux-i2c@vger.kernel.org, 
- phone-devel@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-media@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Muzaffer Kadir <muzafferkadir@mainlining.org>
+Message-Id: <20261222-cpufreq-lmh-limit-v1-1-d9702a795417@rapaille.org>
+X-B4-Tracking: v=1; b=H4sIAPc0KmsC/yWMywrCMBBFf6XM2oFmRFF/RVzkMTEjbdomjQil/
+ 26iy3O492yQOQlnuHUbJH5LlilWUIcObNDxySiuMlBPZ0VEaOfiEy84jAEHGWVFp0799aiJ/MV
+ B/c2JvXx+zfvjz7mYF9u1hdrC6Mxoko42NFXitGBzsO9fV48PJ5EAAAA=
+X-Change-ID: 20261222-cpufreq-lmh-limit-d15093a22f8d
+To: "Rafael J. Wysocki" <rafael@kernel.org>, 
+ Viresh Kumar <viresh.kumar@linaro.org>, 
+ Zhongqiu Han <zhongqiu.han@oss.qualcomm.com>, 
+ Manivannan Sadhasivam <mani@kernel.org>
+Cc: linux-arm-msm@vger.kernel.org, linux-pm@vger.kernel.org, 
+ Alexandre Rapaille <alexandre@rapaille.org>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797927403; l=3234;
- i=muzafferkadir@mainlining.org; s=20260816; h=from:subject:message-id;
- bh=vwKYU48geMVdbnFrfMofMXYV3xSzkC3/yVg7JFcUtzg=;
- b=wH4EMRjOX1JT5xJM6jWgvWvyBzA/kVlO9MUFhOj2JHuTbi67Wcny26CuTxPCytZFIMpMOxRvt
- JxO63tMFfbpBMcC53IXXaAp13uv5OYSFWN0sFeYfX4hUFYyKFucJHv8
-X-Developer-Key: i=muzafferkadir@mainlining.org; a=ed25519;
- pk=4zkv4suQ3cYcO4Z7CrV8JSSjEGLBGepUtvQCFjgnYIU=
-X-Endpoint-Received: by B4 Relay for muzafferkadir@mainlining.org/20260816 with auth_id=954
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797928184; l=2672;
+ i=alexandre@rapaille.org; s=20261217; h=from:subject:message-id;
+ bh=lSSZ4TbgASq9tGV4s0BozZ1/Vn6Ds3W4v8opVKgVJeY=;
+ b=GfO17qRXWPvaYAA7I6w6tG+kILdwQdFj9RxncAcwW6U63rONEkvbnMMlW30cCzAPoK2xpTeMG
+ aeEzOcjVJk1DwTVfA6j5owQFmu9WgQkhzqc9hPaCChzh86hT4zjvNU5
+X-Developer-Key: i=alexandre@rapaille.org; a=ed25519;
+ pk=SaLC/j5p+yNXMkrUy/JE8hQ/gRhbC7dbu+v3DWxafn8=
+X-Endpoint-Received: by B4 Relay for alexandre@rapaille.org/20261217 with auth_id=1906
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-General Mobile Shamrock has 2 camera, imx258 for rear and
-s5k3l2 for front.
+On OSM, qcom_lmh_get_throttle_freq() returns the LMh limit. Without
+throttling that is above the highest OPP: QCM2290 always reports
+2995200 kHz, with a maximum of 2016000.
 
-Signed-off-by: Muzaffer Kadir <muzafferkadir@mainlining.org>
+Report the lower of the limit and the requested frequency. This reads
+freq_table, so set data->policy, used by the CPU clock, after it.
+
+Fixes: c72cf0cb1d77 ("cpufreq: qcom-hw: Fix the frequency returned by cpufreq_driver->get()")
+Signed-off-by: Alexandre Rapaille <alexandre@rapaille.org>
 ---
- .../dts/qcom/msm8952-generalmobile-shamrock.dts    | 89 ++++++++++++++++++++++
- 1 file changed, 89 insertions(+)
+Tested on Arduino UNO Q (QCM2290): the reported frequency matches all 9
+OPPs. With lowered LMh thresholds and all CPUs busy it still drops, to
+1574400. EPSS is unchanged and untested.
 
-diff --git a/arch/arm64/boot/dts/qcom/msm8952-generalmobile-shamrock.dts b/arch/arm64/boot/dts/qcom/msm8952-generalmobile-shamrock.dts
-index d9ffdcf24634..992bb8f62a51 100644
---- a/arch/arm64/boot/dts/qcom/msm8952-generalmobile-shamrock.dts
-+++ b/arch/arm64/boot/dts/qcom/msm8952-generalmobile-shamrock.dts
-@@ -7,6 +7,7 @@
- #include "pmi8950.dtsi"
- #include <dt-bindings/gpio/gpio.h>
- #include <dt-bindings/leds/common.h>
-+#include <dt-bindings/media/video-interface-devices.h>
- 
- / {
- 	model = "General Mobile GM 5 Plus";
-@@ -32,6 +33,16 @@ battery: battery {
- 		voltage-max-design-microvolt = <4400000>;
- 	};
- 
-+	cam_vana_rear_vreg: cam-vana-rear-regulator {
-+		compatible = "regulator-fixed";
-+		regulator-name = "cam_vana_rear_vreg";
-+		gpio = <&tlmm 133 GPIO_ACTIVE_HIGH>;
-+		enable-active-high;
-+
-+		pinctrl-0 = <&cam_sensor_vana_default>;
-+		pinctrl-names = "default";
-+	};
-+
- 	chosen {
- 		stdout-path = "serial0:115200n8";
- 
-@@ -209,6 +220,70 @@ blue_status: led@3 {
- 	};
- };
- 
-+&camss {
-+	vdda-supply = <&pm8950_l2>;
-+
-+	status = "okay";
-+
-+	ports {
-+		port@0 {
-+			reg = <0>;
-+
-+			csiphy0_ep: endpoint {
-+				clock-lanes = <7>;
-+				data-lanes = <0 2 3 4>;
-+				remote-endpoint = <&rear_cam_ep>;
-+			};
-+		};
-+	};
-+};
-+
-+&cci {
-+	status = "okay";
-+};
-+
-+&cci_i2c0 {
-+	camera@1a {
-+		compatible = "sony,imx258";
-+
-+		reg = <0x1a>;
-+
-+		clocks = <&gcc GCC_CAMSS_MCLK0_CLK>;
-+		assigned-clocks = <&gcc GCC_CAMSS_MCLK0_CLK>;
-+		assigned-clock-rates = <24000000>;
-+
-+		pinctrl-0 = <&cam_sensor_rear_default>,
-+			    <&camss_mclk0_default>;
-+		pinctrl-names = "default";
-+
-+		reset-gpios = <&tlmm 36 GPIO_ACTIVE_LOW>;
-+
-+		vdig-supply = <&pm8950_l23>;
-+		vana-supply = <&cam_vana_rear_vreg>;
-+		vif-supply = <&pm8950_l6>;
-+
-+		orientation = <MEDIA_ORIENTATION_BACK>;
-+		rotation = <90>;
-+
-+		port {
-+			rear_cam_ep: endpoint {
-+				data-lanes = <1 2 3 4>;
-+				link-frequencies = /bits/ 64 <636000000>;
-+				remote-endpoint = <&csiphy0_ep>;
-+			};
-+		};
-+	};
-+
-+	/* actuator@18 dw9800w */
-+	/* eeprom@a0 gt24c64 */
-+};
-+
-+&cci_i2c1 {
-+	/* front camera sensor s5k3l2 */
-+	/* actuator@28 bu64297 */
-+	/* eeprom@20 gt24c16 */
-+};
-+
- &pm8950_spmi_regulators {
- 	/* PM8950 S5 + S6 = VDD_APC supply */
- 	pm8950_s5: s5 {
-@@ -383,6 +458,13 @@ &sleep_clk {
- &tlmm {
- 	gpio-reserved-ranges = <20 4>; /* Unknown, TZ Protected */
- 
-+	cam_sensor_rear_default: cam-sensor-rear-default-state {
-+		pins = "gpio35", "gpio36";
-+		function = "gpio";
-+		drive-strength = <2>;
-+		bias-disable;
-+	};
-+
- 	gpio_hall_sensor_default: gpio-hall-sensor-default-state {
- 		pins = "gpio46";
- 		function = "gpio";
-@@ -435,6 +517,13 @@ flash-pins {
- 			bias-pull-down;
- 		};
- 	};
-+
-+	cam_sensor_vana_default: cam-sensor-vana-default-state {
-+		pins = "gpio133";
-+		function = "gpio";
-+		drive-strength = <2>;
-+		bias-pull-down;
-+	};
- };
- 
- &xo_board {
+SDM712 reads the same 2995200:
+https://lore.kernel.org/r/20261213223553.616046-1-gabin278@gmail.com
+---
+ drivers/cpufreq/qcom-cpufreq-hw.c | 17 +++++++++++++----
+ 1 file changed, 13 insertions(+), 4 deletions(-)
 
--- 
-2.56.1
+diff --git a/drivers/cpufreq/qcom-cpufreq-hw.c b/drivers/cpufreq/qcom-cpufreq-hw.c
+index 2f731ec31774..d2aead3e1a40 100644
+--- a/drivers/cpufreq/qcom-cpufreq-hw.c
++++ b/drivers/cpufreq/qcom-cpufreq-hw.c
+@@ -166,16 +166,23 @@ static unsigned int qcom_cpufreq_get_freq(struct cpufreq_policy *policy)
+ static unsigned int __qcom_cpufreq_hw_get(struct cpufreq_policy *policy)
+ {
+ 	struct qcom_cpufreq_data *data;
++	unsigned int freq;
+ 
+ 	if (!policy)
+ 		return 0;
+ 
+ 	data = policy->driver_data;
+ 
+-	if (data->throttle_irq >= 0)
+-		return qcom_lmh_get_throttle_freq(data) / HZ_PER_KHZ;
++	if (data->throttle_irq < 0)
++		return qcom_cpufreq_get_freq(policy);
++
++	freq = qcom_lmh_get_throttle_freq(data) / HZ_PER_KHZ;
++
++	/* The OSM vote is a limit, above the highest OPP when not throttled */
++	if (qcom_cpufreq.soc_data->reg_current_vote)
++		freq = min(freq, qcom_cpufreq_get_freq(policy));
+ 
+-	return qcom_cpufreq_get_freq(policy);
++	return freq;
+ }
+ 
+ static unsigned int qcom_cpufreq_hw_get(unsigned int cpu)
+@@ -572,7 +579,6 @@ static int qcom_cpufreq_hw_cpu_init(struct cpufreq_policy *policy)
+ 
+ 	policy->driver_data = data;
+ 	policy->dvfs_possible_from_any_cpu = true;
+-	data->policy = policy;
+ 
+ 	ret = qcom_cpufreq_hw_read_lut(cpu_dev, policy);
+ 	if (ret) {
+@@ -580,6 +586,9 @@ static int qcom_cpufreq_hw_cpu_init(struct cpufreq_policy *policy)
+ 		return ret;
+ 	}
+ 
++	/* The CPU clock reads freq_table through this */
++	data->policy = policy;
++
+ 	ret = dev_pm_opp_get_opp_count(cpu_dev);
+ 	if (ret <= 0) {
+ 		dev_err(cpu_dev, "Failed to add OPPs\n");
+
+---
+base-commit: 25e3826fd0e2526f64bf8b664a2da5ea970c2ef0
+change-id: 20261222-cpufreq-lmh-limit-d15093a22f8d
+
+Best regards,
+--  
+Alexandre Rapaille <alexandre@rapaille.org>
 
