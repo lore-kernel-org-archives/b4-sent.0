@@ -1,17 +1,13 @@
 From: Mayank Raut <msingh2127@gmail.com>
-Subject: [PATCH v2 0/2] pinctrl: meson: Add Amlogic SC2 pin controller
-Date: Tue, 22 Dec 2026 09:08:19 +0000
-Message-Id: <20261222-sc2-pinctrl-v2-0-1c5966113162@gmail.com>
+Date: Tue, 22 Dec 2026 09:08:20 +0000
+Subject: [PATCH v2 1/2] dt-bindings: pinctrl: amlogic: Add SC2 peripherals
+ pin controller
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAM+KmsC/22Oyw6CMBBFf4V07Zi2ahFX/odh0ccUaqCQthIM4
- d+lsHV5JveeuQuJGBxG8igWEnBy0Q1+A34qiG6lbxCc2ZhwygXjnELUHEbndQodWFoJIdGYu72
- RrTEGtG7eba/64PhRb9QpK3JCyYiggvS6zacsU1fwOCc4PrAyx1oX0xC++6qJZd3/ARMDCra8C
- F5VhmqFz6aXrjvroSf1uq4/v7+wEd8AAAA=
-X-Change-ID: 20261220-sc2-pinctrl-f0966aedd8f5
-In-Reply-To: <20261220-sc2-pinctrl-v1-0-f736299d0cbe@gmail.com>
-References: <20261220-sc2-pinctrl-v1-0-f736299d0cbe@gmail.com>
+Message-Id: <20261222-sc2-pinctrl-v2-1-1c5966113162@gmail.com>
+References: <20261222-sc2-pinctrl-v2-0-1c5966113162@gmail.com>
+In-Reply-To: <20261222-sc2-pinctrl-v2-0-1c5966113162@gmail.com>
 To: Linus Walleij <linusw@kernel.org>, Rob Herring <robh@kernel.org>, 
  Krzysztof Kozlowski <krzk+dt@kernel.org>, 
  Conor Dooley <conor+dt@kernel.org>
@@ -22,77 +18,162 @@ Cc: Neil Armstrong <neil.armstrong@linaro.org>,
  devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
  linux-amlogic@lists.infradead.org, linux-kernel@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797930500; l=2852;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797930500; l=3842;
  i=msingh2127@gmail.com; s=20261216; h=from:subject:message-id;
- bh=plDWLR3kPkH8hnqSO/bONx/szOE2x44FbEZsAa+lB0M=;
- b=7stL7o/jFBPHBbtnPVril54pMwPyJunB0VVOIZ6ihlRUi+WNrY5eP71l7FeISSK1tOvZeCOUo
- 0nYe/t/FRLCA5s3WMcfLy6u6FKoWE4+Fd8EPy35ulpWXnIoZ754IKtf
+ bh=wN9/5GRP2x+Lgm6iTLkyLEMvBj7pskAjs5VbJZDBoDw=;
+ b=itSkI0Uxbqt+DJyDhJq2HgsK9M6jXxKFtFClrTDVu0SPXKgFCt7IXna8fqett8igYC8UgQpoV
+ nJi0GM71zG0Cl4S8iAYGMpUqEKXSh0SWY5ilyrbOtOrhMONAG5kExSP
 X-Developer-Key: i=msingh2127@gmail.com; a=ed25519;
  pk=ovdfAebwOSneWpC4XMCc7d3WfD6+yQ/WxX4HXjHzoWc=
 X-Endpoint-Received: by B4 Relay for msingh2127@gmail.com/20261216 with auth_id=1898
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the 87-pin SC2 peripheral controller using the AXG pinmux
-driver. The tables are adapted from Amlogic's 5.4 kernel, with
-the bank D interrupt range and group names corrected.
+Add the compatible and the GPIO line numbers of the peripherals pin
+controller of the Amlogic SC2 (S905X4) SoC (87 lines).
 
-The SC2 device tree will need the GPIO IDs in patch 1. Please
-make the binding patch available on an immutable branch if needed.
+Adapt the IDs from the dual-licensed meson-sc2-gpio.h in Amlogic's
+Linux 5.4 tree, retaining the copyright and using the GPL-2.0-only
+and MIT alternatives.
 
-The GPIO header and the driver tables are adapted from Amlogic's
-dual-licensed Linux 5.4 sources [1][2], keeping their copyright notices.
-
-Testing: Booted the combined SC2 series on next-20261217 on a Jio
-JMSC200A. Unused clock and power domain shutdown were disabled.
-The board booted from eMMC and SDIO enumerated at SDR104. GPIOA_14
-and GPIOA_15 were unclaimed; I did not measure drive strength.
-
-[1] https://nest-open-source.googlesource.com/manifest_repos/kernel/+/3826944a9160b6e9b8cc883d9696bc516f4cf019/include/dt-bindings/gpio/meson-sc2-gpio.h
-[2] https://nest-open-source.googlesource.com/manifest_repos/kernel/+/3826944a9160b6e9b8cc883d9696bc516f4cf019/drivers/pinctrl/meson/pinctrl-meson-sc2.c
-
-Tool use: Claude (Anthropic) and GPT (OpenAI) assisted with porting,
-review, builds, hardware tests and drafting the submission.
-
+Signed-off-by: Mayank Raut <msingh2127@gmail.com>
 ---
-Changes in v2:
-- Set the bank A drive-strength offset to 14. The core doubles it
-  to bit 28 of register 0x77.
-- Clarify the original source license and use Dual MIT/GPL for the
-  driver module. The GPIO binding header is unchanged.
-- Move the source references from the commit messages to this letter.
-- Link to v1: https://lore.kernel.org/r/20261220-sc2-pinctrl-v1-0-f736299d0cbe@gmail.com
+ .../bindings/pinctrl/amlogic,meson-pinctrl-a1.yaml |   3 +-
+ .../dt-bindings/gpio/amlogic,sc2-periphs-pinctrl.h | 105 +++++++++++++++++++++
+ 2 files changed, 107 insertions(+), 1 deletion(-)
 
-To: Linus Walleij <linusw@kernel.org>
-To: Rob Herring <robh@kernel.org>
-To: Krzysztof Kozlowski <krzk+dt@kernel.org>
-To: Conor Dooley <conor+dt@kernel.org>
-To: Neil Armstrong <neil.armstrong@linaro.org>
-To: Kevin Hilman <khilman@baylibre.com>
-To: Jerome Brunet <jbrunet@baylibre.com>
-To: Martin Blumenstingl <martin.blumenstingl@googlemail.com>
-To: Bartosz Golaszewski <brgl@kernel.org>
-Cc: linux-gpio@vger.kernel.org
-Cc: devicetree@vger.kernel.org
-Cc: linux-arm-kernel@lists.infradead.org
-Cc: linux-amlogic@lists.infradead.org
-Cc: linux-kernel@vger.kernel.org
+diff --git a/Documentation/devicetree/bindings/pinctrl/amlogic,meson-pinctrl-a1.yaml b/Documentation/devicetree/bindings/pinctrl/amlogic,meson-pinctrl-a1.yaml
+index d9e0b2c48e84..9c11c12bdc3c 100644
+--- a/Documentation/devicetree/bindings/pinctrl/amlogic,meson-pinctrl-a1.yaml
++++ b/Documentation/devicetree/bindings/pinctrl/amlogic,meson-pinctrl-a1.yaml
+@@ -19,6 +19,7 @@ properties:
+       - amlogic,t7-periphs-pinctrl
+       - amlogic,meson-a1-periphs-pinctrl
+       - amlogic,meson-s4-periphs-pinctrl
++      - amlogic,sc2-periphs-pinctrl
+ 
+ required:
+   - compatible
+@@ -40,7 +41,7 @@ patternProperties:
+ 
+       gpio-line-names:
+         minItems: 62 # A1
+-        maxItems: 82 # S4
++        maxItems: 87 # SC2
+ 
+ unevaluatedProperties:
+   type: object
+diff --git a/include/dt-bindings/gpio/amlogic,sc2-periphs-pinctrl.h b/include/dt-bindings/gpio/amlogic,sc2-periphs-pinctrl.h
+new file mode 100644
+index 000000000000..2bee12fa14b2
+--- /dev/null
++++ b/include/dt-bindings/gpio/amlogic,sc2-periphs-pinctrl.h
+@@ -0,0 +1,105 @@
++/* SPDX-License-Identifier: (GPL-2.0-only OR MIT) */
++/*
++ * Copyright (c) 2019 Amlogic, Inc. All rights reserved.
++ */
++
++#ifndef _DT_BINDINGS_AMLOGIC_SC2_PERIPHS_PINCTRL_H
++#define _DT_BINDINGS_AMLOGIC_SC2_PERIPHS_PINCTRL_H
++
++#define	GPIOA_14	0
++#define	GPIOA_15	1
++
++#define	GPIOB_0		2
++#define	GPIOB_1		3
++#define	GPIOB_2		4
++#define	GPIOB_3		5
++#define	GPIOB_4		6
++#define	GPIOB_5		7
++#define	GPIOB_6		8
++#define	GPIOB_7		9
++#define	GPIOB_8		10
++#define	GPIOB_9		11
++#define	GPIOB_10	12
++#define	GPIOB_11	13
++#define	GPIOB_12	14
++#define	GPIOB_13	15
++#define	GPIOB_14	16
++#define	GPIOB_15	17
++
++#define	GPIOC_0		18
++#define	GPIOC_1		19
++#define	GPIOC_2		20
++#define	GPIOC_3		21
++#define	GPIOC_4		22
++#define	GPIOC_5		23
++#define	GPIOC_6		24
++#define	GPIOC_7		25
++
++#define	GPIOE_0		26
++#define	GPIOE_1		27
++#define	GPIOE_2		28
++
++#define	GPIOD_0		29
++#define	GPIOD_1		30
++#define	GPIOD_2		31
++#define	GPIOD_3		32
++#define	GPIOD_4		33
++#define	GPIOD_5		34
++#define	GPIOD_6		35
++#define	GPIOD_7		36
++#define	GPIOD_8		37
++#define	GPIOD_9		38
++#define	GPIOD_10	39
++#define	GPIOD_11	40
++
++#define	GPIOH_0		41
++#define	GPIOH_1		42
++#define	GPIOH_2		43
++#define	GPIOH_3		44
++#define	GPIOH_4		45
++#define	GPIOH_5		46
++#define	GPIOH_6		47
++#define	GPIOH_7		48
++#define	GPIOH_8		49
++
++#define	GPIOX_0		50
++#define	GPIOX_1		51
++#define	GPIOX_2		52
++#define	GPIOX_3		53
++#define	GPIOX_4		54
++#define	GPIOX_5		55
++#define	GPIOX_6		56
++#define	GPIOX_7		57
++#define	GPIOX_8		58
++#define	GPIOX_9		59
++#define	GPIOX_10	60
++#define	GPIOX_11	61
++#define	GPIOX_12	62
++#define	GPIOX_13	63
++#define	GPIOX_14	64
++#define	GPIOX_15	65
++#define	GPIOX_16	66
++#define	GPIOX_17	67
++#define	GPIOX_18	68
++#define	GPIOX_19	69
++
++#define	GPIOZ_0		70
++#define	GPIOZ_1		71
++#define	GPIOZ_2		72
++#define	GPIOZ_3		73
++#define	GPIOZ_4		74
++#define	GPIOZ_5		75
++#define	GPIOZ_6		76
++#define	GPIOZ_7		77
++#define	GPIOZ_8		78
++#define	GPIOZ_9		79
++#define	GPIOZ_10	80
++#define	GPIOZ_11	81
++#define	GPIOZ_12	82
++#define	GPIOZ_13	83
++#define	GPIOZ_14	84
++#define	GPIOZ_15	85
++
++#define	GPIO_TEST_N	86
++
++#endif /* _DT_BINDINGS_AMLOGIC_SC2_PERIPHS_PINCTRL_H */
 
----
-Mayank Raut (2):
-      dt-bindings: pinctrl: amlogic: Add SC2 peripherals pin controller
-      pinctrl: meson: Add Amlogic SC2 pin controller
-
- .../bindings/pinctrl/amlogic,meson-pinctrl-a1.yaml |    3 +-
- drivers/pinctrl/meson/Kconfig                      |   12 +
- drivers/pinctrl/meson/Makefile                     |    1 +
- drivers/pinctrl/meson/pinctrl-meson-sc2.c          | 1364 ++++++++++++++++++++
- .../dt-bindings/gpio/amlogic,sc2-periphs-pinctrl.h |  105 ++
- 5 files changed, 1484 insertions(+), 1 deletion(-)
----
-base-commit: 4ec6bc80cce1534fe02ad10f031a47952b7affa7
-change-id: 20261220-sc2-pinctrl-f0966aedd8f5
-
-Best regards,
---  
-Mayank Raut <msingh2127@gmail.com>
+-- 
+2.43.0
 
