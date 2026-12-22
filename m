@@ -1,11 +1,11 @@
 From: Alex Ainscow <aainscow@uk.ibm.com>
-Date: Tue, 22 Dec 2026 16:08:03 +0000
-Subject: [PATCH v3 02/30] libceph: hold a write while the pool it is sent
- to is full
+Date: Tue, 22 Dec 2026 16:08:04 +0000
+Subject: [PATCH v3 03/30] libceph: treat a change of a pool's peering CRUSH
+ rules as a new interval
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-libceph-ec-direct-reads-pool-migration-v3-2-a0d2eba46bc1@uk.ibm.com>
+Message-Id: <20261222-libceph-ec-direct-reads-pool-migration-v3-3-a0d2eba46bc1@uk.ibm.com>
 References: <20261222-libceph-ec-direct-reads-pool-migration-v3-0-a0d2eba46bc1@uk.ibm.com>
 In-Reply-To: <20261222-libceph-ec-direct-reads-pool-migration-v3-0-a0d2eba46bc1@uk.ibm.com>
 To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
@@ -17,29 +17,29 @@ Cc: Jeff Layton <jlayton@kernel.org>, Kees Cook <kees@kernel.org>,
  linux-kernel@vger.kernel.org, linux-hardening@vger.kernel.org, 
  Alex Ainscow <aainscow@uk.ibm.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797955783; l=4968;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797955783; l=6817;
  i=aainscow@uk.ibm.com; s=20261119; h=from:subject:message-id;
- bh=4ciF9nReKJP3sjYwZCSW8t/1NuP1a8+d30Jp0pU8JQA=;
- b=JZS4dRGet3J74zsEmq6rj5KJhMIY8H6AYPpLMSo16g2lDDH4s6HYYGLnRqtCQZVbEmE4Gc4En
- CVFSMmGPDNEAGfEhA0reUWfFo/72Y1XfXHAS+nbJGhLlXRjMzioieCj
+ bh=EtqtVHKpABP1d5P3ZEPg8aPUkxrSL8RdYr0P/e7VlJs=;
+ b=XR+qdutA/jNA/ZBTmqwZCBGQ5zvCVhuzAewt5vP3gnlJb4iz/CaQxHl+ACE+dlS+AxLtP0C+B
+ JZ/4eDHDkPFBOyhiL2+5tugzVKUKcLOHWjlsO2QGPg67m2sqNE4gTMk
 X-Developer-Key: i=aainscow@uk.ibm.com; a=ed25519;
  pk=VlrkYHn/ahAgYEx7wjI3JQeBO/6/uCw4k8oYcEnn6dE=
 X-Endpoint-Received: by B4 Relay for aainscow@uk.ibm.com/20261119 with auth_id=1568
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-calc_target() pauses a write on the full flag of the pool the write is
-sent to, the cache tier of a pool that has one, but __submit_request(),
-abort_on_full_fn() and scan_requests() looked only at the pool the
-request was made for.  A write to a full pool that isn't the one it was
-made for was sent all the same, for the OSD to drop, and with
-abort_on_full it was not failed with -ENOSPC.  The other way round, a
-write that __submit_request() held for the pool it was made for went out
-with the next osdmap, as calc_target() found nothing to hold it for.
+"ceph osd pool stretch set" and "unset" change the pool's
+peering_crush_bucket_count, _target, _barrier and _mandatory_member, and
+the OSDs start a new interval when any of the four changes.  libceph
+stops decoding pg_pool_t before them, so with the same up and acting
+sets it sees no new interval: a read sent to a replica before the change
+is dropped by its OSD and never resent.
 
-Look at both pools in all four.  A write waits for the pool it was made
-for, as Objecter's does, and for the pool it is sent to.  Keeping a
-paused write back when an OSD lifts a backoff is left to "libceph: don't
-send a paused request when a backoff is lifted".
+Decode pg_pool_t up to v31, keep the four in the pool and in the request
+target and compare them in ceph_is_new_interval(), as
+PastIntervals::is_new_interval() does.  The monitors encode a pool that
+has them as v30 for a client without SERVER_TENTACLE, as libceph is until
+it advertises OSD_STRETCH_ZONES later in this series; with ceph PR 73794
+it then gets v35, which carries them as v31 does.
 
 Written with the help of Claude Code, an AI coding assistant.
 
@@ -47,101 +47,163 @@ Reviewed-by: Xiubo Li <xiubo.li@clyso.com>
 Tested-by: Xiubo Li <xiubo.li@clyso.com>
 Signed-off-by: Alex Ainscow <aainscow@uk.ibm.com>
 ---
- net/ceph/osd_client.c | 32 ++++++++++++++++++++++++++------
- 1 file changed, 26 insertions(+), 6 deletions(-)
+ include/linux/ceph/osd_client.h |  1 +
+ include/linux/ceph/osdmap.h     | 14 +++++++++++++
+ net/ceph/osd_client.c           |  4 ++++
+ net/ceph/osdmap.c               | 46 ++++++++++++++++++++++++++++++++++++++++-
+ 4 files changed, 64 insertions(+), 1 deletion(-)
 
-diff --git a/net/ceph/osd_client.c b/net/ceph/osd_client.c
-index e52b5966179b..f4ac215db9e7 100644
---- a/net/ceph/osd_client.c
-+++ b/net/ceph/osd_client.c
-@@ -1528,6 +1528,17 @@ static bool pool_full(struct ceph_osd_client *osdc, s64 pool_id)
- 	return __pool_full(pi);
- }
+diff --git a/include/linux/ceph/osd_client.h b/include/linux/ceph/osd_client.h
+index ba4618ac38b0..ecaffed2db45 100644
+--- a/include/linux/ceph/osd_client.h
++++ b/include/linux/ceph/osd_client.h
+@@ -222,6 +222,7 @@ struct ceph_osd_request_target {
+ 	int min_size;
+ 	bool sort_bitwise;
+ 	bool recovery_deletes;
++	struct ceph_peering_crush peering_crush;
+ 
+ 	unsigned int flags;                /* CEPH_OSD_FLAG_* */
+ 	bool used_replica;
+diff --git a/include/linux/ceph/osdmap.h b/include/linux/ceph/osdmap.h
+index 0644a410b4c0..bdfb79d91c4c 100644
+--- a/include/linux/ceph/osdmap.h
++++ b/include/linux/ceph/osdmap.h
+@@ -41,6 +41,17 @@ int ceph_spg_compare(const struct ceph_spg *lhs, const struct ceph_spg *rhs);
+ 							will set FULL too */
+ #define CEPH_POOL_FLAG_NEARFULL		(1ULL << 11) /* pool is nearfull */
  
 +/*
-+ * A write waits for the pool it was made for and for the pool it is sent
-+ * to, which is another one for an object that has migrated.
++ * How a pool's PGs must span CRUSH buckets to peer.  Changing any of it
++ * starts a new interval.
 + */
-+static bool target_pool_full(struct ceph_osd_client *osdc,
-+			     const struct ceph_osd_request_target *t)
-+{
-+	return pool_full(osdc, t->base_oloc.pool) ||
-+	       pool_full(osdc, t->target_oloc.pool);
-+}
++struct ceph_peering_crush {
++	u32 bucket_count;
++	u32 bucket_target;
++	u32 bucket_barrier;
++	s32 mandatory_member; /* CRUSH_ITEM_NONE if none */
++};
 +
- /*
-  * Returns whether a request should be blocked from being sent
-  * based on the current osdmap and osd_client settings.
-@@ -1539,7 +1550,7 @@ static bool target_should_be_paused(struct ceph_osd_client *osdc,
- 	bool pauserd = ceph_osdmap_flag(osdc, CEPH_OSDMAP_PAUSERD);
- 	bool pausewr = ceph_osdmap_flag(osdc, CEPH_OSDMAP_PAUSEWR) ||
- 		       ceph_osdmap_flag(osdc, CEPH_OSDMAP_FULL) ||
--		       __pool_full(pi);
-+		       target_pool_full(osdc, t);
+ struct ceph_pg_pool_info {
+ 	struct rb_node node;
+ 	s64 id;
+@@ -56,6 +67,7 @@ struct ceph_pg_pool_info {
+ 	s64 write_tier; /* wins for read+write ops */
+ 	u64 flags; /* CEPH_POOL_FLAG_* */
+ 	char *name;
++	struct ceph_peering_crush peering_crush;
  
- 	WARN_ON(pi->id != t->target_oloc.pool);
- 	return ((t->flags & CEPH_OSD_FLAG_READ) && pauserd) ||
-@@ -2505,7 +2516,7 @@ static void __submit_request(struct ceph_osd_request *req, bool wrlocked)
- 		   !(req->r_flags & (CEPH_OSD_FLAG_FULL_TRY |
- 				     CEPH_OSD_FLAG_FULL_FORCE)) &&
- 		   (ceph_osdmap_flag(osdc, CEPH_OSDMAP_FULL) ||
--		    pool_full(osdc, req->r_t.base_oloc.pool))) {
-+		    target_pool_full(osdc, &req->r_t))) {
- 		dout("req %p full/pool_full\n", req);
- 		if (ceph_test_opt(osdc->client, ABORT_ON_FULL)) {
- 			err = -ENOSPC;
-@@ -2514,7 +2525,9 @@ static void __submit_request(struct ceph_osd_request *req, bool wrlocked)
- 				pr_warn_ratelimited("cluster is full (osdmap FULL)\n");
- 			else
- 				pr_warn_ratelimited("pool %lld is full or reached quota\n",
--						    req->r_t.base_oloc.pool);
-+						    pool_full(osdc, req->r_t.base_oloc.pool) ?
-+						    req->r_t.base_oloc.pool :
-+						    req->r_t.target_oloc.pool);
- 			req->r_t.paused = true;
- 			maybe_request_map(osdc);
- 		}
-@@ -2733,7 +2746,7 @@ static int abort_on_full_fn(struct ceph_osd_request *req, void *arg)
+ 	bool was_full;  /* for handle_one_map() */
+ };
+@@ -290,6 +302,8 @@ bool ceph_is_new_interval(const struct ceph_osds *old_acting,
+ 			  bool new_sort_bitwise,
+ 			  bool old_recovery_deletes,
+ 			  bool new_recovery_deletes,
++			  const struct ceph_peering_crush *old_peering_crush,
++			  const struct ceph_peering_crush *new_peering_crush,
+ 			  const struct ceph_pg *pgid);
+ bool ceph_osds_changed(const struct ceph_osds *old_acting,
+ 		       const struct ceph_osds *new_acting,
+diff --git a/net/ceph/osd_client.c b/net/ceph/osd_client.c
+index f4ac215db9e7..a5f003a2dfa2 100644
+--- a/net/ceph/osd_client.c
++++ b/net/ceph/osd_client.c
+@@ -453,6 +453,7 @@ static void target_copy(struct ceph_osd_request_target *dest,
+ 	dest->min_size = src->min_size;
+ 	dest->sort_bitwise = src->sort_bitwise;
+ 	dest->recovery_deletes = src->recovery_deletes;
++	dest->peering_crush = src->peering_crush; /* struct */
  
- 	if ((req->r_flags & CEPH_OSD_FLAG_WRITE) &&
- 	    (ceph_osdmap_flag(osdc, CEPH_OSDMAP_FULL) ||
--	     pool_full(osdc, req->r_t.base_oloc.pool))) {
-+	     target_pool_full(osdc, &req->r_t))) {
- 		if (!*victims) {
- 			update_epoch_barrier(osdc, osdc->osdmap->epoch);
- 			*victims = true;
-@@ -4016,6 +4029,13 @@ static bool pool_cleared_full(struct ceph_osd_client *osdc, s64 pool_id)
- 	return pi->was_full && !__pool_full(pi);
+ 	dest->flags = src->flags;
+ 	dest->used_replica = src->used_replica;
+@@ -1705,6 +1706,8 @@ static enum calc_target_result calc_target(struct ceph_osd_client *osdc,
+ 				 sort_bitwise,
+ 				 t->recovery_deletes,
+ 				 recovery_deletes,
++				 &t->peering_crush,
++				 &pi->peering_crush,
+ 				 &last_pgid))
+ 		force_resend = true;
+ 
+@@ -1738,6 +1741,7 @@ static enum calc_target_result calc_target(struct ceph_osd_client *osdc,
+ 		t->pg_num_mask = pi->pg_num_mask;
+ 		t->sort_bitwise = sort_bitwise;
+ 		t->recovery_deletes = recovery_deletes;
++		t->peering_crush = pi->peering_crush; /* struct */
+ 
+ 		if ((t->flags & (CEPH_OSD_FLAG_BALANCE_READS |
+ 				 CEPH_OSD_FLAG_LOCALIZE_READS)) &&
+diff --git a/net/ceph/osdmap.c b/net/ceph/osdmap.c
+index d8e065e83203..9cadbafbee4e 100644
+--- a/net/ceph/osdmap.c
++++ b/net/ceph/osdmap.c
+@@ -966,6 +966,46 @@ static int decode_pool(void **p, void *end, struct ceph_pg_pool_info *pi)
+ 	if (ev >= 25)
+ 		ceph_decode_32_safe(p, end, pi->last_force_request_resend, bad);
+ 
++	if (ev >= 26)
++		/* application_metadata */
++		ceph_decode_skip_map_of_map(p, end, string, string, string,
++					    bad);
++
++	if (ev >= 27)
++		/* create_time */
++		ceph_decode_skip_64(p, end, bad);
++
++	if (ev >= 28)
++		/*
++		 * pg_num_target, pgp_num_target, pg_num_pending,
++		 * old_merge_last_epoch_started, old_merge_last_epoch_clean,
++		 * last_force_op_resend, pg_autoscale_mode
++		 */
++		ceph_decode_skip_n(p, end, 6 * 4 + 1, bad);
++
++	if (ev >= 29) {
++		/* last_pg_merge_meta (with versions) */
++		ceph_decode_skip_n(p, end, 2, bad);
++		ceph_decode_skip_string(p, end, bad);
++	}
++
++	memset(&pi->peering_crush, 0, sizeof(pi->peering_crush));
++	pi->peering_crush.mandatory_member = CRUSH_ITEM_NONE;
++	if (ev >= 30) {
++		u8 present = 1;
++
++		/* v30 always has them, v31 and later only if they are set */
++		if (ev >= 31)
++			ceph_decode_8_safe(p, end, present, bad);
++		if (present) {
++			ceph_decode_need(p, end, 4 * 4, bad);
++			pi->peering_crush.bucket_count = ceph_decode_32(p);
++			pi->peering_crush.bucket_target = ceph_decode_32(p);
++			pi->peering_crush.bucket_barrier = ceph_decode_32(p);
++			pi->peering_crush.mandatory_member = ceph_decode_32(p);
++		}
++	}
++
+ 	/* ignore the rest */
+ 
+ 	*p = pool_end;
+@@ -2403,6 +2443,8 @@ bool ceph_is_new_interval(const struct ceph_osds *old_acting,
+ 			  bool new_sort_bitwise,
+ 			  bool old_recovery_deletes,
+ 			  bool new_recovery_deletes,
++			  const struct ceph_peering_crush *old_peering_crush,
++			  const struct ceph_peering_crush *new_peering_crush,
+ 			  const struct ceph_pg *pgid)
+ {
+ 	return !osds_equal(old_acting, new_acting) ||
+@@ -2413,7 +2455,9 @@ bool ceph_is_new_interval(const struct ceph_osds *old_acting,
+ 	       ceph_pg_is_merge_source(pgid, old_pg_num, new_pg_num) ||
+ 	       ceph_pg_is_merge_target(pgid, old_pg_num, new_pg_num) ||
+ 	       old_sort_bitwise != new_sort_bitwise ||
+-	       old_recovery_deletes != new_recovery_deletes;
++	       old_recovery_deletes != new_recovery_deletes ||
++	       memcmp(old_peering_crush, new_peering_crush,
++		      sizeof(*old_peering_crush));
  }
  
-+static bool target_pool_cleared_full(struct ceph_osd_client *osdc,
-+				     const struct ceph_osd_request_target *t)
-+{
-+	return pool_cleared_full(osdc, t->base_oloc.pool) ||
-+	       pool_cleared_full(osdc, t->target_oloc.pool);
-+}
-+
- static enum calc_target_result
- recalc_linger_target(struct ceph_osd_linger_request *lreq)
- {
-@@ -4064,7 +4084,7 @@ static void scan_requests(struct ceph_osd *osd,
- 		case CALC_TARGET_NO_ACTION:
- 			force_resend_writes = cleared_full ||
- 			    (check_pool_cleared_full &&
--			     pool_cleared_full(osdc, lreq->t.base_oloc.pool));
-+			     target_pool_cleared_full(osdc, &lreq->t));
- 			if (!force_resend && !force_resend_writes)
- 				break;
- 
-@@ -4099,7 +4119,7 @@ static void scan_requests(struct ceph_osd *osd,
- 		case CALC_TARGET_NO_ACTION:
- 			force_resend_writes = cleared_full ||
- 			    (check_pool_cleared_full &&
--			     pool_cleared_full(osdc, req->r_t.base_oloc.pool));
-+			     target_pool_cleared_full(osdc, &req->r_t));
- 			if (!force_resend &&
- 			    (!(req->r_flags & CEPH_OSD_FLAG_WRITE) ||
- 			     !force_resend_writes))
+ static int calc_pg_rank(int osd, const struct ceph_osds *acting)
 
 -- 
 Git-155)
