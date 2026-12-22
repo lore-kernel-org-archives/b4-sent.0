@@ -1,160 +1,129 @@
-From: Erik Peterson <emcp@enser.io>
-Date: Tue, 22 Dec 2026 23:56:59 +0000
-Subject: [PATCH] drm/msm/mdp5: Assign new pipes to planes restored on
- resume
-MIME-Version: 1.0
+From: Jialin Yang <zeshimengxin71453@gmail.com>
+To: Srinivas Kandagatla <srini@kernel.org>, 
+ Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
+ linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org, 
+ linux-kernel@vger.kernel.org
+Cc: Ekansh Gupta <ekansh.gupta@oss.qualcomm.com>, 
+ Arnd Bergmann <arnd@arndb.de>, Jianping Li <jianping.li@oss.qualcomm.com>, 
+ Markus Elfring <Markus.Elfring@web.de>, 
+ Jialin Yang <zeshimengxin71453@gmail.com>
+Subject: [PATCH v4 0/2] misc: fastrpc: fix Audio PD remote heap allocation
+ and warm reboot
+Date: Wed, 23 Dec 2026 07:57:55 +0800
+Message-Id: <20261222-fastrpc-reusable-cma-v4-0-061ab02e6c56@gmail.com>
+X-Mailer: b4 0.16.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-b4-drm-msm-mdp5-resume-pipes-v1-1-cf97703e117b@enser.io>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/zWOQQrCMBBFr1KydrCNpqBXkS6SZjQjNA0zqVRK7
- 26iuJjF+3zen00JMqGoa7MpxhcJzbFAd2jUGGx8IJAvrHSr+07rDtwZPE8wSTmfDDDKMiEkSih
- wQWtMb7Q/ta0qisR4p/Wrvw0/lsU9cczVWRvOCoJjG8dQo4rHiGuG/2AtBZI887s+ue/7B/NwP
- yi0AAAA
-X-Change-ID: 20261221-b4-drm-msm-mdp5-resume-pipes-9ea55652d300
-To: Rob Clark <robin.clark@oss.qualcomm.com>, 
- Dmitry Baryshkov <lumag@kernel.org>
-Cc: Abhinav Kumar <abhinav.kumar@linux.dev>, 
- Jessica Zhang <jesszhan0024@gmail.com>, Sean Paul <sean@poorly.run>, 
- Marijn Suijten <marijn.suijten@somainline.org>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
- Daniel Mack <daniel@zonque.org>, linux-arm-msm@vger.kernel.org, 
- dri-devel@lists.freedesktop.org, freedreno@lists.freedesktop.org, 
- linux-kernel@vger.kernel.org, Erik Peterson <emcp@enser.io>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797983829; l=5246;
- i=emcp@enser.io; s=ultron; h=from:subject:message-id;
- bh=k51VVeYzSmI4zTvY949X5TaIZtqLVUfvdGrKoy+oiOM=;
- b=8ptFa6EeCpIQhXkbgmtEqYrVrCjPEpcVrVlIcpahSJ9EwYC1QvvLuldAt3FiY0HSxeNvLsbBK
- KUZv1PUm/qZDHM5sF3SUNmLwX0+kD4c6zRSizj3sZ9M41XVch7UkW0y
-X-Developer-Key: i=emcp@enser.io; a=ed25519;
- pk=5sG48Lul+Vn7OzXu3VZrCWk5uvEFPYMXYnAV0TZR/tY=
-X-Endpoint-Received: by B4 Relay for emcp@enser.io/ultron with auth_id=1598
+MIME-Version: 1.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797983875; l=5177;
+ i=zeshimengxin71453@gmail.com; s=20261218; h=from:subject:message-id;
+ bh=KbNDcJ1/piFA5IKjHyyUEakYru/qiounP6HZzdrmj8g=;
+ b=T86vhFT15x0NjDj9uly9UZ+D84YUR5vCuSJWNYhyTFpuJwBsdEhHzz1El4kXBbJ+3QxPt2zUo
+ /YxI5fdy+EPAFeE6s+Xqk6bvbCQJuRshgBUQ8FFy/32mAKt6ljehqbS
+X-Developer-Key: i=zeshimengxin71453@gmail.com; a=ed25519;
+ pk=xGA/zC6CKBm/ULj4hGbl9eLGeKlmdx5kfHaEtEOCjVI=
+X-Endpoint-Received: by B4 Relay for zeshimengxin71453@gmail.com/20261218 with auth_id=1923
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-drm_atomic_helper_suspend() commits a state with all planes disabled,
-which releases their hardware pipes in the MDP5 global state.
-drm_atomic_helper_resume() then commits the plane states saved before
-that, and these still point at the released pipes. The plane check
-keeps a pipe the plane state already has, so after resume the planes
-scan out from pipes that the global state records as free. Another
-plane can then be given the same pipe, and the next suspend releases
-a pipe that no plane owns:
+Since commit 9e47ad9c562e ("misc: fastrpc: Allocate entire reserved
+memory for Audio PD in probe"), the FastRPC driver assigns the Audio PD
+reserved-memory region to the DSP during rpmsg probe without allocating
+it from the device's CMA pool.  For reusable shared-dma-pool regions
+backed by CMA, the pages remain in the buddy allocator as MIGRATE_CMA
+while the DSP owns them; any HLOS access through CMA, dma-heap or page
+migration then touches XPU-protected memory and can hard-lock a CPU.
 
-  WARNING: drivers/gpu/drm/msm/disp/mdp5/mdp5_pipe.c:138 at mdp5_pipe_release+0xf8/0x104
-  msm_mdp fd900100.display-controller: PM: device_prepare(): msm_kms_pm_prepare returns -22
+Patch 1 handles reusable CMA regions for ADSP_DOMAIN_ID channels: when
+the channel's DT memory-region carries the "reusable" property, probe
+requires devm_of_reserved_mem_device_init() to succeed, allocates and
+zeroes the entire region with dma_alloc_coherent() before calling
+qcom_scm_assign_mem(), and verifies that the returned DMA address
+matches the reserved-memory range.  The region and coherent pointer are
+cached for ADSP_DOMAIN_ID only after SCM assignment succeeds and
+released on probe errors and remove.  no-map regions (including
+non-power-of-two shared-dma-pool regions) and SDSP channels are left
+untouched.  Reads of rpdev and remote_heap_addr/remote_heap_size in
+fastrpc_init_create_static_process() are guarded under cctx->lock,
+returning -EPIPE first after removal and keeping dev_err() outside the
+spinlock.
 
-On an LG Nexus 5 (MDP5 v1.2) every system suspend after the first one
-fails this way.
+Patch 2 handles warm reboot/power-off: driver remove does not run during
+reboot, so a probe-time SCM assignment stays in place if the Audio PD
+never received the heap.  Implement fastrpc_driver.drv.shutdown to
+return the unused region to HLOS and free the coherent CMA allocation
+for ADSP_DOMAIN_ID channels under device_shutdown() + device_lock(dev),
+avoiding a reboot notifier block in struct fastrpc_channel_ctx and
+closing the async probe-vs-reboot window.  A monotonic remote_heap_sent
+latch (in the existing padding after audio_init_mem) prevents shutdown
+from revoking a heap after an invoke attempt may have already delivered
+it to the DSP.
 
-Keep a pipe only while the global state still assigns it to the plane,
-and assign new pipes otherwise. A pipe the plane no longer owns is not
-released.
+Base: char-misc-linus at <0c2bc7e77f8a46125d6da37a048612fe7dd4be24>.
 
-Fixes: ec446d09366c ("drm/msm: call drm_atomic_helper_suspend() and drm_atomic_helper_resume()")
-Signed-off-by: Erik Peterson <emcp@enser.io>
----
-Tested on an LG Nexus 5 (MDP5 v1.2, video-mode DSI panel) with
-next-20261221 plus the pending MSM8974 IOMMU series [1], which the
-display needs, and other Nexus 5 fixes. Without this patch, the first of
-three s2idle cycles succeeded and the other two failed as above. With it,
-10 of 10 short cycles (1 to 6 s) succeeded and the panel came back.
+Compatibility with char-misc-next: commit 5bdab8e3f765 ("misc: fastrpc:
+map ADSP remote heap into remoteproc IOMMU domain") adds an IOMMU
+mapping path and fastrpc_remote_heap_release(), and later char-misc-next
+commits replace of_platform_populate() in probe, so this series does not
+apply textually on top of char-misc-next.  When rebased, the
+dma_alloc_coherent() allocation must happen before
+fastrpc_remote_heap_map() as well, and the buffer must be freed after
+fastrpc_remote_heap_release().
 
-[1] https://lore.kernel.org/r/20261219-msm8974-iommu-upstream-v2-0-12882002dc07@oss.qualcomm.com
----
- drivers/gpu/drm/msm/disp/mdp5/mdp5_pipe.c  | 17 +++++++++++++++++
- drivers/gpu/drm/msm/disp/mdp5/mdp5_pipe.h  |  2 ++
- drivers/gpu/drm/msm/disp/mdp5/mdp5_plane.c | 24 ++++++++++++++++++++++++
- 3 files changed, 43 insertions(+)
+Compile-tested with CONFIG_QCOM_FASTRPC=m and W=1 on arm64 (clang) and
+x86_64 (gcc), with CONFIG_DMA_CMA enabled and disabled, both after patch
+1 alone and with the full series applied.
 
-diff --git a/drivers/gpu/drm/msm/disp/mdp5/mdp5_pipe.c b/drivers/gpu/drm/msm/disp/mdp5/mdp5_pipe.c
-index b830910a1619..fba2ab4f65a2 100644
---- a/drivers/gpu/drm/msm/disp/mdp5/mdp5_pipe.c
-+++ b/drivers/gpu/drm/msm/disp/mdp5/mdp5_pipe.c
-@@ -119,6 +119,23 @@ int mdp5_pipe_assign(struct drm_atomic_commit *s, struct drm_plane *plane,
- 	return 0;
- }
- 
-+/*
-+ * Whether the committed global state still assigns @hwpipe to @plane. A NULL
-+ * @hwpipe is trivially owned.
-+ */
-+bool mdp5_pipe_owned_by(struct mdp5_kms *mdp5_kms, struct drm_plane *plane,
-+			struct mdp5_hw_pipe *hwpipe)
-+{
-+	struct mdp5_global_state *state;
-+
-+	if (!hwpipe)
-+		return true;
-+
-+	state = mdp5_get_existing_global_state(mdp5_kms);
-+
-+	return state->hwpipe.hwpipe_to_plane[hwpipe->idx] == plane;
-+}
-+
- int mdp5_pipe_release(struct drm_atomic_commit *s, struct mdp5_hw_pipe *hwpipe)
- {
- 	struct msm_drm_private *priv = s->dev->dev_private;
-diff --git a/drivers/gpu/drm/msm/disp/mdp5/mdp5_pipe.h b/drivers/gpu/drm/msm/disp/mdp5/mdp5_pipe.h
-index 37485d2fdeba..a99fcb029a8e 100644
---- a/drivers/gpu/drm/msm/disp/mdp5/mdp5_pipe.h
-+++ b/drivers/gpu/drm/msm/disp/mdp5/mdp5_pipe.h
-@@ -38,6 +38,8 @@ int mdp5_pipe_assign(struct drm_atomic_commit *s, struct drm_plane *plane,
- 		     struct mdp5_hw_pipe **hwpipe,
- 		     struct mdp5_hw_pipe **r_hwpipe);
- int mdp5_pipe_release(struct drm_atomic_commit *s, struct mdp5_hw_pipe *hwpipe);
-+bool mdp5_pipe_owned_by(struct mdp5_kms *mdp5_kms, struct drm_plane *plane,
-+			struct mdp5_hw_pipe *hwpipe);
- 
- struct mdp5_hw_pipe *mdp5_pipe_init(struct drm_device *dev,
- 		enum mdp5_pipe pipe,
-diff --git a/drivers/gpu/drm/msm/disp/mdp5/mdp5_plane.c b/drivers/gpu/drm/msm/disp/mdp5/mdp5_plane.c
-index 7e878c698247..213628909d53 100644
---- a/drivers/gpu/drm/msm/disp/mdp5/mdp5_plane.c
-+++ b/drivers/gpu/drm/msm/disp/mdp5/mdp5_plane.c
-@@ -260,6 +260,20 @@ static int mdp5_plane_atomic_check_with_state(struct drm_crtc_state *crtc_state,
- 				new_hwpipe = true;
- 		}
- 
-+		/*
-+		 * The plane state can name pipes that the global state no
-+		 * longer assigns to this plane: drm_atomic_helper_resume()
-+		 * commits the plane states saved at suspend, after the
-+		 * suspend commit released their pipes. Such pipes are neither
-+		 * ours to keep nor ours to release, so assign new ones.
-+		 */
-+		if (!mdp5_pipe_owned_by(mdp5_kms, plane, mdp5_state->hwpipe) ||
-+		    !mdp5_pipe_owned_by(mdp5_kms, plane, mdp5_state->r_hwpipe)) {
-+			mdp5_state->hwpipe = NULL;
-+			mdp5_state->r_hwpipe = NULL;
-+			new_hwpipe = true;
-+		}
-+
- 		/* (re)assign hwpipe if needed, otherwise keep old one: */
- 		if (new_hwpipe) {
- 			/* TODO maybe we want to re-assign hwpipe sometimes
-@@ -304,6 +318,16 @@ static int mdp5_plane_atomic_check_with_state(struct drm_crtc_state *crtc_state,
- 
- 		}
- 	} else {
-+		struct mdp5_kms *mdp5_kms = get_kms(plane);
-+
-+		/* see above: pipes we no longer own are only forgotten */
-+		if (!mdp5_pipe_owned_by(mdp5_kms, plane, mdp5_state->hwpipe) ||
-+		    !mdp5_pipe_owned_by(mdp5_kms, plane, mdp5_state->r_hwpipe)) {
-+			mdp5_state->hwpipe = NULL;
-+			mdp5_state->r_hwpipe = NULL;
-+			return 0;
-+		}
-+
- 		ret = mdp5_pipe_release(state->state, mdp5_state->hwpipe);
- 		if (ret)
- 			return ret;
+The corresponding downstream fix was tested on Xiaomi Mi Pad 5 Pro
+(xiaomi-elish, SM8250, CSOT panel) with Linux 7.3.8:
+- Before the fix, accessing the 8 MiB reusable CMA adsp-rpc-remote-heap
+  region hung CPUs; bisect narrowed it to commit 9e47ad9c562e.
+- With the fix, the 8 MiB region at 0xff800000 is allocated from the
+  reusable CMA pool with zero allocation failures and clean stress runs.
+- Consecutive warm reboots succeeded cleanly (tested both with lockup
+  detectors/netconsole enabled and with default boot parameters).
 
----
-base-commit: 742bc5bf1c12d4ca86de3d45fc3347781332dd54
-change-id: 20261221-b4-drm-msm-mdp5-resume-pipes-9ea55652d300
+Changes in v4:
+- Addressed Sashiko AI review findings on v3:
+  - Replaced the reboot notifier with fastrpc_driver.drv.shutdown
+    (fastrpc_rpmsg_shutdown()), closing the probe-vs-reboot race under
+    device_shutdown() + device_lock(dev) and dropping reboot_nb from
+    struct fastrpc_channel_ctx.
+  - Checked !cctx->rpdev first under cctx->lock in
+    fastrpc_init_create_static_process() (returning -EPIPE before
+    touching fl->sctx->dev) and moved dev_err() outside the spinlock.
+  - Scoped __free(device_node) rmem_np to the ADSP_DOMAIN_ID block so
+    the node reference is released before qcom_scm_assign_mem().
+- v3:
+  https://lore.kernel.org/r/20261220-fastrpc-reusable-cma-v3-0-7eae4da1d12b@gmail.com/
 
-Best regards,
---  
-Erik Peterson <emcp@enser.io>
+Changes in v3:
+- Restricted full-region allocation, caching, teardown and reboot
+  release strictly to ADSP_DOMAIN_ID and DT "reusable" CMA regions;
+  failed closed on reserved-memory init errors; switched to
+  dma_alloc_coherent()/dma_free_coherent(); added monotonic
+  remote_heap_sent latch; adopted scoped_guard(spinlock_irqsave, ...)
+  per Markus Elfring.
+- v2:
+  https://lore.kernel.org/r/20261218-fastrpc-reusable-cma-v2-0-e7a1a8d46eef@gmail.com/
+
+Changes in v2:
+- Resent without mail-client line wrapping; addressed Greg's v1 review
+  comments (removed redundant bool and all #ifdefs, single-line Fixes).
+- v1:
+  https://lore.kernel.org/r/CAJ5MVFLC4jO_y3jLg2GEfLiUfBrrajr1hdxc_zKnzdx+v8UNPA@mail.gmail.com/
+
+Signed-off-by: Jialin Yang <zeshimengxin71453@gmail.com>
+
+Jialin Yang (2):
+  misc: fastrpc: allocate reusable CMA heap before SCM assign
+  misc: fastrpc: release unused remote heap on shutdown
+
+ drivers/misc/fastrpc.c | 234 +++++++++++++++++++++++++++++++----------
+ 1 file changed, 179 insertions(+), 55 deletions(-)
+
+
+base-commit: 0c2bc7e77f8a46125d6da37a048612fe7dd4be24
+-- 
+2.56.1
+
 
