@@ -1,16 +1,16 @@
 From: James Sawyer <james@jamessawyer.co.uk>
-Date: Tue, 22 Dec 2026 21:57:37 +0000
-Subject: [PATCH 5.15.y v2] tcp: ipv6: do not read ireq->pktopts from
+Date: Tue, 22 Dec 2026 21:57:43 +0000
+Subject: [PATCH 6.1.y v2] tcp: ipv6: do not read ireq->pktopts from
  tcp_v6_send_synack()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-pktopts-5-15-y-v2-1-451556964a7e@jamessawyer.co.uk>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WNQQ6CMBREr0L+2jZtQzG48h6GRSlfKURL+gvaE
- O5uwbXLN5mZtwJhcEhwKVYIuDhy/pVBnQqwvXk9kLkuMyihKqlEzaYx+ikS00xqlphQqNsSq84
- qAXk0Bby7z3F4A82l5gmaX05zO6CN+9ve7B1FH9JhXuTR/ydZJJPMnlWdPdiZsroO5olE5p0wc
- Ov5PEKzbdsXMO3qoM4AAAA=
-X-Change-ID: 20261209-pktopts-5-15-y-02e5b4e6dc20
+Message-Id: <20261222-pktopts-6-1-y-v2-1-27e038e5244c@jamessawyer.co.uk>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WNQQ6DIBREr2L+uhChEWNXvUfjAuFb0VQNH22J8
+ e5Fu+5qMpM3MxsQeocEt2wDj6sjN43JyEsGptPjE5mzyYPMpRIyr9g8hGkOxBQTLLJSFEpLo21
+ jNaTO7LF1n3PvAYoLHqH+xbQ0PZpwbB1g5yhMPp6/qzjxPxerSGJsWzVXWWhRmnuvX0ik3xE9N
+ xNfBqj3ff8CJr19/csAAAA=
+X-Change-ID: 20261209-pktopts-6-1-y-7156a2cadbda
 To: stable@vger.kernel.org
 Cc: Eric Dumazet <edumazet@kernel.org>, netdev@vger.kernel.org, 
  Anvik Loitongbam <permissiontogallop@gmail.com>, 
@@ -19,11 +19,11 @@ Cc: Eric Dumazet <edumazet@kernel.org>, netdev@vger.kernel.org,
  Kuniyuki Iwashima <kuniyu@google.com>, Paolo Abeni <pabeni@redhat.com>, 
  James Sawyer <james@jamessawyer.co.uk>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797976660; l=6187;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797976664; l=6449;
  i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
- bh=RBea6kyRPmtVhA4enPy7Tv3SrTWhjZM3k5SJWBmH4/A=;
- b=5RiFLFYLNb/9jn4av/CqNydTRvCI4xtkQp2Fc5ZVsWrQ+HmE1QWDTJbARAnKPXXY+g3Cwc/rF
- 1edw/N3D13UCMZsy4c5Y19WY/IZY/a0Wosj2zKsX9xoR13cUbKYgIuX
+ bh=A9kskPqb5LHgC2ZVBZLptWB1PYGtLUTzFwZtcZwR0sM=;
+ b=lIjWC7DmJfWm9Bv+ebjI+U7mn8QInxxk8M4oRobEMR4WMpoeEj3IetfkV4pxcrIp/fVWnwIGJ
+ nNkmuPvpQcvBX8lAHbqiDn8c1XTktfyN6uyC4fFExIovEXr1s0RT7xB
 X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
  pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
 X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
@@ -82,7 +82,7 @@ tcp_v6_send_synack() no longer needs ireq->pktopts.
 As a side effect, the flowlabel is also reflected for SYN packets
 reusing a TIME_WAIT socket, as ireq->pktopts is not set in this case.
 
-[ Adapted: 5.15.y tests np->repflow rather than
+[ Adapted: 6.1.y tests np->repflow rather than
   inet6_test_bit(REPFLOW, sk), and struct tcp_request_sock has no TCP-AO
   members, so syn_flowlabel follows syn_tos. ]
 
@@ -102,30 +102,34 @@ Signed-off-by: James Sawyer <james@jamessawyer.co.uk>
 ---
 Notes for the stable maintainers (not for the commit):
 - 8e069fd3fd39 has no Cc: stable. It is in 6.12.120, 6.18.66 and 7.3.7,
-  but 5.15.y still reads ireq->pktopts in tcp_v6_send_synack(), and so
+  but 6.1.y still reads ireq->pktopts in tcp_v6_send_synack(), and so
   do the other older stable trees. The change is the same as upstream; the
   only differences are np->repflow and the position of syn_flowlabel, as
   noted in the changelog.
-- Compile-tested only on 5.15.227 (x86_64, W=1, no new warnings in the
-  touched files). The same change was runtime-tested on 6.6.164, where an
-  unpatched kernel hits the KASAN slab-use-after-free in
-  tcp_v6_send_synack() and the patched one does not.
+- Tested on 6.1.194 x86_64 (QEMU/KVM, KASAN) with
+  net.ipv6.flowlabel_reflect=1 and a local harness that races a
+  retransmitted SYN against the final ACK over tun. The unpatched kernel
+  reported a KASAN use-after-free in tcp_v6_send_synack(), freed by
+  tcp_v6_syn_recv_sock(), once in 200,000 attempts and the patched kernel
+  none in 200,000. The same change on 6.6.164 also stays clean with a
+  diagnostic-only delay that makes the unpatched kernel hit on the first
+  attempt. W=1 build of tcp_ipv6.o is clean.
 - Found and backported with AI assistance, per
   Documentation/process/coding-assistants.rst.
 ---
 Changes in v2:
 - Add the Signed-off-by of the submitter, which v1 was missing. No code changes.
-- Link to v1: https://patch.msgid.link/20261209-pktopts-5-15-y-v1-1-c729e6deda46@jamessawyer.co.uk
+- Link to v1: https://patch.msgid.link/20261209-pktopts-6-1-y-v1-1-cdf9b325a17c@jamessawyer.co.uk
 ---
  include/linux/tcp.h | 3 +++
  net/ipv6/tcp_ipv6.c | 5 +++--
  2 files changed, 6 insertions(+), 2 deletions(-)
 
 diff --git a/include/linux/tcp.h b/include/linux/tcp.h
-index 07a84ae6bf81..3ab4c6bfb205 100644
+index 7efca409f654..e2ff015b81a5 100644
 --- a/include/linux/tcp.h
 +++ b/include/linux/tcp.h
-@@ -135,6 +135,9 @@ struct tcp_request_sock {
+@@ -165,6 +165,9 @@ struct tcp_request_sock {
  						  * after data-in-SYN.
  						  */
  	u8				syn_tos;
@@ -136,10 +140,10 @@ index 07a84ae6bf81..3ab4c6bfb205 100644
  
  static inline struct tcp_request_sock *tcp_rsk(const struct request_sock *req)
 diff --git a/net/ipv6/tcp_ipv6.c b/net/ipv6/tcp_ipv6.c
-index 4303d46fd405..af79afe7f92a 100644
+index 479a4a74d1d1..5f34c3b45e71 100644
 --- a/net/ipv6/tcp_ipv6.c
 +++ b/net/ipv6/tcp_ipv6.c
-@@ -542,8 +542,8 @@ static int tcp_v6_send_synack(const struct sock *sk, struct dst_entry *dst,
+@@ -545,8 +545,8 @@ static int tcp_v6_send_synack(const struct sock *sk, struct dst_entry *dst,
  				    &ireq->ir_v6_rmt_addr);
  
  		fl6->daddr = ireq->ir_v6_rmt_addr;
@@ -150,7 +154,7 @@ index 4303d46fd405..af79afe7f92a 100644
  
  		tclass = READ_ONCE(sock_net(sk)->ipv4.sysctl_tcp_reflect_tos) ?
  				(tcp_rsk(req)->syn_tos & ~INET_ECN_MASK) |
-@@ -833,6 +833,7 @@ static void tcp_v6_init_req(struct request_sock *req,
+@@ -785,6 +785,7 @@ static void tcp_v6_init_req(struct request_sock *req,
  
  	ireq->ir_v6_rmt_addr = ipv6_hdr(skb)->saddr;
  	ireq->ir_v6_loc_addr = ipv6_hdr(skb)->daddr;
@@ -160,8 +164,8 @@ index 4303d46fd405..af79afe7f92a 100644
  	if ((!sk_listener->sk_bound_dev_if || l3_slave) &&
 
 ---
-base-commit: 9bdc23a21e3dd189f7352bc41f3c7f225a21ec07
-change-id: 20261209-pktopts-5-15-y-02e5b4e6dc20
+base-commit: 4560fa720c48d7341a248bbd0d722db71ba6b421
+change-id: 20261209-pktopts-6-1-y-7156a2cadbda
 
 Best regards,
 --  
