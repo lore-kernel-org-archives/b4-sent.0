@@ -1,82 +1,125 @@
 From: Wais Abawi <info@algorism.eu>
-Subject: [meta-oe][PATCH 0/4] opencv, opencv4: fix CVE-2026-135290 and
- CVE-2026-137083
-Date: Tue, 22 Dec 2026 22:55:28 +0100
-Message-Id: <20261222-opencv-cve-master-b4-v1-0-e6237c264c82@algorism.eu>
+Date: Tue, 22 Dec 2026 22:55:29 +0100
+Subject: [meta-oe][PATCH 1/4] opencv: fix CVE-2026-135290
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIANDxKmsC/yXMQQrCMBBG4auUWTuQDhLBq5QukumvRmhSkhiE0
- rsbdfkt3tupIAcUug47ZbRQQood42kgfbh4B4elm8SIHUWE04aojbWBV1cqMvszm4suzllVbw3
- 1dMu4hfdvO81/l5d/Quv3Na2ojhNmOo4PCoq21IEAAAA=
-X-Change-ID: 20261222-opencv-cve-master-b4-07cdaa6ccb60
+Message-Id: <20261222-opencv-cve-master-b4-v1-1-e6237c264c82@algorism.eu>
+References: <20261222-opencv-cve-master-b4-v1-0-e6237c264c82@algorism.eu>
+In-Reply-To: <20261222-opencv-cve-master-b4-v1-0-e6237c264c82@algorism.eu>
 To: openembedded-devel@lists.openembedded.org
 Cc: Khem Raj <khem.raj@oss.qualcomm.com>, Wais Abawi <info@algorism.eu>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797976528; l=2508;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797976528; l=4484;
  i=info@algorism.eu; s=20261222; h=from:subject:message-id;
- bh=ggaO7Cb79gilqCXzsFix1xasWKS6oOqGsVpYs7+ten8=;
- b=L+Y3Yfx6e8e0EGDvaAHsCzRWiaKtdWgKFiwj77JKHp3CEmY1yO34TMEh3Fi81L91SWaG9qWEU
- xpD/iwauRNMBbAbAhvw4gCGS1qkHJTuHoPvnNdOXNMOkKbCkPw3wg74
+ bh=7zghDcbwKMpwI24RR1WiEFYEy/tQD4Myo/Vkk5vpwHw=;
+ b=UZTyRYXKrQ/BO/23oDSAkRkCpQ3KMdxy9oHxZ0Njr4U0nj/jnpmvQGgz6W16ZQs1FtzDWX3Kv
+ D1XAcgM638iBljja/TxvPwvAe+zgff1ql+y74gZts5BNIjB339fyY8Y
 X-Developer-Key: i=info@algorism.eu; a=ed25519;
  pk=/GXOawBxhobKhuFkVIiJsqVg3eMeboj4dpQmP4nWMfU=
 X-Endpoint-Received: by B4 Relay for info@algorism.eu/20261222 with auth_id=1969
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This series fixes two OpenCV CVEs from November 2026 on master, in both
-recipes: opencv (5.1.0) and opencv4 (4.14.0). One CVE per commit.
+OpenCV through 4.14.0 and 5.0.0 through 5.1.0 contains an infinite loop
+vulnerability in YAMLParser::parse that allows attackers to cause denial
+of service via crafted YAML dash lines. A line that starts with '-' but
+is not '---' after the first document, opened through cv::FileStorage,
+hangs the thread at full CPU.
 
-- CVE-2026-135290 (core, YAML parser, infinite loop): fixed upstream on
-  4.x by PR #31041 (ede3313ae715). It is not merged into OpenCV 5.x yet,
-  so the opencv 5.1.0 patch is the 4.x commit; it applies with line
-  offsets only.
-- CVE-2026-137083 (videoio, built-in MJPEG encoder, out-of-bounds read):
-  fixed on 4.x by PR #31094 (a85f8a0de94a) and on 5.x by PR #31525
-  (85fbc2083737). Each recipe takes the commit from its own branch.
+Backport the upstream fix [1] from PR #31041, which reports a parse
+error for such a line. The fix is merged into OpenCV 4.x only and has
+no 5.x commit yet; it applies to 5.1.0 without changes apart from line
+offsets.
 
-No OpenCV release contains either fix yet. The latest releases are
-4.14.0 and 5.1.0, which master already has, so an upgrade is not an
-option today. The patches can be dropped with the upgrade to 4.15.0 and
-to the next 5.x release.
+Reference:
+https://nvd.nist.gov/vuln/detail/CVE-2026-135290
 
-Stable branches with an affected OpenCV version:
-- blacksail: opencv 4.14.0 (the opencv4 patches here apply unchanged)
-- wrynose: opencv 4.13.0
-- scarthgap: opencv 4.9.0
-whinlatter (4.12.0) and walnascar (4.11.0) are affected as well but are
-EOL.
-
-A backport of the two opencv patches for scarthgap is sent alongside
-this series as [meta-oe][scarthgap][PATCH]. Backports for blacksail and
-wrynose can follow once this is in master.
-
-Testing: each patch stack (all SRC_URI patches in order, then the new
-ones) applies with patch --fuzz=0. OpenCV was built with cmake for core,
-imgproc, imgcodecs, videoio and ts on x86-64, and the new upstream tests
-(Core_InputOutput.FileStorage_YAML_dash_line_after_first_document and
-Videoio_MJPEG_Gray.roundtrip/*) pass with the fixes and fail without
-them. No bitbake build was done.
+[1] https://github.com/opencv/opencv/commit/ede3313ae7157662b6c038adf758ad409cfedf40
 
 Signed-off-by: Wais Abawi <info@algorism.eu>
 ---
-Wais Abawi (4):
-      opencv: fix CVE-2026-135290
-      opencv: fix CVE-2026-137083
-      opencv4: fix CVE-2026-135290
-      opencv4: fix CVE-2026-137083
+ .../opencv/opencv/CVE-2026-135290.patch            | 59 ++++++++++++++++++++++
+ meta-oe/recipes-support/opencv/opencv_5.1.0.bb     |  1 +
+ 2 files changed, 60 insertions(+)
 
- .../opencv/opencv/CVE-2026-135290.patch            | 59 ++++++++++++++
- .../opencv/opencv/CVE-2026-137083.patch            | 90 ++++++++++++++++++++++
- .../opencv/opencv4/CVE-2026-135290.patch           | 55 +++++++++++++
- .../opencv/opencv4/CVE-2026-137083.patch           | 80 +++++++++++++++++++
- meta-oe/recipes-support/opencv/opencv4_4.14.0.bb   |  2 +
- meta-oe/recipes-support/opencv/opencv_5.1.0.bb     |  2 +
- 6 files changed, 288 insertions(+)
----
-base-commit: 05bc2d66d5f3b3dd1121b299bbc596dea2a47e73
-change-id: 20261222-opencv-cve-master-b4-07cdaa6ccb60
+diff --git a/meta-oe/recipes-support/opencv/opencv/CVE-2026-135290.patch b/meta-oe/recipes-support/opencv/opencv/CVE-2026-135290.patch
+new file mode 100644
+index 0000000000..ff6838f6d5
+--- /dev/null
++++ b/meta-oe/recipes-support/opencv/opencv/CVE-2026-135290.patch
+@@ -0,0 +1,59 @@
++From 29a31a187daa221ab80537417b3136c199db2b55 Mon Sep 17 00:00:00 2001
++From: Pu Cheng <geekpupu@gmail.com>
++Date: Sun, 22 Nov 2026 03:39:22 +0800
++Subject: [PATCH] core: report an error for a '-' line after the first YAML
++ document
++
++After the first document, YAMLParser::parse() expects the next one to
++start with '---'. A line that starts with an alphanumeric character is
++rejected with "The YAML streams must start with '---', except the first
++one", but a line that starts with '-' and is not '---' is neither
++consumed nor rejected, so the loop that looks for the next document
++never advances and FileStorage::open() does not return.
++
++Report the same parse error for such a line.
++
++Backport Changes:
++- The fix is merged into OpenCV 4.x only; there is no 5.x commit yet.
++  Taken from the 4.x commit, it applies to 5.1.0 with line offsets only.
++
++CVE: CVE-2026-135290
++Upstream-Status: Backport [https://github.com/opencv/opencv/commit/ede3313ae7157662b6c038adf758ad409cfedf40]
++
++Signed-off-by: Wais Abawi <info@algorism.eu>
++---
++ modules/core/src/persistence_yml.cpp | 2 ++
++ modules/core/test/test_io.cpp        | 7 +++++++
++ 2 files changed, 9 insertions(+)
++
++diff --git a/modules/core/src/persistence_yml.cpp b/modules/core/src/persistence_yml.cpp
++index a79195e6aa..dc19c4b92c 100644
++--- a/modules/core/src/persistence_yml.cpp
+++++ b/modules/core/src/persistence_yml.cpp
++@@ -844,6 +844,8 @@ public:
++                     }
++                     else if( first )
++                         break;
+++                    else
+++                        CV_PARSE_ERROR_CPP( "The YAML streams must start with '---', except the first one" );
++                 }
++                 else if( cv_isalnum(*ptr) || *ptr=='_')
++                 {
++diff --git a/modules/core/test/test_io.cpp b/modules/core/test/test_io.cpp
++index c156a4febc..2931dd375f 100644
++--- a/modules/core/test/test_io.cpp
+++++ b/modules/core/test/test_io.cpp
++@@ -1972,6 +1972,13 @@ TEST(Core_InputOutput, FileStorage_YAML_empty_key)
++     ASSERT_EQ(0, std::remove(fileName.c_str()));
++ }
++ 
+++TEST(Core_InputOutput, FileStorage_YAML_dash_line_after_first_document)
+++{
+++    // a line that starts with '-' but is not '---' after the first document
+++    const std::string content = "%YAML:1.0\n---\na: 1\n...\n- 2\n";
+++    EXPECT_THROW(FileStorage(content, FileStorage::READ | FileStorage::MEMORY), cv::Exception);
+++}
+++
++ TEST(Core_InputOutput, FileStorage_write_to_sequence)
++ {
++     const std::vector<std::string> formatExts = { ".yml", ".json", ".xml" };
+diff --git a/meta-oe/recipes-support/opencv/opencv_5.1.0.bb b/meta-oe/recipes-support/opencv/opencv_5.1.0.bb
+index d2b7a2651c..dd7761d932 100644
+--- a/meta-oe/recipes-support/opencv/opencv_5.1.0.bb
++++ b/meta-oe/recipes-support/opencv/opencv_5.1.0.bb
+@@ -35,6 +35,7 @@ SRC_URI = "git://github.com/opencv/opencv.git;name=opencv;branch=5.x;protocol=ht
+            file://download.patch \
+            file://0001-Make-ts-module-external.patch \
+            file://0008-Do-not-embed-build-directory-in-binaries.patch \
++           file://CVE-2026-135290.patch \
+            "
+ UPSTREAM_CHECK_GITTAGREGEX = "^(?P<pver>\d+(\.\d+)+)$"
+ 
 
-Best regards,
---  
-Wais Abawi <info@algorism.eu>
+-- 
+2.53.0
 
