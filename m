@@ -1,189 +1,152 @@
-From: Daejun Park <daejun7.park@samsung.com>
-Date: Wed, 23 Dec 2026 02:17:25 +0900
-Subject: [PATCH 3/3] KVM: selftests: Verify the access type of faults
- handled by async #PF
+From: James Sawyer <james@jamessawyer.co.uk>
+Date: Tue, 22 Dec 2026 18:24:48 +0000
+Subject: [PATCH net] net: gro: do not inflate truesize of socket-owned skbs
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261223-kvm-apf-read-faults-v1-3-6264215e2c1c@samsung.com>
-References: <20261223-kvm-apf-read-faults-v1-0-6264215e2c1c@samsung.com>
-In-Reply-To: <20261223-kvm-apf-read-faults-v1-0-6264215e2c1c@samsung.com>
-To: Sean Christopherson <seanjc@google.com>, 
- Paolo Bonzini <pbonzini@redhat.com>, 
- Christian Borntraeger <borntraeger@linux.ibm.com>, 
- Janosch Frank <frankja@linux.ibm.com>, 
- Claudio Imbrenda <imbrenda@linux.ibm.com>
-Cc: Steffen Eiden <seiden@linux.ibm.com>, 
- Andreas Grapentin <gra@linux.ibm.com>, Marc Zyngier <maz@kernel.org>, 
- David Hildenbrand <david@kernel.org>, Heiko Carstens <hca@linux.ibm.com>, 
- Vasily Gorbik <gor@linux.ibm.com>, 
- Alexander Gordeev <agordeev@linux.ibm.com>, 
- Sven Schnelle <svens@linux.ibm.com>, Thomas Gleixner <tglx@kernel.org>, 
- Ingo Molnar <mingo@redhat.com>, Borislav Petkov <bp@alien8.de>, 
- Dave Hansen <dave.hansen@linux.intel.com>, x86@kernel.org, 
- "H. Peter Anvin" <hpa@zytor.com>, Shuah Khan <shuah@kernel.org>, 
- Nina Schoetterl-Glausch <nsg@linux.ibm.com>, 
- Douglas Freimuth <freimuth@linux.ibm.com>, 
- Marcelo Tosatti <mtosatti@redhat.com>, Avi Kivity <avi@redhat.com>, 
- Dominik Dingel <dingel@linux.vnet.ibm.com>, kvm@vger.kernel.org, 
- linux-s390@vger.kernel.org, linux-kernel@vger.kernel.org, 
- linux-kselftest@vger.kernel.org, Vivek Goyal <vgoyal@redhat.com>, 
- pdaejun@gmail.com, Daejun Park <daejun7.park@samsung.com>
-X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797959842; l=4767;
- i=daejun7.park@samsung.com; s=20261006; h=from:subject:message-id;
- bh=hqSAj7e0jWKWrEoDHn0IF6BK6+WnHyWSPCKGEl2VNqQ=;
- b=+ZDMOcSG8Ii9rz4EY1LfjYtgNQAusTFobrHv+xN9WU8kyP5Ea0qkVgmYFQL7s+J5QXlNVocMB
- 5aLKi93+Gf9DRsrD0KTuS7NTfquqZfXA9yHJZpCdcu/0hpMT/shc/2z
-X-Developer-Key: i=daejun7.park@samsung.com; a=ed25519;
- pk=4yUfDqGRZTIj0Ik43z1GoMZRWCNm/rgX6uJuM9dtNIg=
-X-Endpoint-Received: by B4 Relay for daejun7.park@samsung.com/20261006 with auth_id=1122
+Message-Id: <20261222-gro-truesize-v1-1-614dfc9f072e@jamessawyer.co.uk>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMwQrCMBAFf6W8swGzVUF/RTzU+FrXQyq7aRFL/
+ 92oxxmYWeA0pePULDDO6jrmCnHTIN27PDDorTJkK4coImGwMRSb6PpmYNvuuiP7FPcRNXkae33
+ 9dmdkFlz+0qfrg6l8R1jXD+JeI4t1AAAA
+X-Change-ID: 20261222-gro-truesize-e334a9efc151
+To: "David S. Miller" <davem@davemloft.net>, 
+ Eric Dumazet <edumazet@kernel.org>, Jakub Kicinski <kuba@kernel.org>, 
+ Paolo Abeni <pabeni@redhat.com>, Willem de Bruijn <willemb@google.com>, 
+ Simon Horman <horms@kernel.org>, Alexei Starovoitov <ast@kernel.org>, 
+ Daniel Borkmann <daniel@iogearbox.net>, 
+ Jesper Dangaard Brouer <hawk@kernel.org>, 
+ John Fastabend <john.fastabend@gmail.com>, 
+ Stanislav Fomichev <sdf@fomichev.me>
+Cc: netdev@vger.kernel.org, bpf@vger.kernel.org, 
+ James Sawyer <james@jamessawyer.co.uk>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797963895; l=4957;
+ i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
+ bh=kd4HY8Mb3VfbSpZ9q1ABmk0y/AXBZdG+wLx0sHC9FaQ=;
+ b=bkJF1rOAsVbn+dM+yihYm+E2UAG9vNukzzqJgUvnF2qpWq+1r8I4MGf0/Ff9kc/3+JyDomLgR
+ ubEr52x4UGFCJhe4mUAjPe7mcKYzOdTx4dZgjhAULwfXO0Uxo5nWLED
+X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
+ pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
+X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add an x86 test in which the guest reads one page and writes another. Both
-are registered with userfaultfd, so KVM can't resolve the faults without
-waiting and hands them to the async #PF worker.
+Since commit 5e10da5385d2 ("skbuff: allow 'slow_gro' for skb carring
+sock reference"), skbs that still carry a sock_wfree() owner can be
+aggregated by GRO, and the GRO engine is expected to leave the owner's
+sk_wmem_alloc unchanged. When skb_gro_receive() steals the frags of
+such an skb, it sets
 
-Assert that a task other than the vCPU triggers each userfault, and that
-it is a write fault only if the guest wrote.
+	new_truesize = SKB_TRUESIZE(skb_end_offset(skb));
 
-Signed-off-by: Daejun Park <daejun7.park@samsung.com>
+and moves skb->truesize - new_truesize onto the aggregate.
+
+That assumes skb->truesize covers the skb head. It does not when GRO
+had to pull headers into the head first: pskb_expand_head() only
+updates truesize when !skb->sk (or for sock_edemux), so for a
+socket-owned skb the head can grow well past what was charged to the
+socket. An IPv6 packet carrying a few KB of extension headers, sent
+from an AF_PACKET socket with a 14 byte linear part over a veth with
+GRO enabled and a jumbo MTU, gets its extension headers pulled by
+ipv6_gro_pull_exthdrs() and hits this. A debug print in this branch
+showed, at MTU 65535:
+
+	truesize=37760 new_truesize=65792 skb_end_offset=65216
+
+delta_truesize then wraps. The freed skb uncharges 65792 bytes from a
+socket that was charged 37760 for it, and the aggregate's truesize is
+reduced by the same amount. Whenever sk_wmem_alloc is small enough
+when the freed skb is released, the refcount underflows and
+saturates:
+
+  refcount_t: underflow; use-after-free.
+  WARNING: lib/refcount.c:37 at refcount_warn_saturate+0xad/0xe0, CPU#0: napi/vv-65/221
+  Call Trace:
+   sock_wfree+0x1cb/0x490
+   skb_release_head_state+0x13c/0x1a0
+   __napi_kfree_skb+0x1a/0x70
+   gro_receive_skb+0x7ba/0xaa0
+   veth_xdp_rcv+0x6d0/0xb20
+   veth_poll+0x201/0x7d0
+   __napi_poll+0x9d/0x4a0
+   napi_threaded_poll_loop+0x508/0x6d0
+   napi_threaded_poll+0x253/0x300
+   kthread+0x2cd/0x3a0
+   ret_from_fork+0x3b6/0x5e0
+   ret_from_fork_asm+0x1a/0x30
+  refcount_t: saturated; leaking memory.
+
+A saturated sk_wmem_alloc never reaches zero, so the socket is never
+freed and it pins its network namespace. User namespaces let an
+unprivileged user create the netns, veth pair and packet socket
+involved, so this can be triggered repeatedly by an unprivileged user
+where unprivileged user namespaces are allowed. In a test that created
+and deleted 20 network namespaces running the trigger, about 18 were
+never freed.
+
+When the head is larger than what was charged, fall back to the
+frag_list merge path. It hands the skb's whole truesize and its socket
+ownership to the aggregate, as it already does when the frags do not
+fit, so sk_wmem_alloc stays balanced and the aggregate's truesize stays
+accurate. Socket-owned skbs with a normal head are not affected.
+
+Reproduced on net-main (v7.4-rc7) and on v7.0.14 with KASAN, both as
+root and from an unprivileged user namespace, and on a stock Ubuntu
+7.0.0-48-generic kernel as root. With this patch the reproducer gives
+no refcount warning and no KASAN report, no namespaces leak, and a
+GRO fuzzer still sees TCP, UDP and tunnel aggregation with all stream
+data verified. A reproducer is available to the maintainers on
+request.
+
+The bug was found with a custom GRO/reassembly fuzzer. The analysis,
+fix and testing were done with an AI coding assistant (Claude); I
+reviewed and tested the change.
+
+Fixes: 5e10da5385d2 ("skbuff: allow 'slow_gro' for skb carring sock reference")
+Signed-off-by: James Sawyer <james@jamessawyer.co.uk>
 ---
- tools/testing/selftests/kvm/Makefile.kvm           |   1 +
- .../selftests/kvm/x86/async_pf_access_test.c       | 112 +++++++++++++++++++++
- 2 files changed, 113 insertions(+)
+The reproducer (a short Python script using veth and AF_PACKET) will be
+sent off-list to the networking maintainers, per
+Documentation/process/security-bugs.rst.
+---
+ net/core/gro.c | 12 ++++++++++--
+ 1 file changed, 10 insertions(+), 2 deletions(-)
 
-diff --git a/tools/testing/selftests/kvm/Makefile.kvm b/tools/testing/selftests/kvm/Makefile.kvm
-index 283c59d7649c..4105746f69df 100644
---- a/tools/testing/selftests/kvm/Makefile.kvm
-+++ b/tools/testing/selftests/kvm/Makefile.kvm
-@@ -75,6 +75,7 @@ TEST_GEN_PROGS_COMMON += vm_types_test
+diff --git a/net/core/gro.c b/net/core/gro.c
+index c093fe388dfe..87aa28c47a9d 100644
+--- a/net/core/gro.c
++++ b/net/core/gro.c
+@@ -135,6 +135,16 @@ int skb_gro_receive(struct sk_buff *p, struct sk_buff *skb)
+ 		if (nr_frags > MAX_SKB_FRAGS)
+ 			goto merge;
  
- # Compiled test targets
- TEST_GEN_PROGS_x86 = $(TEST_GEN_PROGS_COMMON)
-+TEST_GEN_PROGS_x86 += x86/async_pf_access_test
- TEST_GEN_PROGS_x86 += x86/cpuid_test
- TEST_GEN_PROGS_x86 += x86/cr4_cpuid_sync_test
- TEST_GEN_PROGS_x86 += x86/dirty_log_page_splitting_test
-diff --git a/tools/testing/selftests/kvm/x86/async_pf_access_test.c b/tools/testing/selftests/kvm/x86/async_pf_access_test.c
-new file mode 100644
-index 000000000000..114bd135e06b
---- /dev/null
-+++ b/tools/testing/selftests/kvm/x86/async_pf_access_test.c
-@@ -0,0 +1,112 @@
-+// SPDX-License-Identifier: GPL-2.0-only
-+/*
-+ * Verify that KVM's async #PF worker faults in memory with the access type of
-+ * the guest access, i.e. that a guest read isn't a write fault in the host.
-+ * Use userfaultfd to force the fault down the async path, and to observe both
-+ * the access type and the task that triggered the fault.
-+ */
-+#include <fcntl.h>
-+#include <pthread.h>
-+#include <sys/ioctl.h>
-+#include <sys/syscall.h>
-+#include <unistd.h>
-+#include <linux/sizes.h>
-+#include <linux/userfaultfd.h>
++		/* all fragments truesize : remove (head size + sk_buff) */
++		new_truesize = SKB_TRUESIZE(skb_end_offset(skb));
 +
-+#include "kvm_util.h"
-+#include "processor.h"
-+#include "test_util.h"
++		/* pskb_expand_head() does not grow the truesize of a socket-owned
++		 * skb, so its head can be larger than what was charged for it.
++		 * Stealing the frags would then uncharge more than was charged.
++		 */
++		if (unlikely(new_truesize > skb->truesize))
++			goto merge;
 +
-+#define TEST_SLOT	10
-+#define TEST_GPA	SZ_4G
-+#define NR_PAGES	2
-+#define TIMEOUT_SECS	10
-+
-+static pid_t vcpu_tid;
-+
-+static void guest_code(u64 *read_gva, u64 *write_gva)
-+{
-+	/* KVM does async #PF, or its halt fallback, only with IRQs enabled. */
-+	sti_nop();
-+
-+	READ_ONCE(*read_gva);
-+	WRITE_ONCE(*write_gva, 1);
-+	GUEST_DONE();
-+}
-+
-+static void *vcpu_thread(void *vcpu)
-+{
-+	WRITE_ONCE(vcpu_tid, kvm_gettid());
-+
-+	vcpu_run(vcpu);
-+	TEST_ASSERT_EQ(get_ucall(vcpu, NULL), UCALL_DONE);
-+	return NULL;
-+}
-+
-+static void handle_fault(int uffd, void *hva, size_t size, bool write)
-+{
-+	struct uffdio_zeropage zeropage = {
-+		.range = { .start = (u64)hva, .len = size },
-+	};
-+	struct uffd_msg msg;
-+
-+	TEST_ASSERT(read(uffd, &msg, sizeof(msg)) == sizeof(msg),
-+		    "read() of the userfault failed");
-+	TEST_ASSERT_EQ(msg.event, UFFD_EVENT_PAGEFAULT);
-+	TEST_ASSERT_EQ(msg.arg.pagefault.address, (u64)hva);
-+
-+	TEST_ASSERT(msg.arg.pagefault.feat.ptid != READ_ONCE(vcpu_tid),
-+		    "Fault triggered by the vCPU, not by the async #PF worker");
-+	TEST_ASSERT(!!(msg.arg.pagefault.flags & UFFD_PAGEFAULT_FLAG_WRITE) == write,
-+		    "Guest %s was a %s fault in the host",
-+		    write ? "write" : "read", write ? "read" : "write");
-+
-+	TEST_ASSERT(!ioctl(uffd, UFFDIO_ZEROPAGE, &zeropage),
-+		    "UFFDIO_ZEROPAGE failed");
-+}
-+
-+int main(void)
-+{
-+	struct uffdio_register reg = { .mode = UFFDIO_REGISTER_MODE_MISSING };
-+	struct uffdio_api api = {
-+		.api = UFFD_API,
-+		.features = UFFD_FEATURE_THREAD_ID,
-+	};
-+	struct kvm_vcpu *vcpu;
-+	struct kvm_vm *vm;
-+	pthread_t thread;
-+	size_t size;
-+	void *hva;
-+	gva_t gva;
-+	int uffd;
-+
-+	uffd = syscall(__NR_userfaultfd, O_CLOEXEC);
-+	__TEST_REQUIRE(uffd >= 0 && !ioctl(uffd, UFFDIO_API, &api),
-+		       "userfaultfd with UFFD_FEATURE_THREAD_ID not available");
-+
-+	vm = vm_create_with_one_vcpu(&vcpu, guest_code);
-+	size = vm->page_size;
-+
-+	vm_userspace_mem_region_add(vm, VM_MEM_SRC_ANONYMOUS, TEST_GPA,
-+				    TEST_SLOT, NR_PAGES, 0);
-+	hva = addr_gpa2hva(vm, TEST_GPA);
-+
-+	gva = vm_unused_gva_gap(vm, NR_PAGES * size, KVM_UTIL_MIN_VADDR);
-+	virt_map(vm, gva, TEST_GPA, NR_PAGES);
-+	vcpu_args_set(vcpu, 2, gva, gva + size);
-+
-+	reg.range.start = (u64)hva;
-+	reg.range.len = NR_PAGES * size;
-+	TEST_ASSERT(!ioctl(uffd, UFFDIO_REGISTER, &reg), "UFFDIO_REGISTER failed");
-+
-+	/* Fail, don't hang, if a fault or a wakeup is lost. */
-+	alarm(TIMEOUT_SECS);
-+	kvm_pthread_create(&thread, NULL, vcpu_thread, vcpu);
-+	handle_fault(uffd, hva, size, false);
-+	handle_fault(uffd, hva + size, size, true);
-+	kvm_pthread_join(thread, NULL);
-+
-+	kvm_close(uffd);
-+	kvm_vm_free(vm);
-+	return 0;
-+}
+ 		offset -= headlen;
+ 		pinfo->nr_frags = nr_frags;
+ 		skbinfo->nr_frags = 0;
+@@ -148,8 +158,6 @@ int skb_gro_receive(struct sk_buff *p, struct sk_buff *skb)
+ 		skb_frag_off_add(frag, offset);
+ 		skb_frag_size_sub(frag, offset);
+ 
+-		/* all fragments truesize : remove (head size + sk_buff) */
+-		new_truesize = SKB_TRUESIZE(skb_end_offset(skb));
+ 		delta_truesize = skb->truesize - new_truesize;
+ 
+ 		skb->truesize = new_truesize;
 
--- 
-2.43.0
+---
+base-commit: 52ea7895c537e60cb3b6e15831ab729d3f9fac2e
+change-id: 20261222-gro-truesize-e334a9efc151
+
+Best regards,
+--  
+James Sawyer <james@jamessawyer.co.uk>
 
