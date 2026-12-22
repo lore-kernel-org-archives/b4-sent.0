@@ -1,96 +1,87 @@
 From: Ernest Borowski <ernest.borowski.git@proton.me>
-Date: Tue, 22 Dec 2026 01:25:40 +0100
-Subject: [PATCH v6 11/11] ntfs: reserve the clusters of a compression block
- before allocating
+Subject: [PATCH v8 0/6] btrfs: fix truncates that fail at the qgroup limit
+Date: Tue, 22 Dec 2026 01:25:45 +0100
+Message-Id: <20261222-btrfs-truncate-qgroup-v8-0-a7a07963701b@proton.me>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-b4-ntfs-compress-fix-v6-11-3390e58438d8@proton.me>
-References: <20261222-b4-ntfs-compress-fix-v6-0-3390e58438d8@proton.me>
-In-Reply-To: <20261222-b4-ntfs-compress-fix-v6-0-3390e58438d8@proton.me>
-To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
- Baolin Liu <liubaolin12138@163.com>
-Cc: ntfs@lists.linux.dev, stable@vger.kernel.org, 
- Ernest Borowski <ernest.borowski.git@proton.me>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/43OwWrEIBQF0F8ZXNcSrSaxq/5H6cJnXiYWqunTh
+ ClD/r06QyEMBLoRrtx3uFeWkDwm9nq6MsLVJx9DCf3TibnJhjNyP5TMZCNbIZuOQ6Yx8UxLcDY
+ j/z5TXGbevwiB5VGDcqzczoSjv9zc9497Tgt8ossVqw2wCTmQDW6qX3d2jMQDXnItTD7lSD+3Z
+ auq0N+I/mDEqnjD0QxGWMBOQv82U8wxPH8hqyNWvVOEPlJ0UUwjLWoJzhr5qLQ7RYojpS2KAjM
+ oJYUYAR+V7l9KVxSNQmkDMJbuXtm27RcUYM68vwEAAA==
+X-Change-ID: 20261207-btrfs-truncate-qgroup-8311e8314d4c
+To: linux-btrfs@vger.kernel.org
+Cc: David Sterba <dsterba@suse.com>, Chris Mason <mason@kernel.org>, 
+ Qu Wenruo <wqu@suse.com>, Filipe Manana <fdmanana@suse.com>, 
+ stable@vger.kernel.org, Ernest Borowski <ernest.borowski.git@proton.me>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2887;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2579;
  i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=tx3N/6XRxZHGcM2OW3hSVYm9LJjKjLfHAMzKcrFAPIE=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmzNw9UPWORPbexZG/T8kUlHpEqTbrnUPCGZFUvmaKxcu
- PLrl4qfHaUsDGJcDLJiiiwd/2+E+IR8+7QsTqsPZg4rE8gQBi5OAZiIXSXDL6aT8zS+Mt7l2/vg
- 5H/tDIfvDIkFFmrrdQ2vtKdfWbRHaj3DP+UOeel7THtjVVvWFGplXn+xZ4nXOgaje7dOLvf7f/7
- qZUYA
+ bh=FZgrI/RdAJ5685daTZsrA5FeAkRDDAXy+lLyA3Q+vGU=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmzNw52brhUGvMv94LJjjfUP285qJes7tZ7OBoeOPclaG
+ Lzi412pjlIWBjEuBlkxRZaO/zdCfEK+fVoWp9UHM4eVCWQIAxenAExEMZiR4eHb7fNM7kbOFH84
+ c/Hn7ZFcl0K8G2c3Ts/qDN5XtFBoYhXD/8hValO8FKV+fN1TOf+esnzAou3bpnSVPpA93/x4x+t
+ WewYA
 X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
  fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
 X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ntfs_cb_cluster_alloc() takes the clusters of a compression block run
-by run. When several compressed writes compete for the last free
-clusters of a fragmented volume, each can take a part of them. Then none
-finds the rest, and all fail with -ENOSPC although there is room
-for some.
+A shrinking truncate that fails with -EDQUOT can leave file extent items
+past the new size. A later write past EOF then over-counts nbytes, and
+"btrfs check" reports "nbytes wrong". btrfs/232 failed 11 of 360 runs
+because of it.
 
-With 40 clusters free in holes of two, four writers that need 16 each
-should always see two writes succeed. In 141 of 300 rounds with 512-byte
-clusters fewer did, and in 51 of 300 with 4 KiB clusters.
+Patch 3 lets the truncate transactions use the global reserve, as unlink
+does. Patches 1, 2 and 6 fix other steps that can still fail. Patches 4
+and 5 handle a truncate that fails anyway: patch 4 drops the extents
+it left past EOF when the file grows again, and patch 5 makes later
+writes and fsyncs look for them.
 
-Reserve the whole block before allocating its first run, as delayed
-allocation does, and take the runs out of that reservation.
+In the fstests series, btrfs/368 tests patch 3 and btrfs/369 tests
+patch 1. The other reproducers are in linux-ntfs [1],
+tests/btrfs_truncate.sh.
 
-Fixes: 495e90fa3348 ("ntfs: update attrib operations")
-Cc: stable@vger.kernel.org
-Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
+[1] https://github.com/xerrni/linux-ntfs
+
 ---
- fs/ntfs/compress.c | 23 +++++++++++++++++++----
- 1 file changed, 19 insertions(+), 4 deletions(-)
+Changes in v8:
+- Patch 1: give the file its old size back only when no dirty data past
+  the new size was dropped, since the old data on disk would show
+  up in its place. Before dropping the folio at the new size, wait
+  for one that a page pin dirtied. Do this for files without links too.
+- Patch 4: when fallocate() grows the file, replace the part past EOF
+  of an extent that crosses EOF, and check the inode update.
+- New patch 5: appending to a file after a failed truncate could still
+  give the wrong nbytes.
+- New patch 6: the inode item kept the bytes of preallocated extents
+  that a truncate deleted before it got to a compressed inline extent.
+- Patches 2 and 3: no changes.
+- Link to v7: https://patch.msgid.link/20261221-btrfs-truncate-qgroup-v7-0-5e1459bbf026@proton.me
 
-diff --git a/fs/ntfs/compress.c b/fs/ntfs/compress.c
-index 95f65810a6d..d69d2df4e31 100644
---- a/fs/ntfs/compress.c
-+++ b/fs/ntfs/compress.c
-@@ -1353,7 +1353,9 @@ static void ntfs_copy_cb(struct page **pages, int pages_per_cb,
-  *
-  * A contiguous request returns a single run, which can be shorter than asked
-  * for when the free space is fragmented.  Ask again for the rest until @count
-- * clusters are allocated, and return them as one runlist.
-+ * clusters are allocated, and return them as one runlist.  All of them are
-+ * reserved first, so that writers that compete for the last free clusters do
-+ * not each take a part and then all fail.
-  */
- static struct runlist_element *ntfs_cb_cluster_alloc(struct ntfs_volume *vol,
- 						     s64 vcn, s64 count)
-@@ -1367,13 +1369,26 @@ static struct runlist_element *ntfs_cb_cluster_alloc(struct ntfs_volume *vol,
- 		return ERR_PTR(-ENOMEM);
- 
- 	/*
--	 * Compressed data is written right away and never reserved delayed
--	 * allocation: the clusters reserved for other files are not free.
-+	 * The clusters reserved for the delayed allocation of other files are
-+	 * not free.  The lock keeps the check and the reservation together.
- 	 */
-+	if (!NVolFreeClusterKnown(vol))
-+		wait_event(vol->free_waitq, NVolFreeClusterKnown(vol));
-+	down_write(&vol->lcnbmp_lock);
-+	if (ntfs_available_clusters_count(vol, count) < count) {
-+		up_write(&vol->lcnbmp_lock);
-+		kvfree(rlc);
-+		return ERR_PTR(-ENOSPC);
-+	}
-+	ntfs_hold_dirty_clusters(vol, count);
-+	up_write(&vol->lcnbmp_lock);
-+
- 	while (got < count) {
-+		/* This takes the clusters out of the reservation. */
- 		rl = ntfs_cluster_alloc(vol, vcn + got, count - got, -1,
--					DATA_ZONE, false, true, false);
-+					DATA_ZONE, false, true, true);
- 		if (IS_ERR(rl)) {
-+			ntfs_release_dirty_clusters(vol, count - got);
- 			if (n && ntfs_cluster_free_from_rl(vol, rlc))
- 				ntfs_error(vol->sb, "Failed to free hot clusters.");
- 			kvfree(rlc);
+---
+Ernest Borowski (6):
+      btrfs: keep the size when truncating a compressed inline extent fails
+      btrfs: do not fail setattr at the qgroup limit after a size change
+      btrfs: do not enforce qgroup limits on truncate transactions
+      btrfs: drop extents left past EOF when a NO_HOLES file grows
+      btrfs: remember when a failed truncate left extents past EOF
+      btrfs: update the inode before truncating a compressed inline extent
 
--- 
-2.56.1
+ fs/btrfs/btrfs_inode.h      |  12 +++
+ fs/btrfs/file.c             |  11 ++-
+ fs/btrfs/free-space-cache.c |   2 +-
+ fs/btrfs/inode-item.c       |   7 +-
+ fs/btrfs/inode-item.h       |   6 +-
+ fs/btrfs/inode.c            | 191 ++++++++++++++++++++++++++++++++++++--------
+ fs/btrfs/tree-log.c         |   2 +-
+ 7 files changed, 192 insertions(+), 39 deletions(-)
+---
+base-commit: fbedd949320b4a18845522c7d594abe4f3c7e80f
+change-id: 20261207-btrfs-truncate-qgroup-8311e8314d4c
+
+Best regards,
+--  
+Ernest Borowski <ernest.borowski.git@proton.me>
 
