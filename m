@@ -1,17 +1,13 @@
 From: Erik Peterson <emcp@enser.io>
-Subject: [PATCH v3 0/4] ARM: dts: qcom: msm8974-hammerhead: Fix IMU,
- battery status and Wi-Fi
-Date: Tue, 22 Dec 2026 23:42:55 +0000
-Message-Id: <20261222-b4-hammerhead-imu-mount-matrix-v3-0-46aa9bf73c9d@enser.io>
+Date: Tue, 22 Dec 2026 23:42:56 +0000
+Subject: [PATCH v3 1/4] ARM: dts: qcom: msm8974-hammerhead: Power the IMU
+ from lvs1
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42PQU7DMBBFr1J5zdB63KSBFfdALMbJpB4kO8h2o
- qAqd8cOC9i1yzf6ev/PTSWOwkm9Hm4q8iJJplDAPB1U7yhcGWQorPCErdaIYM/gyHuOjmkA8TP
- 4aQ4ZPOUoKxhL1KG5XJqGVJF8RR5l3QveP345zfaT+1ytNWEpMdhIoXf1VPEYeM2wVyLqGnKS8
- hS/95mLrrKHFy0aNIxkuqbVA7/09MahPP0sk6qDFvyzlbK7Niw20xKb7nTuRsR/tm3bfgCTHGN
- UUAEAAA==
-X-Change-ID: 20261122-b4-hammerhead-imu-mount-matrix-3baa8237755a
+Message-Id: <20261222-b4-hammerhead-imu-mount-matrix-v3-1-46aa9bf73c9d@enser.io>
+References: <20261222-b4-hammerhead-imu-mount-matrix-v3-0-46aa9bf73c9d@enser.io>
+In-Reply-To: <20261222-b4-hammerhead-imu-mount-matrix-v3-0-46aa9bf73c9d@enser.io>
 To: Bjorn Andersson <andersson@kernel.org>, 
  Konrad Dybcio <konradybcio@kernel.org>
 Cc: Abel Vesa <abelvesa@kernel.org>, Rob Herring <robh@kernel.org>, 
@@ -21,62 +17,46 @@ Cc: Abel Vesa <abelvesa@kernel.org>, Rob Herring <robh@kernel.org>,
  devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Erik Peterson <emcp@enser.io>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797982979; l=2215;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797982979; l=1356;
  i=emcp@enser.io; s=ultron; h=from:subject:message-id;
- bh=8bE1vqnDVQ5d8jhjpjF+lcMylHxn0jItsFG11WNVILU=;
- b=EsZJRcZSIKUPqV8wfj5hMlY+Bi5cl2Cgs6BqtygYr0vQ/9tFc/cujgbX7ZQImAenl7g83CAOp
- BivyN8EiBo+CFEs06a6p5xXthGKVF9tm1+rMA1J0XcI8pF7B8KweBoH
+ bh=pNjQK7clfKsnS872ubze5piuGfI7Huo0Lt+H9G3Ge2E=;
+ b=yaK4lM30o+kzIXVd3ldvq5KcfihyQK43oGr9ys2AKg573Ca4GWEZE/g/rdgSnT8+ZJ2h6KIoi
+ WJyrguERavWBbEQnYjwWd2fxV1gzpUhujZ2szCEB029LlADuSbD69+1
 X-Developer-Key: i=emcp@enser.io; a=ed25519;
  pk=5sG48Lul+Vn7OzXu3VZrCWk5uvEFPYMXYnAV0TZR/tY=
 X-Endpoint-Received: by B4 Relay for emcp@enser.io/ultron with auth_id=1598
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Four fixes for the LG Nexus 5: the IMU probes and has the
-right orientation, the battery status follows the charger, and Wi-Fi
-survives system suspend.
+The MPU6515 never probes: it does not acknowledge the WHO_AM_I read and
+the probe fails with -ENXIO. The AK8963 and BMP280 behind its I2C gate
+are missing as a result.
 
-Tested on a Nexus 5 (D820) with next-20261221. 1/4 was tested with only
-device tree changes on top. The other results are from a kernel that also
-had the pending MSM8974 IOMMU series [1], which the display needs, and
-fixes for other Nexus 5 problems that I will send separately.
+LG's device tree powers the MPU6515 from pm8941 lvs1 alone, but this node
+only names lvs1 as vddio-supply. The driver waits 100 ms for the chip to
+power up after enabling vdd, which here is a dummy regulator, and only
+3 to 5 ms after enabling vddio. That is too short.
 
-      without                        with
-1/4   probe fails with -ENXIO        MPU6515, AK8963, BMP280 register
-2/4   lying on its left side,        same pose, x = +9.0 m/s^2; upright,
-      x = -9.0 m/s^2                 y = +9.8; face up, z = +9.4
-3/4   battery Unknown while the      battery Full, as the charger
-      charger is Charging
-4/4   no Wi-Fi after the first       Wi-Fi works after 10 of 10 short
-      s2idle                         s2idle cycles (1 to 6 s)
+Name lvs1 as vdd-supply too, so that the 100 ms wait covers it.
 
-dtbs_check reports no new warnings for this board.
-
-[1] https://lore.kernel.org/r/20261219-msm8974-iommu-upstream-v2-0-12882002dc07@oss.qualcomm.com
-
+Fixes: fe8d81fe7d9a ("ARM: dts: qcom: msm8974-hammerhead: add device tree bindings for mpu6515")
+Signed-off-by: Erik Peterson <emcp@enser.io>
 ---
-Changes in v3:
-- Tested on linux-next instead of a 6.16-based kernel (Krzysztof)
-- Sent as one series instead of separate patches (Krzysztof)
-- Moved the test notes out of the commit messages (Konrad)
-- New patch 1/4: the IMU did not probe on linux-next without it
-- New patch 4/4
-- Link to v2: https://lore.kernel.org/r/20261221-b4-hammerhead-imu-mount-matrix-v2-1-36ae38048f22@enser.io
-- Link to v2: https://lore.kernel.org/r/20261221-b4-hammerhead-gauge-supply-v2-1-6dd427d1acd4@enser.io
+ arch/arm/boot/dts/qcom/qcom-msm8974-lge-nexus5-hammerhead.dts | 1 +
+ 1 file changed, 1 insertion(+)
 
----
-Erik Peterson (4):
-      ARM: dts: qcom: msm8974-hammerhead: Power the IMU from lvs1
-      ARM: dts: qcom: msm8974-hammerhead: Fix the IMU mount matrix
-      ARM: dts: qcom: msm8974-hammerhead: Link the fuel gauge to its charger
-      ARM: dts: qcom: msm8974-hammerhead: Keep the Wi-Fi card powered in suspend
+diff --git a/arch/arm/boot/dts/qcom/qcom-msm8974-lge-nexus5-hammerhead.dts b/arch/arm/boot/dts/qcom/qcom-msm8974-lge-nexus5-hammerhead.dts
+index e34d7b864e30..f26111628c24 100644
+--- a/arch/arm/boot/dts/qcom/qcom-msm8974-lge-nexus5-hammerhead.dts
++++ b/arch/arm/boot/dts/qcom/qcom-msm8974-lge-nexus5-hammerhead.dts
+@@ -208,6 +208,7 @@ mpu6515@68 {
+ 		compatible = "invensense,mpu6515";
+ 		reg = <0x68>;
+ 		interrupts-extended = <&tlmm 73 IRQ_TYPE_EDGE_FALLING>;
++		vdd-supply = <&pm8941_lvs1>;
+ 		vddio-supply = <&pm8941_lvs1>;
+ 
+ 		pinctrl-names = "default";
 
- arch/arm/boot/dts/qcom/qcom-msm8974-lge-nexus5-hammerhead.dts | 9 ++++++---
- 1 file changed, 6 insertions(+), 3 deletions(-)
----
-base-commit: 742bc5bf1c12d4ca86de3d45fc3347781332dd54
-change-id: 20261122-b4-hammerhead-imu-mount-matrix-3baa8237755a
-
-Best regards,
---  
-Erik Peterson <emcp@enser.io>
+-- 
+2.56.1
 
