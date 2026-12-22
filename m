@@ -1,71 +1,125 @@
 From: Ahmed Abdelfattah <me@ahmedabdelfattah.dev>
-Subject: [PATCH 0/3] regmap: Fix the cache after failed raw writes
-Date: Tue, 22 Dec 2026 16:10:40 +0200
-Message-Id: <20261222-regmap-drop-failed-write-v1-0-7a0782c6d469@ahmedabdelfattah.dev>
+Date: Tue, 22 Dec 2026 16:10:41 +0200
+Subject: [PATCH 1/3] regmap: Drop the right registers when a raw write
+ fails
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMTQqDMBBA4avIrDvQTImBXkW6iMmoU6qGif0B8
- e6NuvwW762QWYUz3KsVlD+SZZ4KzKWCMPipZ5RYDHSl2hARKvejTxh1Tth5eXHEr8rCGO2tts4
- 525oAJU/KnfyOdfM4nd/tk8Oy/2Db/uQDMVR8AAAA
-X-Change-ID: 20261222-regmap-drop-failed-write-d53657775b1c
+Message-Id: <20261222-regmap-drop-failed-write-v1-1-7a0782c6d469@ahmedabdelfattah.dev>
+References: <20261222-regmap-drop-failed-write-v1-0-7a0782c6d469@ahmedabdelfattah.dev>
+In-Reply-To: <20261222-regmap-drop-failed-write-v1-0-7a0782c6d469@ahmedabdelfattah.dev>
 To: Mark Brown <broonie@kernel.org>, 
  Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
  "Rafael J. Wysocki" <rafael@kernel.org>, Danilo Krummrich <dakr@kernel.org>
 Cc: Johan Hovold <johan@kernel.org>, driver-core@lists.linux.dev, 
  linux-kernel@vger.kernel.org, Ahmed Abdelfattah <me@ahmedabdelfattah.dev>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797948649; l=1872;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797948649; l=3622;
  i=me@ahmedabdelfattah.dev; s=20261106; h=from:subject:message-id;
- bh=U5ZNaflA7iunkpa7gl78DCCVIH9VzDp4vGIaztCLr/Y=;
- b=1ZQUlfCnK0VPzW0UY6c7yFKWqOveByrUEzmG7JKFDX6oLlwTKJizryO0D0a9g+2wCzga7/jB9
- XSr5m6F3SdHC6eWCiF09N5MDYEAFAjUoZPF4yS4Ty+urCv5Yqq9kUQL
+ bh=PbMybrWt6CqvM+xqasTp/PHtts9MfvGSaxWaONceCPc=;
+ b=tGJm2u6IMn39Ft9t8ugmQ5Jt0nHZVh9slO9QmPWUzKTxZmiPBxCrNNUgyPb1E8IyXIZwxPZtb
+ eXjsHxAG2DgCm/C4a8dYTEdLwllCutxhZjhITBQbEoMvuyp1zk4MSwV
 X-Developer-Key: i=me@ahmedabdelfattah.dev; a=ed25519;
  pk=DHEHKU4PddrkJ/iYMZpwyyXsFyIQ6ySjTttKLrt9YqI=
 X-Endpoint-Received: by B4 Relay for me@ahmedabdelfattah.dev/20261106 with auth_id=1438
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When a raw write to the device fails, regmap drops the registers from the
-cache, so that the next read asks the device. It drops the wrong ones, and
-on some error paths none at all. The cache then holds values that the
-device never got, and a good value of a neighbouring register can get
-lost.
+_regmap_raw_write_impl() updates the cache before it writes to the
+device. If the write fails, it drops reg to reg + 1 from the cache, so
+that the next read asks the device. This is the wrong range in three ways:
 
-I found this with a small module that lets the bus write fail. This is
-the cache of registers 0 to 7 with a maple cache on 6.18, after a failed
-write of register 2 (it held 12) and then a failed bulk write of a2 to a5
-to registers 2 to 5 (-- is not cached):
+- The last argument of drop() is the last register to drop, so a failed
+  write of register 2 drops register 3 as well. The cached value of
+  register 3 was fine, and regcache_sync() no longer restores it.
 
-                              0  1  2  3  4  5  6  7
-  before                     10 11 12 13 14 15 16 17
-  write fails                10 11 -- -- 14 15 16 17
-  bulk write fails           10 11 -- -- a4 a5 16 17
-  same, without gather       10 11 a2 a3 a4 a5 16 17
+- A raw write can cover many registers, but only the first two are
+  dropped. The others keep values that the device never got.
 
-Patch 1 fixes the range, patch 2 the error paths that did not drop
-anything, and patch 3 adds KUnit tests for both.
+- reg is a device address at this point: the page, reg_base and
+  reg_shift have already been applied. With any of these the wrong
+  registers are dropped, and the ones that failed keep the new values.
 
-The new tests fail without the fixes and pass with them. All regmap KUnit
-tests pass on UML, and on x86_64 with KASAN and lockdep.
+Remember the register before it is translated, and drop exactly the
+registers that the failed write covered.
 
-Asynchronous writes have the same problem and are not changed here.
-
+Fixes: 815806e39bf6 ("regmap: drop cache if the bus transfer error")
+Signed-off-by: Ahmed Abdelfattah <me@ahmedabdelfattah.dev>
 ---
-Ahmed Abdelfattah (3):
-      regmap: Drop the right registers when a raw write fails
-      regmap: Drop failed raw writes from the cache on all error paths
-      regmap: kunit: Test the cache after failed raw writes
+ drivers/base/regmap/regmap.c | 35 +++++++++++++++++++++++++++++------
+ 1 file changed, 29 insertions(+), 6 deletions(-)
 
- drivers/base/regmap/internal.h       |   5 ++
- drivers/base/regmap/regmap-kunit.c   | 134 +++++++++++++++++++++++++++++++++++
- drivers/base/regmap/regmap-raw-ram.c |  25 +++++--
- drivers/base/regmap/regmap.c         |  47 +++++++++---
- 4 files changed, 195 insertions(+), 16 deletions(-)
----
-base-commit: 91c93871bc4f958ad8b2d930d70d08c2fcc5c920
-change-id: 20261222-regmap-drop-failed-write-d53657775b1c
+diff --git a/drivers/base/regmap/regmap.c b/drivers/base/regmap/regmap.c
+index 7f816876f7d8..ead1e9bba8ea 100644
+--- a/drivers/base/regmap/regmap.c
++++ b/drivers/base/regmap/regmap.c
+@@ -1696,10 +1696,33 @@ static unsigned int regmap_reg_addr(struct regmap *map, unsigned int reg)
+ 	return reg;
+ }
+ 
++/*
++ * The cache is updated before the device.  If the device write fails we don't
++ * know what the registers hold, so forget the new values.
++ */
++static void regmap_drop_failed_write(struct regmap *map, unsigned int reg,
++				     size_t val_len, bool noinc)
++{
++	unsigned int last = reg;
++
++	if (map->cache_bypass || !map->format.parse_val)
++		return;
++
++	if (!noinc)
++		last += regmap_get_offset(map, val_len / map->format.val_bytes - 1);
++
++	/* regcache_drop_region() takes lock that we already have,
++	 * thus call map->cache_ops->drop() directly
++	 */
++	if (map->cache_ops && map->cache_ops->drop)
++		map->cache_ops->drop(map, reg, last);
++}
++
+ static int _regmap_raw_write_impl(struct regmap *map, unsigned int reg,
+ 				  const void *val, size_t val_len, bool noinc)
+ {
+ 	struct regmap_range_node *range;
++	unsigned int cache_reg;
+ 	unsigned long flags;
+ 	void *work_val;
+ 	void *buf;
+@@ -1743,6 +1766,9 @@ static int _regmap_raw_write_impl(struct regmap *map, unsigned int reg,
+ 		}
+ 	}
+ 
++	/* reg becomes a device address below, the cache needs the original */
++	cache_reg = reg;
++
+ 	range = _regmap_range_lookup(map, reg);
+ 	if (range) {
+ 		int val_num = val_len / map->format.val_bytes;
+@@ -1760,6 +1786,7 @@ static int _regmap_raw_write_impl(struct regmap *map, unsigned int reg,
+ 				return ret;
+ 
+ 			reg += win_residue;
++			cache_reg = reg;
+ 			val_num -= win_residue;
+ 			val += win_residue * map->format.val_bytes;
+ 			val_len -= win_residue * map->format.val_bytes;
+@@ -1883,12 +1910,8 @@ static int _regmap_raw_write_impl(struct regmap *map, unsigned int reg,
+ 		ret = map->write(map->bus_context, buf, len);
+ 
+ 		kfree(buf);
+-	} else if (ret != 0 && !map->cache_bypass && map->format.parse_val) {
+-		/* regcache_drop_region() takes lock that we already have,
+-		 * thus call map->cache_ops->drop() directly
+-		 */
+-		if (map->cache_ops && map->cache_ops->drop)
+-			map->cache_ops->drop(map, reg, reg + 1);
++	} else if (ret != 0) {
++		regmap_drop_failed_write(map, cache_reg, val_len, noinc);
+ 	}
+ 
+ 	trace_regmap_hw_write_done(map, reg, val_len / map->format.val_bytes);
 
-Best regards,
---  
-Ahmed Abdelfattah <me@ahmedabdelfattah.dev>
+-- 
+2.55.0
 
