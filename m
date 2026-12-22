@@ -1,104 +1,83 @@
-From: Mayank Raut <msingh2127@gmail.com>
-Date: Tue, 22 Dec 2026 09:29:44 +0000
-Subject: [PATCH 2/2] Bluetooth: btrtl: Add support for RTL8822E with UART
- interface
+From: Rong Chen <rong.chen@amlogic.com>
+Date: Tue, 22 Dec 2026 17:50:32 +0800
+Subject: [PATCH v2] mmc: meson-gx: Add reset for Response Mode Error Mask
+ (RMEM)
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-rtl8822es-bt-v1-2-106cae069e73@gmail.com>
-References: <20261222-rtl8822es-bt-v1-0-106cae069e73@gmail.com>
-In-Reply-To: <20261222-rtl8822es-bt-v1-0-106cae069e73@gmail.com>
-To: Marcel Holtmann <marcel@holtmann.org>, 
- Luiz Augusto von Dentz <luiz.dentz@gmail.com>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>
-Cc: Vasily Khoruzhick <anarsoul@gmail.com>, 
- Alistair Francis <alistair@alistair23.me>, Max Chou <max.chou@realtek.com>, 
- Hilda Wu <hildawu@realtek.com>, linux-bluetooth@vger.kernel.org, 
- devicetree@vger.kernel.org, linux-kernel@vger.kernel.org
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797931788; l=2855;
- i=msingh2127@gmail.com; s=20261216; h=from:subject:message-id;
- bh=sKpYg639IrcPVfFudIu/WDU10g6B725lUKnas7XmdLs=;
- b=XQ9ivqRmQ+5hO/rGMLD4iICepD0NnYr3yNDFpJuezPdSrz0F32kZ0s+CnrdmibZOGkDxWbgqD
- 9mNq7c+P1sjCJPByBdUollxNdZWHQoXFWUsQfBstJs8d2oGd0hky1Ba
-X-Developer-Key: i=msingh2127@gmail.com; a=ed25519;
- pk=ovdfAebwOSneWpC4XMCc7d3WfD6+yQ/WxX4HXjHzoWc=
-X-Endpoint-Received: by B4 Relay for msingh2127@gmail.com/20261216 with auth_id=1898
+Message-Id: <20261222-a4_mmc-v2-1-f0fe847ece2a@amlogic.com>
+X-B4-Tracking: v=1; b=H4sIAOdHKmsC/2XMQQ7CIBCF4as0sxYDiI268h6mMTCM7SRSGjBE0
+ 3B3sVuX/8vLt0KmxJTh0q2QqHDmOLfQuw5wsvNIgn1r0FL3SmkprLmHgMJ7487u0KOTEtp5SfT
+ g9wbdhtYT51dMn80t6rf+EUUJJY72ZNChR4t0teEZR8Y9xgBDrfUL1arg9J4AAAA=
+X-Change-ID: 20261120-a4_mmc-dd4b9b36cb00
+To: Ulf Hansson <ulfh@kernel.org>, 
+ Neil Armstrong <neil.armstrong@linaro.org>, 
+ Kevin Hilman <khilman@baylibre.com>, Jerome Brunet <jbrunet@baylibre.com>, 
+ Martin Blumenstingl <martin.blumenstingl@googlemail.com>
+Cc: linux-mmc@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ linux-amlogic@lists.infradead.org, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org, Rong Chen <rong.chen@amlogic.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797933046; l=1820;
+ i=rong.chen@amlogic.com; s=20261116; h=from:subject:message-id;
+ bh=7dC81XOKrXGCyv9Nh5foFQM1eruslkR0ghYs4wKXEUI=;
+ b=D+R4/LCepHRi2uq0b4zRcqQ1n/XtLWFaajaqRIIIwLM5EIQyR5vFiFEkFca0IBDiQCo/NKHH5
+ WIr965V1eIyBRSPwljQsp25sPM8PmOBVKHHTCvzPK3jjPGWk5Rksq4O
+X-Developer-Key: i=rong.chen@amlogic.com; a=ed25519;
+ pk=vFtPE1jHKfpAuk10u/dq9u25ZzVsUM3t2Sew8vz0YWc=
+X-Endpoint-Received: by B4 Relay for rong.chen@amlogic.com/20261116 with auth_id=1539
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The Bluetooth function of the RTL8822ES (SDIO Wi-Fi with UART
-Bluetooth) reports lmp_subver 0x8822 and hci_rev 0x000e. Its firmware
-patch has project ID 33.
+For T7 and older SoC families, the RMEM has no effect. Starting from
+the SoC family A4, RMEM acts as an interrupt mask for the device status
+field received in R1/R1b responses.
 
-btrtl already detects the 8822E through the vendor register read, but
-the IC table has no UART entry for it. It then sends the drop firmware
-command (0xfc66), which resets the controller and the H5 link. The
-next register read times out and setup starts over, in a loop.
+By clearing RMEM to zero, we mask these status bits from triggering
+unwanted hardware interrupts, leaving all device status validation
+to be handled by the software stack. This prevents controller hangs
+caused by spurious IRQs under specific device states, where the
+unexpected interrupt would block the MMC controller from completing
+data transmission on the bus.
 
-Add a UART 8822E entry with ROM version, configuration file and the
-MSFT extension, as for the 8822C, recognise project ID 33 in the
-firmware, and enable wideband speech for it.
-
-Signed-off-by: Mayank Raut <msingh2127@gmail.com>
+Cc: stable@vger.kernel.org # v6.10+
+Signed-off-by: Rong Chen <rong.chen@amlogic.com>
 ---
- drivers/bluetooth/btrtl.c | 14 ++++++++++++++
- 1 file changed, 14 insertions(+)
+Changes in v2:
+- Clarify that this is a real bug fix with reproduced hang issue.
+- Add Cc: stable tag for backporting to stable kernels.
+- Link to v1: https://lore.kernel.org/r/20261120-a4_mmc-v1-1-5a84cbcdcace@amlogic.com
+---
+ drivers/mmc/host/meson-gx-mmc.c | 4 ++++
+ 1 file changed, 4 insertions(+)
 
-diff --git a/drivers/bluetooth/btrtl.c b/drivers/bluetooth/btrtl.c
-index 35a2c9d3380c..c3f1e8b1fc78 100644
---- a/drivers/bluetooth/btrtl.c
-+++ b/drivers/bluetooth/btrtl.c
-@@ -69,6 +69,7 @@ enum btrtl_chip_id {
- 	CHIP_ID_8852A = 18,
- 	CHIP_ID_8852B = 20,
- 	CHIP_ID_8852C = 25,
-+	CHIP_ID_8822E = 33,
- 	CHIP_ID_8851B = 36,
- 	CHIP_ID_8922A = 44,
- 	CHIP_ID_8852BT = 47,
-@@ -257,6 +258,15 @@ static const struct id_table ic_id_table[] = {
- 	  .cfg_name = "rtl_bt/rtl8822cs_config",
- 	  .hw_info  = "rtl8822cs" },
+diff --git a/drivers/mmc/host/meson-gx-mmc.c b/drivers/mmc/host/meson-gx-mmc.c
+index 49df33bbd8e5..9d9b00b199b6 100644
+--- a/drivers/mmc/host/meson-gx-mmc.c
++++ b/drivers/mmc/host/meson-gx-mmc.c
+@@ -113,6 +113,7 @@
+ #define SD_EMMC_CMD_RSP1 0x60
+ #define SD_EMMC_CMD_RSP2 0x64
+ #define SD_EMMC_CMD_RSP3 0x68
++#define SD_EMMC_CMD_RMEM 0x150
  
-+	/* 8822E with UART interface */
-+	{ IC_INFO(RTL_ROM_LMP_8822B, 0xe, 0xc, HCI_UART),
-+	  .config_needed = true,
-+	  .has_rom_version = true,
-+	  .has_msft_ext = true,
-+	  .fw_name  = "rtl_bt/rtl8822es_fw",
-+	  .cfg_name = "rtl_bt/rtl8822es_config",
-+	  .hw_info  = "rtl8822es" },
+ #define SD_EMMC_RXD 0x94
+ #define SD_EMMC_TXD 0x94
+@@ -1086,6 +1087,9 @@ static void meson_mmc_cfg_init(struct meson_host *host)
+ 	cfg |= CFG_ERR_ABORT;
+ 
+ 	writel(cfg, host->regs + SD_EMMC_CFG);
 +
- 	/* 8822C with USB interface */
- 	{ IC_INFO(RTL_ROM_LMP_8822B, 0xc, 0xa, HCI_USB),
- 	  .config_needed = false,
-@@ -668,6 +678,7 @@ static int rtlbt_parse_firmware(struct hci_dev *hdev,
- 		{ RTL_ROM_LMP_8852A, 18 },	/* 8852A */
- 		{ RTL_ROM_LMP_8852A, 20 },	/* 8852B */
- 		{ RTL_ROM_LMP_8852A, 25 },	/* 8852C */
-+		{ RTL_ROM_LMP_8822B, 33 },	/* 8822E */
- 		{ RTL_ROM_LMP_8851B, 36 },	/* 8851B */
- 		{ RTL_ROM_LMP_8922A, 44 },	/* 8922A */
- 		{ RTL_ROM_LMP_8852A, 47 },	/* 8852BT */
-@@ -1311,6 +1322,7 @@ void btrtl_set_quirks(struct hci_dev *hdev, struct btrtl_device_info *btrtl_dev)
- 	/* Enable WBS supported for the specific Realtek devices. */
- 	switch (btrtl_dev->project_id) {
- 	case CHIP_ID_8822C:
-+	case CHIP_ID_8822E:
- 	case CHIP_ID_8852A:
- 	case CHIP_ID_8852B:
- 	case CHIP_ID_8852C:
-@@ -1549,6 +1561,8 @@ MODULE_FIRMWARE("rtl_bt/rtl8822b_fw.bin");
- MODULE_FIRMWARE("rtl_bt/rtl8822b_config.bin");
- MODULE_FIRMWARE("rtl_bt/rtl8822cs_fw.bin");
- MODULE_FIRMWARE("rtl_bt/rtl8822cs_config.bin");
-+MODULE_FIRMWARE("rtl_bt/rtl8822es_fw.bin");
-+MODULE_FIRMWARE("rtl_bt/rtl8822es_config.bin");
- MODULE_FIRMWARE("rtl_bt/rtl8822cu_fw.bin");
- MODULE_FIRMWARE("rtl_bt/rtl8822cu_config.bin");
- MODULE_FIRMWARE("rtl_bt/rtl8851bu_fw.bin");
++	/* ignore status in response */
++	writel(0x0, host->regs + SD_EMMC_CMD_RMEM);
+ }
+ 
+ static int meson_mmc_card_busy(struct mmc_host *mmc)
 
+---
+base-commit: d2616724e01132376c78872b8324f38659af9f28
+change-id: 20261120-a4_mmc-dd4b9b36cb00
+
+Best regards,
 -- 
-2.43.0
+Rong Chen <rong.chen@amlogic.com>
 
