@@ -1,146 +1,85 @@
-From: Ernest Borowski <ernest.borowski.git@proton.me>
-Date: Tue, 22 Dec 2026 17:40:48 +0100
-Subject: [PATCH v14 23/23] ntfs: release delalloc reservations of a punched
- or collapsed range
+From: Thomas Roos <thomas@roosesweb.de>
+Subject: [meta-python][PATCH 00/12] Recipes for Home Assistant 2026.12
+Date: Tue, 22 Dec 2026 17:54:29 +0100
+Message-Id: <20261222-to-meta-python-v1-0-c8dba9241292@roosesweb.de>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-b4-ntfs-delalloc-fixes-v14-23-bd44bfa84fa7@proton.me>
-References: <20261222-b4-ntfs-delalloc-fixes-v14-0-bd44bfa84fa7@proton.me>
-In-Reply-To: <20261222-b4-ntfs-delalloc-fixes-v14-0-bd44bfa84fa7@proton.me>
-To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
- Baolin Liu <liubaolin12138@163.com>
-Cc: Christian Brauner <brauner@kernel.org>, Christoph Hellwig <hch@lst.de>, 
- "Darrick J. Wong" <djwong@kernel.org>, ntfs@lists.linux.dev, 
- linux-fsdevel@vger.kernel.org, linux-xfs@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Zhan Xusheng <zhanxusheng1024@gmail.com>, 
- stable@vger.kernel.org, Ernest Borowski <ernest.borowski.git@proton.me>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=4921;
- i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=IvTtDCK5mSbR4aGvw07aO5Whgjgy8magjaEkg0E0Ad0=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmyt5X8zvH7vb1qsMnm5vMWPyeUy9RPa9xhPifhy2S3EN
- eWnx7Q9HaUsDGJcDLJiiiwd/2+E+IR8+7QsTqsPZg4rE8gQBi5OAZjI4gRGhqNlX2fsOynixPha
- PlGONWi++kmv0zdOzfSJztB+9qciai/D/9jQ9QJpoQ1rjrxbnyP30n65idI/7Y9V7wRdH/w591s
- tiAcA
-X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
- fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
-X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/03MQQrCMBBG4asM/7oDdmoTyFVKFzWONoJJSaJYS
+ u8u6sblW7xvQ9EctMDRhqzPUEKKcNQ2BD9P8aocznAEOYhpRYRr4rvWiZe1zilybzsxYntr/BE
+ NYcl6Ca8vOIy/Lo/TTX39KMPfOmLf38L2oZ5/AAAA
+X-Change-ID: 20261222-to-meta-python-5732627576c4
+To: openembedded-devel@lists.openembedded.org
+Cc: Thomas Roos <thomas@roosesweb.de>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797958469; l=2892;
+ i=thomas@roosesweb.de; s=20261222; h=from:subject:message-id;
+ bh=im+wgAe9MO91seQqsB6ELoNFdDkVFo4jpucMNESIsxk=;
+ b=ySKKN2rwcgt7rwT+sMKNxmpx2IIku6486kmzzDW52GQOS3GVPiR55wEhptzrunfb4fifpSpym
+ SqkM2E5QxdYApSXLRNoKP3FeDSRlDkg9NixMc4TZrEqPM3ERByGLWLf
+X-Developer-Key: i=thomas@roosesweb.de; a=ed25519;
+ pk=GZwKL/Qvq2KBmk/P/CZ47Z5bSM9Exb7p633PoRhVb8E=
+X-Endpoint-Received: by B4 Relay for thomas@roosesweb.de/20261222 with auth_id=1967
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When writeback fails to allocate a cluster, iomap leaves its folios
-clean, while the cluster stays delalloc and keeps its reservation.
-A hole punch or a collapse of the range then takes the delalloc run out
-of the runlist. Only runs with clusters on disk are freed, so the
-reservation is lost, and the volume has less free space until it is
-unmounted.
+These recipes are needed for Home Assistant 2026.12.3 in meta-homeassistant
+(https://github.com/meta-homeassistant/meta-homeassistant/pull/217), but they
+are not specific to it.
 
-Reproducer: write 32 KiB into a hole and fsync() with an injected
-allocation failure. After the fsync() has failed, punch or collapse
-the range and unlink the file. With 4 KiB clusters, three clusters were
-lost.
+- tinycss2 imports webencodings, but did not depend on it.
+- pycryptodomex was dropped from openembedded-core with pycryptodome 4. Several
+  packages, for example reolink-aio, still import the Cryptodome namespace. The
+  3.x branch still gets security fixes.
+- meteorjson is a fork of orjson, which several packages switched to.
+  meteorjson-orjson provides the orjson module on top of it.
+- sqlalchemy 2.1 needs a small patch until openembedded-core has Cython 3.3.
+- pillow gets WebP support.
+- The other recipes are new dependencies.
 
-Release the reservation of the delalloc runs that are taken out, as
-truncate and eviction do.
+Tested on qemux86-64: the Home Assistant ptests pass with these recipes, and so
+do the ptests of aiortsp, pyrate-limiter and meteorjson. All but asyncpg and
+the pillow change also run on a Raspberry Pi 4.
 
-Fixes: 495e90fa3348 ("ntfs: update attrib operations")
-Cc: stable@vger.kernel.org
-Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
+Signed-off-by: Thomas Roos <thomas@roosesweb.de>
 ---
- fs/ntfs/attrib.c | 35 ++++++++++++++++++-----------------
- 1 file changed, 18 insertions(+), 17 deletions(-)
+Thomas Roos (12):
+      python3-tinycss2: add missing runtime dependency
+      python3-pycryptodomex: add recipe
+      python3-meteorjson: add recipe
+      python3-meteorjson-orjson: add recipe
+      python3-sqlalchemy: upgrade 2.0.54 -> 2.1.10
+      python3-dpkt: add recipe
+      python3-aiortsp: add recipe
+      python3-pyrate-limiter: add recipe
+      python3-pyzipper: add recipe
+      python3-striprtf: add recipe
+      python3-pillow: enable WebP support
+      python3-asyncpg: add recipe
 
-diff --git a/fs/ntfs/attrib.c b/fs/ntfs/attrib.c
-index 74780140358..1dab1281cb6 100644
---- a/fs/ntfs/attrib.c
-+++ b/fs/ntfs/attrib.c
-@@ -4477,24 +4477,27 @@ static int ntfs_attr_make_resident(struct ntfs_inode *ni, struct ntfs_attr_searc
- }
- 
- /*
-- * ntfs_release_delalloc_from - give back the reservation of delalloc runs
-- * @ni:		non-resident ntfs attribute whose runlist is about to be truncated
-- * @start_vcn:	first vcn that is cut off
-+ * ntfs_release_delalloc_runs - give back the reservation of delalloc runs
-+ * @ni:		non-resident ntfs attribute the runs belong to
-+ * @rl:		runlist of @ni, or the runs that were taken out of it
-+ * @start_vcn:	first vcn of @rl that goes away
-  *
-  * Delayed allocation reserves vol->dirty_clusters for every LCN_DELALLOC
-  * cluster when the buffered write is done and only gives it back when
-- * writeback allocates the clusters.  Runs cut off by a truncate, or left in
-- * the runlist of an inode that is evicted, never reach writeback (their dirty
-- * folios are dropped from the page cache), so their reservation has to be
-- * released here or it is lost until unmount.
-+ * writeback allocates the clusters.  Runs that a truncate, a hole punch or a
-+ * collapse takes out, or that are left in the runlist of an inode that is
-+ * evicted, never reach writeback (their dirty folios are dropped from the page
-+ * cache), so their reservation has to be released here or it is lost until
-+ * unmount.
-  *
-  * The runlist must be locked for writing, except at eviction (see
-  * ntfs_release_delalloc_evicted()).  It need not be mapped completely:
-  * delalloc runs only exist in fragments of the runlist that are mapped.
-  */
--static void __ntfs_release_delalloc_from(struct ntfs_inode *ni, s64 start_vcn)
-+static void ntfs_release_delalloc_runs(struct ntfs_inode *ni,
-+				       const struct runlist_element *rl,
-+				       s64 start_vcn)
- {
--	struct runlist_element *rl = ni->runlist.rl;
- 	s64 nr = 0;
- 
- 	for (; rl && rl->length; rl++) {
-@@ -4508,12 +4511,6 @@ static void __ntfs_release_delalloc_from(struct ntfs_inode *ni, s64 start_vcn)
- 	ni->i_dealloc_clusters -= min_t(s64, nr, ni->i_dealloc_clusters);
- }
- 
--static void ntfs_release_delalloc_from(struct ntfs_inode *ni, s64 start_vcn)
--{
--	lockdep_assert_held_write(&ni->runlist.lock);
--	__ntfs_release_delalloc_from(ni, start_vcn);
--}
--
- /*
-  * The inode is being evicted, so nobody else can reach its runlist.  Release
-  * without the runlist lock: eviction runs from memory reclaim, and taking the
-@@ -4522,7 +4519,7 @@ static void ntfs_release_delalloc_from(struct ntfs_inode *ni, s64 start_vcn)
-  */
- void ntfs_release_delalloc_evicted(struct ntfs_inode *ni)
- {
--	__ntfs_release_delalloc_from(ni, 0);
-+	ntfs_release_delalloc_runs(ni, ni->runlist.rl, 0);
- }
- 
- /*
-@@ -4754,7 +4751,7 @@ static int ntfs_non_resident_attr_shrink(struct ntfs_inode *ni,
- 		}
- 		ntfs_attr_put_search_ctx(ctx);
- 
--		ntfs_release_delalloc_from(ni, first_free_vcn);
-+		ntfs_release_delalloc_runs(ni, ni->runlist.rl, first_free_vcn);
- 
- 		/* Truncate the runlist itself. */
- 		if (ntfs_rl_truncate_nolock(vol, &ni->runlist, first_free_vcn)) {
-@@ -6206,6 +6203,8 @@ int ntfs_non_resident_attr_collapse_range(struct ntfs_inode *ni, s64 start_vcn,
- 	}
- 	ni->runlist.rl = rl;
- 	ni->runlist.count = new_rl_cnt;
-+	/* A failed writeback leaves delalloc runs behind. */
-+	ntfs_release_delalloc_runs(ni, punch_rl, 0);
- 
- 	ni->allocated_size -= ntfs_cluster_to_bytes(vol, len);
- 	if (ni->data_size > ntfs_cluster_to_bytes(vol, start_vcn)) {
-@@ -6302,6 +6301,8 @@ int ntfs_non_resident_attr_punch_hole(struct ntfs_inode *ni, s64 start_vcn, s64
- 	}
- 	ni->runlist.rl = rl;
- 	ni->runlist.count = new_rl_count;
-+	/* A failed writeback leaves delalloc runs behind. */
-+	ntfs_release_delalloc_runs(ni, punch_rl, 0);
- 
- 	ret = ntfs_attr_update_mapping_pairs_locked(ni, 0, ni);
- 	up_write(&ni->runlist.lock);
+ .../include/ptest-packagelists-meta-python.inc     |   3 +
+ .../python/python3-aiortsp_1.4.0.bb                |  19 +++
+ .../python/python3-asyncpg_0.32.0.bb               |  18 +++
+ .../recipes-devtools/python/python3-dpkt_1.9.8.bb  |  14 ++
+ .../python/python3-meteorjson-crates.inc           |  62 ++++++++
+ .../python/python3-meteorjson-orjson_0.1.0.bb      |  17 +++
+ ...1-Guard-avx512-module-with-x86-target-cfg.patch |  37 +++++
+ ...eature-detection-macro-in-pystrref-object.patch |  34 +++++
+ ...ep-loads-in-a-64-KiB-worker-thread-after-.patch | 159 +++++++++++++++++++++
+ .../python/python3-meteorjson_3.13.0.bb            |  58 ++++++++
+ .../python/python3-pillow_13.0.0.bb                |   4 +-
+ .../python/python3-pycryptodomex_3.24.2.bb         |  32 +++++
+ .../python/python3-pyrate-limiter_4.5.1.bb         |  34 +++++
+ .../python/python3-pyzipper_0.3.6.bb               |  14 ++
+ .../0001-pyproject.toml-accept-Cython-3.2.patch    |  32 +++++
+ ...hemy_2.0.54.bb => python3-sqlalchemy_2.1.10.bb} |   6 +-
+ .../python/python3-striprtf_0.0.29.bb              |  11 ++
+ .../python/python3-tinycss2_1.5.1.bb               |   2 +
+ 18 files changed, 553 insertions(+), 3 deletions(-)
+---
+base-commit: 27c62307166e9d74a45f23c1191cc5757fccee18
+change-id: 20261222-to-meta-python-5732627576c4
 
--- 
-2.56.1
+Best regards,
+--  
+Thomas Roos <thomas@roosesweb.de>
 
