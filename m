@@ -1,61 +1,71 @@
-From: Devon Openheim <devopenm@proton.me>
-Date: Tue, 22 Dec 2026 14:54:57 +0100
-Subject: [PATCH v3 4/4] arm64: dts: qcom: pmi8950: Add flash LED node
+From: Ahmed Abdelfattah <me@ahmedabdelfattah.dev>
+Subject: [PATCH 0/3] regmap: Fix the cache after failed raw writes
+Date: Tue, 22 Dec 2026 16:10:40 +0200
+Message-Id: <20261222-regmap-drop-failed-write-v1-0-7a0782c6d469@ahmedabdelfattah.dev>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-pmi8950-flash-led-v3-4-c7502f8772c5@proton.me>
-References: <20261222-pmi8950-flash-led-v3-0-c7502f8772c5@proton.me>
-In-Reply-To: <20261222-pmi8950-flash-led-v3-0-c7502f8772c5@proton.me>
-To: Lee Jones <lee@kernel.org>, Pavel Machek <pavel@kernel.org>, 
- Griffin Kroah-Hartman <griffin@kroah.com>, Rob Herring <robh@kernel.org>, 
- Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Fenglin Wu <quic_fenglinw@quicinc.com>, 
- Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>
-Cc: linux-arm-msm@vger.kernel.org, linux-leds@vger.kernel.org, 
- devicetree@vger.kernel.org, Devon Openheim <devopenm@proton.me>, 
- Krzysztof Kozlowski <krzysztof.kozlowski@oss.qualcomm.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797947713; l=981;
- i=devopenm@proton.me; s=20261208; h=from:subject:message-id;
- bh=Jk+DxcAN7+kQl7nRCEhuM2cdTXkvHzCU4QGg1h0ErkU=;
- b=NLJqs1TwrCD3CU0gOw/Z94jjiY6njgl2WCoxJrwxuWM9LiXmZaMBPNyfMKvVHPtjhEUUq1HA3
- LKEPMMsvvLlCn2VujKB2g93P8GVle35d4Nxy/ppp0jsyYy1rC/3uDxO
-X-Developer-Key: i=devopenm@proton.me; a=ed25519;
- pk=5QN9wX/PLHcvwrRZJtOUPxIcu+sgtgwwMGDIbYnlbeM=
-X-Endpoint-Received: by B4 Relay for devopenm@proton.me/20261208 with auth_id=1792
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMTQqDMBBA4avIrDvQTImBXkW6iMmoU6qGif0B8
+ e6NuvwW762QWYUz3KsVlD+SZZ4KzKWCMPipZ5RYDHSl2hARKvejTxh1Tth5eXHEr8rCGO2tts4
+ 525oAJU/KnfyOdfM4nd/tk8Oy/2Db/uQDMVR8AAAA
+X-Change-ID: 20261222-regmap-drop-failed-write-d53657775b1c
+To: Mark Brown <broonie@kernel.org>, 
+ Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
+ "Rafael J. Wysocki" <rafael@kernel.org>, Danilo Krummrich <dakr@kernel.org>
+Cc: Johan Hovold <johan@kernel.org>, driver-core@lists.linux.dev, 
+ linux-kernel@vger.kernel.org, Ahmed Abdelfattah <me@ahmedabdelfattah.dev>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797948649; l=1872;
+ i=me@ahmedabdelfattah.dev; s=20261106; h=from:subject:message-id;
+ bh=U5ZNaflA7iunkpa7gl78DCCVIH9VzDp4vGIaztCLr/Y=;
+ b=1ZQUlfCnK0VPzW0UY6c7yFKWqOveByrUEzmG7JKFDX6oLlwTKJizryO0D0a9g+2wCzga7/jB9
+ XSr5m6F3SdHC6eWCiF09N5MDYEAFAjUoZPF4yS4Ty+urCv5Yqq9kUQL
+X-Developer-Key: i=me@ahmedabdelfattah.dev; a=ed25519;
+ pk=DHEHKU4PddrkJ/iYMZpwyyXsFyIQ6ySjTttKLrt9YqI=
+X-Endpoint-Received: by B4 Relay for me@ahmedabdelfattah.dev/20261106 with auth_id=1438
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the PMI8950 2-channel SPMI flash LED controller node at 0xd300 on
-USID 3 (pmic@3), disabled by default for board devicetrees to enable
-and describe their physical LED channels.
+When a raw write to the device fails, regmap drops the registers from the
+cache, so that the next read asks the device. It drops the wrong ones, and
+on some error paths none at all. The cache then holds values that the
+device never got, and a good value of a neighbouring register can get
+lost.
 
-Reviewed-by: Krzysztof Kozlowski <krzysztof.kozlowski@oss.qualcomm.com>
-Signed-off-by: Devon Openheim <devopenm@proton.me>
+I found this with a small module that lets the bus write fail. This is
+the cache of registers 0 to 7 with a maple cache on 6.18, after a failed
+write of register 2 (it held 12) and then a failed bulk write of a2 to a5
+to registers 2 to 5 (-- is not cached):
+
+                              0  1  2  3  4  5  6  7
+  before                     10 11 12 13 14 15 16 17
+  write fails                10 11 -- -- 14 15 16 17
+  bulk write fails           10 11 -- -- a4 a5 16 17
+  same, without gather       10 11 a2 a3 a4 a5 16 17
+
+Patch 1 fixes the range, patch 2 the error paths that did not drop
+anything, and patch 3 adds KUnit tests for both.
+
+The new tests fail without the fixes and pass with them. All regmap KUnit
+tests pass on UML, and on x86_64 with KASAN and lockdep.
+
+Asynchronous writes have the same problem and are not changed here.
+
 ---
- arch/arm64/boot/dts/qcom/pmi8950.dtsi | 7 +++++++
- 1 file changed, 7 insertions(+)
+Ahmed Abdelfattah (3):
+      regmap: Drop the right registers when a raw write fails
+      regmap: Drop failed raw writes from the cache on all error paths
+      regmap: kunit: Test the cache after failed raw writes
 
-diff --git a/arch/arm64/boot/dts/qcom/pmi8950.dtsi b/arch/arm64/boot/dts/qcom/pmi8950.dtsi
-index 5bd91a5cd..d5d974ce2 100644
---- a/arch/arm64/boot/dts/qcom/pmi8950.dtsi
-+++ b/arch/arm64/boot/dts/qcom/pmi8950.dtsi
-@@ -116,6 +116,13 @@ pmi8950_pwm: pwm {
- 			status = "disabled";
- 		};
- 
-+		pmi8950_flash: led-controller@d300 {
-+			compatible = "qcom,pmi8950-flash-led", "qcom,spmi-flash-led";
-+			reg = <0xd300>;
-+
-+			status = "disabled";
-+		};
-+
- 		pmi8950_wled: leds@d800 {
- 			compatible = "qcom,pmi8950-wled";
- 			reg = <0xd800>, <0xd900>;
+ drivers/base/regmap/internal.h       |   5 ++
+ drivers/base/regmap/regmap-kunit.c   | 134 +++++++++++++++++++++++++++++++++++
+ drivers/base/regmap/regmap-raw-ram.c |  25 +++++--
+ drivers/base/regmap/regmap.c         |  47 +++++++++---
+ 4 files changed, 195 insertions(+), 16 deletions(-)
+---
+base-commit: 91c93871bc4f958ad8b2d930d70d08c2fcc5c920
+change-id: 20261222-regmap-drop-failed-write-d53657775b1c
 
--- 
-2.56.1
+Best regards,
+--  
+Ahmed Abdelfattah <me@ahmedabdelfattah.dev>
 
