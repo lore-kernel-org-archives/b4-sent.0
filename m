@@ -1,11 +1,11 @@
 From: Ernest Borowski <ernest.borowski.git@proton.me>
-Date: Tue, 22 Dec 2026 13:59:12 +0100
-Subject: [PATCH v6 1/9] ntfs: keep metadata folio reads out of filesystem
+Date: Tue, 22 Dec 2026 13:59:13 +0100
+Subject: [PATCH v6 2/9] ntfs: keep attribute writes out of filesystem
  reclaim
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-ntfs-metadata-folio-nofs-v6-1-47e4585bdaf1@proton.me>
+Message-Id: <20261222-ntfs-metadata-folio-nofs-v6-2-47e4585bdaf1@proton.me>
 References: <20261222-ntfs-metadata-folio-nofs-v6-0-47e4585bdaf1@proton.me>
 In-Reply-To: <20261222-ntfs-metadata-folio-nofs-v6-0-47e4585bdaf1@proton.me>
 To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
@@ -13,102 +13,92 @@ To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>,
 Cc: ntfs@lists.linux.dev, Baolin Liu <liubaolin@kylinos.cn>, 
  Ernest Borowski <ernest.borowski.git@proton.me>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=3084;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2779;
  i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=0wmeItpv+dE8fM0tVwmMnIriCCy44GmU7acjEzljJYQ=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmytEoU49sW1z89uiWfdsqTyuszk35X3eRQKfoZsMWY92
- fZ32ocnHaUsDGJcDLJiiiwd/2+E+IR8+7QsTqsPZg4rE8gQBi5OAZiI+TpGhom7yrO+1vjniOwN
- lvy17eyZxHBP22X9Bw+FT5Izfud4S5Hhf3bEitOV9kWff8jl+BpuSTx9clPTdoOgDbJ3wr4KXzo
- +iwkA
+ bh=VRCe0ENJL+He0LHCJkhgShbQOF7OmOjjAi4Mz/Fz5Ts=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmytEoUVe1+svyh+xNrp3beGTYKvFl597B556XlIlGB6Q
+ O3/Fy9fdZSyMIhxMciKKbJ0/L8R4hPy7dOyOK0+mDmsTCBDGLg4BWAiFo8Z/lf9FavcqSOn+nz/
+ Ym3B6PQs0bszVdi2XA1/eEsmXP6TOC/Df7/2DWkMl7+tmPv5mm37/GiR+Mn7WzOvRfwtre5oCtF
+ W4AEA
 X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
  fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
 X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ntfs_read_metadata_folio() runs with an mrec_lock held, for example
-under map_mft_record(), but allocates the folio and the bio with
-__GFP_FS. Reclaim from such an allocation can evict an inode whose mft
-record is still dirty after a failed write, and ntfs_evict_big_inode()
-then takes the mrec_lock of that inode. lockdep reports this lock order
-as a possible deadlock.
+ntfs_inode_attr_pwrite() allocates page cache folios with __GFP_FS, and
+most callers hold an mrec_lock. __ntfs_create() and __ntfs_link(),
+for example, hold the directory's mrec_lock while ntfs_ie_add() writes
+an index block. Reclaim can then take the mrec_lock of an inode that
+it evicts.
 
-Run the read in a memalloc_nofs_save() scope.
+Run the write in a memalloc_nofs_save() scope.
 
+Fixes: af0db57d4293 ("ntfs: update inode operations")
+Reported-by: Baolin Liu <liubaolin12138@163.com>
+Link: https://lore.kernel.org/all/377e2874-b139-4bb4-8b2b-fbaf2b4b3843@163.com/
 Reviewed-by: Baolin Liu <liubaolin@kylinos.cn>
 Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
 ---
- fs/ntfs/aops.c | 44 +++++++++++++++++++++++++++++++-------------
- 1 file changed, 31 insertions(+), 13 deletions(-)
+ fs/ntfs/inode.c | 32 +++++++++++++++++++++++++++++++-
+ 1 file changed, 31 insertions(+), 1 deletion(-)
 
-diff --git a/fs/ntfs/aops.c b/fs/ntfs/aops.c
-index d0d1a8402bc..6050d8ef7e3 100644
---- a/fs/ntfs/aops.c
-+++ b/fs/ntfs/aops.c
-@@ -7,6 +7,7 @@
-  * Copyright (c) 2025 LG Electronics Co., Ltd.
-  */
- 
-+#include <linux/sched/mm.h>
- #include <linux/swap.h>
+diff --git a/fs/ntfs/inode.c b/fs/ntfs/inode.c
+index e2618ef8426..40327e18c01 100644
+--- a/fs/ntfs/inode.c
++++ b/fs/ntfs/inode.c
+@@ -9,6 +9,7 @@
  #include <linux/writeback.h>
+ #include <linux/seq_file.h>
+ #include <linux/mm.h>
++#include <linux/sched/mm.h>
  
-@@ -305,19 +306,8 @@ static int ntfs_swap_activate(struct swap_info_struct *sis,
- 			ntfs_read_iomap_next);
+ #include "lcnalloc.h"
+ #include "time.h"
+@@ -4117,7 +4118,8 @@ static s64 __ntfs_inode_non_resident_attr_pwrite(struct inode *vi,
+ 	return ret ? ret : written;
  }
  
--/**
-- * ntfs_read_metadata_folio - read a metadata folio, ignoring fatal signals
-- * @mapping:	address space of the metadata inode or block device
-- * @index:	page cache index to read
-- *
-- * Like read_mapping_folio(), but the wait for the read cannot be interrupted,
-- * so a fatal signal cannot fail a metadata read in the middle of an update.
-- * The caller must not hold the lock of the folio at @index.
-- *
-- * Return: the uptodate folio with a reference held, or an ERR_PTR().
-- */
--struct folio *ntfs_read_metadata_folio(struct address_space *mapping,
--				       pgoff_t index)
-+static struct folio *__ntfs_read_metadata_folio(struct address_space *mapping,
-+						pgoff_t index)
+-s64 ntfs_inode_attr_pwrite(struct inode *vi, s64 pos, s64 count, u8 *buf, bool sync)
++static s64 __ntfs_inode_attr_pwrite(struct inode *vi, s64 pos, s64 count,
++				    u8 *buf, bool sync)
  {
- 	struct folio *folio;
- 	int err;
-@@ -364,6 +354,34 @@ struct folio *ntfs_read_metadata_folio(struct address_space *mapping,
- 	return folio;
+ 	struct ntfs_inode *ni = NTFS_I(vi);
+ 	struct ntfs_inode *base_ni = ni->ext.base_ntfs_ino;
+@@ -4221,6 +4223,34 @@ s64 ntfs_inode_attr_pwrite(struct inode *vi, s64 pos, s64 count, u8 *buf, bool s
+ 	return ret;
  }
  
 +/**
-+ * ntfs_read_metadata_folio - read a metadata folio, ignoring fatal signals
-+ * @mapping:	address space of the metadata inode or block device
-+ * @index:	page cache index to read
++ * ntfs_inode_attr_pwrite - write to an attribute through its page cache
++ * @vi:		attribute inode to write to
++ * @pos:	byte offset in the attribute
++ * @count:	number of bytes to write
++ * @buf:	data to write
++ * @sync:	write the data of a non-resident attribute back before returning
 + *
-+ * Like read_mapping_folio(), but the wait for the read cannot be interrupted,
-+ * so a fatal signal cannot fail a metadata read in the middle of an update.
-+ * The caller must not hold the lock of the folio at @index.
-+ *
-+ * Return: the uptodate folio with a reference held, or an ERR_PTR().
++ * Return: the number of bytes written, or a negative error code.
 + */
-+struct folio *ntfs_read_metadata_folio(struct address_space *mapping,
-+				       pgoff_t index)
++s64 ntfs_inode_attr_pwrite(struct inode *vi, s64 pos, s64 count, u8 *buf, bool sync)
 +{
 +	unsigned int nofs_flags;
-+	struct folio *folio;
++	s64 ret;
 +
 +	/*
-+	 * Callers can hold an mrec_lock. Reclaim takes one when it evicts an
-+	 * inode whose mft record is still dirty, so keep the allocations of
-+	 * the read out of the filesystem.
++	 * Callers can hold the mrec_lock of the inode the attribute belongs
++	 * to, for example of a directory while ntfs_ie_add() writes an index
++	 * block. Reclaim takes an mrec_lock when it evicts an inode whose mft
++	 * record is still dirty, so keep the page cache allocations of the
++	 * write out of the filesystem.
 +	 */
 +	nofs_flags = memalloc_nofs_save();
-+	folio = __ntfs_read_metadata_folio(mapping, index);
++	ret = __ntfs_inode_attr_pwrite(vi, pos, count, buf, sync);
 +	memalloc_nofs_restore(nofs_flags);
-+	return folio;
++	return ret;
 +}
 +
- const struct address_space_operations ntfs_aops = {
- 	.read_folio		= ntfs_read_folio,
- 	.readahead		= ntfs_readahead,
+ struct folio *ntfs_get_locked_folio(struct address_space *mapping,
+ 		pgoff_t index, pgoff_t end_index, struct file_ra_state *ra)
+ {
 
 -- 
 2.56.1
