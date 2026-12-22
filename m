@@ -1,16 +1,13 @@
 From: Andrey Vyetchnost <andrey.vyetchnost@gmail.com>
-Subject: [PATCH v2 0/2] ARM: dts: ti: omap: overo: WiFi nReset and CPU
- supply
-Date: Tue, 22 Dec 2026 04:50:02 -0700
-Message-Id: <20261222-overo-fixes-v2-0-8543c7e5609c@gmail.com>
+Date: Tue, 22 Dec 2026 04:50:03 -0700
+Subject: [PATCH v2 1/2] ARM: dts: ti: omap: overo: use mmc-pwrseq-simple
+ for the WiFi nReset
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/22NwQ6CMBBEf4Xs2Rp2gRI8+R+GA5YF1gglLTYaw
- r9b8OrxZebNrODZCXu4JCs4DuLFThHolIAZmqlnJW1koJQ0EqGygZ1VnbzZqwzbvECddYQVRGN
- 2fARRuNU/9q/7g82yT+yNQfxi3ee4C7j3/i8HVKkqW9ZUVrrIc7z2YyPPs7Ej1Nu2fQGOOREOu
- AAAAA==
-X-Change-ID: 20261221-overo-fixes-31d45163f219
+Message-Id: <20261222-overo-fixes-v2-1-8543c7e5609c@gmail.com>
+References: <20261222-overo-fixes-v2-0-8543c7e5609c@gmail.com>
+In-Reply-To: <20261222-overo-fixes-v2-0-8543c7e5609c@gmail.com>
 To: Aaro Koskinen <aaro.koskinen@iki.fi>, 
  Andreas Kemnade <andreas@kemnade.info>, Kevin Hilman <khilman@baylibre.com>, 
  Roger Quadros <rogerq@kernel.org>, Tony Lindgren <tony@atomide.com>, 
@@ -19,46 +16,78 @@ To: Aaro Koskinen <aaro.koskinen@iki.fi>,
 Cc: linux-omap@vger.kernel.org, devicetree@vger.kernel.org, 
  stable@vger.kernel.org, Andrey Vyetchnost <andrey.vyetchnost@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797940205; l=1270;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797940205; l=2609;
  i=andrey.vyetchnost@gmail.com; s=20261221; h=from:subject:message-id;
- bh=T2p7k2imql0jLZT1le2qzTS/v7FImCW/9Rxx8mu2uog=;
- b=HgFBSaSfo6cCXQbi6lBcJnuccD28Z+rIrmEf2HQo+7PO3jumznHL1BOBLCB8tsEshgdllJQj3
- F7GPBCzVftqBi4Re6AG3SX4kDUPPBaiQ+FxjQz+PvXaKTocoRNZiMXp
+ bh=VRH88fG3PlIsdtRklPbfZJiOYE+GnDaQlbU9o3DlmlI=;
+ b=Yh+82SWlfRTVGFPkrJmTrHDkDfaUvKpryi+6MPNvd7ahsXSDUKRtvLlqvSubVtCTRvHSkQlF/
+ rAFsooeJYyADKPwfmWn2e8YHLyuIVPkXMkGMrnhrVhAX9luT+QzFGcU
 X-Developer-Key: i=andrey.vyetchnost@gmail.com; a=ed25519;
  pk=BY/vTaNMJOYvKhLwato2Ci6YRKgX5gQp+diwUL2/zlM=
 X-Endpoint-Received: by B4 Relay for andrey.vyetchnost@gmail.com/20261221 with auth_id=1954
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Two device tree fixes for the Gumstix Overo, found while bringing up an
-Overo FE (OMAP3530 ES3.1) on a Tobi with Linux 6.18.
+The W3CBW003C WiFi module's nReset line (gpio_16) is described as a
+fixed regulator, used as the vqmmc-supply of mmc2, without
+enable-active-high. A fixed regulator without that property is active
+low, so when the MMC core enables vqmmc to power up the card, it drives
+nReset low and holds the module in reset during initialisation:
 
-Patch 1 makes the on-board W3CBW003C WiFi work: its nReset line is
-described as a fixed regulator without enable-active-high, used as the
-vqmmc-supply of mmc2, so powering up the card holds the module in reset
-and it never initialises. It now uses mmc-pwrseq-simple instead.
+  mmc1: Failed to initialize a non-removable card
 
-Patch 2 adds cpu0-supply, so cpufreq raises VDD1 for 550 and 600 MHz
-instead of running them at the 1.2 V the TWL4030 starts with.
+nReset is a reset line, not a supply. Describe it as one: replace the
+regulator with an mmc-pwrseq-simple node whose reset-gpios is the line,
+active low, keeping its pinctrl and the 10 ms delay after power-on, and
+use it as the mmc-pwrseq of mmc2. The power-on line stays the vmmc-supply
+regulator. With this, the SDIO card is detected, libertas_sdio loads its
+firmware and wlan0 comes up.
 
-Both were tested on Linux 6.18.67; they apply unchanged to mainline.
+Tested on a Gumstix Overo FE (OMAP3530 ES3.1) on a Tobi with
+Linux 6.18.67.
 
-Changes in v2:
-- Patch 1: describe nReset with mmc-pwrseq-simple instead of adding
-  enable-active-high to the regulator (Andreas Kemnade).
-- Patch 2: unchanged.
-
+Fixes: 94647a30124e ("ARM: dts: omap3-overo: Enable WiFi/BT combo")
+Cc: stable@vger.kernel.org
+Suggested-by: Andreas Kemnade <andreas@kemnade.info>
+Signed-off-by: Andrey Vyetchnost <andrey.vyetchnost@gmail.com>
 ---
-Andrey Vyetchnost (2):
-      ARM: dts: ti: omap: overo: use mmc-pwrseq-simple for the WiFi nReset
-      ARM: dts: ti: omap: overo: add the CPU supply for voltage scaling
+ arch/arm/boot/dts/ti/omap/omap3-overo-base.dtsi | 15 ++++++---------
+ 1 file changed, 6 insertions(+), 9 deletions(-)
 
- arch/arm/boot/dts/ti/omap/omap3-overo-base.dtsi | 20 +++++++++++---------
- 1 file changed, 11 insertions(+), 9 deletions(-)
----
-base-commit: f0457033b41dc8e59db6532666f1f9024c1b4418
-change-id: 20261221-overo-fixes-31d45163f219
+diff --git a/arch/arm/boot/dts/ti/omap/omap3-overo-base.dtsi b/arch/arm/boot/dts/ti/omap/omap3-overo-base.dtsi
+index 2793821b2..54b16e9be 100644
+--- a/arch/arm/boot/dts/ti/omap/omap3-overo-base.dtsi
++++ b/arch/arm/boot/dts/ti/omap/omap3-overo-base.dtsi
+@@ -61,16 +61,13 @@ w3cbw003c_npoweron: regulator-w3cbw003c-npoweron {
+ 		enable-active-high;
+ 	};
+ 
+-	/* Regulator to trigger the nReset signal of the Wifi module */
+-	w3cbw003c_wifi_nreset: regulator-w3cbw003c-wifi-nreset {
++	/* Holds the WiFi module in reset until it is powered */
++	w3cbw003c_wifi_pwrseq: wifi-pwrseq {
++		compatible = "mmc-pwrseq-simple";
+ 		pinctrl-names = "default";
+ 		pinctrl-0 = <&w3cbw003c_pins &w3cbw003c_2_pins>;
+-		compatible = "regulator-fixed";
+-		regulator-name = "regulator-w3cbw003c-wifi-nreset";
+-		regulator-min-microvolt = <3300000>;
+-		regulator-max-microvolt = <3300000>;
+-		gpio = <&gpio1 16 GPIO_ACTIVE_HIGH>;		/* gpio_16: WiFi nReset */
+-		startup-delay-us = <10000>;
++		reset-gpios = <&gpio1 16 GPIO_ACTIVE_LOW>;	/* gpio_16: WiFi nReset */
++		post-power-on-delay-ms = <10>;
+ 	};
+ };
+ 
+@@ -179,7 +176,7 @@ &mmc2 {
+ 	pinctrl-names = "default";
+ 	pinctrl-0 = <&mmc2_pins>;
+ 	vmmc-supply = <&w3cbw003c_npoweron>;
+-	vqmmc-supply = <&w3cbw003c_wifi_nreset>;
++	mmc-pwrseq = <&w3cbw003c_wifi_pwrseq>;
+ 	bus-width = <4>;
+ 	cap-sdio-irq;
+ 	non-removable;
 
-Best regards,
---  
-Andrey Vyetchnost <andrey.vyetchnost@gmail.com>
+-- 
+Git-157)
 
