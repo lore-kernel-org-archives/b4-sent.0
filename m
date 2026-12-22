@@ -1,14 +1,13 @@
 From: Daejun Park <daejun7.park@samsung.com>
-Subject: [PATCH 0/3] KVM: Don't treat guest reads as writes in the async
+Date: Wed, 23 Dec 2026 02:17:23 +0900
+Subject: [PATCH 1/3] KVM: Don't treat guest reads as writes in the async
  #PF worker
-Date: Wed, 23 Dec 2026 02:17:22 +0900
-Message-Id: <20261223-kvm-apf-read-faults-v1-0-6264215e2c1c@samsung.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAKKwKmsC/x3MSwqAMAwA0atI1gZsFAWvIi6iphr80moRxLtbX
- L7FzANenIqHOnnASVCv+xZh0gT6ibdRUIdooIxKQ5TjHFbkw6ITHtDytZweczKF5b6irOggloc
- Tq/d/bdr3/QDIDA+mZQAAAA==
+Message-Id: <20261223-kvm-apf-read-faults-v1-1-6264215e2c1c@samsung.com>
+References: <20261223-kvm-apf-read-faults-v1-0-6264215e2c1c@samsung.com>
+In-Reply-To: <20261223-kvm-apf-read-faults-v1-0-6264215e2c1c@samsung.com>
 To: Sean Christopherson <seanjc@google.com>, 
  Paolo Bonzini <pbonzini@redhat.com>, 
  Christian Borntraeger <borntraeger@linux.ibm.com>, 
@@ -32,57 +31,127 @@ Cc: Steffen Eiden <seiden@linux.ibm.com>,
  pdaejun@gmail.com, zyr_ms@outlook.com, 
  Daejun Park <daejun7.park@samsung.com>
 X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797959842; l=1973;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797959842; l=4292;
  i=daejun7.park@samsung.com; s=20261006; h=from:subject:message-id;
- bh=74AkirYiJr/alWK5HbBioe5OKiyEq1d87MwTq50l9og=;
- b=Wg+qYaBxSqbMgJ/Z8kVssp7hFbep+ivgZAQqrSPL7rstkzShJQxEbD54ff7OC52zPGxxvEG44
- XJ12/1mzCZTBPxdthyXQfLyEb8vyN20o/wDyd2JnN+I91Jp1J9q8OUd
+ bh=PVJGhtWWSyHGALctZXAjkvwt1NdQ2gTYPV2QtcE9umI=;
+ b=Tx9EiY2uHyug91hJuStEssq0nLBESP11jKKHnPNU6UgPpFd9HYJGDfwQtA6897v2RsfjPI0np
+ +/VcDYrtrDiCkNswfWRWHk/4PhnIN+hJEIJr979CEW63UYbCgyWOH7K
 X-Developer-Key: i=daejun7.park@samsung.com; a=ed25519;
  pk=4yUfDqGRZTIj0Ik43z1GoMZRWCNm/rgX6uJuM9dtNIg=
 X-Endpoint-Received: by B4 Relay for daejun7.park@samsung.com/20261006 with auth_id=1122
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Make KVM's async #PF worker use the access type of the guest fault, on
-x86 (patch 1) and s390 (patch 2). Patch 3 is a regression test for
-patch 1.
+Pass the access type of the guest fault to the async #PF worker. Use
+FOLL_WRITE only if the guest is writing, as KVM's synchronous path does.
+s390 keeps passing true for now.
 
-Tested on AMD, nested, with NPT enabled and disabled: the new test, the
-reporter's program, all x86 KVM selftests and KVM-unit-tests. The same
-tests fail as on v7.4-rc5: x86/fix_hypercall_test,
-x86/svm_nested_efer_test, svm_pause_filter and, with NPT disabled,
-x86/hyperv_tlb_flush [1]. On bare metal, fix_hypercall_test passes and
-svm_pause_filter fails too.
+With FOLL_WRITE, a guest read breaks CoW of a MAP_PRIVATE file mapping,
+e.g. of a VM snapshot, and dirties the page of a MAP_SHARED one.
 
-Patch 2 is only compile tested, so a run on s390 would be welcome. With
-pfault on, guest reads of a cold MAP_PRIVATE file mapping should no
-longer add Anonymous memory to the VMM.
+A guest write after such a read may now fault once more, as it already
+does after a synchronous read.
 
-Vivek Goyal posted the same idea for x86 in 2020 [2].
-
-[1] https://lore.kernel.org/kvm/bb63796e-37ad-4c88-a4cb-198bd6da65e3@redhat.com
-[2] https://lore.kernel.org/kvm/20200616214847.24482-4-vgoyal@redhat.com
-
+Fixes: 612819c3c6e6 ("KVM: propagate fault r/w information to gup(), allow read-only memory")
+Reported-by: zyr_ms@outlook.com
+Link: https://bugzilla.kernel.org/show_bug.cgi?id=222414
+Signed-off-by: Daejun Park <daejun7.park@samsung.com>
 ---
-Daejun Park (3):
-      KVM: Don't treat guest reads as writes in the async #PF worker
-      KVM: s390: Don't treat guest reads as writes in the async #PF worker
-      KVM: selftests: Verify the access type of faults handled by async #PF
+ arch/s390/kvm/s390/s390.c | 3 ++-
+ arch/x86/kvm/mmu/mmu.c    | 3 ++-
+ include/linux/kvm_host.h  | 4 +++-
+ virt/kvm/async_pf.c       | 7 +++++--
+ 4 files changed, 12 insertions(+), 5 deletions(-)
 
- arch/s390/kvm/arm64/arm.h                          |   2 +-
- arch/s390/kvm/gmap/faultin.c                       |   4 +-
- arch/s390/kvm/s390/s390.c                          |   5 +-
- arch/s390/kvm/s390/s390.h                          |   2 +-
- arch/x86/kvm/mmu/mmu.c                             |   3 +-
- include/linux/kvm_host.h                           |   4 +-
- tools/testing/selftests/kvm/Makefile.kvm           |   1 +
- .../selftests/kvm/x86/async_pf_access_test.c       | 112 +++++++++++++++++++++
- virt/kvm/async_pf.c                                |   7 +-
- 9 files changed, 130 insertions(+), 10 deletions(-)
----
-base-commit: fe6ff8d5d675c01793b9f051d16055dd4aa75244
-change-id: 20261223-kvm-apf-read-faults-3214fac7204b
+diff --git a/arch/s390/kvm/s390/s390.c b/arch/s390/kvm/s390/s390.c
+index 9900a1a1c148..f70c36c1e7d3 100644
+--- a/arch/s390/kvm/s390/s390.c
++++ b/arch/s390/kvm/s390/s390.c
+@@ -4518,7 +4518,8 @@ bool kvm_arch_setup_async_pf(struct kvm_vcpu *vcpu)
+ 	if (read_guest_real(vcpu, vcpu->arch.pfault_token, &arch.pfault_token, 8))
+ 		return false;
+ 
+-	return kvm_setup_async_pf(vcpu, current->thread.gmap_teid.addr * PAGE_SIZE, hva, &arch);
++	return kvm_setup_async_pf(vcpu, current->thread.gmap_teid.addr * PAGE_SIZE, hva,
++				  true, &arch);
+ }
+ 
+ static int vcpu_pre_run(struct kvm_vcpu *vcpu)
+diff --git a/arch/x86/kvm/mmu/mmu.c b/arch/x86/kvm/mmu/mmu.c
+index b122061b1fab..9dc94dd4ed18 100644
+--- a/arch/x86/kvm/mmu/mmu.c
++++ b/arch/x86/kvm/mmu/mmu.c
+@@ -4675,7 +4675,8 @@ static bool kvm_arch_setup_async_pf(struct kvm_vcpu *vcpu,
+ 		arch.cr3 = kvm_mmu_get_guest_pgd(vcpu, vcpu->arch.mmu->w);
+ 
+ 	return kvm_setup_async_pf(vcpu, fault->addr,
+-				  kvm_vcpu_gfn_to_hva(vcpu, fault->gfn), &arch);
++				  kvm_vcpu_gfn_to_hva(vcpu, fault->gfn),
++				  fault->write, &arch);
+ }
+ 
+ static void kvm_mmu_finish_page_fault(struct kvm_vcpu *vcpu,
+diff --git a/include/linux/kvm_host.h b/include/linux/kvm_host.h
+index fe300a22ab0f..5dcd2bf0b4ee 100644
+--- a/include/linux/kvm_host.h
++++ b/include/linux/kvm_host.h
+@@ -246,6 +246,7 @@ struct kvm_async_pf {
+ 	gpa_t cr2_or_gpa;
+ 	unsigned long addr;
+ 	struct kvm_arch_async_pf arch;
++	bool write;
+ 	bool   wakeup_all;
+ 	bool notpresent_injected;
+ };
+@@ -253,7 +254,8 @@ struct kvm_async_pf {
+ void kvm_clear_async_pf_completion_queue(struct kvm_vcpu *vcpu);
+ void kvm_check_async_pf_completion(struct kvm_vcpu *vcpu);
+ bool kvm_setup_async_pf(struct kvm_vcpu *vcpu, gpa_t cr2_or_gpa,
+-			unsigned long hva, struct kvm_arch_async_pf *arch);
++			unsigned long hva, bool write,
++			struct kvm_arch_async_pf *arch);
+ int kvm_async_pf_wakeup_all(struct kvm_vcpu *vcpu);
+ #endif
+ 
+diff --git a/virt/kvm/async_pf.c b/virt/kvm/async_pf.c
+index 6b3b6353cb9d..5faedac52e9c 100644
+--- a/virt/kvm/async_pf.c
++++ b/virt/kvm/async_pf.c
+@@ -52,6 +52,7 @@ static void async_pf_execute(struct work_struct *work)
+ 	struct kvm_vcpu *vcpu = apf->vcpu;
+ 	struct mm_struct *mm = vcpu->kvm->mm;
+ 	unsigned long addr = apf->addr;
++	unsigned int foll = apf->write ? FOLL_WRITE : 0;
+ 	gpa_t cr2_or_gpa = apf->cr2_or_gpa;
+ 	int locked = 1;
+ 	bool first;
+@@ -67,7 +68,7 @@ static void async_pf_execute(struct work_struct *work)
+ 	 */
+ 	if (mmget_not_zero(mm)) {
+ 		mmap_read_lock(mm);
+-		get_user_pages_remote(mm, addr, 1, FOLL_WRITE, NULL, &locked);
++		get_user_pages_remote(mm, addr, 1, foll, NULL, &locked);
+ 		if (locked)
+ 			mmap_read_unlock(mm);
+ 		mmput(mm);
+@@ -180,7 +181,8 @@ void kvm_check_async_pf_completion(struct kvm_vcpu *vcpu)
+  * success, 'false' on failure (page fault has to be handled synchronously).
+  */
+ bool kvm_setup_async_pf(struct kvm_vcpu *vcpu, gpa_t cr2_or_gpa,
+-			unsigned long hva, struct kvm_arch_async_pf *arch)
++			unsigned long hva, bool write,
++			struct kvm_arch_async_pf *arch)
+ {
+ 	struct kvm_async_pf *work;
+ 
+@@ -203,6 +205,7 @@ bool kvm_setup_async_pf(struct kvm_vcpu *vcpu, gpa_t cr2_or_gpa,
+ 	work->vcpu = vcpu;
+ 	work->cr2_or_gpa = cr2_or_gpa;
+ 	work->addr = hva;
++	work->write = write;
+ 	work->arch = *arch;
+ 
+ 	INIT_WORK(&work->work, async_pf_execute);
 
-Best regards,
 -- 
-Daejun Park <daejun7.park@samsung.com>
+2.43.0
 
