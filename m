@@ -1,11 +1,11 @@
 From: Ernest Borowski <ernest.borowski.git@proton.me>
-Date: Tue, 22 Dec 2026 17:40:42 +0100
-Subject: [PATCH v14 17/23] ntfs: write through the page cache when direct
- I/O hits a hole
+Date: Tue, 22 Dec 2026 17:40:43 +0100
+Subject: [PATCH v14 18/23] ntfs: zero a partly initialized cluster before
+ raising initialized_size
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-b4-ntfs-delalloc-fixes-v14-17-bd44bfa84fa7@proton.me>
+Message-Id: <20261222-b4-ntfs-delalloc-fixes-v14-18-bd44bfa84fa7@proton.me>
 References: <20261222-b4-ntfs-delalloc-fixes-v14-0-bd44bfa84fa7@proton.me>
 In-Reply-To: <20261222-b4-ntfs-delalloc-fixes-v14-0-bd44bfa84fa7@proton.me>
 To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
@@ -16,448 +16,238 @@ Cc: Christian Brauner <brauner@kernel.org>, Christoph Hellwig <hch@lst.de>,
  linux-kernel@vger.kernel.org, Zhan Xusheng <zhanxusheng1024@gmail.com>, 
  stable@vger.kernel.org, Ernest Borowski <ernest.borowski.git@proton.me>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=17012;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=9289;
  i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=ibZ5iho95FRgvFBeMRjgTJC0FeQR0W6EK2mLwL9XfCg=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmyt5X/URMQ6LS5t+cTz6lGeaFDxertJnMc2CJqteNP86
- bXD4b0TOkpZGMS4GGTFFFk6/t8I8Qn59mlZnFYfzBxWJpAhDFycAjCRwHuMDP+lv363/nFRdKFg
- RU5Gu7Jges72mzKJfOHiq99uMBed5crwz/Ly8qWyEnMLbnffMzius7V55hGuG3U3+h3as36Frjx
- +ihUA
+ bh=uYnjOPXwqiVsXBbwS2mUOlbHaufVZtYhsv8XAZMO5sc=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmyt5X82vbw6a6ZmtsyUObfshWfOaNVKfeWlo6gkffiy7
+ 6PKwqSGjlIWBjEuBlkxRZaO/zdCfEK+fVoWp9UHM4eVCWQIAxenAEykgJnhf/XCtTeOLGn3YE0W
+ /ff70LJ295+yD6x70re8ffd5zoJZYnMYGd5OXxZjF5bJ4iGg0+K990mZ/2yZzE/xIW+59M9ume8
+ jxwAA
 X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
  fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
 X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A direct I/O write into a hole allocates the clusters
-in ntfs_write_da_iomap_begin_non_resident(): ntfs_attr_map_cluster()
-puts the new cluster numbers into the runlist, and the data reaches them
-only when the bios complete. Buffered reads that do not take the inode
-lock (page faults, splice()), and any read once an asynchronous write
-has dropped it, map the new clusters in that window and read what they
-held before, data of deleted files. The partial clusters at the start
-and the end of the write are zeroed on disk only after the runlist shows
-them, which opens the same window for the parts the write does
-not cover; a reader can leave the old data in the page cache there.
-initialized_size covers the write before it is issued, so appending
-writes are affected as well.
+A buffered write that ends past the initialized size raises
+initialized_size before it copies its data, and
+__ntfs_extend_initialized_size() zeroes from the old initialized size
+only up to the start of the write. When the write starts at or below
+the old initialized size, the rest of the cluster that contains the old
+initialized size is left untouched: its blocks in the page cache stay
+clean, and on disk the cluster still holds old data. Writeback that runs
+during the copy (the flusher, sync_file_range(), fadvise(DONTNEED))
+writes only the dirty blocks of the cluster. If writeback allocates
+the cluster, page faults and splice(), which do not wait for the inode
+lock, can read the rest of the cluster from the disk. That range is now
+below initialized_size, so they see data of deleted files.
 
-Reproducer: fill the free space of a volume with a marker pattern and
-delete it, create a sparse file, and fill its holes with O_DIRECT writes
-while other processes read the clusters being written through new
-mappings and splice() after dropping the page cache. The marker shows
-up within the first two writes, with 4 KiB and with 64 KiB clusters.
+Reproducer: fill the free space with a pattern and delete that data.
+Write one block of a 1 to 4 KiB cluster, and then write the whole
+cluster from a buffer that faults through userfaultfd. While the copy
+waits, write the file back with sync_file_range(), drop the page, and
+read the cluster through a shared mapping: the rest of the cluster shows
+the pattern.
 
-NTFS has no unwritten extents to hide the clusters until the data
-is there, so do what ext2 and gfs2 do: ->iomap_begin() returns -ENOTBLK
-for a hole instead of allocating, and ntfs_dio_write_iter() writes
-the rest of the request through the page cache with delayed allocation.
-No hole led to that fallback before, and it had two bugs: it wrote back
-the wrong range, and when the buffered write failed it lost the bytes
-direct I/O had written. Return what both parts wrote, and write back and
-drop the whole edge clusters, which the buffered write zeroed
-in the page cache where it does not cover them. The fallback clears
-IOCB_DIRECT for the buffered write; set it again afterwards, so that
-the rollback of a failed write still writes back what it zeroes
-for direct reads. A NOWAIT write checks its whole range before it starts
-and gets -EAGAIN when the range has a hole, since -ENOTBLK would make
-iomap wait for the bios it has already submitted. Overwrites
-of allocated clusters stay direct.
+To fix this, also zero what the write will copy into, up to the end
+of the cluster that holds the old initialized size, so that those blocks
+are dirty and writeback writes them. If the cluster is not allocated
+yet, record the range of the write before raising the size instead.
+Writeback then zeroes a cluster of that range on disk when it allocates
+it.
 
-The part of a direct write past the end of the file also stays direct,
-since the sizes can hide its clusters: raise initialized_size and i_size
-in ->end_io(), after the data is on disk, instead of before the write.
-Clusters below the end of the file that are allocated but were never
-written, as fallocate() leaves them, need a patch of their own.
+A write that ends in the block of the old initialized size does not need
+this. For a direct write into a cluster that is already allocated,
+the zeroes would reach the disk right before the data, so skip them,
+too. Such a cluster can show old data until the write reaches it, like
+the clusters after it that fallocate() allocated. That needs a patch
+of its own.
 
-Direct I/O also still allocates the clusters of a delalloc run whose
-folios are gone (writeback failed to allocate it). Zero them on disk
-before the runlist shows them, like a write fault does, instead
-of zeroing only the partial clusters at the edges after they are mapped.
-
-Fixes: b041ca562526 ("ntfs: update iomap and address space operations")
+Fixes: af0db57d4293 ("ntfs: update inode operations")
 Cc: stable@vger.kernel.org
 Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
 ---
- fs/ntfs/attrib.c |   3 +-
- fs/ntfs/file.c   | 177 +++++++++++++++++++++++++++++++++++++++++++++----------
- fs/ntfs/iomap.c  |  60 +++++++++++--------
- 3 files changed, 184 insertions(+), 56 deletions(-)
+ fs/ntfs/file.c  | 10 ++++++----
+ fs/ntfs/inode.c | 46 +++++++++++++++++++++++++++++++++++++++-------
+ fs/ntfs/inode.h |  4 ++--
+ fs/ntfs/iomap.c | 12 +++++++++---
+ 4 files changed, 56 insertions(+), 16 deletions(-)
 
-diff --git a/fs/ntfs/attrib.c b/fs/ntfs/attrib.c
-index 827b3e864b1..8686e1323b7 100644
---- a/fs/ntfs/attrib.c
-+++ b/fs/ntfs/attrib.c
-@@ -5522,6 +5522,7 @@ int __ntfs_attr_truncate_vfs(struct ntfs_inode *ni, const s64 newsize,
- 	return err;
- }
- 
-+/* The caller updates i_size. */
- int ntfs_attr_expand_locked(struct ntfs_inode *ni, const s64 newsize,
- 			    const s64 prealloc_size,
- 			   struct ntfs_inode *locked_ni)
-@@ -5562,8 +5563,6 @@ int ntfs_attr_expand_locked(struct ntfs_inode *ni, const s64 newsize,
- 		err = ntfs_resident_attr_resize(ni, newsize, prealloc_size,
- 						NVolDisableSparse(ni->vol) ?
- 						HOLES_NO : HOLES_OK);
--	if (!err)
--		i_size_write(VFS_I(ni), newsize);
- 	ntfs_debug("Return status %d\n", err);
- 	return err;
- }
 diff --git a/fs/ntfs/file.c b/fs/ntfs/file.c
-index b908e5d049b..4f58f09b069 100644
+index 4f58f09b069..db896df7096 100644
 --- a/fs/ntfs/file.c
 +++ b/fs/ntfs/file.c
-@@ -775,6 +775,30 @@ static int ntfs_file_write_dio_end_io(struct kiocb *iocb, ssize_t size,
- 		return error;
+@@ -834,7 +834,7 @@ static int ntfs_dio_append_to_buffered(struct kiocb *iocb,
+ 	filemap_invalidate_lock(vi->i_mapping);
+ 	ntfs_pagecache_zero_eof(vi, end);
+ 	i_size_write(vi, end);
+-	err = __ntfs_extend_initialized_size(vi, iocb->ki_pos, end);
++	err = __ntfs_extend_initialized_size(vi, iocb->ki_pos, end, false);
+ 	filemap_invalidate_unlock(vi->i_mapping);
+ 	return err;
+ }
+@@ -1313,13 +1313,15 @@ ssize_t ntfs_file_write_iter(struct kiocb *iocb, struct iov_iter *from)
+ 			i_size_write(vi, new_size);
+ 		if (!ret && NInoNonResident(ni) && !NInoCompressed(ni) &&
+ 		    end > old_init_size)
+-			ret = __ntfs_extend_initialized_size(vi, pos, new_size);
++			ret = __ntfs_extend_initialized_size(vi, pos, new_size,
++					iocb->ki_flags & IOCB_DIRECT);
+ 		filemap_invalidate_unlock(vi->i_mapping);
+ 		if (ret < 0)
+ 			goto out;
+ 	} else if (NInoNonResident(ni) && !NInoCompressed(ni) &&
+ 		   end > old_init_size) {
+-		ret = ntfs_extend_initialized_size(vi, pos, end);
++		ret = ntfs_extend_initialized_size(vi, pos, end,
++						   iocb->ki_flags & IOCB_DIRECT);
+ 		if (ret < 0)
+ 			goto out;
+ 	}
+@@ -1422,7 +1424,7 @@ int ntfs_file_mmap_prepare(struct vm_area_desc *desc)
+ 			   from + desc->end - desc->start);
  
- 	if (size) {
-+		struct ntfs_inode *ni = NTFS_I(inode);
-+		loff_t end = iocb->ki_pos + size, init_size;
-+		unsigned long flags;
-+
-+		read_lock_irqsave(&ni->size_lock, flags);
-+		init_size = ni->initialized_size;
-+		read_unlock_irqrestore(&ni->size_lock, flags);
-+		/*
-+		 * A direct append raises the sizes only now that its data is
-+		 * on disk, see ntfs_file_write_iter().  It waits for its I/O,
-+		 * so this is not a completion interrupt.
-+		 */
-+		if (end > init_size) {
-+			struct ntfs_inode *mrec_ni = ntfs_base_inode(ni);
-+			int err;
-+
-+			lockdep_assert_held_write(&inode->i_rwsem);
-+			mutex_lock(&mrec_ni->mrec_lock);
-+			err = ntfs_attr_set_initialized_size(ni, end);
-+			mutex_unlock(&mrec_ni->mrec_lock);
-+			if (err)
-+				return err;
-+		}
-+
- 		if (i_size_read(inode) < iocb->ki_pos + size) {
- 			i_size_write(inode, iocb->ki_pos + size);
- 			if (ntfs_inode_is_named_stream(NTFS_I(inode)))
-@@ -792,11 +816,71 @@ static const struct iomap_dio_ops ntfs_write_dio_ops = {
- 	.end_io			= ntfs_file_write_dio_end_io,
- };
+ 		if (NTFS_I(inode)->initialized_size < to) {
+-			err = ntfs_extend_initialized_size(inode, to, to);
++			err = ntfs_extend_initialized_size(inode, to, to, false);
+ 			if (err)
+ 				return err;
+ 		}
+diff --git a/fs/ntfs/inode.c b/fs/ntfs/inode.c
+index 83c4303f850..4ab017dfdf6 100644
+--- a/fs/ntfs/inode.c
++++ b/fs/ntfs/inode.c
+@@ -2614,15 +2614,28 @@ int ntfs_show_options(struct seq_file *sf, struct dentry *root)
+ 	return 0;
+ }
  
-+/*
-+ * The rest of a direct append is written through the page cache: raise the
-+ * sizes that ntfs_file_write_iter() left for ->end_io() before the copy, as it
-+ * does for a buffered write.
-+ */
-+static int ntfs_dio_append_to_buffered(struct kiocb *iocb,
-+				       struct iov_iter *from)
-+{
-+	struct inode *vi = file_inode(iocb->ki_filp);
-+	loff_t end = iocb->ki_pos + iov_iter_count(from);
-+	int err;
-+
-+	if (i_size_read(vi) >= end)
-+		return 0;
-+
-+	filemap_invalidate_lock(vi->i_mapping);
-+	ntfs_pagecache_zero_eof(vi, end);
-+	i_size_write(vi, end);
-+	err = __ntfs_extend_initialized_size(vi, iocb->ki_pos, end);
-+	filemap_invalidate_unlock(vi->i_mapping);
-+	return err;
-+}
-+
-+/*
-+ * False if a hole, a delalloc run or a part of the runlist that is not mapped
-+ * lies in the range.  The inode lock keeps allocated clusters allocated.
-+ */
-+static bool ntfs_range_is_allocated(struct ntfs_inode *ni, loff_t pos,
-+				    size_t count)
++static bool ntfs_offset_is_allocated(struct ntfs_inode *ni, loff_t offset)
 +{
 +	struct runlist_element *rl;
-+	loff_t end = pos + count;
-+	bool ret = false;
++	bool ret;
 +
 +	down_read(&ni->runlist.lock);
 +	rl = __ntfs_attr_find_vcn_nolock(&ni->runlist,
-+					 ntfs_bytes_to_cluster(ni->vol, pos));
-+	if (!IS_ERR(rl)) {
-+		while (pos < end && rl->length && rl->lcn >= 0) {
-+			pos = ntfs_cluster_to_bytes(ni->vol,
-+						    rl->vcn + rl->length);
-+			rl++;
-+		}
-+		ret = pos >= end;
-+	}
++					 ntfs_bytes_to_cluster(ni->vol, offset));
++	ret = !IS_ERR(rl) && rl->lcn >= 0;
 +	up_read(&ni->runlist.lock);
 +	return ret;
 +}
 +
- static ssize_t ntfs_dio_write_iter(struct kiocb *iocb, struct iov_iter *from,
- 				   unsigned int dio_flags)
+ /*
+  * The caller must hold @vi's mapping invalidate lock.
+  */
+ int __ntfs_extend_initialized_size(struct inode *vi, const loff_t offset,
+-				   const loff_t new_size)
++				   const loff_t new_size, const bool direct)
  {
- 	ssize_t ret;
+ 	struct ntfs_inode *ni = NTFS_I(vi);
+ 	struct ntfs_inode *mrec_ni = ntfs_base_inode(ni);
+-	loff_t old_init_size, clear_size;
++	loff_t old_init_size, clear_size, zero_end;
+ 	unsigned long flags;
+ 	int err = 0;
  
-+	/*
-+	 * iomap submits the bios of each mapping before it asks for the next,
-+	 * so a NOWAIT write that met a hole after the first mapping would
-+	 * return -EAGAIN with that part written, and one that met a delalloc
-+	 * run would block to allocate it.  Check the whole range first.
-+	 */
-+	if (iocb->ki_flags & IOCB_NOWAIT &&
-+	    !ntfs_range_is_allocated(NTFS_I(file_inode(iocb->ki_filp)),
-+				     iocb->ki_pos, iov_iter_count(from)))
-+		return -EAGAIN;
-+
- 	ret = iomap_dio_rw(iocb, from, ntfs_dio_iomap_next,
- 			&ntfs_write_dio_ops, dio_flags, NULL, 0);
- 	if (ret == -ENOTBLK)
-@@ -805,9 +889,19 @@ static ssize_t ntfs_dio_write_iter(struct kiocb *iocb, struct iov_iter *from,
- 		goto out;
+@@ -2650,9 +2663,28 @@ int __ntfs_extend_initialized_size(struct inode *vi, const loff_t offset,
+ 		clear_size = max_t(loff_t, i_size_read(vi), new_size);
+ 		truncate_pagecache_range(vi, old_init_size, clear_size - 1);
  
- 	if (iov_iter_count(from)) {
--		loff_t offset, end;
-+		struct address_space *mapping = iocb->ki_filp->f_mapping;
-+		u32 cs = NTFS_I(file_inode(iocb->ki_filp))->vol->cluster_size;
-+		loff_t start = round_down(iocb->ki_pos, cs);
-+		loff_t end = round_up(iocb->ki_pos + iov_iter_count(from), cs) - 1;
- 		ssize_t written;
--		int ret2;
-+		int err;
-+
-+		/* iomap refuses such a buffer for allocated clusters, too. */
-+		if (!ret && iov_iter_alignment(from) &
-+			    bdev_dma_alignment(mapping->host->i_sb->s_bdev)) {
-+			ret = -EINVAL;
-+			goto out;
-+		}
- 
- 		if (iocb->ki_flags & IOCB_NOWAIT) {
- 			if (!ret)
-@@ -815,7 +909,6 @@ static ssize_t ntfs_dio_write_iter(struct kiocb *iocb, struct iov_iter *from,
- 			goto out;
- 		}
- 
--		offset = iocb->ki_pos;
- 		iocb->ki_flags &= ~IOCB_DIRECT;
- 
- 		/*
-@@ -824,23 +917,33 @@ static ssize_t ntfs_dio_write_iter(struct kiocb *iocb, struct iov_iter *from,
- 		 */
- 		inode_dio_wait(file_inode(iocb->ki_filp));
- 
--		written = ntfs_file_buffered_write(iocb, from);
--		if (written < 0) {
--			ret = written;
--			goto out;
--		}
--
--		ret += written;
--		end = iocb->ki_pos + written - 1;
--		ret2 = filemap_write_and_wait_range(iocb->ki_filp->f_mapping,
--				offset, end);
--		if (ret2) {
--			ret = ret2;
--			goto out;
-+		written = ntfs_dio_append_to_buffered(iocb, from);
-+		if (!written)
-+			written = ntfs_file_buffered_write(iocb, from);
+-		if (old_init_size < offset) {
 +		/*
-+		 * Write the data back and drop it from the page cache, as
-+		 * direct_write_fallback() does, but with the whole edge
-+		 * clusters: the write zeroed the parts of them that it does
-+		 * not cover, also when it failed or came up short.
++		 * Zero up to the write.  Then its clusters come below the new
++		 * size before it has written them.  Writeback zeroes those that
++		 * it allocates from now on, see ntfs_writeback_limit().  When
++		 * the cluster of the old size is allocated already, zero the
++		 * rest of it here, up to the end of the write.
++		 *
++		 * A write within the block of the old size leaves nothing to
++		 * zero.  For direct I/O, the zeroes would be written right
++		 * before the data.
 +		 */
-+		err = filemap_write_and_wait_range(mapping, start, end);
-+		if (!err) {
-+			invalidate_mapping_pages(mapping, start >> PAGE_SHIFT,
-+						 end >> PAGE_SHIFT);
-+		} else if (written > 0) {
-+			iocb->ki_pos -= written;
-+			written = err;
- 		}
--		invalidate_mapping_pages(iocb->ki_filp->f_mapping,
--					 offset >> PAGE_SHIFT,
--					 end >> PAGE_SHIFT);
-+		/* What direct I/O wrote counts even when the rest failed. */
-+		if (written >= 0)
-+			ret += written;
-+		else if (!ret)
-+			ret = written;
-+		/*
-+		 * The caller's rollback writes back what it zeroes only for
-+		 * direct I/O, which a direct read would otherwise miss.
-+		 */
-+		iocb->ki_flags |= IOCB_DIRECT;
- 	}
- 
- out:
-@@ -973,10 +1076,10 @@ static void ntfs_write_punch_past_eof(struct ntfs_inode *ni, loff_t pos,
++		if (offset < new_size)
++			ntfs_set_uncopied(ni, offset, new_size);
++		zero_end = min(new_size, round_up(old_init_size,
++						  ni->vol->cluster_size));
++		if (zero_end <= offset || direct ||
++		    new_size <= round_up(old_init_size, i_blocksize(vi)) ||
++		    !ntfs_offset_is_allocated(ni, old_init_size))
++			zero_end = offset;
++		if (old_init_size < zero_end) {
+ 			err = iomap_zero_range(vi, old_init_size,
+-					       offset - old_init_size,
++					       zero_end - old_init_size,
+ 					       NULL, ntfs_seek_iomap_next,
+ 					       &ntfs_iomap_folio_ops, NULL);
+ 			if (err)
+@@ -2668,12 +2700,12 @@ int __ntfs_extend_initialized_size(struct inode *vi, const loff_t offset,
  }
  
- /*
-- * Both sizes were moved to the end of the write before the copy, so a short
-- * write, like a failed one, must take back what it did not write.  @written
-- * is what the write returned, a negative error if it wrote nothing.  The
-- * caller holds the inode lock.
-+ * Both sizes were moved to the end of the write before the copy, except by a
-+ * direct write past the end of the file, so a short write, like a failed one,
-+ * must take back what it did not write.  @written is what the write returned,
-+ * a negative error if it wrote nothing.  The caller holds the inode lock.
-  */
- static void ntfs_write_rollback(struct kiocb *iocb, ssize_t written,
- 				loff_t pos, loff_t end, loff_t old_init_size,
-@@ -1191,12 +1294,26 @@ ssize_t ntfs_file_write_iter(struct kiocb *iocb, struct iov_iter *from)
- 	 * whose source may be a mapping of this file.
- 	 */
- 	if (end > old_data_size) {
-+		loff_t new_size = end;
-+
- 		filemap_invalidate_lock(vi->i_mapping);
- 		ntfs_pagecache_zero_eof(vi, end);
- 		ret = ntfs_expand_for_write(ni, end);
-+		/*
-+		 * Nobody can read or fault in what a direct write appends until
-+		 * both sizes cover it, so it can allocate its clusters without
-+		 * zeroing them.  Raise the sizes only to where that part
-+		 * starts, so that a gap before it is zeroed and written back,
-+		 * and leave the rest to ->end_io() after the I/O.
-+		 */
-+		if (iocb->ki_flags & IOCB_DIRECT && NInoNonResident(ni) &&
-+		    !NInoCompressed(ni))
-+			new_size = max(pos, old_data_size);
-+		if (!ret)
-+			i_size_write(vi, new_size);
- 		if (!ret && NInoNonResident(ni) && !NInoCompressed(ni) &&
- 		    end > old_init_size)
--			ret = __ntfs_extend_initialized_size(vi, pos, end);
-+			ret = __ntfs_extend_initialized_size(vi, pos, new_size);
- 		filemap_invalidate_unlock(vi->i_mapping);
- 		if (ret < 0)
- 			goto out;
-@@ -1215,12 +1332,12 @@ ssize_t ntfs_file_write_iter(struct kiocb *iocb, struct iov_iter *from)
- 	}
+ int ntfs_extend_initialized_size(struct inode *vi, const loff_t offset,
+-				 const loff_t new_size)
++				 const loff_t new_size, const bool direct)
+ {
+ 	int err;
  
- 	/*
--	 * The sizes were moved to end before the I/O, and only the rollback
--	 * at out: takes them back if the write fails.  An asynchronous write
--	 * returns -EIOCBQUEUED once it has submitted bios and reports a later
--	 * failure, such as a fault on its source or an I/O error, only on
--	 * completion, which would skip the rollback.  Wait for such a write
--	 * to complete.
-+	 * Except for a direct append, the sizes were moved to end before the
-+	 * I/O, and only the rollback at out: takes them back if the write
-+	 * fails.  An asynchronous write returns -EIOCBQUEUED once it has
-+	 * submitted bios and reports a later failure, such as a fault on its
-+	 * source or an I/O error, only on completion, which would skip the
-+	 * rollback.  Wait for such a write to complete.
- 	 */
- 	if (NInoNonResident(ni) && iocb->ki_flags & IOCB_DIRECT)
- 		ret = ntfs_dio_write_iter(iocb, from, end > old_init_size ?
+ 	filemap_invalidate_lock(vi->i_mapping);
+-	err = __ntfs_extend_initialized_size(vi, offset, new_size);
++	err = __ntfs_extend_initialized_size(vi, offset, new_size, direct);
+ 	filemap_invalidate_unlock(vi->i_mapping);
+ 	return err;
+ }
+@@ -4207,7 +4239,7 @@ s64 ntfs_inode_attr_pwrite(struct inode *vi, s64 pos, s64 count, u8 *buf, bool s
+ 		 * invalidate lock.
+ 		 */
+ 		ret = __ntfs_extend_initialized_size(vi, pos + count,
+-				pos + count);
++				pos + count, false);
+ 		modified |= ni->initialized_size != old_init_size;
+ 		if (!ret)
+ 			ret = ntfs_attr_fallocate(ni, pos, count, true);
+diff --git a/fs/ntfs/inode.h b/fs/ntfs/inode.h
+index 95e6f455e7a..fc89982c2f9 100644
+--- a/fs/ntfs/inode.h
++++ b/fs/ntfs/inode.h
+@@ -390,9 +390,9 @@ static inline void ntfs_commit_inode(struct inode *vi)
+ 
+ int ntfs_inode_sync_filename(struct ntfs_inode *ni);
+ int __ntfs_extend_initialized_size(struct inode *vi, const loff_t offset,
+-				   const loff_t new_size);
++				   const loff_t new_size, const bool direct);
+ int ntfs_extend_initialized_size(struct inode *vi, const loff_t offset,
+-		const loff_t new_size);
++		const loff_t new_size, const bool direct);
+ void ntfs_set_vfs_operations(struct inode *inode, mode_t mode, dev_t dev);
+ struct folio *ntfs_get_locked_folio(struct address_space *mapping,
+ 		pgoff_t index, pgoff_t end_index, struct file_ra_state *ra);
 diff --git a/fs/ntfs/iomap.c b/fs/ntfs/iomap.c
-index 2581bdbeee7..d31ea7f8b94 100644
+index d31ea7f8b94..dccda08fac9 100644
 --- a/fs/ntfs/iomap.c
 +++ b/fs/ntfs/iomap.c
-@@ -5,6 +5,7 @@
-  * Copyright (c) 2025 LG Electronics Co., Ltd.
-  */
+@@ -192,7 +192,8 @@ static bool ntfs_iomap_valid(struct inode *inode, const struct iomap *iomap)
+ 	start = iomap->offset;
+ 	/*
+ 	 * Writeback may allocate the clusters this write has copied into
+-	 * already; only those from the one the copy is in on matter.
++	 * already; only those from the one the copy is in on matter.  While
++	 * the gap before the write is zeroed, the copy is not in this mapping.
+ 	 */
+ 	read_lock_irqsave(&ni->size_lock, flags);
+ 	if (ni->uncopied_start < ni->uncopied_end &&
+@@ -669,8 +670,13 @@ static int ntfs_write_simple_iomap_begin_non_resident(struct inode *inode, loff_
+ 			iomap->length = rl_length - vcn_ofs;
+ 		else
+ 			iomap->length = length;
+-		/* before writeback can see the new delalloc clusters */
+-		ntfs_set_uncopied(ni, offset, offset + iomap->length);
++		/*
++		 * Before writeback can see the new delalloc clusters.  The range
++		 * can end after this mapping: a later part of the write can
++		 * have a delalloc cluster that is dirty only in part.
++		 */
++		ntfs_set_uncopied(ni, offset, max_t(loff_t, ni->uncopied_end,
++						    offset + iomap->length));
+ 		up_write(&ni->runlist.lock);
+ 		mutex_unlock(&mrec_ni->mrec_lock);
  
-+#include <linux/sizes.h>
- #include <linux/writeback.h>
- 
- #include "attrib.h"
-@@ -737,7 +738,7 @@ static int ntfs_write_da_iomap_begin_non_resident(struct inode *inode,
- 	struct ntfs_volume *vol = ni->vol;
- 	loff_t vcn_ofs, rl_length;
- 	s64 vcn, start_lcn, lcn_count;
--	bool balloc = false, update_mp, zero_new;
-+	bool balloc = false, update_mp, zero_new, dio_append = false;
- 	int err;
- 	s64 max_clu_count =
- 		ntfs_bytes_to_cluster(vol, round_up(length, vol->cluster_size));
-@@ -757,6 +758,27 @@ static int ntfs_write_da_iomap_begin_non_resident(struct inode *inode,
- 		   (offset | length) & vol->cluster_size_mask &&
- 		   (vol->cluster_size > PAGE_SIZE ||
- 		    offset + length < i_size_read(inode));
-+	/*
-+	 * Direct I/O does not fill holes: the new clusters would be in the
-+	 * runlist, readable by buffered reads, page faults and splice(),
-+	 * before the data reaches them.  ntfs_dio_write_iter() writes the
-+	 * rest of the request through the page cache instead.  It can still
-+	 * allocate a delalloc run whose folios are gone (writeback failed to
-+	 * allocate it), so zero what it allocates before the runlist shows it.
-+	 * A direct append allocates its clusters: they are past the end of the
-+	 * file for readers until ->end_io() raises the sizes.
-+	 */
-+	if (ntfs_iomap_flags & NTFS_IOMAP_FLAGS_DIO) {
-+		/* As iomap does for allocated clusters, but also for holes. */
-+		if ((offset | length) &
-+		    (bdev_logical_block_size(inode->i_sb->s_bdev) - 1)) {
-+			mutex_unlock(&mrec_ni->mrec_lock);
-+			return -EINVAL;
-+		}
-+		dio_append = round_down(offset, vol->cluster_size) >=
-+			     i_size_read(inode);
-+		zero_new = !dio_append;
-+	}
- 	down_write(&ni->runlist.lock);
- 	if (ntfs_iomap_flags & NTFS_IOMAP_FLAGS_WRITEBACK) {
- 		length = ntfs_writeback_limit(ni, offset, offset + length,
-@@ -764,13 +786,25 @@ static int ntfs_write_da_iomap_begin_non_resident(struct inode *inode,
- 		max_clu_count = ntfs_bytes_to_cluster(vol, length +
- 						      vol->cluster_size - 1);
- 	}
-+	/* The zeroing holds the locks, so do not zero too much. */
-+	if (zero_new)
-+		max_clu_count = min_t(s64, max_clu_count,
-+				      max(SZ_16M >> vol->cluster_size_bits, 1));
- 	err = ntfs_attr_map_cluster(ni, vcn, &start_lcn, &lcn_count,
- 			max_clu_count, &balloc, update_mp,
--			ntfs_iomap_flags & NTFS_IOMAP_FLAGS_WRITEBACK, zero_new);
-+			ntfs_iomap_flags & (NTFS_IOMAP_FLAGS_WRITEBACK |
-+					    NTFS_IOMAP_FLAGS_DIO) && !dio_append,
-+			zero_new);
- 	up_write(&ni->runlist.lock);
- 	mutex_unlock(&mrec_ni->mrec_lock);
- 	if (err)
- 		return err;
-+	/*
-+	 * ntfs_dio_write_iter() falls back to a buffered write.  It does not
-+	 * start a NOWAIT write that has a hole.
-+	 */
-+	if (ntfs_iomap_flags & NTFS_IOMAP_FLAGS_DIO && start_lcn == LCN_HOLE)
-+		return -ENOTBLK;
- 
- 	iomap->bdev = inode->i_sb->s_bdev;
- 	iomap->offset = offset;
-@@ -790,28 +824,6 @@ static int ntfs_write_da_iomap_begin_non_resident(struct inode *inode,
- 
- 	iomap->addr = ntfs_cluster_to_bytes(vol, start_lcn) + vcn_ofs;
- 
--	if (balloc == true) {
--		if (flags & IOMAP_DIRECT) {
--			loff_t end = offset + length;
--
--			if (vcn_ofs || ((vol->cluster_size > iomap->length) &&
--					end < ni->initialized_size))
--				err = ntfs_dio_zero_range(inode,
--							  start_lcn <<
--							  vol->cluster_size_bits,
--							  vol->cluster_size);
--			if (!err && lcn_count > 1 &&
--			    (iomap->length & vol->cluster_size_mask &&
--			     end < ni->initialized_size))
--				err = ntfs_dio_zero_range(inode,
--							  (start_lcn + lcn_count - 1) <<
--							  vol->cluster_size_bits,
--							  vol->cluster_size);
--		}
--		if (err < 0)
--			return err;
--	}
--
- 	if (ntfs_iomap_flags & NTFS_IOMAP_FLAGS_MKWRITE &&
- 	    iomap->offset + iomap->length > ni->initialized_size) {
- 		err = ntfs_attr_set_initialized_size(ni,
 
 -- 
 2.56.1
