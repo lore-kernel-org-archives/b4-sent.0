@@ -1,107 +1,125 @@
-From: Alexandre Rapaille <alexandre@rapaille.org>
-Date: Tue, 22 Dec 2026 09:29:44 +0100
-Subject: [PATCH] cpufreq: qcom-hw: Fix reported frequency when not
- throttled
-MIME-Version: 1.0
+From: Bin Luo <luob87709@gmail.com>
+To: Neill Kapron <nkapron@google.com>, 
+ Greg Kroah-Hartman <gregkh@linuxfoundation.org>
+Cc: linux-usb@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org
+Subject: [PATCH] usb: gadget: f_hid: use hidg->dev instead of
+ func.config->cdev in file operations
+Date: Tue, 22 Dec 2026 16:40:16 +0800
+Message-ID: <20261222084016.399-1-luob87709@gmail.com>
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-cpufreq-lmh-limit-v1-1-d9702a795417@rapaille.org>
-X-B4-Tracking: v=1; b=H4sIAPc0KmsC/yWMywrCMBBFf6XM2oFmRFF/RVzkMTEjbdomjQil/
- 26iy3O492yQOQlnuHUbJH5LlilWUIcObNDxySiuMlBPZ0VEaOfiEy84jAEHGWVFp0799aiJ/MV
- B/c2JvXx+zfvjz7mYF9u1hdrC6Mxoko42NFXitGBzsO9fV48PJ5EAAAA=
-X-Change-ID: 20261222-cpufreq-lmh-limit-d15093a22f8d
-To: "Rafael J. Wysocki" <rafael@kernel.org>, 
- Viresh Kumar <viresh.kumar@linaro.org>, 
- Zhongqiu Han <zhongqiu.han@oss.qualcomm.com>, 
- Manivannan Sadhasivam <mani@kernel.org>
-Cc: linux-arm-msm@vger.kernel.org, linux-pm@vger.kernel.org, 
- Alexandre Rapaille <alexandre@rapaille.org>
+Content-Transfer-Encoding: 8bit
+MIME-Version: 1.0
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797928184; l=2672;
- i=alexandre@rapaille.org; s=20261217; h=from:subject:message-id;
- bh=lSSZ4TbgASq9tGV4s0BozZ1/Vn6Ds3W4v8opVKgVJeY=;
- b=GfO17qRXWPvaYAA7I6w6tG+kILdwQdFj9RxncAcwW6U63rONEkvbnMMlW30cCzAPoK2xpTeMG
- aeEzOcjVJk1DwTVfA6j5owQFmu9WgQkhzqc9hPaCChzh86hT4zjvNU5
-X-Developer-Key: i=alexandre@rapaille.org; a=ed25519;
- pk=SaLC/j5p+yNXMkrUy/JE8hQ/gRhbC7dbu+v3DWxafn8=
-X-Endpoint-Received: by B4 Relay for alexandre@rapaille.org/20261217 with auth_id=1906
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797928816; l=3893;
+ i=luob87709@gmail.com; h=from:subject:message-id;
+ bh=mqOOmQre6PBe8wwkt4EU/I/gITE6nwPsO6Lod+Ly6nY=;
+ b=fKjCgYKtqOqUEtAi8zKU0p2D/dBGNVFbVJFxHv7+Ivso+BFQi9l/qqVpJPOZW0X063LrkFgTj
+ ci68Km95B+UCY3AsPAoL/Us2+UBlNFub3eDDYcpunCVfk1tyyASq3yK
+X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
+ pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
+X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On OSM, qcom_lmh_get_throttle_freq() returns the LMh limit. Without
-throttling that is above the highest OPP: QCM2290 always reports
-2995200 kHz, with a maximum of 2016000.
+From: Bin Luo <luob87709@gmail.com>
 
-Report the lower of the limit and the requested frequency. This reads
-freq_table, so set data->policy, used by the CPU clock, after it.
+Since commit 89ff3dfac604 ("usb: gadget: f_hid: fix f_hidg lifetime vs
+cdev"), struct f_hidg is reference-counted via hidg->dev and intentionally
+outlives hidg_unbind() and hidg_free() while userspace holds /dev/hidgN
+open.
 
-Fixes: c72cf0cb1d77 ("cpufreq: qcom-hw: Fix the frequency returned by cpufreq_driver->get()")
-Signed-off-by: Alexandre Rapaille <alexandre@rapaille.org>
+However, the character device file operations still dereference
+hidg->func.config->cdev (and through ERROR(), cdev->gadget->dev):
+
+1. f_hidg_get_report() unconditionally loads
+   cdev = hidg->func.config->cdev on entry, and passes it to ERROR() when
+   copy_from_user() fails.
+2. f_hidg_write() passes hidg->func.config->cdev to ERROR() on its error
+   paths (NULL req, copy_from_user() failure, disabled in_ep).
+
+Once the gadget is unbound from the UDC, configfs_composite_unbind() clears
+cdev->gadget to NULL, so ERROR(cdev, ...) triggers a NULL pointer
+dereference in __dev_printk(). Once the configfs function symlink,
+configuration, and gadget are removed while /dev/hidgN remains open,
+hidg->func.config points to freed memory, so every
+GADGET_HID_WRITE_GET_REPORT ioctl triggers a slab-use-after-free even with
+a valid userspace buffer:
+
+  BUG: KASAN: slab-use-after-free in f_hidg_get_report.isra.0+0x3f1/0x460
+  Read of size 8 at addr ffff88800d0ce950 by task fhid_qa_test/98
+  Call Trace:
+   f_hidg_get_report.isra.0+0x3f1/0x460
+   f_hidg_ioctl+0xc8/0xf0
+   __x64_sys_ioctl+0x134/0x1c0
+  Allocated by task 98:
+   config_desc_make+0x1c1/0x5c0
+   configfs_mkdir+0x485/0xf20
+  Freed by task 98:
+   kfree+0x303/0x530
+   config_item_cleanup+0x115/0x190
+   configfs_rmdir+0x7e5/0xa10
+
+Log errors in f_hidg_write() and f_hidg_get_report() with dev_err() using
+&hidg->dev, whose lifetime is guaranteed for the duration of open character
+device file descriptors, and remove the stale cdev pointer lookup from
+f_hidg_get_report().
+
+Fixes: 89ff3dfac604 ("usb: gadget: f_hid: fix f_hidg lifetime vs cdev")
+Fixes: a139c98f760e ("USB: gadget: f_hid: Add GET_REPORT via userspace IOCTL")
+Cc: stable@vger.kernel.org
+Signed-off-by: Bin Luo <luob87709@gmail.com>
 ---
-Tested on Arduino UNO Q (QCM2290): the reported frequency matches all 9
-OPPs. With lowered LMh thresholds and all CPUs busy it still drops, to
-1574400. EPSS is unchanged and untested.
+ drivers/usb/gadget/function/f_hid.c | 11 ++++-------
+ 1 file changed, 4 insertions(+), 7 deletions(-)
 
-SDM712 reads the same 2995200:
-https://lore.kernel.org/r/20261213223553.616046-1-gabin278@gmail.com
----
- drivers/cpufreq/qcom-cpufreq-hw.c | 17 +++++++++++++----
- 1 file changed, 13 insertions(+), 4 deletions(-)
-
-diff --git a/drivers/cpufreq/qcom-cpufreq-hw.c b/drivers/cpufreq/qcom-cpufreq-hw.c
-index 2f731ec31774..d2aead3e1a40 100644
---- a/drivers/cpufreq/qcom-cpufreq-hw.c
-+++ b/drivers/cpufreq/qcom-cpufreq-hw.c
-@@ -166,16 +166,23 @@ static unsigned int qcom_cpufreq_get_freq(struct cpufreq_policy *policy)
- static unsigned int __qcom_cpufreq_hw_get(struct cpufreq_policy *policy)
- {
- 	struct qcom_cpufreq_data *data;
-+	unsigned int freq;
+diff --git a/drivers/usb/gadget/function/f_hid.c b/drivers/usb/gadget/function/f_hid.c
+index 428635e..48ca9ea 100644
+--- a/drivers/usb/gadget/function/f_hid.c
++++ b/drivers/usb/gadget/function/f_hid.c
+@@ -495,15 +495,14 @@ try_again:
+ 	spin_unlock_irqrestore(&hidg->write_spinlock, flags);
  
- 	if (!policy)
- 		return 0;
- 
- 	data = policy->driver_data;
- 
--	if (data->throttle_irq >= 0)
--		return qcom_lmh_get_throttle_freq(data) / HZ_PER_KHZ;
-+	if (data->throttle_irq < 0)
-+		return qcom_cpufreq_get_freq(policy);
-+
-+	freq = qcom_lmh_get_throttle_freq(data) / HZ_PER_KHZ;
-+
-+	/* The OSM vote is a limit, above the highest OPP when not throttled */
-+	if (qcom_cpufreq.soc_data->reg_current_vote)
-+		freq = min(freq, qcom_cpufreq_get_freq(policy));
- 
--	return qcom_cpufreq_get_freq(policy);
-+	return freq;
- }
- 
- static unsigned int qcom_cpufreq_hw_get(unsigned int cpu)
-@@ -572,7 +579,6 @@ static int qcom_cpufreq_hw_cpu_init(struct cpufreq_policy *policy)
- 
- 	policy->driver_data = data;
- 	policy->dvfs_possible_from_any_cpu = true;
--	data->policy = policy;
- 
- 	ret = qcom_cpufreq_hw_read_lut(cpu_dev, policy);
- 	if (ret) {
-@@ -580,6 +586,9 @@ static int qcom_cpufreq_hw_cpu_init(struct cpufreq_policy *policy)
- 		return ret;
+ 	if (!req) {
+-		ERROR(hidg->func.config->cdev, "hidg->req is NULL\n");
++		dev_err(&hidg->dev, "hidg->req is NULL\n");
+ 		status = -ESHUTDOWN;
+ 		goto release_write_pending;
  	}
  
-+	/* The CPU clock reads freq_table through this */
-+	data->policy = policy;
-+
- 	ret = dev_pm_opp_get_opp_count(cpu_dev);
- 	if (ret <= 0) {
- 		dev_err(cpu_dev, "Failed to add OPPs\n");
-
----
-base-commit: 25e3826fd0e2526f64bf8b664a2da5ea970c2ef0
-change-id: 20261222-cpufreq-lmh-limit-d15093a22f8d
-
-Best regards,
---  
-Alexandre Rapaille <alexandre@rapaille.org>
+ 	status = copy_from_user(req->buf, buffer, count);
+ 	if (status != 0) {
+-		ERROR(hidg->func.config->cdev,
+-			"copy_from_user error\n");
++		dev_err(&hidg->dev, "copy_from_user error\n");
+ 		status = -EINVAL;
+ 		goto release_write_pending;
+ 	}
+@@ -529,7 +528,7 @@ try_again:
+ 	spin_unlock_irqrestore(&hidg->write_spinlock, flags);
+ 
+ 	if (!hidg->in_ep->enabled) {
+-		ERROR(hidg->func.config->cdev, "in_ep is disabled\n");
++		dev_err(&hidg->dev, "in_ep is disabled\n");
+ 		status = -ESHUTDOWN;
+ 		goto release_write_pending;
+ 	}
+@@ -664,7 +663,6 @@ static int f_hidg_get_report_id(struct file *file, __u8 __user *buffer)
+ static int f_hidg_get_report(struct file *file, struct usb_hidg_report __user *buffer)
+ {
+ 	struct f_hidg			*hidg = file->private_data;
+-	struct usb_composite_dev	*cdev = hidg->func.config->cdev;
+ 	unsigned long	flags;
+ 	struct report_entry *entry;
+ 	struct report_entry *ptr;
+@@ -676,7 +674,7 @@ static int f_hidg_get_report(struct file *file, struct usb_hidg_report __user *b
+ 
+ 	if (copy_from_user(&entry->report_data, buffer,
+ 				sizeof(struct usb_hidg_report))) {
+-		ERROR(cdev, "copy_from_user error\n");
++		dev_err(&hidg->dev, "copy_from_user error\n");
+ 		kfree(entry);
+ 		return -EINVAL;
+ 	}
+-- 
+2.43.0
 
