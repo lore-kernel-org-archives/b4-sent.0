@@ -1,100 +1,72 @@
 From: Mayank Raut <msingh2127@gmail.com>
-Date: Tue, 22 Dec 2026 09:08:28 +0000
-Subject: [PATCH v2] dt-bindings: iio: adc: amlogic,meson-saradc: Add
- Amlogic SC2
+Subject: [PATCH 0/2] Bluetooth: btrtl: Add RTL8822ES (UART) support
+Date: Tue, 22 Dec 2026 09:29:42 +0000
+Message-Id: <20261222-rtl8822es-bt-v1-0-106cae069e73@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261222-sc2-saradc-v2-1-4ed21f1f5039@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAs+KmsC/22OQQ6CMBBFr0K6dkw7IaCuvIdhMR2mUCNgWiQYw
- t2lsHX5Jv+/P4uKErxEdcsWFWTy0Q/9BnjKFLfUNwK+3lihxsIgGoiMEClQzeCslKIvV8bCqa3
- wDuL8vMse1cHxY5/CYzKkhKUoYAP13KZTctkceplHOAZMmWKtj+MQvvtTk0m6v/uTAQMuz5HEW
- taa7k1H/nXmoVPVuq4/xn4H090AAAA=
-X-Change-ID: 20261221-sc2-saradc-fbe7e089c26f
-In-Reply-To: <20261221-sc2-saradc-v1-1-f442aebbc00a@gmail.com>
-References: <20261221-sc2-saradc-v1-1-f442aebbc00a@gmail.com>
-To: Jonathan Cameron <jic23@kernel.org>, 
- David Lechner <dlechner@baylibre.com>, 
- =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
- Andy Shevchenko <andy@kernel.org>, Rob Herring <robh@kernel.org>, 
- Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+Content-Transfer-Encoding: 7bit
+X-B4-Tracking: v=1; b=H4sIAAZDKmsC/yWNwQrCMBBEf6Xs2YVkLVr9FfGQ3aw2IlGyUQql/
+ 25jj2+YeTODaUlqcO5mKPpNll55Bb/rQMaQ74oprgzk6OCJCEt9DgORGnJFF6Oc1O+dcA/r5F3
+ 0lqa/7nLd2D78UKnN0RocTJFLyDK2yISQe8w6Vdwu/BGW5QeTSl7TlwAAAA==
+X-Change-ID: 20261222-rtl8822es-bt-0ddc9e130cb4
+To: Marcel Holtmann <marcel@holtmann.org>, 
+ Luiz Augusto von Dentz <luiz.dentz@gmail.com>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
  Conor Dooley <conor+dt@kernel.org>
-Cc: Neil Armstrong <neil.armstrong@linaro.org>, 
- Kevin Hilman <khilman@baylibre.com>, Jerome Brunet <jbrunet@baylibre.com>, 
- Martin Blumenstingl <martin.blumenstingl@googlemail.com>, 
- linux-iio@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-arm-kernel@lists.infradead.org, linux-amlogic@lists.infradead.org, 
- linux-kernel@vger.kernel.org, Nick Xie <nick@khadas.com>, 
- Christian Marangi <ansuelsmth@gmail.com>, 
- Mauro Carvalho Chehab <mchehab+huawei@kernel.org>
+Cc: Vasily Khoruzhick <anarsoul@gmail.com>, 
+ Alistair Francis <alistair@alistair23.me>, Max Chou <max.chou@realtek.com>, 
+ Hilda Wu <hildawu@realtek.com>, linux-bluetooth@vger.kernel.org, 
+ devicetree@vger.kernel.org, linux-kernel@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797930511; l=2453;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797931788; l=1946;
  i=msingh2127@gmail.com; s=20261216; h=from:subject:message-id;
- bh=96IQK8RKa1tD1MH6N8LNvC1X4wiiJT/xf5T549v4GTU=;
- b=I47MznOXIia5ggEWL4q9QK2YWjVFNMxZ6ASIpussWEA3JriZ6LiU95C1MOJSthqmzuz2s/xG7
- +4zE4KLkHxfC15fWe88tzjBEMHJFaQouEKfchtuamn5SYwLHp+MowB/
+ bh=qb7HkkuCB2Ko07ngqHUL2Fl2BFzLC5Lnywje5Xy6oaM=;
+ b=8+T3kTDk+Mbu8bnbjG4yAVTzC+eJ+8O1CJmrjlsgT9QjuK6UAXYIE6P/GRlMA5YDSY2cWIkOR
+ ZKP9A/o1PpfAPHoj2TJfJo3GMbaIBt9acG3LE3p3+DfSVAK4c+EQ1dT
 X-Developer-Key: i=msingh2127@gmail.com; a=ed25519;
  pk=ovdfAebwOSneWpC4XMCc7d3WfD6+yQ/WxX4HXjHzoWc=
 X-Endpoint-Received: by B4 Relay for msingh2127@gmail.com/20261216 with auth_id=1898
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The SAR ADC on the Amlogic SC2 (S905X4) has the same programming model
-as on G12A and S4. Document amlogic,sc2-saradc with
-amlogic,meson-g12a-saradc as the fallback, as for S4.
+The Realtek RTL8822ES combines an SDIO Wi-Fi function with a Bluetooth
+function on a UART, like the RTL8822CS. On the UART bus btrtl detects
+it but has no IC table entry for it, so setup sends the drop firmware
+command, resets the controller and loops.
 
-Signed-off-by: Mayank Raut <msingh2127@gmail.com>
----
-Testing: Booted the combined SC2 series on next-20261217 on a Jio
-JMSC200A. Unused clock and power domain shutdown were disabled.
-The Jio JMSC200A leaves the SAR ADC disabled. ADC conversions were
-not tested.
+Patch 1 documents realtek,rtl8822es-bt with realtek,rtl8822cs-bt as the
+fallback, as for the RTL8852BS. hci_h5 already matches the fallback.
+Patch 2 adds the UART entry, project ID 33 and wideband speech.
+
+The firmware is not in linux-firmware yet. The driver expects
+rtl_bt/rtl8822es_fw.bin and rtl_bt/rtl8822es_config.bin. For testing
+I used the files from the board's Android vendor partition, which
+report project ID 33 and firmware version 0x311fe5e7.
+
+Max, Hilda: could Realtek submit the RTL8822ES UART firmware to
+linux-firmware, or let me know if these files should not be used with
+this entry?
+
+Testing: Booted next-20261217 with the SC2 series and these patches on
+a Jio JMSC200A (Amlogic S905X4) with the RTL8822ES on UART E, using
+hci_uart with H5 and Realtek support. btrtl loaded the firmware and
+configuration, the controller powered up and a 30 s scan found 8
+devices. No HCI command timeouts. The board device tree change that
+enables UART E will be part of the SC2 device tree series.
 
 Tool use: Claude (Anthropic) and GPT (OpenAI) assisted with porting,
 review, builds, hardware tests and drafting the submission.
+
 ---
-Changes in v2:
-- State that the programming model matches G12A and S4 instead of
-  citing the vendor device tree, and drop the Link (Conor).
-- Link to v1: https://lore.kernel.org/r/20261221-sc2-saradc-v1-1-f442aebbc00a@gmail.com
+Mayank Raut (2):
+      dt-bindings: net: bluetooth: realtek: Add RTL8822ES
+      Bluetooth: btrtl: Add support for RTL8822E with UART interface
 
-To: Jonathan Cameron <jic23@kernel.org>
-To: David Lechner <dlechner@baylibre.com>
-To: Nuno Sá <nuno.sa@analog.com>
-To: Andy Shevchenko <andy@kernel.org>
-To: Rob Herring <robh@kernel.org>
-To: Krzysztof Kozlowski <krzk+dt@kernel.org>
-To: Conor Dooley <conor+dt@kernel.org>
-To: Neil Armstrong <neil.armstrong@linaro.org>
-To: Kevin Hilman <khilman@baylibre.com>
-To: Jerome Brunet <jbrunet@baylibre.com>
-To: Martin Blumenstingl <martin.blumenstingl@googlemail.com>
-Cc: linux-iio@vger.kernel.org
-Cc: devicetree@vger.kernel.org
-Cc: linux-arm-kernel@lists.infradead.org
-Cc: linux-amlogic@lists.infradead.org
----
- Documentation/devicetree/bindings/iio/adc/amlogic,meson-saradc.yaml | 4 +++-
- 1 file changed, 3 insertions(+), 1 deletion(-)
-
-diff --git a/Documentation/devicetree/bindings/iio/adc/amlogic,meson-saradc.yaml b/Documentation/devicetree/bindings/iio/adc/amlogic,meson-saradc.yaml
-index 535213ba0c5e..863146a98155 100644
---- a/Documentation/devicetree/bindings/iio/adc/amlogic,meson-saradc.yaml
-+++ b/Documentation/devicetree/bindings/iio/adc/amlogic,meson-saradc.yaml
-@@ -30,7 +30,9 @@ properties:
-           # Usage of this generic fallback is not allowed for new devices
-           - const: amlogic,meson-saradc
-       - items:
--          - const: amlogic,meson-s4-saradc
-+          - enum:
-+              - amlogic,meson-s4-saradc
-+              - amlogic,sc2-saradc
-           - const: amlogic,meson-g12a-saradc
- 
-   reg:
-
+ .../bindings/net/bluetooth/realtek,bluetooth.yaml          |  9 ++++++---
+ drivers/bluetooth/btrtl.c                                  | 14 ++++++++++++++
+ 2 files changed, 20 insertions(+), 3 deletions(-)
 ---
 base-commit: 4ec6bc80cce1534fe02ad10f031a47952b7affa7
-change-id: 20261221-sc2-saradc-fbe7e089c26f
+change-id: 20261222-rtl8822es-bt-0ddc9e130cb4
 
 Best regards,
 --  
