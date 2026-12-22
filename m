@@ -1,140 +1,87 @@
-From: =?utf-8?q?Andr=C3=A9_Jerleke?= <andre@nadox.se>
-Date: Tue, 22 Dec 2026 09:12:17 +0100
-Subject: [PATCH v2] thunderbolt: icm: Keep the domain powered while an
- event is handled
+From: Muzaffer Kadir <muzafferkadir@mainlining.org>
+Subject: [PATCH 0/9] Add Initial support for MSM8952 camss
+Date: Tue, 22 Dec 2026 11:16:13 +0300
+Message-Id: <20261222-msm8952-camss-support-v1-0-a709c141d393@mainlining.org>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261222-icm-rpm-v2-1-d747f6617ece@nadox.se>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/2WNQQrDIBRErxL+upYoVKWr3qNkYfWn+YVo0FRSg
- nevpssyqwdvZnZIGAkTXLsdImZKFHwFcerATsY/kZGrDKIXkgt+YWRnFpeZcaNQWCX1qCVUe4k
- 40nYs3Ycfp/fjhXZt9WZMlNYQP8dV5s37X82c1Tht0XCFrtc3b1zYzglhKKV8AR6mjlyvAAAA
-X-Change-ID: 20261215-icm-rpm-1a7e2c768f86
-To: Andreas Noever <andreas.noever@gmail.com>, 
- Mika Westerberg <westeri@kernel.org>, 
- Yehezkel Bernat <YehezkelShB@gmail.com>
-Cc: linux-usb@vger.kernel.org, linux-kernel@vger.kernel.org, 
- =?utf-8?q?Andr=C3=A9_Jerleke?= <andre@nadox.se>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797927136; l=4410;
- i=andre@nadox.se; s=20261214; h=from:subject:message-id;
- bh=+x26ozn3ZjdnquwP097jiy7L1uTrC0DB6O0/tRwl5UM=;
- b=Yzs3N2FebCz9zVRcJcQXSJy5s4j++wjOYa7ijjrDZ2knLuVUhpO1VL/zDUWCboa8RM78688Ev
- XHuYuHzaAM8CHfr8jfTukYcuGxuVn/5G3/7Srf6aApGq9OJBchy39jN
-X-Developer-Key: i=andre@nadox.se; a=ed25519;
- pk=zdBmHvbvz6IHNfuYxvu6VS/9FTpJ+Am188Habh4YLsQ=
-X-Endpoint-Received: by B4 Relay for andre@nadox.se/20261214 with auth_id=1879
+Content-Transfer-Encoding: 7bit
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/0WOwW6DMBBEfwX53K3A4MRGUZX/iHIwtiFbxYZ6D
+ UKK8u81DUqPI715Mw9GLqIj1hYPFt2ChGPIofoomLnpMDhAmzPjJT9UvFLgyUslOBjtiYDmaRp
+ jgoNVWtRdpYTqWe5O0fW4/nkv11emuft2Jm2ynYjuZ86D6YX977XFtlZKLgD9yoUEbS1kg0swT
+ DjCpJO5gWlqaW0temVMuzSb1DsivTtO+2XxvowBE+r7+/RSlVBCc9RGyvKohOzOXmO4Zy4Mn2M
+ cvjZnp8mBGb3H1BbBrQl2sWTX5/MXbgUVLEEBAAA=
+X-Change-ID: 20261219-msm8952-camss-support-6d9a53b1959f
+To: Loic Poulain <loic.poulain@oss.qualcomm.com>, 
+ Robert Foss <rfoss@kernel.org>, Andi Shyti <andi.shyti@kernel.org>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, 
+ Bryan O'Donoghue <bryan.odonoghue@linaro.org>, 
+ Vladimir Zapolskiy <vladimir.zapolskiy@linaro.org>, 
+ Mauro Carvalho Chehab <mchehab@kernel.org>, 
+ Bjorn Andersson <andersson@kernel.org>, 
+ Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
+ Bryan O'Donoghue <bod@kernel.org>
+Cc: linux-arm-msm@vger.kernel.org, linux-i2c@vger.kernel.org, 
+ phone-devel@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-media@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Muzaffer Kadir <muzafferkadir@mainlining.org>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797927403; l=2578;
+ i=muzafferkadir@mainlining.org; s=20260816; h=from:subject:message-id;
+ bh=lMJC6WQHTv7ILvv7j0qlW/4vnJ2hBe+P/DVghHdBUhM=;
+ b=w7TMJK+TFFEEU8ieO4vwXEOMZ8+6rx+Dusl535sw5lCM5ciSIV+Byt3KC+5fCh3ATPYzjYFnB
+ A17xzjuEI0MA66BrtnuB06uccxFRquEJ2O2WlNQ75fxyoITtmtvAsH9
+X-Developer-Key: i=muzafferkadir@mainlining.org; a=ed25519;
+ pk=4zkv4suQ3cYcO4Z7CrV8JSSjEGLBGepUtvQCFjgnYIU=
+X-Endpoint-Received: by B4 Relay for muzafferkadir@mainlining.org/20260816 with auth_id=954
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-icm_handle_notification() runs from the domain workqueue and sends
-requests to the ICM, for example icm_ar_get_route() when a device is
-connected. It doesn't hold a runtime PM reference, and
-icm_fr_device_connected() only takes one for the parent switch after
-get_route() has returned. So the NHI can runtime suspend while that
-request is still queued. tb_domain_runtime_suspend() then calls
-tb_ctl_stop() with the request in the queue:
+Tested with qcam.
 
-  thunderbolt 0000:07:00.0: dangling request in request_queue
-  WARNING: drivers/thunderbolt/ctl.c:760 at tb_ctl_stop+0x64/0xe0
-  Workqueue: pm pm_runtime_work
-   tb_domain_runtime_suspend
-   nhi_runtime_suspend
+This series depends on initial MSM8952 series and imx258 patch:
+https://lore.kernel.org/all/20261215-msm8952-initial-support-v10-0-47ac8807958b@mainlining.org
+https://lore.kernel.org/all/20261219-imx258-add-reset-gpio-patch-v3-0-73b646022b18@mainlining.org
 
-and when the request times out:
-
-  list_del corruption. prev->next should be ffff88c0843f1468, but was ffff88c08c1b95c8. (prev=ffff88c08c1b95c8)
-  Workqueue: thunderbolt0 icm_handle_notification [thunderbolt]
-   tb_cfg_request_dequeue
-   tb_cfg_request_sync
-   icm_request
-   icm_ar_get_route
-   icm_fr_device_connected
-   icm_handle_notification
-
-Take a runtime PM reference on the domain in icm_handle_event(), when
-the event is queued, and drop it at the end of
-icm_handle_notification(). The software connection manager holds the
-domain in tb_handle_hotplug() for the same reason. Taking the
-reference when the event is queued also means that the domain can't
-runtime suspend before the event is handled. Otherwise an event from
-before the suspend could be handled after icm_runtime_resume() has
-called icm_complete().
-
-Seen once on a ThinkPad X1 Carbon Gen 6 (Alpine Ridge) with a ThinkPad
-Thunderbolt 3 Dock, when the dock was plugged in right after resume
-from S3.
-
-To reproduce it, I added a test-only 3 s delay after the first request
-of each ICM event was queued, set the NHI autosuspend delay to 100 ms,
-and plugged the dock in after everything had runtime suspended. The
-NHI resume takes about 1.4 s, so the delay keeps the request queued
-after the resume is done. Without this patch I got the warning and the
-list corruption in 3 of 5 tries. With it, the control channel stayed
-running in all 5 tries, with no warnings.
-
-I worked this out together with an AI assistant, Claude Code. It was
-used for debugging, for reading the logs, and for writing the patch and
-this text. I made the decisions, reviewed the code myself, and tested it
-on my laptop.
-
-Fixes: 2d8ff0b586fb ("thunderbolt: Add support for runtime PM")
-Signed-off-by: André Jerleke <andre@nadox.se>
+Signed-off-by: Muzaffer Kadir <muzafferkadir@mainlining.org>
 ---
-Changes in v2:
-- Take the runtime PM reference in icm_handle_event(), when the event
-  is queued, instead of in icm_handle_notification(), so that an event
-  from before a runtime suspend isn't handled after the resume (Sashiko)
-- Add a Fixes tag (Sashiko)
-- Link to v1: https://patch.msgid.link/20261215-icm-rpm-v1-1-1d8cea17ed08@nadox.se
----
- drivers/thunderbolt/icm.c | 14 ++++++++++++++
- 1 file changed, 14 insertions(+)
+Muzaffer Kadir (9):
+      dt-bindings: i2c: qcom-cci: Document opp table properties
+      dt-bindings: media: camss: Add MSM8952 Camss
+      dt-bindings: i2c: qcom-cci: Document MSM8952 compatible
+      media: qcom: camss: Fix data-lane check
+      media: qcom: camss: vfe-4.1: Add support for ds write
+      media: qcom: camss: vfe-vbif: Add support for settings for vbif
+      media: qcom: camss: Add MSM8952 resources
+      arm64: dts: qcom: msm8952: Add camss and CCI support
+      arm64: dts: qcom: generalmobile-shamrock: Add support for rear camera
 
-diff --git a/drivers/thunderbolt/icm.c b/drivers/thunderbolt/icm.c
-index 3237ac54b..a08fdf73a 100644
---- a/drivers/thunderbolt/icm.c
-+++ b/drivers/thunderbolt/icm.c
-@@ -1755,6 +1755,9 @@ static void icm_handle_notification(struct work_struct *work)
- 	struct tb *tb = n->tb;
- 	struct icm *icm = tb_priv(tb);
- 
-+	/* icm_handle_event() took the runtime PM reference */
-+	pm_runtime_resume(&tb->dev);
-+
- 	mutex_lock(&tb->lock);
- 
- 	/*
-@@ -1793,6 +1796,9 @@ static void icm_handle_notification(struct work_struct *work)
- 	kfree(n);
- 
- 	tb_domain_unregister_unplugged_xdomains(tb);
-+
-+	pm_runtime_mark_last_busy(&tb->dev);
-+	pm_runtime_put_autosuspend(&tb->dev);
- }
- 
- static void icm_handle_event(struct tb *tb, enum tb_cfg_pkg_type type,
-@@ -1813,6 +1819,14 @@ static void icm_handle_event(struct tb *tb, enum tb_cfg_pkg_type type,
- 	INIT_WORK(&n->work, icm_handle_notification);
- 	n->tb = tb;
- 
-+	/*
-+	 * Keep the domain powered until the event is handled. The
-+	 * handlers send requests to the ICM, and runtime suspend stops
-+	 * the control channel under them. Taking the reference here,
-+	 * not in the work, also keeps an event from before a runtime
-+	 * suspend from being handled after icm_runtime_resume().
-+	 */
-+	pm_runtime_get_noresume(&tb->dev);
- 	queue_work(tb->wq, &n->work);
- }
- 
-
+ .../devicetree/bindings/i2c/qcom,i2c-cci.yaml      |   6 +
+ .../bindings/media/qcom,msm8952-camss.yaml         | 270 +++++++++++++++++++++
+ .../dts/qcom/msm8952-generalmobile-shamrock.dts    |  89 +++++++
+ arch/arm64/boot/dts/qcom/msm8952.dtsi              | 208 ++++++++++++++++
+ drivers/media/platform/qcom/camss/camss-csiphy.c   |   1 +
+ drivers/media/platform/qcom/camss/camss-ispif.c    |   7 +-
+ drivers/media/platform/qcom/camss/camss-vfe-4-1.c  |  43 +++-
+ drivers/media/platform/qcom/camss/camss-vfe-vbif.c |  12 +-
+ drivers/media/platform/qcom/camss/camss-vfe.c      |   1 +
+ drivers/media/platform/qcom/camss/camss-vfe.h      |  12 +
+ drivers/media/platform/qcom/camss/camss.c          | 197 ++++++++++++++-
+ drivers/media/platform/qcom/camss/camss.h          |   1 +
+ 12 files changed, 838 insertions(+), 9 deletions(-)
 ---
-base-commit: e0bc59811c86cfeacf85c25f794c5893504d4658
-change-id: 20261215-icm-rpm-1a7e2c768f86
+base-commit: a4dd24199129da616e98d6840b96b652bd7c2e9d
+change-id: 20261219-msm8952-camss-support-6d9a53b1959f
+prerequisite-change-id: 20260825-imx258-add-reset-gpio-patch-c438dd35f9cc:v4
+prerequisite-patch-id: 011ba1e43e9b2ed557d5197eb532852070127bb7
+prerequisite-patch-id: d390d4afec2fb84524cdfa39b3a65146e2f478cd
+prerequisite-message-id: <20261215-msm8952-initial-support-v10-0-47ac8807958b@mainlining.org>
+prerequisite-patch-id: 1bb2eced67a633c02bb5ff3c9d4b913879f17771
+prerequisite-patch-id: c49dbfd5e58352fc4422be22c610cd7524608d08
+prerequisite-patch-id: 7fc49f003018c3a4415afe8b4ede8cff2ad07a70
+prerequisite-patch-id: 89573e4521ea8576ed015f8859f18b5036d3fbb4
+prerequisite-patch-id: dee2a15994e1427cf5f3389ccf4c3de2c177a6fc
 
 Best regards,
 --  
-André Jerleke <andre@nadox.se>
+Muzaffer Kadir <muzafferkadir@mainlining.org>
 
