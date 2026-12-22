@@ -1,231 +1,243 @@
-From: Jez Ng <jez@sfcompute.com>
-Date: Tue, 22 Dec 2026 00:27:03 +0000
-Subject: [PATCH v2] thermal: intel: hfi: Disable HFI left enabled by a
- previous kernel
+From: Christopher Lusk <clusk@northecho.dev>
+Date: Mon, 21 Dec 2026 20:57:39 -0500
+Subject: [PATCH v3] generic: kill a truncate just before it zeroes the EOF
+ block
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-hfi-kexec-v2-1-beb4b65626f3@sfcompute.com>
-X-B4-Tracking: v=1; b=H4sIANbDKWsC/02Nyw6CMBBFf4XM2ppSy0NW/odhYctURiMlbSEY0
- n+3YExc3Zzk5NwVPDpCD022gsOZPNkhgThkoPvbcEdGXWIQXJQ5FxXrDbEnLqgZVlqqyhS1VAj
- JHx0aWvbWtf2yn9QDddgCm9GTD9a997M537xft/7rzjnj7FyU4iQ7bZRQF2+0fY1TwGNaaGOMH
- 9zVwHW4AAAA
-X-Change-ID: 20261027-hfi-kexec-e7c4b7f584be
-To: "Rafael J. Wysocki" <rafael@kernel.org>, 
- Daniel Lezcano <daniel.lezcano@kernel.org>, Zhang Rui <rui.zhang@intel.com>, 
- Lukasz Luba <lukasz.luba@arm.com>, 
- Ricardo Neri <ricardo.neri-calderon@linux.intel.com>, 
- Len Brown <len.brown@intel.com>, 
- Stanislaw Gruszka <stanislaw.gruszka@linux.intel.com>
-Cc: "Rafael J. Wysocki" <rafael.j.wysocki@intel.com>, 
- linux-pm@vger.kernel.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org, Jez Ng <jez@sfcompute.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797899223; l=8551;
- i=jez@sfcompute.com; s=20261027; h=from:subject:message-id;
- bh=p1kRwbPkEI2ZhkLxnyu3TVklMLfd7mwZVmaXKLEHJro=;
- b=/55jQgNleaCek0OHQRb3XMHgTFRLzt6zMkFCLfBRpirr0pl0t/A989y1dUleX7xGYM8C/Lz3Z
- abwVoy2o8mJCS8OQ/I+Nz+PjPQUqKe924xvH/hPi7RCVuRUKhaI0UMK
-X-Developer-Key: i=jez@sfcompute.com; a=ed25519;
- pk=e8QxvBomwv96udVoo4EZvgPDtnl1YbPysb3vNdKi8JA=
-X-Endpoint-Received: by B4 Relay for jez@sfcompute.com/20261027 with auth_id=1337
+Message-Id: <20261221-generic-kill-zeroing-v3-1-b916184ef4cd@northecho.dev>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/3XNQQ6CMBBA0as0s6amLVpaVt7DuKhlgImkNYU0K
+ uHuBuLCGN3+xfszjJgIR6jZDAkzjRQD1KwsGPjehQ45NVAzUEJpqYTlHQZM5PmVhoE/MUUKHdf
+ GGLu3FUqjoWBwS9jSfWNP54JBT+MU02O7ZLnWNyjVbzBLLrlphBOqUdpd3DHENPXo+7hrMMOKZ
+ vUJVX8gtUJYaucrY217+IaWZXkBX8aClAUBAAA=
+X-Change-ID: 20261209-generic-kill-zeroing-68889497e186
+To: Zorro Lang <zlang@kernel.org>, fstests@vger.kernel.org
+Cc: linux-ext4@vger.kernel.org, linux-xfs@vger.kernel.org, 
+ Christoph Hellwig <hch@infradead.org>, Zhang Yi <yi.zhang@huawei.com>, 
+ Christopher Lusk <clusk@northecho.dev>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797904659; l=7513;
+ i=clusk@northecho.dev; s=20261128; h=from:subject:message-id;
+ bh=38FbV8ZdiSLH0lQ3dQ8oizHIinG/Xu1sECfp0JDEEQk=;
+ b=0LMt4T2+6bCFQraxEQOr3mwLp+Iy/JsUsJaIY8y+p/WNuLm4lftdPLH1TsWLtdEAqZ2MqOc55
+ A2tA4Ogo4CTAEuqUZZW87tWlCeiUow+z5Sj/FpGKSBlrjypTZukT9Os
+X-Developer-Key: i=clusk@northecho.dev; a=ed25519;
+ pk=ZM3GLuxrIQN40dt+s1cLwHjpuFeiMfiEYnQ/qyYhVGo=
+X-Endpoint-Received: by B4 Relay for clusk@northecho.dev/20261128 with auth_id=1681
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Since commit b33f3d2677b8 ("thermal: intel: hfi: Enable HFI only when
-required"), the kernel only programs HFI when a thermal netlink client
-subscribes to events. Before that, the first CPU of each package to come
-online wrote a fresh table address and enabled HFI, which replaced any
-setup a previous kernel left behind.
+With -o buffered_iomap, ext4 zeroes the tail of the EOF block through
+iomap_zero_range(), which fails with -EINTR when a fatal signal is
+pending, and ext4_setattr() reports that as a filesystem error.
 
-Now, if the previous kernel left HFI enabled, for example across kexec,
-nothing touches it. Hardware keeps writing updates into the previous
-kernel's table, which is free memory in this kernel and can be allocated
-for anything. On dual-socket Sapphire Rapids systems kexec'ing from a 6.1
-kernel into 7.0, these writes corrupted the inode hash table and caused
-oopses in find_inode_fast().
+Suspend the dm-delay device so the EOF block's writeback stays in
+flight, start a truncate into that block, and SIGKILL it while ext4
+waits for the writeback in truncate_pagecache(), just before it zeroes.
+The filesystem must stay writable, the data below the new size must be
+intact, and fsck must pass.
 
-Disable stale HFI first thing in intel_init_thermal(), which runs at CPU
-identify time: from start_kernel() for the boot CPU (SYSTEM_BOOTING) and
-from smp_init() for APs (SYSTEM_SCHEDULING). This also covers kernels
-built with CONFIG_INTEL_HFI_THERMAL=n. Since intel_init_thermal() also
-runs on post-boot CPU hotplug and resume, skip the check once
-system_state >= SYSTEM_RUNNING when CONFIG_INTEL_HFI_THERMAL is enabled
-so an incoming CPU does not disable an active HFI instance.
+Without the fix, ext4 with buffered_iomap fails every run ("EXT4-fs
+error ... in ext4_setattr: error 4"); with it, it passes. ext4 without
+buffered_iomap and xfs pass either way.
 
-A package with no CPU online at boot (e.g. with maxcpus= or nr_cpus=)
-keeps writing to the previous kernel's table until one of its CPUs comes
-online later. Keep a check in intel_hfi_online() to catch such a package
-when it first comes online; with the earlier check in
-intel_init_thermal(), that is the only case where intel_hfi_online() can
-find HFI enabled. Log a warning mentioning potential memory corruption in
-both paths, since writes may already have occurred. Only the previous
-kernel's syscore shutdown callback (commit 437ce3015e51 ("thermal: intel:
-hfi: Disable HFI on shutdown and kexec")) protects the window before a
-CPU in the package comes online; this covers previous kernels that do
-not.
-
-If a thermal netlink client subscribes later, HFI is re-enabled with this
-kernel's table on processors that honor subsequent writes to
-MSR_IA32_HW_FEEDBACK_PTR (some processors ignore writes after the first
-one following reset and keep writing to the initial table).
-
-Also update the kernel-doc of intel_hfi_online(), which still described
-it as always enabling HFI.
-
-Fixes: b33f3d2677b8 ("thermal: intel: hfi: Enable HFI only when required")
-Cc: stable@vger.kernel.org
-Suggested-by: Ricardo Neri <ricardo.neri-calderon@linux.intel.com>
-Signed-off-by: Jez Ng <jez@sfcompute.com>
+Signed-off-by: Christopher Lusk <clusk@northecho.dev>
 ---
+Reproducer for "iomap: don't stop zeroing for a fatal signal unless
+requested" (v6):
+https://lore.kernel.org/r/20261217-b4-ext4-eintr-v6-0-f54730d2cbb5@northecho.dev
+
+The test and this message were drafted with LLM assistance; I reviewed,
+tested and edited them.
+---
+Changes in v3:
+- Run sync_range in the background with a timeout, so that it can't
+  hang the run if it blocks on the suspended device (Sashiko).
+- Exclude the sync mount option (Sashiko).
+- _cleanup() kills before it resumes the device (Sashiko).
+- Wait for two polls in D state, and check that the truncate died from
+  SIGKILL (Sashiko).
+- Link to v2: https://lore.kernel.org/r/20261217-generic-kill-zeroing-v2-1-8e36ac7899f5@northecho.dev
+
 Changes in v2:
-- Rebase onto linux-pm/linux-next (7161004595a7) and drop patch 1 (applied
-  as commit 437ce3015e51).
-- Disable stale HFI early in intel_init_thermal() (guarded by
-  system_state >= SYSTEM_RUNNING when CONFIG_INTEL_HFI_THERMAL=y), keeping
-  the intel_hfi_online() check only for packages with no CPU online at
-  boot (e.g. maxcpus=/nr_cpus=).
-- Change pr_info() to pr_warn() mentioning potential memory corruption.
-- Qualify the re-enable sentence in the changelog for CPUs that ignore
-  subsequent writes to MSR_IA32_HW_FEEDBACK_PTR.
-- Retested on dual-socket Sapphire Rapids (Xeon Platinum 8462Y+, family 6
-  model 143 stepping 8, microcode 0x2b000650):
-  - Normal kexec from unpatched 7.0: stale HFI disabled on CPU 0 at 6.29s
-    and CPU 32 during smp_init() before 6.44s (ahead of ACPI init at
-    9.50s); post-boot CPU 1 offline/online left active HFI enabled.
-  - Kexec with maxcpus=1: CPU 0 disabled package 0 in intel_init_thermal();
-    post-boot online of CPU 32 hit the intel_hfi_online() fallback for
-    package 1.
-  - Verified on the same host that subsequent MSR_IA32_HW_FEEDBACK_PTR
-    writes are honored across two distinct mlocked pages (after clearing
-    HFI_UPDATED, hardware wrote fresh tables to each new address and left
-    prior pages untouched).
-- Link to v1: https://patch.msgid.link/20261028-hfi-kexec-v1-0-956234dcfb2b@sfcompute.com
-
-The v2 edits, testing, and changelog updates were done via Claude Code
-(Gemini 4 Neon), and I reviewed all of it.
+- Exclude data=journal, where sync_range starts no writeback (Sashiko).
+- Size the file at two blocks or two pages, so it isn't stored inline
+  (Sashiko).
+- Check the length as well as the contents after the remount (Sashiko).
+- Stop polling when the truncate exits, and reap it before failing
+  (Sashiko).
+- _fixed_by_kernel_commit: the fix's subject gains "unless requested".
+- Link to v1: https://lore.kernel.org/r/20261212-generic-kill-zeroing-v1-1-8d0a02d26aba@northecho.dev
 ---
- drivers/thermal/intel/intel_hfi.c   | 26 +++++++++++++++++++-------
- drivers/thermal/intel/intel_hfi.h   |  4 ++++
- drivers/thermal/intel/therm_throt.c | 27 +++++++++++++++++++++++++++
- 3 files changed, 50 insertions(+), 7 deletions(-)
+ tests/generic/816     | 146 ++++++++++++++++++++++++++++++++++++++++++++++++++
+ tests/generic/816.out |   2 +
+ 2 files changed, 148 insertions(+)
 
-diff --git a/drivers/thermal/intel/intel_hfi.c b/drivers/thermal/intel/intel_hfi.c
-index ddecb2901ac3..651abd8b8797 100644
---- a/drivers/thermal/intel/intel_hfi.c
-+++ b/drivers/thermal/intel/intel_hfi.c
-@@ -51,7 +51,6 @@
- 
- /* Hardware Feedback Interface MSR configuration bits */
- #define HW_FEEDBACK_PTR_VALID_BIT		BIT(0)
--#define HW_FEEDBACK_CONFIG_HFI_ENABLE_BIT	BIT(0)
- 
- /* CPUID detection and enumeration definitions for HFI */
- 
-@@ -418,13 +417,15 @@ static bool hfi_disable_if_enabled(void)
- }
- 
- /**
-- * intel_hfi_online() - Enable HFI on @cpu
-- * @cpu:	CPU in which the HFI will be enabled
-+ * intel_hfi_online() - Set up HFI on @cpu
-+ * @cpu:	CPU that is coming online
-  *
-- * Enable the HFI to be used in @cpu. The HFI is enabled at the package
-- * level. The first CPU in the package to come online does the full HFI
-- * initialization. Subsequent CPUs will just link themselves to the HFI
-- * instance of their package.
-+ * The HFI is enabled at the package level. The first CPU in the package to
-+ * come online does the full HFI initialization, including disabling HFI if a
-+ * previous kernel left it enabled and no CPU in the package was online at
-+ * boot. HFI is enabled only when there are thermal netlink clients.
-+ * Subsequent CPUs will just link themselves to the HFI instance of their
-+ * package.
-  *
-  * This function is called before enabling the thermal vector in the local APIC
-  * in order to ensure that @cpu has an associated HFI instance when it receives
-@@ -467,6 +468,17 @@ void intel_hfi_online(unsigned int cpu)
- 	if (hfi_instance->hdr)
- 		goto enable;
- 
-+	/*
-+	 * A previous kernel may have left HFI enabled across kexec.
-+	 * intel_init_thermal() disables it on CPUs online at boot, so this
-+	 * only catches a package that had no CPU online during boot (e.g.
-+	 * with maxcpus= or nr_cpus=). Only the previous kernel's syscore
-+	 * shutdown callback protects the time before that.
-+	 */
-+	if (hfi_disable_if_enabled())
-+		pr_warn("HFI was enabled on package %u by a previous kernel; disabled it. Memory may be corrupted.\n",
-+			pkg_id);
+diff --git a/tests/generic/816 b/tests/generic/816
+new file mode 100755
+index 0000000..bf413ec
+--- /dev/null
++++ b/tests/generic/816
+@@ -0,0 +1,146 @@
++#! /bin/bash
++# SPDX-License-Identifier: GPL-2.0
++# Copyright (c) 2026 Christopher Lusk.  All Rights Reserved.
++#
++# FS QA Test 816
++#
++# Kill a shrinking truncate while it waits for the writeback of the EOF
++# block. ext4 waits there (in truncate_pagecache()) before it zeroes the
++# tail of that block, so the fatal signal is pending when it zeroes. The
++# truncate may fail or complete, but the filesystem must stay writable, the
++# data below the new size must be intact, and fsck must pass.
++#
++# ext4 mounted with -o buffered_iomap reported the -EINTR that
++# iomap_zero_range() returned for a pending fatal signal as a filesystem
++# error; other configurations are controls.
++#
++. ./common/preamble
++_begin_fstest auto quick rw
 +
- 	/*
- 	 * Hardware is programmed with the physical address of the first page
- 	 * frame of the table. Hence, the allocated memory must be page-aligned.
-diff --git a/drivers/thermal/intel/intel_hfi.h b/drivers/thermal/intel/intel_hfi.h
-index 325aa78b745c..6dfeec35e2d3 100644
---- a/drivers/thermal/intel/intel_hfi.h
-+++ b/drivers/thermal/intel/intel_hfi.h
-@@ -2,6 +2,10 @@
- #ifndef _INTEL_HFI_H
- #define _INTEL_HFI_H
- 
-+#include <linux/bits.h>
++_fixed_by_kernel_commit xxxxxxxxxxxx \
++	"iomap: don't stop zeroing for a fatal signal unless requested"
 +
-+#define HW_FEEDBACK_CONFIG_HFI_ENABLE_BIT	BIT(0)
-+
- #if defined(CONFIG_INTEL_HFI_THERMAL)
- void __init intel_hfi_init(void);
- void intel_hfi_online(unsigned int cpu);
-diff --git a/drivers/thermal/intel/therm_throt.c b/drivers/thermal/intel/therm_throt.c
-index 1688f6362f6f..6327b05e5d75 100644
---- a/drivers/thermal/intel/therm_throt.c
-+++ b/drivers/thermal/intel/therm_throt.c
-@@ -1382,12 +1382,39 @@ void __init therm_lvt_init(void)
- 		lvtthmr_init = apic_read(APIC_LVTTHMR);
- }
- 
-+static void intel_hfi_disable_stale(struct cpuinfo_x86 *c)
++_cleanup()
 +{
-+	u64 msr_val;
-+
-+	if (!cpu_has(c, X86_FEATURE_HFI))
-+		return;
-+
-+	/*
-+	 * intel_init_thermal() also runs on post-boot CPU hotplug and resume.
-+	 * Before SYSTEM_RUNNING (BSP in SYSTEM_BOOTING, APs in
-+	 * SYSTEM_SCHEDULING), no netlink client can have enabled HFI.
-+	 */
-+	if (IS_ENABLED(CONFIG_INTEL_HFI_THERMAL) && system_state >= SYSTEM_RUNNING)
-+		return;
-+
-+	rdmsrq(MSR_IA32_HW_FEEDBACK_CONFIG, msr_val);
-+	if (!(msr_val & HW_FEEDBACK_CONFIG_HFI_ENABLE_BIT))
-+		return;
-+
-+	wrmsrq(MSR_IA32_HW_FEEDBACK_CONFIG,
-+	       msr_val & ~HW_FEEDBACK_CONFIG_HFI_ENABLE_BIT);
-+	pr_warn("CPU%d: HFI was enabled by a previous kernel; disabled it. Memory may be corrupted.\n",
-+		smp_processor_id());
++	# Kill before resuming, while the processes are still blocked. Only wait
++	# for them if their writeback can complete.
++	[ -n "$syncpid$pid" ] && kill -KILL $syncpid $pid > /dev/null 2>&1
++	$DMSETUP_PROG resume $DELAY_NAME > /dev/null 2>&1 && \
++		wait > /dev/null 2>&1
++	cd /
++	rm -f $tmp.*
++	_cleanup_delay > /dev/null 2>&1
 +}
 +
- void intel_init_thermal(struct cpuinfo_x86 *c)
- {
- 	unsigned int cpu = smp_processor_id();
- 	struct msr val;
- 	int tm2 = 0;
- 
-+	intel_hfi_disable_stale(c);
++. ./common/dmdelay
 +
- 	if (!intel_thermal_supported(c))
- 		return;
- 
++_require_scratch
++_require_dm_target delay
++_require_xfs_io_command "sync_range"
++# With data=journal, sync_range starts no writeback for journalled data.
++_exclude_scratch_mount_option "data=journal"
++# With sync, the write below is written back before the device is suspended.
++_exclude_scratch_mount_option "sync"
++
++# Print the state of process $1, or nothing once it has been reaped.
++proc_state()
++{
++	$AWK_PROG '{ print $3 }' /proc/$1/stat 2> /dev/null
++}
++
++echo "Silence is golden"
++
++_scratch_mkfs >> $seqres.full 2>&1
++_init_delay
++_mount_delay
++
++# Two blocks or two pages, whichever is larger, so that the file isn't
++# stored inline and its writeback goes to the device.
++len=$(_get_file_block_size $SCRATCH_MNT)
++[ $len -lt $(_get_page_size) ] && len=$(_get_page_size)
++len=$((2 * len))
++
++file=$SCRATCH_MNT/file
++$XFS_IO_PROG -f -c "pwrite -S 0x58 0 $len" -c fsync $file >> $seqres.full
++
++# Dirty the file again and start its writeback with the device suspended, so
++# that the writeback stays in flight until the device is resumed.
++$XFS_IO_PROG -c "pwrite -S 0x59 0 $len" $file >> $seqres.full
++$DMSETUP_PROG suspend --nolockfs $DELAY_NAME || _fail "suspend failed"
++# Run sync_range in the background: if the filesystem needed other I/O to
++# start the writeback, a foreground sync_range would never return.
++$XFS_IO_PROG -c "sync_range -w 0 $len" $file &
++syncpid=$!
++for ((i = 0; i < 100; i++)); do
++	case "$(proc_state $syncpid)" in
++	Z|"") break ;;
++	esac
++	sleep 0.1
++done
++[ $i -lt 100 ] || _fail "sync_range blocked on the suspended device"
++wait $syncpid
++synced=$?
++syncpid=
++[ $synced = 0 ] || _fail "sync_range failed"
++
++# Shrink the file to a size inside the first block. The truncate waits for
++# that block's writeback; kill it while it waits. Look for two polls in a
++# row in D state, so that a short uninterruptible sleep elsewhere isn't taken
++# for that wait.
++$XFS_IO_PROG -c "truncate 100" $file &
++pid=$!
++dpolls=0
++for ((i = 0; i < 100 && dpolls < 2; i++)); do
++	sleep 0.1
++	state=$(proc_state $pid)
++	case "$state" in
++	D) dpolls=$((dpolls + 1)) ;;
++	Z|"") break ;;
++	*) dpolls=0 ;;
++	esac
++done
++echo "truncate state after $i polls: $state" >> $seqres.full
++if [ $dpolls -lt 2 ]; then
++	# If the truncate has exited, reap it so _cleanup() doesn't kill its pid.
++	case "$state" in
++	Z|"") wait $pid; pid= ;;
++	esac
++	_fail "the truncate did not block on the writeback"
++fi
++# bash reports the killed job when it reaps it, so keep that in $seqres.full.
++{
++	kill -KILL $pid
++	killed=$?
++	$DMSETUP_PROG resume $DELAY_NAME
++	resumed=$?
++	[ $resumed = 0 ] && wait $pid
++	waited=$?
++} >> $seqres.full 2>&1
++[ $resumed = 0 ] || _fail "resume failed"
++pid=
++[ $killed = 0 ] || _fail "kill failed"
++# 137 is death by SIGKILL; anything else means the truncate had returned.
++[ $waited = 137 ] || _fail "the truncate wasn't killed (status $waited)"
++
++size=$(stat -c %s $file)
++echo "size after the killed truncate: $size" >> $seqres.full
++case $size in
++100|$len) ;;
++*) echo "unexpected size $size" ;;
++esac
++
++# The filesystem must still take writes.
++$XFS_IO_PROG -f -c "pwrite -S 0x5a 0 4096" -c fsync $SCRATCH_MNT/after \
++	>> $seqres.full || echo "write after the killed truncate failed"
++
++# The data below the new size must be intact.
++_unmount_delay
++_mount_delay
++[ "$(head -c 100 $file | tr -cd Y | wc -c)" = 100 ] || \
++	echo "data below EOF changed"
++
++_unmount_delay
++_cleanup_delay
++
++status=0
++exit
+diff --git a/tests/generic/816.out b/tests/generic/816.out
+new file mode 100644
+index 0000000..a9d8f94
+--- /dev/null
++++ b/tests/generic/816.out
+@@ -0,0 +1,2 @@
++QA output created by 816
++Silence is golden
 
 ---
-base-commit: 7161004595a766697526af856704f9cebad77ff6
-change-id: 20261027-hfi-kexec-e7c4b7f584be
+base-commit: 51346b3cce8c5a8b60b1ad890fa8773b558d0369
+change-id: 20261209-generic-kill-zeroing-68889497e186
 
 Best regards,
---  
-Jez Ng <jez@sfcompute.com>
+-- 
+Christopher Lusk <clusk@northecho.dev>
 
