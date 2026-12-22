@@ -1,133 +1,105 @@
 From: Ernest Borowski <ernest.borowski.git@proton.me>
-Date: Tue, 22 Dec 2026 13:59:27 +0100
-Subject: [PATCH v7 10/14] ntfs: restore the runlist when a hole punch
- cannot be written
+Date: Tue, 22 Dec 2026 13:59:28 +0100
+Subject: [PATCH v7 11/14] ntfs: do not write uninitialized pages after a
+ short copy
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-b4-ntfs-compress-fix-v7-10-f530d07951cd@proton.me>
+Message-Id: <20261222-b4-ntfs-compress-fix-v7-11-f530d07951cd@proton.me>
 References: <20261222-b4-ntfs-compress-fix-v7-0-f530d07951cd@proton.me>
 In-Reply-To: <20261222-b4-ntfs-compress-fix-v7-0-f530d07951cd@proton.me>
 To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
  Baolin Liu <liubaolin12138@163.com>
 Cc: ntfs@lists.linux.dev, stable@vger.kernel.org, 
- Ernest Borowski <ernest.borowski.git@proton.me>, 
- Baolin Liu <liubaolin@kylinos.cn>
+ Ernest Borowski <ernest.borowski.git@proton.me>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=3920;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2751;
  i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=a8TBT69mHfEZOAvjScKaChV07xwGP0NpOvfIA3P2Y0c=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmytEvVAs/PfHA68n9tYZOQvMW1Rq/CyYwLeNy59Puxt1
- Bx32vViRykLgxgXg6yYIkvH/xshPiHfPi2L0+qDmcPKBDKEgYtTACYyeQvD/7QbGqf8Qvl5ueLO
- 3qmTmHV6Y3/43+1OlVOuxztInAn1ecLwzzzr6+1jT3vKv6372L8wfvsc+XnbVqc80jjx89muh4u
- 8lDgA
+ bh=MPRMjgeJtCqWwOE0vfvOteO/WeQgxMkY+Q7maHewiZk=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmytEo13arUrjDa5W2+TWJ/34EC8Y55Ju6J/yA2O8kvH5
+ Fa+k97SUcrCIMbFICumyNLx/0aIT8i3T8vitPpg5rAygQxh4OIUgInk72Rk+KNoKFn75H/R5XMR
+ Dn/3mCTJzaoM/sJ21/pU4qMFB1aeimX4Z1G3WYBN+cVqx7oVF9I3CRsXKXYlm18PVhaft0Rwz40
+ OVgA=
 X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
  fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
 X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ntfs_non_resident_attr_punch_hole() punches the range in the in-memory
-runlist, frees the old runlist and only then writes the mapping pairs.
-When writing the mapping pairs fails, the runlist keeps the hole while
-the MFT record still describes the old runs. The caller gets the error,
-but until the inode is read from disk again the range reads as zeroes.
-After that, it returns the old data. The same happens when
-ntfs_write_cb() writes a compression block of zeroes, which it does
-by punching the block.
+ntfs_compress_write() does not read the pages of a compression block
+that a write covers completely. If the source is paged out or unmapped
+again after fault_in_iov_iter_readable(), the copy stops early.
+The block is then written to disk with whatever the rest of its pages
+held. The next round usually repairs this, but when it fails with
+-EFAULT, the file has lost its old data and can show memory
+of the kernel.
 
-Reproducer (fault injection): punch 256 KiB out of a 1 MiB file with
-fallocate(FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE), or overwrite
-64 KiB of a compressed file with zeroes, with /proc/thread-self/fail-nth
-set to 1, 2, 3, ... and the file kept open. Then read it with the page
-cache dropped and again after a remount. On ntfs-next, the punch has one
-fault site at each cluster size tested (512 bytes, 4 KiB, 16 KiB and
-64 KiB) where the first read gives zeroes and the second the old data.
-The compressed write has one such site with 4 KiB clusters. With
-512-byte clusters, where it covers eight compression blocks,
-8 of its 41 fault sites leave the file different in memory and on disk.
+Start over after such a copy, and read the pages first. Also start over
+when nothing was copied, instead of failing a write whose source
+is valid.
 
-Use ntfs_attr_replace_clusters() from the previous patch. It keeps
-the old runlist while writing the new mapping pairs, and frees
-the clusters of the range only after that succeeds. If writing the new
-mapping pairs fails, it puts the old runlist back and rewrites
-its mapping pairs. If freeing the clusters fails after that point,
-the error is logged and the volume is marked with errors, but the error
-is no longer returned, since the hole is already in place.
+tests/compressed_short_copy.sh in linux-ntfs [1] fails without this
+change.
 
-Fixes: 495e90fa3348 ("ntfs: update attrib operations")
+Link: https://github.com/xerrni/linux-ntfs [1]
+Fixes: 5b676a77f3e4 ("ntfs: skip reads for full compression unit overwrites")
 Cc: stable@vger.kernel.org
 Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
-Reviewed-by: Baolin Liu <liubaolin@kylinos.cn>
 ---
- fs/ntfs/attrib.c | 43 ++++---------------------------------------
- 1 file changed, 4 insertions(+), 39 deletions(-)
+ fs/ntfs/compress.c | 17 ++++++++++++++---
+ 1 file changed, 14 insertions(+), 3 deletions(-)
 
-diff --git a/fs/ntfs/attrib.c b/fs/ntfs/attrib.c
-index d6523785399..f22915b613b 100644
---- a/fs/ntfs/attrib.c
-+++ b/fs/ntfs/attrib.c
-@@ -6137,11 +6137,8 @@ int ntfs_non_resident_attr_punch_hole(struct ntfs_inode *ni, s64 start_vcn, s64
- {
- 	struct ntfs_inode *base_ni = ntfs_base_inode(ni);
- 	struct ntfs_volume *vol = ni->vol;
--	struct runlist_element *punch_rl, *rl;
- 	s64 end_vcn;
--	int dst_cnt;
- 	int ret;
--	size_t new_rl_count;
+diff --git a/fs/ntfs/compress.c b/fs/ntfs/compress.c
+index 41de7f5b7a5..581d4536a5b 100644
+--- a/fs/ntfs/compress.c
++++ b/fs/ntfs/compress.c
+@@ -1627,6 +1627,7 @@ int ntfs_compress_write(struct ntfs_inode *ni, loff_t pos, size_t count,
+ 	int i, ip;
+ 	loff_t cb_off;
+ 	size_t written = 0;
++	bool short_copy = false;
+ 	struct address_space *mapping = VFS_I(ni)->i_mapping;
  
- 	if (ni->type != AT_DATA)
- 		return -EOPNOTSUPP;
-@@ -6150,45 +6147,13 @@ int ntfs_non_resident_attr_punch_hole(struct ntfs_inode *ni, s64 start_vcn, s64
- 	if (start_vcn >= end_vcn)
- 		return -EINVAL;
+ 	pages_per_cb = DIV_ROUND_UP(offset_in_page(pos & ~(cb_size - 1)) +
+@@ -1664,7 +1665,7 @@ int ntfs_compress_write(struct ntfs_inode *ni, loff_t pos, size_t count,
+ 		pages_per_cb = DIV_ROUND_UP(page_offset + cb_size, PAGE_SIZE);
+ 		index = cb_off >> PAGE_SHIFT;
+ 		full_cb = !off && bytes == cb_size && !page_offset &&
+-				!(cb_size & (PAGE_SIZE - 1));
++				!(cb_size & (PAGE_SIZE - 1)) && !short_copy;
  
--	down_write(&ni->runlist.lock);
--	ret = ntfs_attr_map_whole_runlist(ni);
--	if (ret) {
--		up_write(&ni->runlist.lock);
--		return ret;
--	}
--
--	len = min(len, end_vcn - start_vcn + 1);
--	for (rl = ni->runlist.rl, dst_cnt = 0; rl && rl->length; rl++)
--		dst_cnt++;
--	rl = ntfs_rl_find_vcn_nolock(ni->runlist.rl, start_vcn);
--	if (!rl) {
--		up_write(&ni->runlist.lock);
--		return -EIO;
--	}
--
--	rl = ntfs_rl_punch_hole(ni->runlist.rl, dst_cnt + 1,
--				start_vcn, len, &punch_rl, &new_rl_count);
--	if (IS_ERR(rl)) {
--		up_write(&ni->runlist.lock);
--		return PTR_ERR(rl);
--	}
--	ni->runlist.rl = rl;
--	ni->runlist.count = new_rl_count;
--
--	ret = ntfs_attr_update_mapping_pairs_locked(ni, 0, ni);
--	up_write(&ni->runlist.lock);
--	if (ret) {
--		kvfree(punch_rl);
--		return ret;
--	}
--
--	ret = ntfs_cluster_free_from_rl(vol, punch_rl);
-+	len = min(len, end_vcn - start_vcn);
-+	ret = ntfs_attr_replace_clusters(ni, start_vcn, len, NULL);
- 	if (ret)
--		ntfs_error(vol->sb, "Freeing of clusters failed");
-+		return ret;
+ 		if (unlikely(fault_in_iov_iter_readable(from, bytes))) {
+ 			err = -EFAULT;
+@@ -1716,7 +1717,14 @@ int ntfs_compress_write(struct ntfs_inode *ni, loff_t pos, size_t count,
+ 			}
+ 		}
  
--	kvfree(punch_rl);
- 	mark_mft_record_dirty(base_ni);
--	return ret;
-+	return 0;
- }
+-		if (!copied) {
++		/*
++		 * The source can be paged out again after it was faulted in.
++		 * The pages of a whole block were not read, so do not write
++		 * what the copy missed.
++		 */
++		short_copy = !copied || (full_cb && bytes);
++		if (short_copy) {
++			iov_iter_revert(from, copied);
+ 			err = -EFAULT;
+ 			goto release_pages;
+ 		}
+@@ -1741,10 +1749,13 @@ int ntfs_compress_write(struct ntfs_inode *ni, loff_t pos, size_t count,
+ 			folio_put(folio);
+ 		}
  
- int ntfs_attr_fallocate(struct ntfs_inode *ni, loff_t start, loff_t byte_len, bool keep_size)
++		cond_resched();
++		/* Start over, and read the pages of a whole block this time. */
++		if (short_copy && !fatal_signal_pending(current))
++			continue;
+ 		if (err)
+ 			goto out;
+ 
+-		cond_resched();
+ 		pos += copied;
+ 		written += copied;
+ 		count = iov_iter_count(from);
 
 -- 
 2.56.1
