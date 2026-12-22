@@ -1,117 +1,140 @@
-From: Devon Openheim <devopenm@proton.me>
-Date: Tue, 22 Dec 2026 07:46:52 +0100
-Subject: [PATCH 3/3] arm64: dts: qcom: msm8937: add Venus video codec node
+From: =?utf-8?q?Andr=C3=A9_Jerleke?= <andre@nadox.se>
+Date: Tue, 22 Dec 2026 09:12:17 +0100
+Subject: [PATCH v2] thunderbolt: icm: Keep the domain powered while an
+ event is handled
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-b4-msm8937-venus-v1-3-269c86b48b28@proton.me>
-References: <20261222-b4-msm8937-venus-v1-0-269c86b48b28@proton.me>
-In-Reply-To: <20261222-b4-msm8937-venus-v1-0-269c86b48b28@proton.me>
-To: Bryan O'Donoghue <bod@kernel.org>, 
- Vikash Garodia <vikash.garodia@oss.qualcomm.com>, 
- Dikshita Agarwal <dikshita.agarwal@oss.qualcomm.com>, 
- Mauro Carvalho Chehab <mchehab@kernel.org>, Rob Herring <robh@kernel.org>, 
- Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>
-Cc: linux-media@vger.kernel.org, linux-arm-msm@vger.kernel.org, 
- devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Devon Openheim <devopenm@proton.me>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797922010; l=2831;
- i=devopenm@proton.me; s=20261208; h=from:subject:message-id;
- bh=1xFILJk/yYtFl/ENMbq7XyLE0D9DwjfeD409Df/rG7k=;
- b=cbuPVjdIz0kZWTqmlzOBqtAFujQJvwuTnveMFHCeCEZeMxpwjifarQcJurA5wHxnZZJtzCrcL
- 2C9WfX4TQizAzmImnLclYjrgT6UeW9GZo8+94jmgk9lZy1TgrEj5TW5
-X-Developer-Key: i=devopenm@proton.me; a=ed25519;
- pk=5QN9wX/PLHcvwrRZJtOUPxIcu+sgtgwwMGDIbYnlbeM=
-X-Endpoint-Received: by B4 Relay for devopenm@proton.me/20261208 with auth_id=1792
+Content-Transfer-Encoding: 8bit
+Message-Id: <20261222-icm-rpm-v2-1-d747f6617ece@nadox.se>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/2WNQQrDIBRErxL+upYoVKWr3qNkYfWn+YVo0FRSg
+ nevpssyqwdvZnZIGAkTXLsdImZKFHwFcerATsY/kZGrDKIXkgt+YWRnFpeZcaNQWCX1qCVUe4k
+ 40nYs3Ycfp/fjhXZt9WZMlNYQP8dV5s37X82c1Tht0XCFrtc3b1zYzglhKKV8AR6mjlyvAAAA
+X-Change-ID: 20261215-icm-rpm-1a7e2c768f86
+To: Andreas Noever <andreas.noever@gmail.com>, 
+ Mika Westerberg <westeri@kernel.org>, 
+ Yehezkel Bernat <YehezkelShB@gmail.com>
+Cc: linux-usb@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ =?utf-8?q?Andr=C3=A9_Jerleke?= <andre@nadox.se>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797927136; l=4410;
+ i=andre@nadox.se; s=20261214; h=from:subject:message-id;
+ bh=+x26ozn3ZjdnquwP097jiy7L1uTrC0DB6O0/tRwl5UM=;
+ b=Yzs3N2FebCz9zVRcJcQXSJy5s4j++wjOYa7ijjrDZ2knLuVUhpO1VL/zDUWCboa8RM78688Ev
+ XHuYuHzaAM8CHfr8jfTukYcuGxuVn/5G3/7Srf6aApGq9OJBchy39jN
+X-Developer-Key: i=andre@nadox.se; a=ed25519;
+ pk=zdBmHvbvz6IHNfuYxvu6VS/9FTpJ+Am188Habh4YLsQ=
+X-Endpoint-Received: by B4 Relay for andre@nadox.se/20261214 with auth_id=1879
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the video-codec@1d00000 node and its venus_opp_table matching
-ftbl_vcodec0_clk_src_msm8937 to msm8937.dtsi, disabled by default.
+icm_handle_notification() runs from the domain workqueue and sends
+requests to the ICM, for example icm_ar_get_route() when a device is
+connected. It doesn't hold a runtime PM reference, and
+icm_fr_device_connected() only takes one for the parent switch after
+get_route() has returned. So the NHI can runtime suspend while that
+request is still queued. tb_domain_runtime_suspend() then calls
+tb_ctl_stop() with the request in the queue:
 
-Switch iommu-ctx@16000 (VENUS_NS) from qcom,msm-iommu-v1-ns to
-qcom,msm-iommu-v1-sec. On MSM8937, using qcom,msm-iommu-v1-ns prevents
-qcom_iommu_sec_ptbl_init() from running, causing
-qcom_scm_pas_auth_and_reset(VENUS_PAS_ID=9) to fail with -EINVAL. With
-qcom,msm-iommu-v1-sec, the secure page table initializes cleanly
-(pgtable size 135168) and Venus boots with the default
-qcom/venus-3.0/venus.mbn firmware and 4 MiB venus_mem region.
+  thunderbolt 0000:07:00.0: dangling request in request_queue
+  WARNING: drivers/thunderbolt/ctl.c:760 at tb_ctl_stop+0x64/0xe0
+  Workqueue: pm pm_runtime_work
+   tb_domain_runtime_suspend
+   nhi_runtime_suspend
 
-Signed-off-by: Devon Openheim <devopenm@proton.me>
+and when the request times out:
+
+  list_del corruption. prev->next should be ffff88c0843f1468, but was ffff88c08c1b95c8. (prev=ffff88c08c1b95c8)
+  Workqueue: thunderbolt0 icm_handle_notification [thunderbolt]
+   tb_cfg_request_dequeue
+   tb_cfg_request_sync
+   icm_request
+   icm_ar_get_route
+   icm_fr_device_connected
+   icm_handle_notification
+
+Take a runtime PM reference on the domain in icm_handle_event(), when
+the event is queued, and drop it at the end of
+icm_handle_notification(). The software connection manager holds the
+domain in tb_handle_hotplug() for the same reason. Taking the
+reference when the event is queued also means that the domain can't
+runtime suspend before the event is handled. Otherwise an event from
+before the suspend could be handled after icm_runtime_resume() has
+called icm_complete().
+
+Seen once on a ThinkPad X1 Carbon Gen 6 (Alpine Ridge) with a ThinkPad
+Thunderbolt 3 Dock, when the dock was plugged in right after resume
+from S3.
+
+To reproduce it, I added a test-only 3 s delay after the first request
+of each ICM event was queued, set the NHI autosuspend delay to 100 ms,
+and plugged the dock in after everything had runtime suspended. The
+NHI resume takes about 1.4 s, so the delay keeps the request queued
+after the resume is done. Without this patch I got the warning and the
+list corruption in 3 of 5 tries. With it, the control channel stayed
+running in all 5 tries, with no warnings.
+
+I worked this out together with an AI assistant, Claude Code. It was
+used for debugging, for reading the logs, and for writing the patch and
+this text. I made the decisions, reviewed the code myself, and tested it
+on my laptop.
+
+Fixes: 2d8ff0b586fb ("thunderbolt: Add support for runtime PM")
+Signed-off-by: André Jerleke <andre@nadox.se>
 ---
- arch/arm64/boot/dts/qcom/msm8937.dtsi | 49 ++++++++++++++++++++++++++++++++++-
- 1 file changed, 48 insertions(+), 1 deletion(-)
+Changes in v2:
+- Take the runtime PM reference in icm_handle_event(), when the event
+  is queued, instead of in icm_handle_notification(), so that an event
+  from before a runtime suspend isn't handled after the resume (Sashiko)
+- Add a Fixes tag (Sashiko)
+- Link to v1: https://patch.msgid.link/20261215-icm-rpm-v1-1-1d8cea17ed08@nadox.se
+---
+ drivers/thunderbolt/icm.c | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
 
-diff --git a/arch/arm64/boot/dts/qcom/msm8937.dtsi b/arch/arm64/boot/dts/qcom/msm8937.dtsi
-index 7de6447de..a933baaf5 100644
---- a/arch/arm64/boot/dts/qcom/msm8937.dtsi
-+++ b/arch/arm64/boot/dts/qcom/msm8937.dtsi
-@@ -1363,6 +1363,53 @@ adreno_smmu: iommu@1c40000 {
- 			power-domains = <&gcc MSM8937_OXILI_CX_GDSC>;
- 		};
+diff --git a/drivers/thunderbolt/icm.c b/drivers/thunderbolt/icm.c
+index 3237ac54b..a08fdf73a 100644
+--- a/drivers/thunderbolt/icm.c
++++ b/drivers/thunderbolt/icm.c
+@@ -1755,6 +1755,9 @@ static void icm_handle_notification(struct work_struct *work)
+ 	struct tb *tb = n->tb;
+ 	struct icm *icm = tb_priv(tb);
  
-+		venus: video-codec@1d00000 {
-+			compatible = "qcom,msm8937-venus";
-+			reg = <0x01d00000 0xff000>;
-+			interrupts = <GIC_SPI 44 IRQ_TYPE_LEVEL_HIGH>;
-+			clocks = <&gcc GCC_VENUS0_VCODEC0_CLK>,
-+				 <&gcc GCC_VENUS0_AHB_CLK>,
-+				 <&gcc GCC_VENUS0_AXI_CLK>,
-+				 <&gcc GCC_VENUS0_CORE0_VCODEC0_CLK>;
-+			clock-names = "core", "iface", "bus", "vcodec0_core";
-+			power-domains = <&gcc VENUS_GDSC>,
-+					<&gcc VENUS_CORE0_GDSC>;
-+			power-domain-names = "venus", "vcodec0";
-+			iommus = <&apps_iommu 0x16>;
-+			memory-region = <&venus_mem>;
-+			operating-points-v2 = <&venus_opp_table>;
-+			status = "disabled";
++	/* icm_handle_event() took the runtime PM reference */
++	pm_runtime_resume(&tb->dev);
 +
-+			venus_opp_table: opp-table {
-+				compatible = "operating-points-v2";
-+
-+				opp-166150000 {
-+					opp-hz = /bits/ 64 <166150000>;
-+					required-opps = <&rpmpd_opp_min_svs>;
-+				};
-+
-+				opp-240000000 {
-+					opp-hz = /bits/ 64 <240000000>;
-+					required-opps = <&rpmpd_opp_low_svs>;
-+				};
-+
-+				opp-308571428 {
-+					opp-hz = /bits/ 64 <308571428>;
-+					required-opps = <&rpmpd_opp_nom>;
-+				};
-+
-+				opp-320000000 {
-+					opp-hz = /bits/ 64 <320000000>;
-+					required-opps = <&rpmpd_opp_nom_plus>;
-+				};
-+
-+				opp-360000000 {
-+					opp-hz = /bits/ 64 <360000000>;
-+					required-opps = <&rpmpd_opp_turbo>;
-+				};
-+			};
-+		};
-+
- 		apps_iommu: iommu@1e20000 {
- 			compatible = "qcom,msm8937-iommu", "qcom,msm-iommu-v1";
- 			ranges = <0 0x01e20000 0x20000>;
-@@ -1394,7 +1441,7 @@ iommu-ctx@15000 {
+ 	mutex_lock(&tb->lock);
  
- 			/* VENUS_NS */
- 			iommu-ctx@16000 {
--				compatible = "qcom,msm-iommu-v1-ns";
-+				compatible = "qcom,msm-iommu-v1-sec";
- 				reg = <0x16000 0x1000>;
- 				interrupts = <GIC_SPI 113 IRQ_TYPE_LEVEL_HIGH>;
- 			};
+ 	/*
+@@ -1793,6 +1796,9 @@ static void icm_handle_notification(struct work_struct *work)
+ 	kfree(n);
+ 
+ 	tb_domain_unregister_unplugged_xdomains(tb);
++
++	pm_runtime_mark_last_busy(&tb->dev);
++	pm_runtime_put_autosuspend(&tb->dev);
+ }
+ 
+ static void icm_handle_event(struct tb *tb, enum tb_cfg_pkg_type type,
+@@ -1813,6 +1819,14 @@ static void icm_handle_event(struct tb *tb, enum tb_cfg_pkg_type type,
+ 	INIT_WORK(&n->work, icm_handle_notification);
+ 	n->tb = tb;
+ 
++	/*
++	 * Keep the domain powered until the event is handled. The
++	 * handlers send requests to the ICM, and runtime suspend stops
++	 * the control channel under them. Taking the reference here,
++	 * not in the work, also keeps an event from before a runtime
++	 * suspend from being handled after icm_runtime_resume().
++	 */
++	pm_runtime_get_noresume(&tb->dev);
+ 	queue_work(tb->wq, &n->work);
+ }
+ 
 
--- 
-2.56.1
+---
+base-commit: e0bc59811c86cfeacf85c25f794c5893504d4658
+change-id: 20261215-icm-rpm-1a7e2c768f86
+
+Best regards,
+--  
+André Jerleke <andre@nadox.se>
 
