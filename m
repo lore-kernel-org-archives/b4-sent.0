@@ -1,89 +1,64 @@
-From: Bin Luo <luob87709@gmail.com>
-To: Jonathan Cameron <jic23@kernel.org>
-Cc: David Lechner <dlechner@baylibre.com>, Nuno Sa <nuno.sa@analog.com>, 
- Andy Shevchenko <andy@kernel.org>, linux-iio@vger.kernel.org, 
- linux-kernel@vger.kernel.org, stable@vger.kernel.org
-Subject: [PATCH] iio: buffer: protect iio_buffer_flush_hwfifo() with
- info_exist_lock
-Date: Tue, 22 Dec 2026 19:11:01 +0800
-Message-ID: <20261222111101.389-1-luob87709@gmail.com>
-Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
+From: Andrey Vyetchnost <andrey.vyetchnost@gmail.com>
+Subject: [PATCH v2 0/2] ARM: dts: ti: omap: overo: WiFi nReset and CPU
+ supply
+Date: Tue, 22 Dec 2026 04:50:02 -0700
+Message-Id: <20261222-overo-fixes-v2-0-8543c7e5609c@gmail.com>
 MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/22NwQ6CMBBEf4Xs2Rp2gRI8+R+GA5YF1gglLTYaw
+ r9b8OrxZebNrODZCXu4JCs4DuLFThHolIAZmqlnJW1koJQ0EqGygZ1VnbzZqwzbvECddYQVRGN
+ 2fARRuNU/9q/7g82yT+yNQfxi3ee4C7j3/i8HVKkqW9ZUVrrIc7z2YyPPs7Ej1Nu2fQGOOREOu
+ AAAAA==
+X-Change-ID: 20261221-overo-fixes-31d45163f219
+To: Aaro Koskinen <aaro.koskinen@iki.fi>, 
+ Andreas Kemnade <andreas@kemnade.info>, Kevin Hilman <khilman@baylibre.com>, 
+ Roger Quadros <rogerq@kernel.org>, Tony Lindgren <tony@atomide.com>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>
+Cc: linux-omap@vger.kernel.org, devicetree@vger.kernel.org, 
+ stable@vger.kernel.org, Andrey Vyetchnost <andrey.vyetchnost@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797937861; l=2646;
- i=luob87709@gmail.com; h=from:subject:message-id;
- bh=MyaYM+wpxTztl9APNnxfNPh0LLsShuC9mRR9erX1lIM=;
- b=NtePg60jfVgbWqAqfkPPr5u6LaadP7zUSqiyfbVuV/fjeU+4C4iXMdAJ13McyuRBqOuVT30T7
- wHAeHEihFf8DB2HskMZAT3sl3BwtTBGkkWdBWA++TC9gH5g0zoqjU4+
-X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
- pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
-X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797940205; l=1270;
+ i=andrey.vyetchnost@gmail.com; s=20261221; h=from:subject:message-id;
+ bh=T2p7k2imql0jLZT1le2qzTS/v7FImCW/9Rxx8mu2uog=;
+ b=HgFBSaSfo6cCXQbi6lBcJnuccD28Z+rIrmEf2HQo+7PO3jumznHL1BOBLCB8tsEshgdllJQj3
+ F7GPBCzVftqBi4Re6AG3SX4kDUPPBaiQ+FxjQz+PvXaKTocoRNZiMXp
+X-Developer-Key: i=andrey.vyetchnost@gmail.com; a=ed25519;
+ pk=BY/vTaNMJOYvKhLwato2Ci6YRKgX5gQp+diwUL2/zlM=
+X-Endpoint-Received: by B4 Relay for andrey.vyetchnost@gmail.com/20261221 with auth_id=1954
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Bin Luo <luob87709@gmail.com>
+Two device tree fixes for the Gumstix Overo, found while bringing up an
+Overo FE (OMAP3530 ES3.1) on a Tobi with Linux 6.18.
 
-iio_device_unregister() disables all buffers and sets indio_dev->info to
-NULL under iio_dev_opaque->info_exist_lock so that open file descriptors
-cannot invoke driver callbacks after device removal.
+Patch 1 makes the on-board W3CBW003C WiFi work: its nReset line is
+described as a fixed regulator without enable-active-high, used as the
+vqmmc-supply of mmc2, so powering up the card holds the module in reset
+and it never initialises. It now uses mmc-pwrseq-simple instead.
 
-However, iio_buffer_read() calls iio_buffer_ready() ->
-iio_buffer_flush_hwfifo() without holding info_exist_lock. Even though
-iio_buffer_ready() performs a lockless check on indio_dev->info and
-iio_buffer_is_active(buf), a concurrent iio_device_unregister() can clear
-indio_dev->info right before iio_buffer_flush_hwfifo() dereferences
-indio_dev->info->hwfifo_flush_to_buffer:
+Patch 2 adds cpu0-supply, so cpufreq raises VDD1 for 550 and 600 MHz
+instead of running them at the 1.2 V the TWL4030 starts with.
 
-  KASAN: null-ptr-deref in range [0x00000000000000a0-0x00000000000000a7]
-  RIP: 0010:iio_buffer_ready+0x1e2/0x2b0
-  Call Trace:
-   iio_buffer_read+0x2ec/0x6c0
-   vfs_read+0x16e/0xb70
-   ksys_read+0xf4/0x1c0
+Both were tested on Linux 6.18.67; they apply unchanged to mainline.
 
-For drivers that implement .hwfifo_flush_to_buffer, the same race also
-allows the callback to run concurrently with buffer disable or after
-iio_device_unregister() has returned and driver teardown has proceeded.
+Changes in v2:
+- Patch 1: describe nReset with mmc-pwrseq-simple instead of adding
+  enable-active-high to the regulator (Andreas Kemnade).
+- Patch 2: unchanged.
 
-Serialize iio_buffer_flush_hwfifo() with info_exist_lock, checking that
-indio_dev->info and its hwfifo_flush_to_buffer callback are still present
-and that the buffer is still active under the lock.
-
-iio_buffer_flush_hwfifo() is only reached from iio_buffer_read() in process
-context with no locks held (iio_buffer_poll() passes to_flush = 0 and never
-calls it), and driver hwfifo_flush_to_buffer callbacks only take
-driver-private locks already nested under info_exist_lock.
-
-Fixes: f4f4673b7535 ("iio: add support for hardware fifo")
-Fixes: c6f67a1f55a7 ("iio: allow userspace to flush the hwfifo with non-blocking reads")
-Cc: stable@vger.kernel.org
-Signed-off-by: Bin Luo <luob87709@gmail.com>
 ---
- drivers/iio/industrialio-buffer.c | 8 +++++++-
- 1 file changed, 7 insertions(+), 1 deletion(-)
+Andrey Vyetchnost (2):
+      ARM: dts: ti: omap: overo: use mmc-pwrseq-simple for the WiFi nReset
+      ARM: dts: ti: omap: overo: add the CPU supply for voltage scaling
 
-diff --git a/drivers/iio/industrialio-buffer.c b/drivers/iio/industrialio-buffer.c
-index 4294101..1a5277f 100644
---- a/drivers/iio/industrialio-buffer.c
-+++ b/drivers/iio/industrialio-buffer.c
-@@ -82,9 +82,15 @@ static size_t iio_buffer_data_available(struct iio_buffer *buf)
- static int iio_buffer_flush_hwfifo(struct iio_dev *indio_dev,
- 				   struct iio_buffer *buf, size_t required)
- {
--	if (!indio_dev->info->hwfifo_flush_to_buffer)
-+	struct iio_dev_opaque *iio_dev_opaque = to_iio_dev_opaque(indio_dev);
-+
-+	guard(mutex)(&iio_dev_opaque->info_exist_lock);
-+	if (!indio_dev->info || !indio_dev->info->hwfifo_flush_to_buffer)
- 		return -ENODEV;
- 
-+	if (!iio_buffer_is_active(buf))
-+		return 0;
-+
- 	return indio_dev->info->hwfifo_flush_to_buffer(indio_dev, required);
- }
- 
--- 
-2.43.0
+ arch/arm/boot/dts/ti/omap/omap3-overo-base.dtsi | 20 +++++++++++---------
+ 1 file changed, 11 insertions(+), 9 deletions(-)
+---
+base-commit: f0457033b41dc8e59db6532666f1f9024c1b4418
+change-id: 20261221-overo-fixes-31d45163f219
 
+Best regards,
+--  
+Andrey Vyetchnost <andrey.vyetchnost@gmail.com>
 
