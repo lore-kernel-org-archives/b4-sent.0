@@ -1,194 +1,116 @@
-From: =?utf-8?q?Eren_=C3=96zen?= <erenozen@protonmail.com>
-Date: Tue, 22 Dec 2026 23:19:45 +0300
-Subject: [PATCH 2/2] drm/tests: Add KUnit tests for the MST remote I2C
- request limits
+From: Jens Glathe <jens.glathe@oldschoolsolutions.biz>
+Date: Tue, 22 Dec 2026 21:25:45 +0100
+Subject: [PATCH v2] drm/msm/dp: write the Qualcomm source OUI before eDP
+ link bring-up
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261222-dp-mst-i2c-len-v1-2-1566eb2224e5@protonmail.com>
-References: <20261222-dp-mst-i2c-len-v1-0-1566eb2224e5@protonmail.com>
-In-Reply-To: <20261222-dp-mst-i2c-len-v1-0-1566eb2224e5@protonmail.com>
-To: Lyude Paul <lyude@redhat.com>, 
- Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
- Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261222-dp_send_qcom_oui-v2-1-9ee0346f01f0@oldschoolsolutions.biz>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/32OUQ6CQAxEr0L67Rq2qyT45T0MIcAWaYIUt0BUw
+ t1dOYCfb5J5MysoBSaFS7JCoIWVZYiAhwSarhruZNhHBkwxs5iejR9LpcGXz0Yepcxscptn+cl
+ R1VYOYm0M1PJrV96KyB3rJOG9Lyz2l/6RLdZYU6c1OofeI2ZX6b02nUiv0s9TfKfHmj9QbNv2B
+ XtXzBa9AAAA
+X-Change-ID: 20261205-dp_send_qcom_oui-9196943eafa3
+To: Rob Clark <robin.clark@oss.qualcomm.com>, 
+ Dmitry Baryshkov <lumag@kernel.org>, 
+ Abhinav Kumar <abhinav.kumar@linux.dev>, 
+ Jessica Zhang <jesszhan0024@gmail.com>, Sean Paul <sean@poorly.run>, 
+ Marijn Suijten <marijn.suijten@somainline.org>, 
  David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>
-Cc: =?utf-8?q?Ville_Syrj=C3=A4l=C3=A4?= <ville.syrjala@linux.intel.com>, 
- Sam McNally <sammc@chromium.org>, Imre Deak <imre.deak@intel.com>, 
- Wayne Lin <Wayne.Lin@amd.com>, dri-devel@lists.freedesktop.org, 
- linux-kernel@vger.kernel.org, 
- =?utf-8?q?Eren_=C3=96zen?= <erenozen@protonmail.com>
+Cc: linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org, 
+ freedreno@lists.freedesktop.org, linux-kernel@vger.kernel.org, 
+ Jens Glathe <jens.glathe@oldschoolsolutions.biz>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797970802; l=6420;
- i=erenozen@protonmail.com; s=20261110; h=from:subject:message-id;
- bh=I4UavF9YEpnqtjGQgQmTSg6ml38d7Yr7103VTY5eyAo=;
- b=JU6R9cEiAYjkgv3eBscqFKWJVevzeb1zKFYwXpdCiNaoHe4bh6UwNyNLfl1lLNAicMPwUyUim
- 9DNV1dizOxxBRooE/KAe2IjEvvCJZGDvD2b0FvH2FS4pZpsha1/DwB2
-X-Developer-Key: i=erenozen@protonmail.com; a=ed25519;
- pk=tPAwfVmIbYF3QziJ3LcoTIZDU12BsjVK+EkAB9nN1gA=
-X-Endpoint-Received: by B4 Relay for erenozen@protonmail.com/20261110 with auth_id=1479
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797971152; l=3263;
+ i=jens.glathe@oldschoolsolutions.biz; s=20240919; h=from:subject:message-id;
+ bh=NJk5pvmq8Ya6QCKuPhcpM5/hMiCx9tfEXLTKyKhLc4E=;
+ b=qRJQrE+VAjO4SjqGFGHs0kGC/eJFJfySEL2FkF6yHV3JQF79bZYZXS70PBAj4yOQ4+b0HHcsT
+ 6W6pOz4Q4ipCtXxmQ+UkGKLj4fBWR2NhO88rmEiRye/TVTOngOOWfmt
+X-Developer-Key: i=jens.glathe@oldschoolsolutions.biz; a=ed25519;
+ pk=JcRJqJc/y8LsxOlPakALD3juGfOKmFBWtO+GfELMJVg=
+X-Endpoint-Received: by B4 Relay for jens.glathe@oldschoolsolutions.biz/20240919 with auth_id=216
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Export remote_i2c_read_ok() and remote_i2c_write_ok() for tests as
-drm_dp_mst_remote_i2c_read_ok() and drm_dp_mst_remote_i2c_write_ok().
-Check that requests that don't fit in the sideband message buffer, or
-have more than 3 writes, are rejected, and that the largest ones that
-fit are accepted.
+Some eDP panels, e.g. the Samsung ATNA40CT01 OLED on the Lenovo IdeaPad
+Slim 5x, only accept DPCD backlight writes once the source has identified
+itself through DP_SOURCE_OUI. The UEFI GOP writes the Qualcomm OUI
+(8c:fd:f0) on a cold boot, but the panel forgets it when its supply rail
+is switched off, e.g. across s2idle. The panel then ignores the backlight
+brightness writes and stays stuck at maximum brightness after resume.
 
-Signed-off-by: Eren Özen <erenozen@protonmail.com>
+Write the OUI for eDP sinks from msm_dp_display_prepare_link(), right
+after the PHY is up and AUX is usable and before link training, which is
+also where the panel has already been prepared by the panel bridge's
+pre_enable and the backlight is not enabled yet. Like i915 does for the
+Intel OUI, read DP_SOURCE_OUI first and only write it if the read failed
+or the value differs, to avoid clearing any sink state by accident.
+
+Use drm_dp_dpcd_write_data() to check the transfer size as well as the
+return code.
+
+Root cause found by Stewings, who diffed the panel's DPCD between a cold
+boot and a resume from s2idle [1].
+
+[1]: https://github.com/jglathe/linux_ms_dev_kit/issues/102
+
+Signed-off-by: Jens Glathe <jens.glathe@oldschoolsolutions.biz>
 ---
- drivers/gpu/drm/display/drm_dp_mst_topology.c      | 10 ++--
- .../gpu/drm/display/drm_dp_mst_topology_internal.h |  5 ++
- drivers/gpu/drm/tests/drm_dp_mst_helper_test.c     | 55 ++++++++++++++++++++++
- 3 files changed, 66 insertions(+), 4 deletions(-)
+Changes in v2:
+- rebased onto next-20261221
+- removed the Assisted-by: Grok Bot
+- cut the reasoning comment for msm_dp_display_write_source_oui()
+- Link to v1: https://lore.kernel.org/r/20261205-dp_send_qcom_oui-v1-1-b0b2332dd226@oldschoolsolutions.biz
+---
+ drivers/gpu/drm/msm/dp/dp_display.c | 23 +++++++++++++++++++++++
+ 1 file changed, 23 insertions(+)
 
-diff --git a/drivers/gpu/drm/display/drm_dp_mst_topology.c b/drivers/gpu/drm/display/drm_dp_mst_topology.c
-index f3d39f1fbd35..9e0cc4a2c3e5 100644
---- a/drivers/gpu/drm/display/drm_dp_mst_topology.c
-+++ b/drivers/gpu/drm/display/drm_dp_mst_topology.c
-@@ -5810,7 +5810,7 @@ EXPORT_SYMBOL(drm_dp_mst_topology_mgr_destroy);
-  */
- #define DP_REMOTE_I2C_MAX_REQ_SIZE 255
- 
--static bool remote_i2c_read_ok(const struct i2c_msg msgs[], int num)
-+bool drm_dp_mst_remote_i2c_read_ok(const struct i2c_msg msgs[], int num)
- {
- 	/* request type, port/count, read address and read length */
- 	int size = 4;
-@@ -5833,8 +5833,9 @@ static bool remote_i2c_read_ok(const struct i2c_msg msgs[], int num)
- 	return msgs[num - 1].flags & I2C_M_RD &&
- 		msgs[num - 1].len <= 0xff;
+diff --git a/drivers/gpu/drm/msm/dp/dp_display.c b/drivers/gpu/drm/msm/dp/dp_display.c
+index 3493cffb989a3..e61c5fa1d50f9 100644
+--- a/drivers/gpu/drm/msm/dp/dp_display.c
++++ b/drivers/gpu/drm/msm/dp/dp_display.c
+@@ -645,6 +645,26 @@ static int msm_dp_display_set_mode(struct msm_dp *msm_dp_display,
+ 	return 0;
  }
-+EXPORT_SYMBOL_FOR_TESTS_ONLY(drm_dp_mst_remote_i2c_read_ok);
  
--static bool remote_i2c_write_ok(const struct i2c_msg msgs[], int num)
-+bool drm_dp_mst_remote_i2c_write_ok(const struct i2c_msg msgs[], int num)
++/**
++ * msm_dp_display_write_source_oui() - tell an eDP sink who the source is
++ * @dp: main display data structure
++ */
++static void msm_dp_display_write_source_oui(struct msm_dp_display_private *dp)
++{
++	/* Not const: drm_dp_dpcd_write_data() takes a non-const buffer */
++	u8 qcom_oui[] = { 0x8c, 0xfd, 0xf0 };
++	u8 buf[sizeof(qcom_oui)] = {};
++
++	if (drm_dp_dpcd_read_data(dp->aux, DP_SOURCE_OUI, buf, sizeof(buf)) < 0)
++		drm_dbg_dp(dp->drm_dev, "failed to read the source OUI\n");
++
++	if (!memcmp(buf, qcom_oui, sizeof(qcom_oui)))
++		return;
++
++	if (drm_dp_dpcd_write_data(dp->aux, DP_SOURCE_OUI, qcom_oui, sizeof(qcom_oui)) < 0)
++		drm_dbg_dp(dp->drm_dev, "failed to write the source OUI\n");
++}
++
+ int msm_dp_display_prepare_link(struct msm_dp *msm_dp_display)
  {
- 	/* request type, port, address and length, then the data */
- 	int max_len = DP_REMOTE_I2C_MAX_REQ_SIZE - 4;
-@@ -5848,6 +5849,7 @@ static bool remote_i2c_write_ok(const struct i2c_msg msgs[], int num)
+ 	struct msm_dp_display_private *dp;
+@@ -672,6 +692,9 @@ int msm_dp_display_prepare_link(struct msm_dp *msm_dp_display)
+ 		msm_dp_display_host_phy_init(dp);
+ 		force_link_train = true;
  
- 	return !(msgs[num - 1].flags & I2C_M_RD) && msgs[num - 1].len <= max_len;
- }
-+EXPORT_SYMBOL_FOR_TESTS_ONLY(drm_dp_mst_remote_i2c_write_ok);
- 
- static int drm_dp_mst_i2c_read(struct drm_dp_mst_branch *mstb,
- 			       struct drm_dp_mst_port *port,
-@@ -5962,9 +5964,9 @@ static int drm_dp_mst_i2c_xfer(struct i2c_adapter *adapter,
- 	if (!mstb)
- 		return -EREMOTEIO;
- 
--	if (remote_i2c_read_ok(msgs, num)) {
-+	if (drm_dp_mst_remote_i2c_read_ok(msgs, num)) {
- 		ret = drm_dp_mst_i2c_read(mstb, port, msgs, num);
--	} else if (remote_i2c_write_ok(msgs, num)) {
-+	} else if (drm_dp_mst_remote_i2c_write_ok(msgs, num)) {
- 		ret = drm_dp_mst_i2c_write(mstb, port, msgs, num);
- 	} else {
- 		drm_dbg_kms(mgr->dev, "Unsupported I2C transaction for MST device\n");
-diff --git a/drivers/gpu/drm/display/drm_dp_mst_topology_internal.h b/drivers/gpu/drm/display/drm_dp_mst_topology_internal.h
-index f41c34e26be2..99e85ea8d31f 100644
---- a/drivers/gpu/drm/display/drm_dp_mst_topology_internal.h
-+++ b/drivers/gpu/drm/display/drm_dp_mst_topology_internal.h
-@@ -10,9 +10,12 @@
- #ifndef _DRM_DP_MST_HELPER_INTERNAL_H_
- #define _DRM_DP_MST_HELPER_INTERNAL_H_
- 
-+#include <linux/types.h>
++		if (msm_dp_display->is_edp)
++			msm_dp_display_write_source_oui(dp);
 +
- struct drm_dp_sideband_msg_req_body;
- struct drm_dp_sideband_msg_tx;
- struct drm_printer;
-+struct i2c_msg;
- 
- void
- drm_dp_encode_sideband_req(const struct drm_dp_sideband_msg_req_body *req,
-@@ -22,5 +25,7 @@ int drm_dp_decode_sideband_req(const struct drm_dp_sideband_msg_tx *raw,
- void
- drm_dp_dump_sideband_msg_req_body(const struct drm_dp_sideband_msg_req_body *req,
- 				  int indent, struct drm_printer *printer);
-+bool drm_dp_mst_remote_i2c_read_ok(const struct i2c_msg msgs[], int num);
-+bool drm_dp_mst_remote_i2c_write_ok(const struct i2c_msg msgs[], int num);
- 
- #endif /* !_DRM_DP_MST_HELPER_INTERNAL_H_ */
-diff --git a/drivers/gpu/drm/tests/drm_dp_mst_helper_test.c b/drivers/gpu/drm/tests/drm_dp_mst_helper_test.c
-index 9e0e2fb65944..d48e02d0e7be 100644
---- a/drivers/gpu/drm/tests/drm_dp_mst_helper_test.c
-+++ b/drivers/gpu/drm/tests/drm_dp_mst_helper_test.c
-@@ -7,6 +7,8 @@
- 
- #include <kunit/test.h>
- 
-+#include <linux/i2c.h>
-+
- #include <drm/display/drm_dp_mst_helper.h>
- #include <drm/drm_print.h>
- 
-@@ -558,11 +560,64 @@ drm_dp_mst_sideband_msg_req_desc(const struct drm_dp_mst_sideband_msg_req_test *
- KUNIT_ARRAY_PARAM(drm_dp_mst_sideband_msg_req, drm_dp_mst_sideband_msg_req_cases,
- 		  drm_dp_mst_sideband_msg_req_desc);
- 
-+static void drm_dp_mst_i2c_msgs_init(struct i2c_msg *msgs, int num, int writes)
-+{
-+	int i;
-+
-+	for (i = 0; i < num; i++) {
-+		msgs[i].flags = i < writes ? 0 : I2C_M_RD;
-+		msgs[i].len = 1;
-+	}
-+}
-+
-+static void drm_test_dp_mst_remote_i2c_read_limits(struct kunit *test)
-+{
-+	struct i2c_msg msgs[5];
-+
-+	/* 4 bytes + 3 bytes and the data of each write, at most 255 */
-+	drm_dp_mst_i2c_msgs_init(msgs, 2, 1);
-+	msgs[0].len = 248;
-+	msgs[1].len = 255;
-+	KUNIT_EXPECT_TRUE(test, drm_dp_mst_remote_i2c_read_ok(msgs, 2));
-+	msgs[0].len = 249;
-+	KUNIT_EXPECT_FALSE(test, drm_dp_mst_remote_i2c_read_ok(msgs, 2));
-+
-+	drm_dp_mst_i2c_msgs_init(msgs, 3, 2);
-+	msgs[0].len = 255;
-+	msgs[1].len = 255;
-+	KUNIT_EXPECT_FALSE(test, drm_dp_mst_remote_i2c_read_ok(msgs, 3));
-+
-+	/* at most 3 write transactions */
-+	drm_dp_mst_i2c_msgs_init(msgs, 4, 3);
-+	msgs[0].len = 240;
-+	KUNIT_EXPECT_TRUE(test, drm_dp_mst_remote_i2c_read_ok(msgs, 4));
-+	msgs[0].len = 241;
-+	KUNIT_EXPECT_FALSE(test, drm_dp_mst_remote_i2c_read_ok(msgs, 4));
-+	drm_dp_mst_i2c_msgs_init(msgs, 5, 4);
-+	KUNIT_EXPECT_FALSE(test, drm_dp_mst_remote_i2c_read_ok(msgs, 5));
-+}
-+
-+static void drm_test_dp_mst_remote_i2c_write_limits(struct kunit *test)
-+{
-+	struct i2c_msg msgs[1];
-+
-+	/* 4 bytes + the data, at most 255 */
-+	drm_dp_mst_i2c_msgs_init(msgs, 1, 1);
-+	msgs[0].len = 251;
-+	KUNIT_EXPECT_TRUE(test, drm_dp_mst_remote_i2c_write_ok(msgs, 1));
-+	msgs[0].len = 252;
-+	KUNIT_EXPECT_FALSE(test, drm_dp_mst_remote_i2c_write_ok(msgs, 1));
-+	msgs[0].len = 255;
-+	KUNIT_EXPECT_FALSE(test, drm_dp_mst_remote_i2c_write_ok(msgs, 1));
-+}
-+
- static struct kunit_case drm_dp_mst_helper_tests[] = {
- 	KUNIT_CASE_PARAM(drm_test_dp_mst_calc_pbn_mode, drm_dp_mst_calc_pbn_mode_gen_params),
- 	KUNIT_CASE_PARAM(drm_test_dp_mst_calc_pbn_div, drm_dp_mst_calc_pbn_div_gen_params),
- 	KUNIT_CASE_PARAM(drm_test_dp_mst_sideband_msg_req_decode,
- 			 drm_dp_mst_sideband_msg_req_gen_params),
-+	KUNIT_CASE(drm_test_dp_mst_remote_i2c_read_limits),
-+	KUNIT_CASE(drm_test_dp_mst_remote_i2c_write_limits),
- 	{ }
- };
- 
+ 		rc = msm_dp_ctrl_on_link(dp->ctrl, dp->panel);
+ 		if (rc) {
+ 			DRM_ERROR("Failed link training (rc=%d)\n", rc);
 
+---
+base-commit: 742bc5bf1c12d4ca86de3d45fc3347781332dd54
+change-id: 20261205-dp_send_qcom_oui-9196943eafa3
+
+Best regards,
 -- 
-2.56.1
+Jens Glathe <jens.glathe@oldschoolsolutions.biz>
 
