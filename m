@@ -1,11 +1,11 @@
 From: Ernest Borowski <ernest.borowski.git@proton.me>
-Date: Tue, 22 Dec 2026 01:25:30 +0100
-Subject: [PATCH v6 01/11] ntfs: allocate and write a compression block run
- by run
+Date: Tue, 22 Dec 2026 01:25:31 +0100
+Subject: [PATCH v6 02/11] ntfs: allow index root resizes in compressed
+ directories
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-b4-ntfs-compress-fix-v6-1-3390e58438d8@proton.me>
+Message-Id: <20261222-b4-ntfs-compress-fix-v6-2-3390e58438d8@proton.me>
 References: <20261222-b4-ntfs-compress-fix-v6-0-3390e58438d8@proton.me>
 In-Reply-To: <20261222-b4-ntfs-compress-fix-v6-0-3390e58438d8@proton.me>
 To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
@@ -14,48 +14,44 @@ Cc: ntfs@lists.linux.dev, stable@vger.kernel.org,
  Ernest Borowski <ernest.borowski.git@proton.me>, 
  Baolin Liu <liubaolin@kylinos.cn>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=8251;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2854;
  i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=E66SJKws0fFW5ziuDRLNQ73FWGGEhy2AKanHwBFG3n0=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmzNw1U22vGf5y97u3rFla93b//g3ru1T2nutkT2QptJj
- 9evm/J5R0cpC4MYF4OsmCJLx/8bIT4h3z4ti9Pqg5nDygQyhIGLUwAm8vg9w/90DqfODQYrPl6L
- z/qzqZhBLqPoZtAdLduJ6scsZ+TO2OnCyNDGFlpzn1dn8fsn/8peOz2qnLbiYtO6g+tXKxkufTD
- N1Z8ZAA==
+ bh=b2cbxbtl+pjhw2AZODPjOjz7ciCe5A7WYn3jv19uT1U=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmzNw1W3zIwqQu+F9tTfDvyhdnjf+g8Pm7qm32N4tilJQ
+ UB6elJGRykLgxgXg6yYIkvH/xshPiHfPi2L0+qDmcPKBDKEgYtTACZSmM7I8Kvo0t68OpE1jus3
+ 75G8YSTZ9nbWRDMdL4YHDwUskvJN+xkZZvaltXp5yRl9jLh8tFU1L0I8yVpmdutx67tfY75osMz
+ nBwA=
 X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
  fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
 X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ntfs_write_cb() allocates the clusters for a compression block with
-a contiguous request and then writes the whole block in one bio starting
-at the first allocated cluster. A contiguous request returns a single
-run, but that run can be shorter than requested: ntfs_cluster_alloc()
-stops at the first cluster in use. On a volume whose free space is split
-into holes smaller than the block, the bio runs past the allocated
-clusters and overwrites whatever follows them, including data of other
-files, directory index blocks and MFT records. Only the short run
-is mapped into the file, so reading the block back fails too.
+A directory marked compressed has ATTR_IS_COMPRESSED set
+on its $INDEX_ROOT, which on NTFS only means that new files
+in the directory should be compressed. ntfs_read_locked_inode() turns
+it into NInoCompressed() on the directory inode, whose attribute is that
+$INDEX_ROOT, and ntfs_attr_truncate_i_locked() refuses to resize any
+attribute of a compressed inode. Adding or removing an index entry
+resizes the index root, so creating a file in such a directory fails
+with -EOPNOTSUPP and logs:
 
-With 512-byte clusters a compression block needs up to 16 clusters,
-so writing a few hundred kilobytes to a compressed file on such a volume
-is enough to corrupt other files. ntfsck then reports corrupted index
-blocks, and other compressed files fail to read with -EIO in ntfs-3g and
--EOVERFLOW in this driver.
+  ntfs: Failed to truncate compressed attribute
+  ntfs: (device loop0): ntfs_ir_truncate(): Failed to truncate INDEX_ROOT
 
-Keep asking for the rest of the clusters until the block is covered, and
-write the block run by run, each part to the clusters that were
-allocated for it. A single non-contiguous request is not an option:
-on a fragmented volume ntfs_cluster_alloc() takes only one run from each
-bitmap page per pass and fails with -ENOSPC long before the free space
-runs out. Each run gets its own bio. Each bio is submitted before
-the next one is allocated, as block/bio.c requires of callers that need
-several bios from the same pool, and a single wait covers all of them,
-so the runs are written together and not one after another.
+Windows, ntfs-3g and ntfs3 allow it.
 
-Reproduced in QEMU on a 32 MiB volume with 512-byte clusters whose free
-space consists of 2-cluster holes: writing 256 KiB of text to an empty
-file marked compressed changed the contents of other files
-on the volume.
+Refuse the resize only for a compressed $DATA attribute. With only that
+change, ntfs_resident_attr_resize() stores the new size
+in attr_ni->itype.compressed.size for the compressed directory inode.
+For a directory itype holds the index geometry instead, so that store
+overwrites the index block size, and the next lookup
+in the directory fails:
+
+  ntfs_index_block_inconsistent(): Corrupt index block : s64 (0) of
+  inode 64 has a size (4096) differing from the index specified size (528)
+
+Update the compressed size only for $DATA as well. New files
+in the directory are created uncompressed for now.
 
 Fixes: 495e90fa3348 ("ntfs: update attrib operations")
 Cc: stable@vger.kernel.org
@@ -63,209 +59,37 @@ Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
 Reviewed-by: Baolin Liu <liubaolin@kylinos.cn>
 Tested-by: Baolin Liu <liubaolin@kylinos.cn>
 ---
- fs/ntfs/compress.c | 153 ++++++++++++++++++++++++++++++++++++++++++++---------
- 1 file changed, 128 insertions(+), 25 deletions(-)
+ fs/ntfs/attrib.c | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
 
-diff --git a/fs/ntfs/compress.c b/fs/ntfs/compress.c
-index 688d13239a8..3de81d92b53 100644
---- a/fs/ntfs/compress.c
-+++ b/fs/ntfs/compress.c
-@@ -17,6 +17,7 @@
- 
- #include <linux/fs.h>
- #include <linux/blkdev.h>
-+#include <linux/completion.h>
- #include <linux/vmalloc.h>
- #include <linux/slab.h>
- 
-@@ -1339,6 +1340,129 @@ static void ntfs_copy_cb(struct page **pages, int pages_per_cb,
- 	}
- }
- 
-+/*
-+ * ntfs_cb_cluster_alloc - allocate the clusters for a compression block
-+ * @vol:	ntfs volume
-+ * @vcn:	first vcn of the compression block
-+ * @count:	number of clusters needed
-+ *
-+ * A contiguous request returns a single run, which can be shorter than asked
-+ * for when the free space is fragmented.  Ask again for the rest until @count
-+ * clusters are allocated, and return them as one runlist.
-+ */
-+static struct runlist_element *ntfs_cb_cluster_alloc(struct ntfs_volume *vol,
-+						     s64 vcn, s64 count)
-+{
-+	struct runlist_element *rlc, *rl;
-+	s64 got = 0;
-+	int n = 0;
-+
-+	rlc = kvzalloc_objs(*rlc, count + 1, GFP_NOFS);
-+	if (!rlc)
-+		return ERR_PTR(-ENOMEM);
-+
-+	while (got < count) {
-+		rl = ntfs_cluster_alloc(vol, vcn + got, count - got, -1,
-+					DATA_ZONE, false, true, true);
-+		if (IS_ERR(rl)) {
-+			if (n && ntfs_cluster_free_from_rl(vol, rlc))
-+				ntfs_error(vol->sb, "Failed to free hot clusters.");
-+			kvfree(rlc);
-+			return rl;
-+		}
-+		if (n && rlc[n - 1].lcn + rlc[n - 1].length == rl->lcn) {
-+			rlc[n - 1].length += rl->length;
-+		} else {
-+			rlc[n].vcn = vcn + got;
-+			rlc[n].lcn = rl->lcn;
-+			rlc[n].length = rl->length;
-+			n++;
-+		}
-+		got += rl->length;
-+		kvfree(rl);
-+		rlc[n].vcn = vcn + got;
-+		rlc[n].lcn = LCN_RL_NOT_MAPPED;
-+		rlc[n].length = 0;
-+	}
-+	return rlc;
-+}
-+
-+/* The bios of one compression block, see ntfs_cb_write_runs(). */
-+struct ntfs_cb_io {
-+	atomic_t pending;
-+	blk_status_t status;
-+	struct completion done;
-+};
-+
-+static void ntfs_cb_end_io(struct bio *bio)
-+{
-+	struct ntfs_cb_io *io = bio->bi_private;
-+
-+	if (bio->bi_status)
-+		WRITE_ONCE(io->status, bio->bi_status);
-+	bio_put(bio);
-+	if (atomic_dec_and_test(&io->pending))
-+		complete(&io->done);
-+}
-+
-+/*
-+ * Write @size bytes from @pages to the clusters of @rl, one bio per run, and
-+ * wait for all of them.  Each bio is submitted before the next one is
-+ * allocated: holding one back while waiting for another from the same pool
-+ * can deadlock when memory is low.
-+ */
-+static int ntfs_cb_write_runs(struct ntfs_volume *vol, struct page **pages,
-+			      const struct runlist_element *rl, u32 size)
-+{
-+	struct ntfs_cb_io io = { .pending = ATOMIC_INIT(1) };
-+	struct blk_plug plug;
-+	u32 done = 0;
-+	int err = 0;
-+
-+	init_completion(&io.done);
-+	blk_start_plug(&plug);
-+	for (; rl->length && done < size; rl++) {
-+		u32 run_size = min_t(s64, size - done,
-+				     ntfs_cluster_to_bytes(vol, rl->length));
-+		s64 pos = ntfs_cluster_to_bytes(vol, rl->lcn);
-+		struct bio *bio;
-+
-+		bio = bio_alloc(vol->sb->s_bdev,
-+				DIV_ROUND_UP(offset_in_page(done) + run_size,
-+					     PAGE_SIZE),
-+				REQ_OP_WRITE | REQ_SYNC, GFP_NOIO);
-+		bio->bi_iter.bi_sector = ntfs_bytes_to_bio_sector(pos);
-+		bio->bi_private = &io;
-+		bio->bi_end_io = ntfs_cb_end_io;
-+
-+		while (run_size) {
-+			unsigned int off = offset_in_page(done);
-+			unsigned int len = min_t(u32, run_size, PAGE_SIZE - off);
-+
-+			if (bio_add_page(bio, pages[done >> PAGE_SHIFT], len,
-+					 off) != len) {
-+				err = -EIO;
-+				break;
-+			}
-+			done += len;
-+			run_size -= len;
-+		}
-+		if (err) {
-+			bio_put(bio);
-+			break;
-+		}
-+		atomic_inc(&io.pending);
-+		submit_bio(bio);
-+	}
-+	blk_finish_plug(&plug);
-+
-+	if (!atomic_dec_and_test(&io.pending))
-+		wait_for_completion_io(&io.done);
-+	if (!err && done != size)
-+		err = -EIO;
-+	return err ? err : blk_status_to_errno(io.status);
-+}
-+
- static int ntfs_write_cb(struct ntfs_inode *ni, loff_t pos, struct page **pages,
- 		int pages_per_cb, unsigned int page_offset,
- 		struct compress_context *ctx, struct ntfs_compress_workspace *ws)
-@@ -1346,7 +1470,7 @@ static int ntfs_write_cb(struct ntfs_inode *ni, loff_t pos, struct page **pages,
- 	struct ntfs_volume *vol = ni->vol;
- 	char *outbuf = ws->outbuf, *pbuf;
- 	u32 compsz, p, insz = ni->itype.compressed.block_size;
--	s32 rounded, bio_size;
-+	u32 rounded, bio_size;
- 	int sz;
- 	unsigned int bsz;
- 	bool fail = false, allzeroes;
-@@ -1356,12 +1480,10 @@ static int ntfs_write_cb(struct ntfs_inode *ni, loff_t pos, struct page **pages,
- 	static char twozeroes[] = {0x02, 0xb0, 0x00, 0x00, 0x00};
- 	/* more compressed zeroes, to be followed by some count */
- 	static char morezeroes[] = {0x03, 0xb0, 0x02, 0x00};
--	s64 bio_lcn, bio_pos;
- 	struct runlist_element *rlc, *rl;
--	int i, err;
-+	int err;
- 	u32 cb_clusters = ni->itype.compressed.block_clusters;
- 	size_t new_rl_count;
--	struct bio *bio = NULL;
- 	loff_t cb_pos, new_length;
- 	s64 new_vcn;
- 
-@@ -1431,32 +1553,13 @@ static int ntfs_write_cb(struct ntfs_inode *ni, loff_t pos, struct page **pages,
- 
- 	new_length = ntfs_bytes_to_cluster(vol, round_up(bio_size, vol->cluster_size));
- 
--	rlc = ntfs_cluster_alloc(vol, new_vcn, new_length, -1, DATA_ZONE,
--			false, true, true);
-+	rlc = ntfs_cb_cluster_alloc(vol, new_vcn, new_length);
- 	if (IS_ERR(rlc)) {
- 		err = PTR_ERR(rlc);
- 		goto out;
+diff --git a/fs/ntfs/attrib.c b/fs/ntfs/attrib.c
+index 6ab27cc1dc7..3ba1b9f87e8 100644
+--- a/fs/ntfs/attrib.c
++++ b/fs/ntfs/attrib.c
+@@ -5082,7 +5082,9 @@ static int ntfs_resident_attr_resize(struct ntfs_inode *attr_ni, const s64 newsi
+ 			/* Update attribute size everywhere. */
+ 			attr_ni->data_size = attr_ni->initialized_size = newsize;
+ 			attr_ni->allocated_size = (newsize + 7) & ~7;
+-			if (NInoCompressed(attr_ni) || NInoSparse(attr_ni))
++			/* itype holds the index geometry of a directory. */
++			if (attr_ni->type == AT_DATA &&
++			    (NInoCompressed(attr_ni) || NInoSparse(attr_ni)))
+ 				attr_ni->itype.compressed.size = attr_ni->allocated_size;
+ 			if (attr_ni->type == AT_DATA && attr_ni->name == AT_UNNAMED)
+ 				NInoSetFileNameDirty(attr_ni);
+@@ -5455,7 +5457,11 @@ int ntfs_attr_truncate_i_locked(struct ntfs_inode *ni, const s64 newsize,
+ 		return -EACCES;
  	}
  
--	bio_lcn = rlc->lcn;
--	bio_pos = ntfs_cluster_to_bytes(vol, bio_lcn);
--	bio = bio_alloc(vol->sb->s_bdev, DIV_ROUND_UP(bio_size, PAGE_SIZE),
--			REQ_OP_WRITE, GFP_NOIO);
--	bio->bi_iter.bi_sector = ntfs_bytes_to_bio_sector(bio_pos);
--
--	for (i = 0; bio_size; i++) {
--		unsigned int len = min_t(unsigned int, bio_size, PAGE_SIZE);
--
--		if (bio_add_page(bio, ws->pages[i], len, 0) != len) {
--			err = -EIO;
--			bio_put(bio);
--			goto free_rlc;
--		}
--		bio_size -= len;
--	}
--
--	err = submit_bio_wait(bio);
--	bio_put(bio);
-+	err = ntfs_cb_write_runs(vol, ws->pages, rlc, bio_size);
- 	if (err)
- 		goto free_rlc;
- 
+-	if (NInoCompressed(ni)) {
++	/*
++	 * On a directory the compression flag of $INDEX_ROOT only marks new
++	 * files for compression; the index itself is not compressed.
++	 */
++	if (NInoCompressed(ni) && ni->type == AT_DATA) {
+ 		pr_err("Failed to truncate compressed attribute\n");
+ 		return -EOPNOTSUPP;
+ 	}
 
 -- 
 2.56.1
