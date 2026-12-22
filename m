@@ -1,69 +1,157 @@
-From: Ronald Claveau <linux-kernel-dev@aliel.fr>
-Date: Tue, 22 Dec 2026 21:50:25 +0100
-Subject: [PATCH RFT v4 13/13] clk: meson: g12a: allow reparenting of the
- CTS and HDMI TX muxes
+From: Jens Glathe <jens.glathe@oldschoolsolutions.biz>
+Date: Tue, 22 Dec 2026 21:53:35 +0100
+Subject: [PATCH] clk: qcom: branch: only report branches as enabled when
+ they are running
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-aml_pll_clock-v4-13-ea35e7707803@aliel.fr>
-References: <20261222-aml_pll_clock-v4-0-ea35e7707803@aliel.fr>
-In-Reply-To: <20261222-aml_pll_clock-v4-0-ea35e7707803@aliel.fr>
-To: Neil Armstrong <neil.armstrong@linaro.org>, 
- Jerome Brunet <jbrunet@baylibre.com>, Stephen Boyd <sboyd@kernel.org>, 
- Brian Masney <bmasney+clk@redhat.com>, Kevin Hilman <khilman@baylibre.com>, 
- Martin Blumenstingl <martin.blumenstingl@googlemail.com>, 
- Jian Hu <jian.hu@amlogic.com>
-Cc: Lucas Tanure <tanure@linux.com>, linux-amlogic@lists.infradead.org, 
- linux-clk@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- linux-kernel@vger.kernel.org, Ronald Claveau <linux-kernel-dev@aliel.fr>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1233;
- i=linux-kernel-dev@aliel.fr; h=from:subject:message-id;
- bh=j+6m93+UE4Y0+B2JNJlS06Go7/r1JGnbpqKdX7b/iM0=;
- b=owGbwMvMwCWm1SvKXP3cUInxtFoSQ7bWoz2BM7YVuHsd0Xzu7yw6JS2/u5/xSqn36VnrxN+8f
- 3f4j/mUjlIWBjEuBlkxRZb+uZYn3l0+eubrHvUUmDmsTCBDGLg4BWAivlMY/pcIZn1Yd74jfY4H
- g6DNy9O2YSe9nrDOsgz+MWGWbkmDxxGG/zkrvnQ8qmFyrQ6+99kw5leLC6+g0ZqNoRMU7j/crX9
- rKT8A
-X-Developer-Key: i=linux-kernel-dev@aliel.fr; a=openpgp;
- fpr=DFD863F61375BF917F0012173953305EF1D0EC3E
-X-Endpoint-Received: by B4 Relay for linux-kernel-dev@aliel.fr/default with auth_id=744
+Message-Id: <20261222-clk_qcom_branch_enabled_only-v1-1-8e2870bd5ba1@oldschoolsolutions.biz>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x3MUQqDMAwA0KtIvleoQRx6lTFKm2Ya7NKtBdkQ7
+ 76yz/fzDqhchCvM3QGFd6mStaG/dECr14WNxGZAi2OPiIbS5t6Uny4Ur7Q6Vh8SR5c1fc3AYbo
+ OEcnaEVrxKvyQz7+/3c/zB/g9IARuAAAA
+X-Change-ID: 20261222-clk_qcom_branch_enabled_only-4eb974d2c006
+To: Bjorn Andersson <andersson@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
+ Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
+ Jerome Brunet <jbrunet+clk@baylibre.com>
+Cc: linux-arm-msm@vger.kernel.org, linux-clk@vger.kernel.org, 
+ Ethan RAMSEY <132889564+3thanRam@users.noreply.github.com>, 
+ Jens Glathe <jens.glathe@oldschoolsolutions.biz>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797972827; l=5119;
+ i=jens.glathe@oldschoolsolutions.biz; s=20240919; h=from:subject:message-id;
+ bh=Y67vLLRNvB5jxooyDyelp4K+OxqiIGCdaGqivgTQu9c=;
+ b=qwOsGumSh9n7j6YO/SidRBLGSEOghlls+CB02EsoqJmvOwt0n5hw/avj8lxmPXfpQO+ZsGGCY
+ DZknKdRnuy6DTyj9aqXQuhtIHYyA8zbD/dSglM5IWmyhBFiF7SE/5Yl
+X-Developer-Key: i=jens.glathe@oldschoolsolutions.biz; a=ed25519;
+ pk=JcRJqJc/y8LsxOlPakALD3juGfOKmFBWtO+GfELMJVg=
+X-Endpoint-Received: by B4 Relay for jens.glathe@oldschoolsolutions.biz/20240919 with auth_id=216
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-CLK_SET_RATE_NO_REPARENT prevents the CTS and HDMI TX muxes from
-selecting another parent on a rate request, so the display driver
-cannot get the divider it needs through clk_set_rate().
+clk_branch2_ops and its variants implement .is_enabled (and
+.is_prepared) with clk_is_enabled_regmap(), which only reads the CBCR
+enable bit.  Firmware can leave that bit set on a branch that has
+stopped since, e.g. because the PHY sourcing the clock was reset before
+handover.  The clock core then treats the branch as enabled in
+clk_disable_unused(), clk_summary and clk_hw_is_enabled() /
+__clk_is_enabled(), although CLK_OFF in the same register says that it
+is halted.
 
-Drop the flag to let the clock framework select the parent whose rate
-best matches the request.
+This was seen on a Dell Latitude 5455 (X1P), where the UEFI leaves the
+enable bits of disp_cc_mdss_dptx3_link_clk and
+disp_cc_mdss_dptx3_pixel0_clk set while CLK_OFF reads 1.  A consumer
+that uses __clk_is_enabled() to find the clocks left running by the
+bootloader, and then takes them over, ends up calling clk_enable() on a
+halted branch, and the halt check of the enable path times out:
 
-Signed-off-by: Ronald Claveau <linux-kernel-dev@aliel.fr>
+  disp_cc_mdss_dptx3_link_clk status stuck at 'off'
+  WARNING: ... clk_branch_toggle
+
+Add clk_branch2_is_enabled(), which additionally requires the branch
+status to report "on", using the same check that clk_branch2_enable()
+waits for. The status is only consulted for BRANCH_HALT and
+BRANCH_HALT_ENABLE branches that are not in hardware clock gating mode.
+Voted branches (the enable bit is this master's vote, the status the
+aggregate of all voters), branches without a usable status bit
+(BRANCH_HALT_DELAY, BRANCH_HALT_SKIP) and branches under hardware clock
+gating keep reporting the plain enable bit.
+
+Use the helper for .is_enabled of clk_branch2_ops, clk_branch2_aon_ops
+and clk_branch2_mem_ops, and for .is_prepared of
+clk_branch2_prepare_ops. clk_branch_ops and clk_branch_simple_ops are
+left alone.
+
+As a consequence, clk_disable_unused() no longer clears a stale enable
+bit on a branch that is halted when it runs.
+
+Tested on a Lenovo IdeaCentre Mini 01Q8X10 (X1P42100) and a Lenovo
+ThinkPad T14s (X1E78100).
+
+Reported-by: Ethan RAMSEY <132889564+3thanRam@users.noreply.github.com>
+Link: https://github.com/jglathe/linux_ms_dev_kit/issues/105
+Signed-off-by: Jens Glathe <jens.glathe@oldschoolsolutions.biz>
 ---
- drivers/clk/meson/g12a.c | 4 ++--
- 1 file changed, 2 insertions(+), 2 deletions(-)
+ drivers/clk/qcom/clk-branch.c | 38 ++++++++++++++++++++++++++++++++++----
+ 1 file changed, 34 insertions(+), 4 deletions(-)
 
-diff --git a/drivers/clk/meson/g12a.c b/drivers/clk/meson/g12a.c
-index 4558d1a0b831..de5edd7180cd 100644
---- a/drivers/clk/meson/g12a.c
-+++ b/drivers/clk/meson/g12a.c
-@@ -3839,7 +3839,7 @@ static struct clk_regmap g12a_cts_encp_sel = {
- 		.ops = &clk_regmap_mux_ops,
- 		.parent_hws = g12a_cts_parents,
- 		.num_parents = ARRAY_SIZE(g12a_cts_parents),
--		.flags = CLK_SET_RATE_NO_REPARENT | CLK_GET_RATE_NOCACHE,
-+		.flags = CLK_GET_RATE_NOCACHE,
- 	},
- };
+diff --git a/drivers/clk/qcom/clk-branch.c b/drivers/clk/qcom/clk-branch.c
+index 444e7d8648d42..68c7f31e7fd6f 100644
+--- a/drivers/clk/qcom/clk-branch.c
++++ b/drivers/clk/qcom/clk-branch.c
+@@ -59,6 +59,36 @@ static bool clk_branch2_check_halt(const struct clk_branch *br, bool enabling)
+ 	return (val & CBCR_CLK_OFF) == (invert ? 0 : CBCR_CLK_OFF);
+ }
  
-@@ -3902,7 +3902,7 @@ static struct clk_regmap g12a_hdmi_tx_sel = {
- 		.ops = &clk_regmap_mux_ops,
- 		.parent_hws = g12a_hdmi_tx_parents,
- 		.num_parents = ARRAY_SIZE(g12a_hdmi_tx_parents),
--		.flags = CLK_SET_RATE_NO_REPARENT | CLK_GET_RATE_NOCACHE,
-+		.flags = CLK_GET_RATE_NOCACHE,
- 	},
++/*
++ * The enable bit only says that a clock was requested. Firmware may leave it
++ * set on a branch that has stopped since, e.g. because its PHY source was
++ * powered down. Report such a branch as disabled, so that "enabled" means
++ * the clock is actually running.
++ *
++ * The status bit is only consulted when it describes this branch alone and
++ * is checked on enable anyway: not for voted branches, where the enable bit
++ * is our vote and the status is the aggregate of all voters; not for
++ * branches without a usable status bit (BRANCH_HALT_DELAY, BRANCH_HALT_SKIP);
++ * and not under hardware clock gating, which may halt the branch at any time.
++ */
++static int clk_branch2_is_enabled(struct clk_hw *hw)
++{
++	struct clk_branch *br = to_clk_branch(hw);
++	int ret;
++
++	ret = clk_is_enabled_regmap(hw);
++	if (ret <= 0)
++		return ret;
++
++	if (br->halt_check != BRANCH_HALT && br->halt_check != BRANCH_HALT_ENABLE)
++		return 1;
++
++	if (clk_branch_in_hwcg_mode(br))
++		return 1;
++
++	return clk_branch2_check_halt(br, true);
++}
++
+ static int clk_branch_wait(const struct clk_branch *br, bool enabling,
+ 		bool (check_halt)(const struct clk_branch *, bool))
+ {
+@@ -168,20 +198,20 @@ static void clk_branch2_mem_disable(struct clk_hw *hw)
+ const struct clk_ops clk_branch2_mem_ops = {
+ 	.enable = clk_branch2_mem_enable,
+ 	.disable = clk_branch2_mem_disable,
+-	.is_enabled = clk_is_enabled_regmap,
++	.is_enabled = clk_branch2_is_enabled,
  };
+ EXPORT_SYMBOL_GPL(clk_branch2_mem_ops);
  
+ const struct clk_ops clk_branch2_ops = {
+ 	.enable = clk_branch2_enable,
+ 	.disable = clk_branch2_disable,
+-	.is_enabled = clk_is_enabled_regmap,
++	.is_enabled = clk_branch2_is_enabled,
+ };
+ EXPORT_SYMBOL_GPL(clk_branch2_ops);
+ 
+ const struct clk_ops clk_branch2_aon_ops = {
+ 	.enable = clk_branch2_enable,
+-	.is_enabled = clk_is_enabled_regmap,
++	.is_enabled = clk_branch2_is_enabled,
+ };
+ EXPORT_SYMBOL_GPL(clk_branch2_aon_ops);
+ 
+@@ -195,6 +225,6 @@ EXPORT_SYMBOL_GPL(clk_branch_simple_ops);
+ const struct clk_ops clk_branch2_prepare_ops = {
+ 	.prepare = clk_branch2_enable,
+ 	.unprepare = clk_branch2_disable,
+-	.is_prepared = clk_is_enabled_regmap,
++	.is_prepared = clk_branch2_is_enabled,
+ };
+ EXPORT_SYMBOL_GPL(clk_branch2_prepare_ops);
 
+---
+base-commit: 742bc5bf1c12d4ca86de3d45fc3347781332dd54
+change-id: 20261222-clk_qcom_branch_enabled_only-4eb974d2c006
+
+Best regards,
 -- 
-2.56.1
+Jens Glathe <jens.glathe@oldschoolsolutions.biz>
 
