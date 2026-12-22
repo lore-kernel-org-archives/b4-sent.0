@@ -1,11 +1,11 @@
 From: Ernest Borowski <ernest.borowski.git@proton.me>
-Date: Tue, 22 Dec 2026 17:37:40 +0100
-Subject: [PATCH v8 14/16] ntfs: zero what a compressed write leaves before
- it
+Date: Tue, 22 Dec 2026 17:37:41 +0100
+Subject: [PATCH v8 15/16] ntfs: do not give a small compressed file 4 GiB
+ of allocated size
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-b4-ntfs-compress-fix-v8-14-5d8186590318@proton.me>
+Message-Id: <20261222-b4-ntfs-compress-fix-v8-15-5d8186590318@proton.me>
 References: <20261222-b4-ntfs-compress-fix-v8-0-5d8186590318@proton.me>
 In-Reply-To: <20261222-b4-ntfs-compress-fix-v8-0-5d8186590318@proton.me>
 To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
@@ -13,123 +13,56 @@ To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>,
 Cc: ntfs@lists.linux.dev, stable@vger.kernel.org, 
  Ernest Borowski <ernest.borowski.git@proton.me>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=3772;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1561;
  i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=wNxt3b5ScYqBEVB+R598TBtrT8q3SNaTwGyZem9X9lo=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmyt5Z4R5sVlV/8e6i3b2NT8eLa+25m1tYq9D8o8hG2/P
- nqR9HxqRykLgxgXg6yYIkvH/xshPiHfPi2L0+qDmcPKBDKEgYtTACaSqMnwP6jy2s/IF4LnDL6u
- OlMa9dWVNc1IyOLZ2sR3jraZ/4/4LGJkaFotun67h7F4wuTzk3hbjq/m+aVVt8fW/suXj7YpT/K
- 6uAA=
+ bh=gSSCuD8hDXZPgu6G112eWSUtJ4G/HgP0tdBRYgEahj0=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmyt5Z43z79YcoV/qf4q5zXZj1m5lrYc9pTIVp61h/+7+
+ 47p6wo1OkpZGMS4GGTFFFk6/t8I8Qn59mlZnFYfzBxWJpAhDFycAjCRiWcYGf4+3v3M0eWAXlHp
+ LvHWvxX6CZu6JLe/3vO9YOJcN9G8sIkMf6V6BYS6Pk/Y+1rnxCzvB+x1OzMr492+bN5iuPznQY5
+ sPRYA
 X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
  fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
 X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A compressed write past the initialized size raises that size to its own
-end. For other files, the range in between is zeroed first, but
-not for compressed ones. If blocks there have clusters, reads then
-return what the clusters hold, for example data that was in the file
-before it was truncated and extended again, which Windows does without
-writing the block.
+ntfs_expand_for_write() rounds the new size of a compressed file up
+to its compression block. A resident file has no compression unit yet,
+so the block size is zero and round_up() returns 4 GiB. When a write
+makes such a file non-resident, it gets an allocated size of 4 GiB. No
+clusters are lost, since all but the first block is a hole.
 
-Write the block that has the old initialized size again, with zeroes
-past it, and punch out the whole blocks between it and the write.
+Use the unit that the conversion sets.
 
-tests/ntfs_compressed_gap.sh in linux-ntfs [1] fails without this
-change.
+Reproducer: create a 100 byte file in a compressed directory with
+ntfs-3g and append 700 bytes to it with this driver.
 
-Link: https://github.com/xerrni/linux-ntfs [1]
-Fixes: 495e90fa3348 ("ntfs: update attrib operations")
+Fixes: fbd74e665e18 ("ntfs: file extension before write submission")
 Cc: stable@vger.kernel.org
 Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
 ---
- fs/ntfs/compress.c | 66 ++++++++++++++++++++++++++++++++++++++++++++++++++++++
- 1 file changed, 66 insertions(+)
+ fs/ntfs/file.c | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
 
-diff --git a/fs/ntfs/compress.c b/fs/ntfs/compress.c
-index 0f12beffcef..d3fa1eb4e99 100644
---- a/fs/ntfs/compress.c
-+++ b/fs/ntfs/compress.c
-@@ -1615,6 +1615,66 @@ static int ntfs_write_cb(struct ntfs_inode *ni, loff_t pos, struct page **pages,
- 	return err;
- }
+diff --git a/fs/ntfs/file.c b/fs/ntfs/file.c
+index 1d900eeb45a..65bca709ba0 100644
+--- a/fs/ntfs/file.c
++++ b/fs/ntfs/file.c
+@@ -858,9 +858,13 @@ static int ntfs_expand_for_write(struct ntfs_inode *ni, loff_t end)
+ 		return 0;
  
-+/* Return 1 if [@start, @end) has clusters, 0 if not, or an error. */
-+static int ntfs_range_has_clusters(struct ntfs_inode *ni, loff_t start,
-+				   loff_t end)
-+{
-+	s64 vcn = ntfs_bytes_to_cluster(ni->vol, start);
-+	s64 end_vcn = ntfs_bytes_to_cluster(ni->vol, end);
-+	const struct runlist_element *rl;
-+	int ret;
+ 	if (NInoCompressed(ni)) {
++		u32 cb_size = ni->itype.compressed.block_size;
 +
-+	mutex_lock(&ntfs_base_inode(ni)->mrec_lock);
-+	down_write(&ni->runlist.lock);
-+	ret = ntfs_attr_map_whole_runlist(ni);
-+	for (rl = ni->runlist.rl; !ret && rl && rl->length && rl->vcn < end_vcn;
-+	     rl++)
-+		ret = rl->lcn >= 0 && rl->vcn + rl->length > vcn;
-+	up_write(&ni->runlist.lock);
-+	mutex_unlock(&ntfs_base_inode(ni)->mrec_lock);
-+	return ret;
-+}
-+
-+/*
-+ * A write at @pos raises the initialized size over the range before it.  What
-+ * clusters have there past the old size is not data of the file.  Write the
-+ * block that the old size is in again: its pages are read with zeroes past
-+ * that size.  Punch out the blocks after it.  The block of @pos is written
-+ * whole anyway.
-+ */
-+static int ntfs_compress_zero_gap(struct ntfs_inode *ni, loff_t pos)
-+{
-+	loff_t cb_size = ni->itype.compressed.block_size;
-+	loff_t init_size = ni->initialized_size;
-+	loff_t start = round_up(init_size, cb_size);
-+	loff_t end = round_down(pos, cb_size);
-+	struct kvec zero = { page_address(ZERO_PAGE(0)), 1 };
-+	struct iov_iter iter;
-+	int err;
-+
-+	if (init_size < start && start <= end) {
-+		err = ntfs_range_has_clusters(ni, start - cb_size, start);
-+		if (err > 0) {
-+			iov_iter_kvec(&iter, ITER_SOURCE, &zero, 1, 1);
-+			err = ntfs_compress_write(ni, init_size, 1, &iter);
-+		}
-+		if (err < 0)
-+			return err;
-+	}
-+	if (start >= end)
-+		return 0;
-+	err = ntfs_range_has_clusters(ni, start, end);
-+	if (err <= 0)
-+		return err;
-+
-+	mutex_lock(&ntfs_base_inode(ni)->mrec_lock);
-+	err = ntfs_non_resident_attr_punch_hole(ni,
-+			ntfs_bytes_to_cluster(ni->vol, start),
-+			ntfs_bytes_to_cluster(ni->vol, end - start));
-+	mutex_unlock(&ntfs_base_inode(ni)->mrec_lock);
-+	return err;
-+}
-+
- int ntfs_compress_write(struct ntfs_inode *ni, loff_t pos, size_t count,
- 		struct iov_iter *from)
- {
-@@ -1630,6 +1690,12 @@ int ntfs_compress_write(struct ntfs_inode *ni, loff_t pos, size_t count,
- 	bool short_copy = false;
- 	struct address_space *mapping = VFS_I(ni)->i_mapping;
- 
-+	if (pos > ni->initialized_size) {
-+		err = ntfs_compress_zero_gap(ni, pos);
-+		if (err)
-+			return err;
-+	}
-+
- 	pages_per_cb = DIV_ROUND_UP(offset_in_page(pos & ~(cb_size - 1)) +
- 			cb_size, PAGE_SIZE);
- 
++		/* Not set for a resident file, which has no unit yet. */
++		if (!cb_size)
++			cb_size = vol->cluster_size << STANDARD_COMPRESSION_UNIT;
+ 		if (end > ni->allocated_size)
+-			prealloc_size = round_up(end,
+-						 ni->itype.compressed.block_size);
++			prealloc_size = round_up(end, cb_size);
+ 	} else if (end > ni->allocated_size &&
+ 		   end < ni->allocated_size + vol->preallocated_size) {
+ 		prealloc_size = ni->allocated_size + vol->preallocated_size;
 
 -- 
 2.56.1
