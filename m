@@ -1,116 +1,109 @@
 From: Ernest Borowski <ernest.borowski.git@proton.me>
-Date: Tue, 22 Dec 2026 13:59:29 +0100
-Subject: [PATCH v7 12/14] ntfs: return a short count when a compressed
- write fails midway
+Date: Tue, 22 Dec 2026 13:59:30 +0100
+Subject: [PATCH v7 13/14] ntfs: zero what a compressed write leaves before
+ it
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-b4-ntfs-compress-fix-v7-12-f530d07951cd@proton.me>
+Message-Id: <20261222-b4-ntfs-compress-fix-v7-13-f530d07951cd@proton.me>
 References: <20261222-b4-ntfs-compress-fix-v7-0-f530d07951cd@proton.me>
 In-Reply-To: <20261222-b4-ntfs-compress-fix-v7-0-f530d07951cd@proton.me>
 To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
  Baolin Liu <liubaolin12138@163.com>
-Cc: ntfs@lists.linux.dev, Ernest Borowski <ernest.borowski.git@proton.me>
+Cc: ntfs@lists.linux.dev, stable@vger.kernel.org, 
+ Ernest Borowski <ernest.borowski.git@proton.me>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2978;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2884;
  i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=J0muBbtipIjEZ3mGBQuUUPf+OPKOPaqTFk5l8DoOgQM=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmytEo3Ab1kTL522XfypedokFsk1LlPOpX3a3Lfc/ntki
- NUjSbbKjlIWBjEuBlkxRZaO/zdCfEK+fVoWp9UHM4eVCWQIAxenAEzEJY+RYSXLD3X3kFLLx1OO
- nOh1e3XifLaV9b0130KS1lZbSd6vKmFkmH3qBsO5yErjftN8m5YzJ55MZY44qh3+wdZ2ZTXX2x4
- tdgA=
+ bh=Ax+tGvwHCjxXn5ulJw1rujuG1Jst4wjm5gkYc2Gibms=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmytEo2/JYc2KvetOdhQ9Yvv7OUl1Q+2+G6q31B+vnWf3
+ rKy7NBFHaUsDGJcDLJiiiwd/2+E+IR8+7QsTqsPZg4rE8gQBi5OAZjI8WUM/92Wzw1e8pZH/VpI
+ e2S9iezLw3U5Ikvqmjgq+BicD3zyjGL4Z3Y1NuPs6XsLv0uceHDv139vgwuvJDn3vxXsEvyytub
+ rY34A
 X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
  fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
 X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When ntfs_compress_write() runs out of space or fails in another way
-after it wrote some compression blocks, it returns only the error.
-For a write that extends the file, the rollback then takes the written
-blocks away again. On a nearly full volume, a 1 MiB write fails with
--ENOSPC although most of it would fit.
+A compressed write past the initialized size raises that size to its own
+end. For other files, the range in between is zeroed first, but not
+for compressed ones. If blocks there have clusters, reads then return
+what the clusters hold, for example data that was in the file before it
+was truncated and extended again, which Windows does without writing
+the block.
 
-Return the number of bytes written before the error, as buffered writes
-do, and move the iterator back to there. A caller that writes the rest
-then gets the error, if it lasts.
+Write the block that has the old initialized size again, with zeroes
+past it, and punch out the whole blocks between it and the write.
 
-tests/compressed_short_copy.sh in linux-ntfs [1] fails without this
+tests/ntfs_compressed_gap.sh in linux-ntfs [1] fails without this
 change.
 
 Link: https://github.com/xerrni/linux-ntfs [1]
 Fixes: 495e90fa3348 ("ntfs: update attrib operations")
+Cc: stable@vger.kernel.org
 Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
 ---
- fs/ntfs/compress.c | 20 ++++++++++++--------
- 1 file changed, 12 insertions(+), 8 deletions(-)
+ fs/ntfs/compress.c | 40 ++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 40 insertions(+)
 
 diff --git a/fs/ntfs/compress.c b/fs/ntfs/compress.c
-index 581d4536a5b..ccec106a5de 100644
+index ccec106a5de..cd996f4cb29 100644
 --- a/fs/ntfs/compress.c
 +++ b/fs/ntfs/compress.c
-@@ -1650,7 +1650,7 @@ int ntfs_compress_write(struct ntfs_inode *ni, loff_t pos, size_t count,
- 
- 	while (count) {
- 		pgoff_t index;
--		size_t copied, bytes;
-+		size_t copied, bytes, done = 0;
- 		unsigned int page_offset;
- 		bool full_cb;
- 		int off;
-@@ -1724,19 +1724,25 @@ int ntfs_compress_write(struct ntfs_inode *ni, loff_t pos, size_t count,
- 		 */
- 		short_copy = !copied || (full_cb && bytes);
- 		if (short_copy) {
--			iov_iter_revert(from, copied);
- 			err = -EFAULT;
- 			goto release_pages;
- 		}
- 
- 		err = ntfs_write_cb(ni, pos, pages, pages_per_cb, page_offset, ctx, &ws);
-+		if (!err)
-+			done = copied;
- 		if (!err && pos + copied > ni->initialized_size) {
- 			mutex_lock(&ntfs_base_inode(ni)->mrec_lock);
- 			err = ntfs_attr_set_initialized_size(ni, pos + copied);
- 			mutex_unlock(&ntfs_base_inode(ni)->mrec_lock);
-+			/* The block is in place, but shows only up to there. */
-+			if (err)
-+				done = clamp_t(loff_t, ni->initialized_size - pos,
-+					       0, copied);
- 		}
- 
- release_pages:
-+		iov_iter_revert(from, copied - done);
- 		for (i = 0; i < pages_per_cb; i++) {
- 			folio = page_folio(pages[i]);
- 			if (!err) {
-@@ -1753,11 +1759,11 @@ int ntfs_compress_write(struct ntfs_inode *ni, loff_t pos, size_t count,
- 		/* Start over, and read the pages of a whole block this time. */
- 		if (short_copy && !fatal_signal_pending(current))
- 			continue;
-+		written += done;
- 		if (err)
- 			goto out;
- 
--		pos += copied;
--		written += copied;
-+		pos += done;
- 		count = iov_iter_count(from);
- 	}
- 
-@@ -1765,10 +1771,8 @@ int ntfs_compress_write(struct ntfs_inode *ni, loff_t pos, size_t count,
- 	ntfs_compress_workspace_free(&ws);
- 	kvfree(ctx);
- 	kfree(pages);
--	if (err < 0)
--		written = err;
--
--	return written;
-+	/* The caller gets the error when it retries the rest, if it lasts. */
-+	return written ? written : err;
+@@ -1615,6 +1615,40 @@ static int ntfs_write_cb(struct ntfs_inode *ni, loff_t pos, struct page **pages,
+ 	return err;
  }
  
- const struct ntfs_codec_ops ntfs_lznt1_codec_ops = {
++/*
++ * A write at @pos raises the initialized size over the range before it.  What
++ * clusters have there past the old size is not data of the file.  Write the
++ * block that the old size is in again: its pages are read with zeroes past
++ * that size.  Punch out the blocks after it.  The block of @pos is written
++ * whole anyway.
++ */
++static int ntfs_compress_zero_gap(struct ntfs_inode *ni, loff_t pos)
++{
++	loff_t cb_size = ni->itype.compressed.block_size;
++	loff_t init_size = ni->initialized_size;
++	loff_t start = round_up(init_size, cb_size);
++	loff_t end = round_down(pos, cb_size);
++	struct kvec zero = { page_address(ZERO_PAGE(0)), 1 };
++	struct iov_iter iter;
++	int err;
++
++	if (init_size < start && start <= end) {
++		iov_iter_kvec(&iter, ITER_SOURCE, &zero, 1, 1);
++		err = ntfs_compress_write(ni, init_size, 1, &iter);
++		if (err < 0)
++			return err;
++	}
++	if (start >= end)
++		return 0;
++
++	mutex_lock(&ntfs_base_inode(ni)->mrec_lock);
++	err = ntfs_non_resident_attr_punch_hole(ni,
++			ntfs_bytes_to_cluster(ni->vol, start),
++			ntfs_bytes_to_cluster(ni->vol, end - start));
++	mutex_unlock(&ntfs_base_inode(ni)->mrec_lock);
++	return err;
++}
++
+ int ntfs_compress_write(struct ntfs_inode *ni, loff_t pos, size_t count,
+ 		struct iov_iter *from)
+ {
+@@ -1630,6 +1664,12 @@ int ntfs_compress_write(struct ntfs_inode *ni, loff_t pos, size_t count,
+ 	bool short_copy = false;
+ 	struct address_space *mapping = VFS_I(ni)->i_mapping;
+ 
++	if (pos > ni->initialized_size) {
++		err = ntfs_compress_zero_gap(ni, pos);
++		if (err)
++			return err;
++	}
++
+ 	pages_per_cb = DIV_ROUND_UP(offset_in_page(pos & ~(cb_size - 1)) +
+ 			cb_size, PAGE_SIZE);
+ 
 
 -- 
 2.56.1
