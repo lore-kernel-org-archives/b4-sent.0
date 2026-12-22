@@ -1,153 +1,160 @@
-From: Samridh <samridh@modal.com>
-Date: Mon, 21 Dec 2026 21:33:07 -0500
-Subject: [PATCH v2] virtiofs: wait for pending release requests on submount
- unmount
-MIME-Version: 1.0
+From: Bin Luo <luob87709@gmail.com>
+To: Alasdair Kergon <agk@redhat.com>, Mike Snitzer <snitzer@kernel.org>, 
+ Mikulas Patocka <mpatocka@redhat.com>, 
+ Benjamin Marzinski <bmarzins@redhat.com>
+Cc: dm-devel@lists.linux.dev, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org
+Subject: [PATCH] dm snapshot: pin merging snapshot across snapshot_resume()
+Date: Tue, 22 Dec 2026 10:34:01 +0800
+Message-ID: <20261222023401.412-1-luob87709@gmail.com>
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-samridh-virtiofs-submount-release-v2-1-9066c8b75b0f@modal.com>
-X-B4-Tracking: v=1; b=H4sIAGLhKWsC/5WOQQ6CMBBFr0K6dgwtiuDKexgWhQ4yhlLTKY2Gc
- HcLnsDlS/5//y+C0ROyuGaL8BiJyU0J1CET3aCnBwKZxELlqpRKVsDaejIDRPKBXM/Ac2vdPAX
- wOKJmhNbkypizri/yJJLn5bGn975xb36cOk/swibeEgNxcP6zn4hyy/2zFyVI0KhQ1mVbVLq4W
- Wf0eOycFc26rl9JAsCJ5AAAAA==
-X-Change-ID: 20261218-samridh-virtiofs-submount-release-bd02dd5a9714
-To: Miklos Szeredi <miklos@szeredi.hu>, 
- German Maglione <gmaglione@redhat.com>, Vivek Goyal <vgoyal@redhat.com>, 
- Stefan Hajnoczi <stefanha@redhat.com>
-Cc: =?utf-8?q?Eugenio_P=C3=A9rez?= <eperezma@redhat.com>, 
- Greg Kurz <gkurz@redhat.com>, Zhihao Cheng <chengzhihao1@huawei.com>, 
- fuse-devel@lists.linux.dev, virtualization@lists.linux.dev, 
- linux-fsdevel@vger.kernel.org, stable@vger.kernel.org, 
- Samridh <samridh@modal.com>
+Content-Transfer-Encoding: 8bit
+MIME-Version: 1.0
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797906790; l=4172;
- i=samridh@modal.com; s=20261208; h=from:subject:message-id;
- bh=2w8X8zydgqFJ+sOqf1NDKHSWsxQhvg/39W4PDvOnNzo=;
- b=fC52y3A7LoBVACT6lhMGJvyCwO00FME+ODMS1u49k7Veh5BBJ9vDvOvfXJiRlbwwPrBpYqaxm
- Vonax2BnuK4DF23lNFpuqOEyfJrTTUgHnJ6rh050Vr6KzMvSaXVLvKl
-X-Developer-Key: i=samridh@modal.com; a=ed25519;
- pk=I3ItLRmIPxYynrapgTe5NRG+jJC28D50c6S+4At2r4I=
-X-Endpoint-Received: by B4 Relay for samridh@modal.com/20261208 with auth_id=1789
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797906841; l=4640;
+ i=luob87709@gmail.com; h=from:subject:message-id;
+ bh=gS5nm+VK3jU+gPZk9Rkl7c1lXZVCMUS3s4UVl813LR8=;
+ b=gZmH1WHF1u8n2SkJ0nk3M2nAdTNLvTMPybYgyzTJV/5yXp9S/HSLxQCpQaL5h5zz01giC1U8S
+ yQSC6BFLG99Bpa5RKcJFn4hDjCTHONIOjTOY06fdM5lr/jYzOrb5egU
+X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
+ pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
+X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-iput() called from fuse_release_end() can Oops if the super block has
-already been destroyed. Only the last mount of a connection waits for
-its requests before shutdown, so release requests on virtiofs are
-synchronous at close.
+From: Bin Luo <luob87709@gmail.com>
 
-Readahead holds its own reference to the fuse_file, though. If the file
-is closed while readahead is in flight, fuse_readpages_end() drops the
-last reference and an asynchronous release is sent. Nothing waits for
-it when a submount is unmounted. The READ reply can also arrive after
-the unmount and fault.
+In snapshot_resume(), when no snapshot-origin target is registered for the
+origin device, __find_snapshots_sharing_cow() is called under
+down_read(&_origins_lock) to look up a merging snapshot (snap_merging).
+snapshot_resume() then calls dm_hold(origin_md) and releases _origins_lock
+before calling dm_internal_suspend_fast(origin_md) and dereferencing
+snap_merging (testing RUNNING_MERGE, and potentially calling stop_merge()
+and start_merge()).
 
-Count the release requests holding an inode of each fuse_mount and make
-the unmount of any mount but the last wait for them. Only connections
-with auto_submounts can have such a mount, so only they keep the count.
+However, dm_hold(origin_md) only pins struct mapped_device and does not
+prevent a concurrent table teardown (such as DM_TABLE_CLEAR destroying an
+inactive snapshot-merge table, DM_TABLE_LOAD + DM_DEV_SUSPEND swapping out
+an active snapshot-merge table, or a failing snapshot_ctr() unwinding via
+unregister_snapshot()) from running snapshot_dtr() / unregister_snapshot()
+and freeing snap_merging while snapshot_resume() still holds a raw pointer
+to it.
 
-I wrote this patch with help from an AI coding assistant (Claude Code),
-then reviewed and tested it.
+This triggers a slab-use-after-free in snapshot_resume():
 
-Fixes: bf109c64040f ("fuse: implement crossmounts")
+  BUG: KASAN: slab-use-after-free in snapshot_resume+0x2a4/0x1230
+  Read of size 8 at addr ffff888010008b60 by task dmsnap_qa_test/104
+  ...
+  Allocated by task 103:
+   snapshot_ctr+...
+   dm_table_add_target+...
+   table_load+...
+  Freed by task 103:
+   kfree+...
+   snapshot_dtr+...
+   dm_table_destroy+...
+   table_clear+...
+
+Pin snap_merging with a per-snapshot reference count (resume_users) while
+still holding _origins_lock in snapshot_resume(), and drop that reference
+after dm_internal_resume_fast(origin_md) completes (and before
+dm_put(origin_md)). In unregister_snapshot(), after removing the snapshot
+from the origin list and releasing _origins_lock, drop the initial
+reference and wait on resume_done until all active snapshot_resume()
+callers have finished using the snapshot.
+
+Also clear snap_merging whenever origin_md is cleared (self-resume or
+dm_hold() failure) so the reference count is only taken when origin_md is
+held.
+
+Fixes: 09ee96b21456 ("dm snapshot: suspend merging snapshot when doing exception handover")
 Cc: stable@vger.kernel.org
-Signed-off-by: Samridh <samridh@modal.com>
+Signed-off-by: Bin Luo <luob87709@gmail.com>
 ---
-Changes in v2:
-- Count only on auto_submounts connections, so other FUSE mounts do
-  not touch the counter (Sashiko).
-- Link to v1: https://patch.msgid.link/20261218-samridh-virtiofs-submount-release-v1-1-ae2e196b38a3@modal.com
----
- fs/fuse/file.c   | 15 +++++++++++++++
- fs/fuse/fuse_i.h |  3 +++
- fs/fuse/inode.c  |  9 +++++++++
- 3 files changed, 27 insertions(+)
+ drivers/md/dm-snap.c | 26 ++++++++++++++++++++++++--
+ 1 file changed, 24 insertions(+), 2 deletions(-)
 
-diff --git a/fs/fuse/file.c b/fs/fuse/file.c
-index f20982e2aa37..2917744a1efe 100644
---- a/fs/fuse/file.c
-+++ b/fs/fuse/file.c
-@@ -94,12 +94,23 @@ static struct fuse_file *fuse_file_get(struct fuse_file *ff)
- 	return ff;
- }
+diff --git a/drivers/md/dm-snap.c b/drivers/md/dm-snap.c
+index 000000000000..111111111111 100644
+--- a/drivers/md/dm-snap.c
++++ b/drivers/md/dm-snap.c
+@@ -6,6 +6,7 @@
+  */
  
-+/* Only a submount of an auto_submounts connection waits for these */
-+static struct fuse_mount *fuse_release_mount(struct inode *inode)
-+{
-+	if (!inode || !get_fuse_conn(inode)->auto_submounts)
-+		return NULL;
-+	return get_fuse_mount(inode);
-+}
-+
- static void fuse_release_end(struct fuse_args *args, int error)
- {
- 	struct fuse_release_args *ra = container_of(args, typeof(*ra), args);
-+	struct fuse_mount *fm = fuse_release_mount(ra->inode);
+ #include <linux/blkdev.h>
++#include <linux/completion.h>
+ #include <linux/device-mapper.h>
+ #include <linux/delay.h>
+ #include <linux/fs.h>
+@@ -15,6 +16,7 @@
+ #include <linux/list_bl.h>
+ #include <linux/mempool.h>
+ #include <linux/module.h>
++#include <linux/refcount.h>
+ #include <linux/slab.h>
+ #include <linux/vmalloc.h>
+ #include <linux/log2.h>
+@@ -80,6 +82,13 @@ struct dm_snapshot {
  
- 	iput(ra->inode);
- 	kfree(ra);
-+	if (fm && atomic_dec_and_test(&fm->num_release))
-+		wake_up_var(&fm->num_release);
- }
- 
- static void fuse_file_put(struct fuse_file *ff, bool sync)
-@@ -318,6 +329,7 @@ static void fuse_prepare_release(struct fuse_inode *fi, struct fuse_file *ff,
- {
- 	struct fuse_conn *fc = ff->fm->fc;
- 	struct fuse_release_args *ra = &ff->args->release_args;
-+	struct fuse_mount *fm;
- 
- 	if (fuse_is_passthrough(ff))
- 		fuse_passthrough_release(ff, fi ? fuse_inode_backing(fi) : NULL);
-@@ -356,6 +368,9 @@ static void fuse_prepare_release(struct fuse_inode *fi, struct fuse_file *ff,
- 	 * synchronous, so we are fine with not doing igrab() here.
- 	 */
- 	ra->inode = sync ? NULL : igrab(&fi->inode);
-+	fm = fuse_release_mount(ra->inode);
-+	if (fm)
-+		atomic_inc(&fm->num_release);
- }
- 
- void fuse_file_release(struct inode *inode, struct fuse_file *ff,
-diff --git a/fs/fuse/fuse_i.h b/fs/fuse/fuse_i.h
-index f741c31ea56e..0227184ddf6d 100644
---- a/fs/fuse/fuse_i.h
-+++ b/fs/fuse/fuse_i.h
-@@ -850,6 +850,9 @@ struct fuse_mount {
- 	/* Entry on fc->mounts */
- 	struct list_head fc_entry;
- 	struct rcu_head rcu;
-+
-+	/* Number of release requests still holding an inode of this mount */
-+	atomic_t num_release;
- };
- 
- /*
-diff --git a/fs/fuse/inode.c b/fs/fuse/inode.c
-index aad3e3a10703..dadc88d98a1a 100644
---- a/fs/fuse/inode.c
-+++ b/fs/fuse/inode.c
-@@ -2089,6 +2089,15 @@ bool fuse_mount_remove(struct fuse_mount *fm)
- 		last = true;
- 	up_write(&fc->killsb);
+ 	atomic_t pending_exceptions_count;
  
 +	/*
-+	 * The last mount aborts the connection and waits for all requests.
-+	 * Any other mount must still wait for the release requests holding one
-+	 * of its inodes, e.g. those that readahead delayed past close.
++	 * Pin snapshot against teardown while snapshot_resume() operates
++	 * on a merging snapshot outside _origins_lock.
 +	 */
-+	if (!last)
-+		wait_var_event(&fm->num_release,
-+			       !atomic_read_acquire(&fm->num_release));
++	refcount_t resume_users;
++	struct completion resume_done;
 +
- 	return last;
+ 	spinlock_t pe_allocation_lock;
+ 
+ 	/* Protected by "pe_allocation_lock" */
+@@ -619,6 +628,9 @@ static void unregister_snapshot(struct dm_snapshot *s)
+ 	}
+ 
+ 	up_write(&_origins_lock);
++
++	if (!refcount_dec_and_test(&s->resume_users))
++		wait_for_completion(&s->resume_done);
  }
- EXPORT_SYMBOL_GPL(fuse_mount_remove);
-
----
-base-commit: ea21efc2291b39657a3482141d80f35f306257e2
-change-id: 20261218-samridh-virtiofs-submount-release-bd02dd5a9714
-
-Best regards,
---  
-Samridh <samridh@modal.com>
+ 
+ /*
+@@ -1316,6 +1328,8 @@ static int snapshot_ctr(struct dm_target *ti, unsigned int argc, char **argv)
+ 	s->snapshot_overflowed = 0;
+ 	s->active = 0;
+ 	atomic_set(&s->pending_exceptions_count, 0);
++	refcount_set(&s->resume_users, 1);
++	init_completion(&s->resume_done);
+ 	spin_lock_init(&s->pe_allocation_lock);
+ 	s->exception_start_sequence = 0;
+ 	s->exception_complete_sequence = 0;
+@@ -2248,11 +2262,17 @@ static void snapshot_resume(struct dm_target *ti)
+ 		if (snap_merging)
+ 			origin_md = dm_table_get_md(snap_merging->ti->table);
+ 	}
+-	if (origin_md == dm_table_get_md(ti->table))
++	if (origin_md == dm_table_get_md(ti->table)) {
+ 		origin_md = NULL;
++		snap_merging = NULL;
++	}
+ 	if (origin_md) {
+-		if (dm_hold(origin_md))
++		if (dm_hold(origin_md)) {
+ 			origin_md = NULL;
++			snap_merging = NULL;
++		} else if (snap_merging) {
++			refcount_inc(&snap_merging->resume_users);
++		}
+ 	}
+ 
+ 	up_read(&_origins_lock);
+@@ -2282,6 +2302,8 @@ static void snapshot_resume(struct dm_target *ti)
+ 		if (must_restart_merging)
+ 			start_merge(snap_merging);
+ 		dm_internal_resume_fast(origin_md);
++		if (snap_merging && refcount_dec_and_test(&snap_merging->resume_users))
++			complete(&snap_merging->resume_done);
+ 		dm_put(origin_md);
+ 	}
+ 
+-- 
+2.43.0
 
