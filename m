@@ -1,11 +1,10 @@
 From: Ronald Claveau <linux-kernel-dev@aliel.fr>
-Date: Tue, 22 Dec 2026 23:29:50 +0100
-Subject: [PATCH RFT 1/7] dt-bindings: display: amlogic,meson-vpu: add
- clocks and clock-names
+Date: Tue, 22 Dec 2026 23:29:51 +0100
+Subject: [PATCH RFT 2/7] drm/meson: add clock enum and name table
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-aml-drm-to-ccf-v1-1-da0a6effd5ab@aliel.fr>
+Message-Id: <20261222-aml-drm-to-ccf-v1-2-da0a6effd5ab@aliel.fr>
 References: <20261222-aml-drm-to-ccf-v1-0-da0a6effd5ab@aliel.fr>
 In-Reply-To: <20261222-aml-drm-to-ccf-v1-0-da0a6effd5ab@aliel.fr>
 To: Neil Armstrong <neil.armstrong@linaro.org>, 
@@ -21,113 +20,147 @@ Cc: Lucas Tanure <tanure@linux.com>, dri-devel@lists.freedesktop.org,
  linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org, 
  Ronald Claveau <linux-kernel-dev@aliel.fr>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=3628;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=4125;
  i=linux-kernel-dev@aliel.fr; h=from:subject:message-id;
- bh=GN0AFafFdoOGC+nKwFTA7PDI2pIAJu5JkrneEEJ/fx8=;
- b=owGbwMvMwCWm1SvKXP3cUInxtFoSQ7bWr5IuY0/mTdXd+0OZ5lRV9szJzvl45HVXTOAiL5Zra
- aeusqzpKGVhEONikBVTZOmfa3ni3eWjZ77uUU+BmcPKBDKEgYtTACZS0crw33mupTtz7Mv9KzcL
- Mc/P1d+rb/tYICegfOkqsavO+4wMdRgZJoVwvrUIvTuPK0ctiak4SJXTU+S/teQXaaWVz24e22/
- LBgA=
+ bh=/T+JSuTC3uRbVnqXpGfX4lhFvOiwfECYLDu7PVcx1N4=;
+ b=owGbwMvMwCWm1SvKXP3cUInxtFoSQ7bWr7KbDOffyE7qeVVptpfb58KyCi/ben43nZeLSvTC9
+ ganGu7oKGVhEONikBVTZOmfa3ni3eWjZ77uUU+BmcPKBDKEgYtTACaS2snwP8bBRn1RlUr06epH
+ JxeKOT8I9LGw3MT0Np89KSFh5v8zfYwM8w85MgWJnNRnqvW/za3873zbjzOspo8+ONekb9s7XZi
+ bHwA=
 X-Developer-Key: i=linux-kernel-dev@aliel.fr; a=openpgp;
  fpr=DFD863F61375BF917F0012173953305EF1D0EC3E
 X-Endpoint-Received: by B4 Relay for linux-kernel-dev@aliel.fr/default with auth_id=744
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The VPU driver currently programs the video clock tree (HDMI PLL,
+Add an enum describing the clocks of the video clock tree (HDMI PLL,
 vid_pll, VCLK/VCLK2 dividers, ENCI/ENCP/VDAC/HDMI-TX muxes and gates)
-through raw HHI register accesses. Converting it to the common clock
-framework requires the VPU node to reference the clocks it configures.
+together with a table of their names as used in the "clock-names"
+property of the VPU node.
 
-Add the "clocks" and "clock-names" properties describing the 16 clocks
-the driver selects, reparents and gates depending on the output (CVBS
-or HDMI) and the video mode, and make them required since the hardware
-always has them.
+Store them in a clk_bulk_data array in struct meson_drm and fetch them
+at bind time with devm_clk_bulk_get(). The enum value is used as index
+into the array, so users can select a given clock without looking it up
+by name.
 
-The driver keeps looking the clocks up directly in the clock controller
-node when the properties are absent, so older DTs keep working.
+No functional change yet: the clocks are only acquired here, they are
+consumed by the conversion to the common clock framework in a following
+patch.
 
 Signed-off-by: Ronald Claveau <linux-kernel-dev@aliel.fr>
 ---
- .../bindings/display/amlogic,meson-vpu.yaml        | 48 ++++++++++++++++++++++
- 1 file changed, 48 insertions(+)
+ drivers/gpu/drm/meson/meson_drv.c | 36 ++++++++++++++++++++++++++++++++++++
+ drivers/gpu/drm/meson/meson_drv.h | 23 +++++++++++++++++++++++
+ 2 files changed, 59 insertions(+)
 
-diff --git a/Documentation/devicetree/bindings/display/amlogic,meson-vpu.yaml b/Documentation/devicetree/bindings/display/amlogic,meson-vpu.yaml
-index 3ae45db85ea7..285d1b7f4887 100644
---- a/Documentation/devicetree/bindings/display/amlogic,meson-vpu.yaml
-+++ b/Documentation/devicetree/bindings/display/amlogic,meson-vpu.yaml
-@@ -74,6 +74,28 @@ properties:
-       - const: vpu
-       - const: hhi
+diff --git a/drivers/gpu/drm/meson/meson_drv.c b/drivers/gpu/drm/meson/meson_drv.c
+index 49ff9f1f16d3..392f4f4ca08f 100644
+--- a/drivers/gpu/drm/meson/meson_drv.c
++++ b/drivers/gpu/drm/meson/meson_drv.c
+@@ -58,6 +58,25 @@
+  * - Powering Up HDMI controller and PHY
+  */
  
-+  clocks:
-+    maxItems: 16
++static const char * const meson_drm_clk_names[MESON_CLK_COUNT] = {
++	[MESON_CLK_VCLK_DIV]		= "vclk_div",
++	[MESON_CLK_VCLK_DIV1]		= "vclk_div1",
++	[MESON_CLK_VCLK2_DIV]		= "vclk2_div",
++	[MESON_CLK_VCLK2_DIV1]		= "vclk2_div1",
++	[MESON_CLK_CTS_ENCI_SEL]	= "cts_enci_sel",
++	[MESON_CLK_CTS_ENCI]		= "cts_enci",
++	[MESON_CLK_CTS_ENCP]		= "cts_encp",
++	[MESON_CLK_CTS_VDAC]		= "cts_vdac",
++	[MESON_CLK_HDMI_TX]		= "hdmi_tx",
++	[MESON_CLK_HDMI_PLL_DCO]	= "hdmi_pll_dco",
++	[MESON_CLK_HDMI_PLL_OD]		= "hdmi_pll_od",
++	[MESON_CLK_HDMI_PLL_OD2]	= "hdmi_pll_od2",
++	[MESON_CLK_HDMI_PLL]		= "hdmi_pll",
++	[MESON_CLK_VID_PLL]		= "vid_pll",
++	[MESON_CLK_VID_PLL_DIV]		= "vid_pll_div",
++	[MESON_CLK_VPU_INTR]		= "vsync",
++};
 +
-+  clock-names:
-+    items:
-+      - const: hdmi_pll_dco
-+      - const: hdmi_pll_od
-+      - const: hdmi_pll_od2
-+      - const: hdmi_pll
-+      - const: vid_pll_div
-+      - const: vid_pll
-+      - const: vclk_div
-+      - const: vclk2_div
-+      - const: vclk_div1
-+      - const: vclk2_div1
-+      - const: cts_enci_sel
-+      - const: cts_enci
-+      - const: cts_encp
-+      - const: cts_vdac
-+      - const: hdmi_tx
-+      - const: vsync
-+
-   interrupts:
-     maxItems: 1
+ static const struct drm_mode_config_funcs meson_mode_config_funcs = {
+ 	.atomic_check        = drm_atomic_helper_check,
+ 	.atomic_commit       = drm_atomic_helper_commit,
+@@ -178,6 +197,19 @@ static const struct meson_drm_soc_attr meson_drm_soc_attrs[] = {
+ 	},
+ };
  
-@@ -109,6 +131,8 @@ properties:
- required:
-   - compatible
-   - reg
-+  - clocks
-+  - clock-names
-   - interrupts
-   - port@0
-   - port@1
-@@ -120,10 +144,34 @@ additionalProperties: false
- 
- examples:
-   - |
-+    #include <dt-bindings/clock/gxbb-clkc.h>
++static int meson_drm_get_clks(struct device *dev, struct meson_drm *priv)
++{
++	int i;
 +
-     vpu: vpu@d0100000 {
-         compatible = "amlogic,meson-gxbb-vpu", "amlogic,meson-gx-vpu";
-         reg = <0xd0100000 0x100000>, <0xc883c000 0x1000>;
-         reg-names = "vpu", "hhi";
-+        clocks = <&clkc CLKID_HDMI_PLL_DCO>, <&clkc CLKID_HDMI_PLL_OD>, <&clkc CLKID_HDMI_PLL_OD2>,
-+                 <&clkc CLKID_HDMI_PLL>,
-+                 <&clkc CLKID_VID_PLL_DIV>, <&clkc CLKID_VID_PLL>,
-+                 <&clkc CLKID_VCLK_DIV>, <&clkc CLKID_VCLK2_DIV>,
-+                 <&clkc CLKID_VCLK_DIV1>, <&clkc CLKID_VCLK2_DIV1>,
-+                 <&clkc CLKID_CTS_ENCI_SEL>,
-+                 <&clkc CLKID_CTS_ENCI>, <&clkc CLKID_CTS_ENCP>, <&clkc CLKID_CTS_VDAC>,
-+                 <&clkc CLKID_HDMI_TX>,
-+                 <&clkc CLKID_VPU_INTR>;
-+        clock-names = "hdmi_pll_dco", "hdmi_pll_od", "hdmi_pll_od2",
-+                      "hdmi_pll",
-+                      "vid_pll_div", "vid_pll",
-+                      "vclk_div", "vclk2_div",
-+                      "vclk_div1", "vclk2_div1",
-+                      "cts_enci_sel",
-+                      "cts_enci", "cts_encp", "cts_vdac",
-+                      "hdmi_tx",
-+                      "vsync";
-+        assigned-clocks = <&clkc CLKID_VCLK_SEL>, <&clkc CLKID_VCLK2_SEL>,
-+                          <&clkc CLKID_CTS_VDAC_SEL>;
-+        assigned-clock-parents = <&clkc CLKID_VID_PLL>, <&clkc CLKID_VID_PLL>,
-+                                 <&clkc CLKID_VCLK2_DIV1>;
-         interrupts = <3>;
-         #address-cells = <1>;
-         #size-cells = <0>;
++	for (i = 0; i < MESON_CLK_COUNT; i++)
++		priv->clks[i].id = meson_drm_clk_names[i];
++
++	if (of_property_present(dev->of_node, "clock-names"))
++		return devm_clk_bulk_get(dev, MESON_CLK_COUNT, priv->clks);
++
++	return 0;
++}
++
+ static int meson_drv_bind_master(struct device *dev, bool has_components)
+ {
+ 	struct platform_device *pdev = to_platform_device(dev);
+@@ -241,6 +273,10 @@ static int meson_drv_bind_master(struct device *dev, bool has_components)
+ 		goto free_drm;
+ 	}
+ 
++	ret = meson_drm_get_clks(dev, priv);
++	if (ret)
++		goto free_drm;
++
+ 	priv->canvas = meson_canvas_get(dev);
+ 	if (IS_ERR(priv->canvas)) {
+ 		ret = PTR_ERR(priv->canvas);
+diff --git a/drivers/gpu/drm/meson/meson_drv.h b/drivers/gpu/drm/meson/meson_drv.h
+index be4b0e4df6e1..5b34c159cace 100644
+--- a/drivers/gpu/drm/meson/meson_drv.h
++++ b/drivers/gpu/drm/meson/meson_drv.h
+@@ -7,6 +7,7 @@
+ #ifndef __MESON_DRV_H
+ #define __MESON_DRV_H
+ 
++#include <linux/clk.h>
+ #include <linux/device.h>
+ #include <linux/of.h>
+ #include <linux/regmap.h>
+@@ -31,6 +32,26 @@ enum {
+ 	MESON_ENC_LAST,
+ };
+ 
++enum meson_drm_clk {
++	MESON_CLK_VCLK_DIV,
++	MESON_CLK_VCLK_DIV1,
++	MESON_CLK_VCLK2_DIV,
++	MESON_CLK_VCLK2_DIV1,
++	MESON_CLK_CTS_ENCI_SEL,
++	MESON_CLK_CTS_ENCI,
++	MESON_CLK_CTS_ENCP,
++	MESON_CLK_CTS_VDAC,
++	MESON_CLK_HDMI_TX,
++	MESON_CLK_HDMI_PLL_DCO,
++	MESON_CLK_HDMI_PLL_OD,
++	MESON_CLK_HDMI_PLL_OD2,
++	MESON_CLK_HDMI_PLL,
++	MESON_CLK_VID_PLL,
++	MESON_CLK_VID_PLL_DIV,
++	MESON_CLK_VPU_INTR,
++	MESON_CLK_COUNT,
++};
++
+ struct meson_drm_match_data {
+ 	enum vpu_compatible compat;
+ 	struct meson_afbcd_ops *afbcd_ops;
+@@ -174,6 +195,8 @@ struct meson_drm {
+ 		u64 modifier;
+ 		u32 format;
+ 	} afbcd;
++
++	struct clk_bulk_data clks[MESON_CLK_COUNT];
+ };
+ 
+ static inline int meson_vpu_is_compatible(struct meson_drm *priv,
 
 -- 
 2.56.1
