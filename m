@@ -1,11 +1,10 @@
 From: Muzaffer Kadir <muzafferkadir@mainlining.org>
-Date: Tue, 22 Dec 2026 11:16:16 +0300
-Subject: [PATCH 3/9] dt-bindings: i2c: qcom-cci: Document MSM8952
- compatible
+Date: Tue, 22 Dec 2026 11:16:17 +0300
+Subject: [PATCH 4/9] media: qcom: camss: Fix data-lane check
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-msm8952-camss-support-v1-3-a709c141d393@mainlining.org>
+Message-Id: <20261222-msm8952-camss-support-v1-4-a709c141d393@mainlining.org>
 References: <20261222-msm8952-camss-support-v1-0-a709c141d393@mainlining.org>
 In-Reply-To: <20261222-msm8952-camss-support-v1-0-a709c141d393@mainlining.org>
 To: Loic Poulain <loic.poulain@oss.qualcomm.com>, 
@@ -23,44 +22,37 @@ Cc: linux-arm-msm@vger.kernel.org, linux-i2c@vger.kernel.org,
  linux-media@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Muzaffer Kadir <muzafferkadir@mainlining.org>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797927403; l=1130;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797927403; l=985;
  i=muzafferkadir@mainlining.org; s=20260816; h=from:subject:message-id;
- bh=/QhCvQkyWj2/iYrx75cyQnZ51U0kzTaE2o+p+TTIMQ0=;
- b=gqqOmXunSaLzJB7yc+qf2oOryvj+oJAy09rWnsMRvnlcN5t8ylb1BjttojzSVq/MjiKknImAr
- ZyVF3HqRNnSBzV9njXrUPx02DGJAl4HInD3k680QRvnJkIPZ0J2hNhd
+ bh=/+yPV7JZ04pG3l/MmQQzSt+RendELEkFu7hJ+1MXwdM=;
+ b=zAlb96pm6zYBKV8yEZbPjDaOmwtYcEcHd0/n8ArAmxdOOb2R7QAj4jqOlq6N3NsoLYU8rhKEJ
+ RG7Z1hWrnKJCaEyp3gBsEt/3jFCDss/Y3PXSU/CjvSzb20P7Ll+nO4X
 X-Developer-Key: i=muzafferkadir@mainlining.org; a=ed25519;
  pk=4zkv4suQ3cYcO4Z7CrV8JSSjEGLBGepUtvQCFjgnYIU=
 X-Endpoint-Received: by B4 Relay for muzafferkadir@mainlining.org/20260816 with auth_id=954
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add Qualcomm MSM8952 SoC compatible to the CCI device tree bindings,
-MSM8952 CCI is compatible with CCI v2 found on MSM8996 and MSM8953.
+Some devices can use lane 4 in data-lanes.
 
+Fixes: ba5752445d3dd69c772560330c812ccb99ad6e18 ("media: qcom: camss: Use data-lanes starting at 1 for new CSIPHY mode")
 Signed-off-by: Muzaffer Kadir <muzafferkadir@mainlining.org>
 ---
- Documentation/devicetree/bindings/i2c/qcom,i2c-cci.yaml | 2 ++
- 1 file changed, 2 insertions(+)
+ drivers/media/platform/qcom/camss/camss.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/Documentation/devicetree/bindings/i2c/qcom,i2c-cci.yaml b/Documentation/devicetree/bindings/i2c/qcom,i2c-cci.yaml
-index fb076c82d93d..ed1a1089b580 100644
---- a/Documentation/devicetree/bindings/i2c/qcom,i2c-cci.yaml
-+++ b/Documentation/devicetree/bindings/i2c/qcom,i2c-cci.yaml
-@@ -30,6 +30,7 @@ properties:
-               - qcom,hawi-cci
-               - qcom,kaanapali-cci
-               - qcom,milos-cci
-+              - qcom,msm8952-cci
-               - qcom,qcm2290-cci
-               - qcom,qcs8300-cci
-               - qcom,sa8775p-cci
-@@ -168,6 +169,7 @@ allOf:
-             - contains:
-                 enum:
-                   - qcom,msm8916-cci
-+                  - qcom,msm8952-cci
-                   - qcom,msm8953-cci
+diff --git a/drivers/media/platform/qcom/camss/camss.c b/drivers/media/platform/qcom/camss/camss.c
+index 189f4bada15a..17185a0e8467 100644
+--- a/drivers/media/platform/qcom/camss/camss.c
++++ b/drivers/media/platform/qcom/camss/camss.c
+@@ -5290,7 +5290,7 @@ static int camss_parse_endpoint_node(struct device *dev,
+ 	for (i = 0; i < lncfg->num_data; i++) {
+ 		u8 lane = mipi_csi2->data_lanes[i];
  
-             - const: qcom,msm8996-cci
+-		if (lane < lane_base || lane - lane_base >= MSM_CSIPHY_MAX_DATA_LANE) {
++		if (lane < lane_base || lane - lane_base > MSM_CSIPHY_MAX_DATA_LANE) {
+ 			dev_err(dev, "invalid data-lane %u\n", lane);
+ 			return -EINVAL;
+ 		}
 
 -- 
 2.56.1
