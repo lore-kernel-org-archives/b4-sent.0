@@ -1,10 +1,10 @@
 From: Devon Openheim <devopenm@proton.me>
-Date: Tue, 22 Dec 2026 07:46:51 +0100
-Subject: [PATCH 2/3] media: venus: add MSM8937 resources
+Date: Tue, 22 Dec 2026 07:46:52 +0100
+Subject: [PATCH 3/3] arm64: dts: qcom: msm8937: add Venus video codec node
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-b4-msm8937-venus-v1-2-269c86b48b28@proton.me>
+Message-Id: <20261222-b4-msm8937-venus-v1-3-269c86b48b28@proton.me>
 References: <20261222-b4-msm8937-venus-v1-0-269c86b48b28@proton.me>
 In-Reply-To: <20261222-b4-msm8937-venus-v1-0-269c86b48b28@proton.me>
 To: Bryan O'Donoghue <bod@kernel.org>, 
@@ -18,93 +18,99 @@ Cc: linux-media@vger.kernel.org, linux-arm-msm@vger.kernel.org,
  devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Devon Openheim <devopenm@proton.me>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797922010; l=3196;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797922010; l=2831;
  i=devopenm@proton.me; s=20261208; h=from:subject:message-id;
- bh=q6ADNBSoYHdOHHXF/7xDKbTUI2+prNGeNcwV8n0Jeo0=;
- b=Yf4x/yAKg9KP30Oaix6QPlyBYZ46C+gprVqeFr1sHE0lZti++VDtgeDh/3cwaYXEztpt7HnTX
- Ku3SNZWoh11CQVToUpOMJevqmatTop1f9aAMj8bhVmon/3MW3WJ4Mir
+ bh=1xFILJk/yYtFl/ENMbq7XyLE0D9DwjfeD409Df/rG7k=;
+ b=cbuPVjdIz0kZWTqmlzOBqtAFujQJvwuTnveMFHCeCEZeMxpwjifarQcJurA5wHxnZZJtzCrcL
+ 2C9WfX4TQizAzmImnLclYjrgT6UeW9GZo8+94jmgk9lZy1TgrEj5TW5
 X-Developer-Key: i=devopenm@proton.me; a=ed25519;
  pk=5QN9wX/PLHcvwrRZJtOUPxIcu+sgtgwwMGDIbYnlbeM=
 X-Endpoint-Received: by B4 Relay for devopenm@proton.me/20261208 with auth_id=1792
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add MSM8937 frequency table matching ftbl_vcodec0_clk_src_msm8937,
-bandwidth tables modeled on mainline qcm2290 (1080p@30 + 720p@30 class),
-and msm8937_res using HFI_VERSION_3XX and qcom/venus-3.0/venus.mbn, then
-register qcom,msm8937-venus in venus_dt_match[].
+Add the video-codec@1d00000 node and its venus_opp_table matching
+ftbl_vcodec0_clk_src_msm8937 to msm8937.dtsi, disabled by default.
+
+Switch iommu-ctx@16000 (VENUS_NS) from qcom,msm-iommu-v1-ns to
+qcom,msm-iommu-v1-sec. On MSM8937, using qcom,msm-iommu-v1-ns prevents
+qcom_iommu_sec_ptbl_init() from running, causing
+qcom_scm_pas_auth_and_reset(VENUS_PAS_ID=9) to fail with -EINVAL. With
+qcom,msm-iommu-v1-sec, the secure page table initializes cleanly
+(pgtable size 135168) and Venus boots with the default
+qcom/venus-3.0/venus.mbn firmware and 4 MiB venus_mem region.
 
 Signed-off-by: Devon Openheim <devopenm@proton.me>
 ---
- drivers/media/platform/qcom/venus/core.c | 49 ++++++++++++++++++++++++++++++++
- 1 file changed, 49 insertions(+)
+ arch/arm64/boot/dts/qcom/msm8937.dtsi | 49 ++++++++++++++++++++++++++++++++++-
+ 1 file changed, 48 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/media/platform/qcom/venus/core.c b/drivers/media/platform/qcom/venus/core.c
-index ad10d9746..6d877d148 100644
---- a/drivers/media/platform/qcom/venus/core.c
-+++ b/drivers/media/platform/qcom/venus/core.c
-@@ -753,6 +753,54 @@ static const struct venus_resources msm8916_res = {
- 	.enc_nodename = "video-encoder",
- };
+diff --git a/arch/arm64/boot/dts/qcom/msm8937.dtsi b/arch/arm64/boot/dts/qcom/msm8937.dtsi
+index 7de6447de..a933baaf5 100644
+--- a/arch/arm64/boot/dts/qcom/msm8937.dtsi
++++ b/arch/arm64/boot/dts/qcom/msm8937.dtsi
+@@ -1363,6 +1363,53 @@ adreno_smmu: iommu@1c40000 {
+ 			power-domains = <&gcc MSM8937_OXILI_CX_GDSC>;
+ 		};
  
-+static const struct freq_tbl msm8937_freq_table[] = {
-+	{ 352800, 360000000 },	/* 1080p @ 30 + 720p @ 30 */
-+	{ 244800, 320000000 },	/* 1080p @ 30 */
-+	{ 216000, 308571428 },	/* 720p @ 60 */
-+	{ 108000, 240000000 },	/* 720p @ 30 */
-+	{  36000, 166150000 },	/* VGA @ 30 */
-+};
++		venus: video-codec@1d00000 {
++			compatible = "qcom,msm8937-venus";
++			reg = <0x01d00000 0xff000>;
++			interrupts = <GIC_SPI 44 IRQ_TYPE_LEVEL_HIGH>;
++			clocks = <&gcc GCC_VENUS0_VCODEC0_CLK>,
++				 <&gcc GCC_VENUS0_AHB_CLK>,
++				 <&gcc GCC_VENUS0_AXI_CLK>,
++				 <&gcc GCC_VENUS0_CORE0_VCODEC0_CLK>;
++			clock-names = "core", "iface", "bus", "vcodec0_core";
++			power-domains = <&gcc VENUS_GDSC>,
++					<&gcc VENUS_CORE0_GDSC>;
++			power-domain-names = "venus", "vcodec0";
++			iommus = <&apps_iommu 0x16>;
++			memory-region = <&venus_mem>;
++			operating-points-v2 = <&venus_opp_table>;
++			status = "disabled";
 +
-+static const struct bw_tbl msm8937_bw_table_enc[] = {
-+	{ 352800, 396000, 0, 0, 0 },	/* 1080p @ 30 + 720p @ 30 */
-+	{ 244800, 275000, 0, 0, 0 },	/* 1080p @ 30 */
-+	{ 216000, 242000, 0, 0, 0 },	/* 720p @ 60 */
-+	{ 108000, 121000, 0, 0, 0 },	/* 720p @ 30 */
-+};
++			venus_opp_table: opp-table {
++				compatible = "operating-points-v2";
 +
-+static const struct bw_tbl msm8937_bw_table_dec[] = {
-+	{ 352800, 597000, 0, 746000, 0 },	/* 1080p @ 30 + 720p @ 30 */
-+	{ 244800, 413000, 0, 516000, 0 },	/* 1080p @ 30 */
-+	{ 216000, 364000, 0, 454000, 0 },	/* 720p @ 60 */
-+	{ 108000, 182000, 0, 227000, 0 },	/* 720p @ 30 */
-+};
++				opp-166150000 {
++					opp-hz = /bits/ 64 <166150000>;
++					required-opps = <&rpmpd_opp_min_svs>;
++				};
 +
-+static const struct venus_resources msm8937_res = {
-+	.freq_tbl = msm8937_freq_table,
-+	.freq_tbl_size = ARRAY_SIZE(msm8937_freq_table),
-+	.reg_tbl = msm8916_reg_preset,
-+	.reg_tbl_size = ARRAY_SIZE(msm8916_reg_preset),
-+	.bw_tbl_enc = msm8937_bw_table_enc,
-+	.bw_tbl_enc_size = ARRAY_SIZE(msm8937_bw_table_enc),
-+	.bw_tbl_dec = msm8937_bw_table_dec,
-+	.bw_tbl_dec_size = ARRAY_SIZE(msm8937_bw_table_dec),
-+	.clks = { "core", "iface", "bus", },
-+	.clks_num = 3,
-+	.vcodec_clks = { "vcodec0_core" },
-+	.vcodec_clks_num = 1,
-+	.vcodec_pmdomains = (const char *[]) { "venus", "vcodec0" },
-+	.vcodec_pmdomains_num = 2,
-+	.max_load = 352800, /* 1080p@30 + 720p@30 */
-+	.hfi_version = HFI_VERSION_3XX,
-+	.vmem_id = VIDC_RESOURCE_NONE,
-+	.vmem_size = 0,
-+	.vmem_addr = 0,
-+	.dma_mask = 0xddc00000 - 1,
-+	.fwname = "qcom/venus-3.0/venus.mbn",
-+	.dec_nodename = "video-decoder",
-+	.enc_nodename = "video-encoder",
-+};
++				opp-240000000 {
++					opp-hz = /bits/ 64 <240000000>;
++					required-opps = <&rpmpd_opp_low_svs>;
++				};
 +
- static const struct freq_tbl msm8939_freq_table[] = {
- 	{ 489600, 266670000 },	/* 1080p @ 60 */
- 	{ 244800, 133330000 },	/* 1080p @ 30 */
-@@ -1232,6 +1280,7 @@ static const struct venus_resources qcm2290_res = {
++				opp-308571428 {
++					opp-hz = /bits/ 64 <308571428>;
++					required-opps = <&rpmpd_opp_nom>;
++				};
++
++				opp-320000000 {
++					opp-hz = /bits/ 64 <320000000>;
++					required-opps = <&rpmpd_opp_nom_plus>;
++				};
++
++				opp-360000000 {
++					opp-hz = /bits/ 64 <360000000>;
++					required-opps = <&rpmpd_opp_turbo>;
++				};
++			};
++		};
++
+ 		apps_iommu: iommu@1e20000 {
+ 			compatible = "qcom,msm8937-iommu", "qcom,msm-iommu-v1";
+ 			ranges = <0 0x01e20000 0x20000>;
+@@ -1394,7 +1441,7 @@ iommu-ctx@15000 {
  
- static const struct of_device_id venus_dt_match[] = {
- 	{ .compatible = "qcom,msm8916-venus", .data = &msm8916_res, },
-+	{ .compatible = "qcom,msm8937-venus", .data = &msm8937_res, },
- 	{ .compatible = "qcom,msm8939-venus", .data = &msm8939_res, },
- 	{ .compatible = "qcom,msm8996-venus", .data = &msm8996_res, },
- 	{ .compatible = "qcom,msm8998-venus", .data = &msm8998_res, },
+ 			/* VENUS_NS */
+ 			iommu-ctx@16000 {
+-				compatible = "qcom,msm-iommu-v1-ns";
++				compatible = "qcom,msm-iommu-v1-sec";
+ 				reg = <0x16000 0x1000>;
+ 				interrupts = <GIC_SPI 113 IRQ_TYPE_LEVEL_HIGH>;
+ 			};
 
 -- 
 2.56.1
