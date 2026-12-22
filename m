@@ -1,243 +1,153 @@
-From: Christopher Lusk <clusk@northecho.dev>
-Date: Mon, 21 Dec 2026 20:57:39 -0500
-Subject: [PATCH v3] generic: kill a truncate just before it zeroes the EOF
- block
+From: Samridh <samridh@modal.com>
+Date: Mon, 21 Dec 2026 21:33:07 -0500
+Subject: [PATCH v2] virtiofs: wait for pending release requests on submount
+ unmount
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261221-generic-kill-zeroing-v3-1-b916184ef4cd@northecho.dev>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/3XNQQ6CMBBA0as0s6amLVpaVt7DuKhlgImkNYU0K
- uHuBuLCGN3+xfszjJgIR6jZDAkzjRQD1KwsGPjehQ45NVAzUEJpqYTlHQZM5PmVhoE/MUUKHdf
- GGLu3FUqjoWBwS9jSfWNP54JBT+MU02O7ZLnWNyjVbzBLLrlphBOqUdpd3DHENPXo+7hrMMOKZ
- vUJVX8gtUJYaucrY217+IaWZXkBX8aClAUBAAA=
-X-Change-ID: 20261209-generic-kill-zeroing-68889497e186
-To: Zorro Lang <zlang@kernel.org>, fstests@vger.kernel.org
-Cc: linux-ext4@vger.kernel.org, linux-xfs@vger.kernel.org, 
- Christoph Hellwig <hch@infradead.org>, Zhang Yi <yi.zhang@huawei.com>, 
- Christopher Lusk <clusk@northecho.dev>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797904659; l=7513;
- i=clusk@northecho.dev; s=20261128; h=from:subject:message-id;
- bh=38FbV8ZdiSLH0lQ3dQ8oizHIinG/Xu1sECfp0JDEEQk=;
- b=0LMt4T2+6bCFQraxEQOr3mwLp+Iy/JsUsJaIY8y+p/WNuLm4lftdPLH1TsWLtdEAqZ2MqOc55
- A2tA4Ogo4CTAEuqUZZW87tWlCeiUow+z5Sj/FpGKSBlrjypTZukT9Os
-X-Developer-Key: i=clusk@northecho.dev; a=ed25519;
- pk=ZM3GLuxrIQN40dt+s1cLwHjpuFeiMfiEYnQ/qyYhVGo=
-X-Endpoint-Received: by B4 Relay for clusk@northecho.dev/20261128 with auth_id=1681
+Message-Id: <20261221-samridh-virtiofs-submount-release-v2-1-9066c8b75b0f@modal.com>
+X-B4-Tracking: v=1; b=H4sIAGLhKWsC/5WOQQ6CMBBFr0K6dgwtiuDKexgWhQ4yhlLTKY2Gc
+ HcLnsDlS/5//y+C0ROyuGaL8BiJyU0J1CET3aCnBwKZxELlqpRKVsDaejIDRPKBXM/Ac2vdPAX
+ wOKJmhNbkypizri/yJJLn5bGn975xb36cOk/swibeEgNxcP6zn4hyy/2zFyVI0KhQ1mVbVLq4W
+ Wf0eOycFc26rl9JAsCJ5AAAAA==
+X-Change-ID: 20261218-samridh-virtiofs-submount-release-bd02dd5a9714
+To: Miklos Szeredi <miklos@szeredi.hu>, 
+ German Maglione <gmaglione@redhat.com>, Vivek Goyal <vgoyal@redhat.com>, 
+ Stefan Hajnoczi <stefanha@redhat.com>
+Cc: =?utf-8?q?Eugenio_P=C3=A9rez?= <eperezma@redhat.com>, 
+ Greg Kurz <gkurz@redhat.com>, Zhihao Cheng <chengzhihao1@huawei.com>, 
+ fuse-devel@lists.linux.dev, virtualization@lists.linux.dev, 
+ linux-fsdevel@vger.kernel.org, stable@vger.kernel.org, 
+ Samridh <samridh@modal.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797906790; l=4172;
+ i=samridh@modal.com; s=20261208; h=from:subject:message-id;
+ bh=2w8X8zydgqFJ+sOqf1NDKHSWsxQhvg/39W4PDvOnNzo=;
+ b=fC52y3A7LoBVACT6lhMGJvyCwO00FME+ODMS1u49k7Veh5BBJ9vDvOvfXJiRlbwwPrBpYqaxm
+ Vonax2BnuK4DF23lNFpuqOEyfJrTTUgHnJ6rh050Vr6KzMvSaXVLvKl
+X-Developer-Key: i=samridh@modal.com; a=ed25519;
+ pk=I3ItLRmIPxYynrapgTe5NRG+jJC28D50c6S+4At2r4I=
+X-Endpoint-Received: by B4 Relay for samridh@modal.com/20261208 with auth_id=1789
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-With -o buffered_iomap, ext4 zeroes the tail of the EOF block through
-iomap_zero_range(), which fails with -EINTR when a fatal signal is
-pending, and ext4_setattr() reports that as a filesystem error.
+iput() called from fuse_release_end() can Oops if the super block has
+already been destroyed. Only the last mount of a connection waits for
+its requests before shutdown, so release requests on virtiofs are
+synchronous at close.
 
-Suspend the dm-delay device so the EOF block's writeback stays in
-flight, start a truncate into that block, and SIGKILL it while ext4
-waits for the writeback in truncate_pagecache(), just before it zeroes.
-The filesystem must stay writable, the data below the new size must be
-intact, and fsck must pass.
+Readahead holds its own reference to the fuse_file, though. If the file
+is closed while readahead is in flight, fuse_readpages_end() drops the
+last reference and an asynchronous release is sent. Nothing waits for
+it when a submount is unmounted. The READ reply can also arrive after
+the unmount and fault.
 
-Without the fix, ext4 with buffered_iomap fails every run ("EXT4-fs
-error ... in ext4_setattr: error 4"); with it, it passes. ext4 without
-buffered_iomap and xfs pass either way.
+Count the release requests holding an inode of each fuse_mount and make
+the unmount of any mount but the last wait for them. Only connections
+with auto_submounts can have such a mount, so only they keep the count.
 
-Signed-off-by: Christopher Lusk <clusk@northecho.dev>
+I wrote this patch with help from an AI coding assistant (Claude Code),
+then reviewed and tested it.
+
+Fixes: bf109c64040f ("fuse: implement crossmounts")
+Cc: stable@vger.kernel.org
+Signed-off-by: Samridh <samridh@modal.com>
 ---
-Reproducer for "iomap: don't stop zeroing for a fatal signal unless
-requested" (v6):
-https://lore.kernel.org/r/20261217-b4-ext4-eintr-v6-0-f54730d2cbb5@northecho.dev
-
-The test and this message were drafted with LLM assistance; I reviewed,
-tested and edited them.
----
-Changes in v3:
-- Run sync_range in the background with a timeout, so that it can't
-  hang the run if it blocks on the suspended device (Sashiko).
-- Exclude the sync mount option (Sashiko).
-- _cleanup() kills before it resumes the device (Sashiko).
-- Wait for two polls in D state, and check that the truncate died from
-  SIGKILL (Sashiko).
-- Link to v2: https://lore.kernel.org/r/20261217-generic-kill-zeroing-v2-1-8e36ac7899f5@northecho.dev
-
 Changes in v2:
-- Exclude data=journal, where sync_range starts no writeback (Sashiko).
-- Size the file at two blocks or two pages, so it isn't stored inline
-  (Sashiko).
-- Check the length as well as the contents after the remount (Sashiko).
-- Stop polling when the truncate exits, and reap it before failing
-  (Sashiko).
-- _fixed_by_kernel_commit: the fix's subject gains "unless requested".
-- Link to v1: https://lore.kernel.org/r/20261212-generic-kill-zeroing-v1-1-8d0a02d26aba@northecho.dev
+- Count only on auto_submounts connections, so other FUSE mounts do
+  not touch the counter (Sashiko).
+- Link to v1: https://patch.msgid.link/20261218-samridh-virtiofs-submount-release-v1-1-ae2e196b38a3@modal.com
 ---
- tests/generic/816     | 146 ++++++++++++++++++++++++++++++++++++++++++++++++++
- tests/generic/816.out |   2 +
- 2 files changed, 148 insertions(+)
+ fs/fuse/file.c   | 15 +++++++++++++++
+ fs/fuse/fuse_i.h |  3 +++
+ fs/fuse/inode.c  |  9 +++++++++
+ 3 files changed, 27 insertions(+)
 
-diff --git a/tests/generic/816 b/tests/generic/816
-new file mode 100755
-index 0000000..bf413ec
---- /dev/null
-+++ b/tests/generic/816
-@@ -0,0 +1,146 @@
-+#! /bin/bash
-+# SPDX-License-Identifier: GPL-2.0
-+# Copyright (c) 2026 Christopher Lusk.  All Rights Reserved.
-+#
-+# FS QA Test 816
-+#
-+# Kill a shrinking truncate while it waits for the writeback of the EOF
-+# block. ext4 waits there (in truncate_pagecache()) before it zeroes the
-+# tail of that block, so the fatal signal is pending when it zeroes. The
-+# truncate may fail or complete, but the filesystem must stay writable, the
-+# data below the new size must be intact, and fsck must pass.
-+#
-+# ext4 mounted with -o buffered_iomap reported the -EINTR that
-+# iomap_zero_range() returned for a pending fatal signal as a filesystem
-+# error; other configurations are controls.
-+#
-+. ./common/preamble
-+_begin_fstest auto quick rw
-+
-+_fixed_by_kernel_commit xxxxxxxxxxxx \
-+	"iomap: don't stop zeroing for a fatal signal unless requested"
-+
-+_cleanup()
+diff --git a/fs/fuse/file.c b/fs/fuse/file.c
+index f20982e2aa37..2917744a1efe 100644
+--- a/fs/fuse/file.c
++++ b/fs/fuse/file.c
+@@ -94,12 +94,23 @@ static struct fuse_file *fuse_file_get(struct fuse_file *ff)
+ 	return ff;
+ }
+ 
++/* Only a submount of an auto_submounts connection waits for these */
++static struct fuse_mount *fuse_release_mount(struct inode *inode)
 +{
-+	# Kill before resuming, while the processes are still blocked. Only wait
-+	# for them if their writeback can complete.
-+	[ -n "$syncpid$pid" ] && kill -KILL $syncpid $pid > /dev/null 2>&1
-+	$DMSETUP_PROG resume $DELAY_NAME > /dev/null 2>&1 && \
-+		wait > /dev/null 2>&1
-+	cd /
-+	rm -f $tmp.*
-+	_cleanup_delay > /dev/null 2>&1
++	if (!inode || !get_fuse_conn(inode)->auto_submounts)
++		return NULL;
++	return get_fuse_mount(inode);
 +}
 +
-+. ./common/dmdelay
+ static void fuse_release_end(struct fuse_args *args, int error)
+ {
+ 	struct fuse_release_args *ra = container_of(args, typeof(*ra), args);
++	struct fuse_mount *fm = fuse_release_mount(ra->inode);
+ 
+ 	iput(ra->inode);
+ 	kfree(ra);
++	if (fm && atomic_dec_and_test(&fm->num_release))
++		wake_up_var(&fm->num_release);
+ }
+ 
+ static void fuse_file_put(struct fuse_file *ff, bool sync)
+@@ -318,6 +329,7 @@ static void fuse_prepare_release(struct fuse_inode *fi, struct fuse_file *ff,
+ {
+ 	struct fuse_conn *fc = ff->fm->fc;
+ 	struct fuse_release_args *ra = &ff->args->release_args;
++	struct fuse_mount *fm;
+ 
+ 	if (fuse_is_passthrough(ff))
+ 		fuse_passthrough_release(ff, fi ? fuse_inode_backing(fi) : NULL);
+@@ -356,6 +368,9 @@ static void fuse_prepare_release(struct fuse_inode *fi, struct fuse_file *ff,
+ 	 * synchronous, so we are fine with not doing igrab() here.
+ 	 */
+ 	ra->inode = sync ? NULL : igrab(&fi->inode);
++	fm = fuse_release_mount(ra->inode);
++	if (fm)
++		atomic_inc(&fm->num_release);
+ }
+ 
+ void fuse_file_release(struct inode *inode, struct fuse_file *ff,
+diff --git a/fs/fuse/fuse_i.h b/fs/fuse/fuse_i.h
+index f741c31ea56e..0227184ddf6d 100644
+--- a/fs/fuse/fuse_i.h
++++ b/fs/fuse/fuse_i.h
+@@ -850,6 +850,9 @@ struct fuse_mount {
+ 	/* Entry on fc->mounts */
+ 	struct list_head fc_entry;
+ 	struct rcu_head rcu;
 +
-+_require_scratch
-+_require_dm_target delay
-+_require_xfs_io_command "sync_range"
-+# With data=journal, sync_range starts no writeback for journalled data.
-+_exclude_scratch_mount_option "data=journal"
-+# With sync, the write below is written back before the device is suspended.
-+_exclude_scratch_mount_option "sync"
++	/* Number of release requests still holding an inode of this mount */
++	atomic_t num_release;
+ };
+ 
+ /*
+diff --git a/fs/fuse/inode.c b/fs/fuse/inode.c
+index aad3e3a10703..dadc88d98a1a 100644
+--- a/fs/fuse/inode.c
++++ b/fs/fuse/inode.c
+@@ -2089,6 +2089,15 @@ bool fuse_mount_remove(struct fuse_mount *fm)
+ 		last = true;
+ 	up_write(&fc->killsb);
+ 
++	/*
++	 * The last mount aborts the connection and waits for all requests.
++	 * Any other mount must still wait for the release requests holding one
++	 * of its inodes, e.g. those that readahead delayed past close.
++	 */
++	if (!last)
++		wait_var_event(&fm->num_release,
++			       !atomic_read_acquire(&fm->num_release));
 +
-+# Print the state of process $1, or nothing once it has been reaped.
-+proc_state()
-+{
-+	$AWK_PROG '{ print $3 }' /proc/$1/stat 2> /dev/null
-+}
-+
-+echo "Silence is golden"
-+
-+_scratch_mkfs >> $seqres.full 2>&1
-+_init_delay
-+_mount_delay
-+
-+# Two blocks or two pages, whichever is larger, so that the file isn't
-+# stored inline and its writeback goes to the device.
-+len=$(_get_file_block_size $SCRATCH_MNT)
-+[ $len -lt $(_get_page_size) ] && len=$(_get_page_size)
-+len=$((2 * len))
-+
-+file=$SCRATCH_MNT/file
-+$XFS_IO_PROG -f -c "pwrite -S 0x58 0 $len" -c fsync $file >> $seqres.full
-+
-+# Dirty the file again and start its writeback with the device suspended, so
-+# that the writeback stays in flight until the device is resumed.
-+$XFS_IO_PROG -c "pwrite -S 0x59 0 $len" $file >> $seqres.full
-+$DMSETUP_PROG suspend --nolockfs $DELAY_NAME || _fail "suspend failed"
-+# Run sync_range in the background: if the filesystem needed other I/O to
-+# start the writeback, a foreground sync_range would never return.
-+$XFS_IO_PROG -c "sync_range -w 0 $len" $file &
-+syncpid=$!
-+for ((i = 0; i < 100; i++)); do
-+	case "$(proc_state $syncpid)" in
-+	Z|"") break ;;
-+	esac
-+	sleep 0.1
-+done
-+[ $i -lt 100 ] || _fail "sync_range blocked on the suspended device"
-+wait $syncpid
-+synced=$?
-+syncpid=
-+[ $synced = 0 ] || _fail "sync_range failed"
-+
-+# Shrink the file to a size inside the first block. The truncate waits for
-+# that block's writeback; kill it while it waits. Look for two polls in a
-+# row in D state, so that a short uninterruptible sleep elsewhere isn't taken
-+# for that wait.
-+$XFS_IO_PROG -c "truncate 100" $file &
-+pid=$!
-+dpolls=0
-+for ((i = 0; i < 100 && dpolls < 2; i++)); do
-+	sleep 0.1
-+	state=$(proc_state $pid)
-+	case "$state" in
-+	D) dpolls=$((dpolls + 1)) ;;
-+	Z|"") break ;;
-+	*) dpolls=0 ;;
-+	esac
-+done
-+echo "truncate state after $i polls: $state" >> $seqres.full
-+if [ $dpolls -lt 2 ]; then
-+	# If the truncate has exited, reap it so _cleanup() doesn't kill its pid.
-+	case "$state" in
-+	Z|"") wait $pid; pid= ;;
-+	esac
-+	_fail "the truncate did not block on the writeback"
-+fi
-+# bash reports the killed job when it reaps it, so keep that in $seqres.full.
-+{
-+	kill -KILL $pid
-+	killed=$?
-+	$DMSETUP_PROG resume $DELAY_NAME
-+	resumed=$?
-+	[ $resumed = 0 ] && wait $pid
-+	waited=$?
-+} >> $seqres.full 2>&1
-+[ $resumed = 0 ] || _fail "resume failed"
-+pid=
-+[ $killed = 0 ] || _fail "kill failed"
-+# 137 is death by SIGKILL; anything else means the truncate had returned.
-+[ $waited = 137 ] || _fail "the truncate wasn't killed (status $waited)"
-+
-+size=$(stat -c %s $file)
-+echo "size after the killed truncate: $size" >> $seqres.full
-+case $size in
-+100|$len) ;;
-+*) echo "unexpected size $size" ;;
-+esac
-+
-+# The filesystem must still take writes.
-+$XFS_IO_PROG -f -c "pwrite -S 0x5a 0 4096" -c fsync $SCRATCH_MNT/after \
-+	>> $seqres.full || echo "write after the killed truncate failed"
-+
-+# The data below the new size must be intact.
-+_unmount_delay
-+_mount_delay
-+[ "$(head -c 100 $file | tr -cd Y | wc -c)" = 100 ] || \
-+	echo "data below EOF changed"
-+
-+_unmount_delay
-+_cleanup_delay
-+
-+status=0
-+exit
-diff --git a/tests/generic/816.out b/tests/generic/816.out
-new file mode 100644
-index 0000000..a9d8f94
---- /dev/null
-+++ b/tests/generic/816.out
-@@ -0,0 +1,2 @@
-+QA output created by 816
-+Silence is golden
+ 	return last;
+ }
+ EXPORT_SYMBOL_GPL(fuse_mount_remove);
 
 ---
-base-commit: 51346b3cce8c5a8b60b1ad890fa8773b558d0369
-change-id: 20261209-generic-kill-zeroing-68889497e186
+base-commit: ea21efc2291b39657a3482141d80f35f306257e2
+change-id: 20261218-samridh-virtiofs-submount-release-bd02dd5a9714
 
 Best regards,
--- 
-Christopher Lusk <clusk@northecho.dev>
+--  
+Samridh <samridh@modal.com>
 
