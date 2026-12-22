@@ -1,240 +1,132 @@
-From: Bin Luo <luob87709@gmail.com>
-To: Neill Kapron <nkapron@google.com>, 
- Greg Kroah-Hartman <gregkh@linuxfoundation.org>
-Cc: linux-usb@vger.kernel.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org
-Subject: [PATCH] usb: gadget: f_printer: fix cdev lifetime and rebind
- use-after-free
-Date: Tue, 22 Dec 2026 16:55:38 +0800
-Message-ID: <20261222085538.494-1-luob87709@gmail.com>
-Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
+From: Damian Labudek <jatosaj@proton.me>
+Date: Tue, 22 Dec 2026 08:56:20 +0000
+Subject: [PATCH net] net: pse-pd: return the error from pse_pi_disable()
 MIME-Version: 1.0
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797929738; l=7927;
- i=luob87709@gmail.com; h=from:subject:message-id;
- bh=bba/VRWyvOchMbXAMkzm0aH1KrDWLnpFypKXAKtmtnw=;
- b=adySGFBUcj9Bku9KNbn08ftLWrCbdIFSMyDlBS2nm/RVIy+r2bLSKolmeUlZNOf0di1O5D9Ua
- 6/2pCjMD/m7Bm56TS6gnNjYJZC7dgy2Eh0aXDkeizOk+igE1GP3n7g8
-X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
- pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
-X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261222-pse-pi-disable-v1-1-ddf40b32ea9d@proton.me>
+X-B4-Tracking: v=1; b=H4sIADM7KmsC/yWMwQrCMBAFf6Xs2QWzWEF/RTx0k1ddkRiyrQil/
+ 26qxxmYWchRDU7nbqGKt7m9coOw6yjeh3wDW2pMspdjEBEuDi7GyXzQJ3jUQx+ShpMiUotKxWi
+ f3/BCGRNd/9JnfSBO24rW9Qs1a/CadwAAAA==
+X-Change-ID: 20261222-pse-pi-disable-fb451db19bec
+To: Oleksij Rempel <o.rempel@pengutronix.de>, 
+ Kory Maincent <kory.maincent@bootlin.com>, 
+ Andrew Lunn <andrew+netdev@lunn.ch>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>
+Cc: netdev@vger.kernel.org, Kyle Swenson <kyle.swenson@est.tech>, 
+ Ross Cawston <ross@r-sc.ca>, Damian Labudek <jatosaj@proton.me>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797929802; l=4715;
+ i=jatosaj@proton.me; s=20261222; h=from:subject:message-id;
+ bh=acLbiwSM78VQRt/DpK7pyGhMERSoEr3b9uA3u18A9Vg=;
+ b=yB005xQsBqydu2/KCOpqbDsbOk2NqJyQomnWk8LZoc54OHBdIt/Jm0qTQ53JwnJgKybC8KCq7
+ FMfty66Nq0DD/8GV758dUVxuV3+68cpAadoaF2lt7SZAIMefuiXuO4g
+X-Developer-Key: i=jatosaj@proton.me; a=ed25519;
+ pk=/9Web/PEicEqiYtU39ydJPGLG5Q4Vnw6oFnRu0+L0ik=
+X-Endpoint-Received: by B4 Relay for jatosaj@proton.me/20261222 with auth_id=1960
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Bin Luo <luob87709@gmail.com>
+pse_pi_disable() is the regulator .disable op of a PSE PI. Since
+commit ffef61d6d273 ("net: pse-pd: Add support for budget evaluation
+strategies") it calls _pse_pi_disable() and only clears
+admin_state_enabled on success, but then returns 0 whatever happened.
+Before that commit it returned the error.
 
-struct printer_dev embeds struct cdev printer_cdev directly and manages its
-lifetime via an independent dev->kref that is dropped in printer_close()
-(f_op->release) and gprinter_free().
+When the controller fails the request, the regulator core believes the
+disable worked and drops use_count to 0, while admin_state_enabled stays
+1 and the port stays powered. From then on every admin change on that PI
+fails:
 
-This violates two VFS/cdev lifetime invariants and causes deterministic
-use-after-free bugs:
+ - "disable": admin_state_enabled is 1, so pse_ethtool_c33_set_config()
+   calls regulator_disable() with use_count already 0 -> "unbalanced
+   disables for pse-..._piN" WARN and -EIO;
+ - "enable": admin_state_enabled is 1 and the regulator reads as off, so
+   it calls regulator_disable() first -> same WARN and -EIO, and
+   regulator_enable() is never reached.
 
-1. Close after gadget removal (slab-use-after-free in cdev_put()):
-   When userspace holds /dev/g_printerN open while the gadget is unbound
-   and removed, gprinter_free() drops dev->kref from 2 to 1. On the final
-   close(fd), __fput() invokes printer_close() first, which drops
-   dev->kref to 0 and calls kfree(dev) -- freeing the embedded
-   dev->printer_cdev -- before __fput() subsequently calls cdev_put() on
-   that embedded cdev:
+The PI cannot be switched on or off again until the controller is
+re-probed (in practice a reboot).
 
-     BUG: KASAN: slab-use-after-free in cdev_put+0x49/0x50
-     Read of size 8 at addr ffff88800f3ca290 by task fprinter_qa_tes/100
-     Call Trace:
-      cdev_put+0x49/0x50
-      __fput+0x718/0xa80
-      fput_close_sync+0xe2/0x190
-      __x64_sys_close+0x78/0xd0
-     Allocated by task 100:
-      gprinter_alloc+0x8f/0x850
-     Freed by task 100:
-      kfree+0x303/0x530
-      printer_close+0xff/0x170
-      __fput+0x35e/0xa80
-      __x64_sys_close+0x78/0xd0
+Seen on a Pakedge SX-8P (RTL8380M + PoE MCU on a UART, realtek-pse-mcu
+driver in OpenWrt, kernel 6.18.60): with the console flooded, the MCU
+replies to "port disable" get corrupted (-EBADMSG). After one such
+failure the camera port was stuck: 10/10 later disables and 10/10
+enables failed with -EIO and the WARN, also after the flood stopped,
+and the port ended up unpowered. With this patch the same test reports
+-EBADMSG for the failed disables, use_count stays in step, and once the
+flood stops 20/20 admin changes succeed (two runs). Re-tested on
+6.18.67 (OpenWrt main as of 2026-12-14) with the same result: without
+the patch 0/20 admin changes succeed after the flood and the port stays
+unpowered; with it 20/20 succeed.
 
-   Similarly, a concurrent chrdev_open() holds a reference on
-   printer_cdev.kobj without pinning dev->kref before printer_open() runs.
+Return the error so the regulator core keeps its count and the caller
+sees the failure.
 
-2. Rebinding while /dev/g_printerN is still open (live cdev_init()):
-   If the gadget is unbound and bound again while an existing file
-   descriptor still holds a reference to printer_cdev, printer_func_bind()
-   calls cdev_init(&dev->printer_cdev, ...) on the live cdev, resetting
-   its kobject refcount and list head and causing a refcount underflow /
-   use-after-free when the original fd is closed:
+An AI coding assistant (Claude Code, with the Claude Opus 5.5 and
+Claude Sonnet 5.5 models) was used to trace the fault to this function
+and to the commit above, to write the fix and this changelog, and to
+run the reproducer before and after the fix on the hardware described
+above. I have reviewed the change and the test results.
 
-     refcount_t: underflow; use-after-free.
-     WARNING: lib/refcount.c:37 at refcount_warn_saturate+0xad/0xe0
-
-Fix this by tying struct printer_dev lifetime to an embedded struct kobject
-set as the parent of a dynamically allocated struct cdev (via cdev_alloc()
-and cdev_set_parent() per bind):
-
-- cdev_add() pins &dev->kobj until cdev_dynamic_release() frees the cdev
-  after all open file descriptors have completed cdev_put(), guaranteeing
-  struct printer_dev outlives printer_close(), cdev_put(), and concurrent
-  chrdev_open() calls.
-- Each bind allocates a fresh struct cdev, so rebinding while an old file
-  descriptor remains open never reinitializes an in-use cdev.
-- Clear dev->current_rx_req to NULL after freeing it in
-  printer_func_unbind() to avoid a stale pointer on rebind.
-
-Fixes: e8d5f92b8d30 ("usb: gadget: function: printer: fix use-after-free in __lock_acquire")
-Fixes: 30adce93d5c4 ("usb: gadget: f_printer: take kref only for successful open")
-Cc: stable@vger.kernel.org
-Signed-off-by: Bin Luo <luob87709@gmail.com>
+Fixes: ffef61d6d273 ("net: pse-pd: Add support for budget evaluation strategies")
+Cc: Kyle Swenson <kyle.swenson@est.tech>
+Cc: Ross Cawston <ross@r-sc.ca>
+Signed-off-by: Damian Labudek <jatosaj@proton.me>
 ---
- drivers/usb/gadget/function/f_printer.c |   47 ++++++++++++++++++++-----------
- 1 file changed, 31 insertions(+), 16 deletions(-)
+Tested on one board (the SX-8P above), one port and one trigger (console
+flood), on RAM-booted OpenWrt images only (kernels 6.18.60 and 6.18.67).
+Not tested on other PSE controllers or drivers. Build-tested on net
+(548a0565220) with W=1 and sparse for x86_64 and big-endian MIPS: no new
+warnings.
 
-diff --git a/drivers/usb/gadget/function/f_printer.c b/drivers/usb/gadget/function/f_printer.c
-index 10eeeed..9efe8ff 100644
---- a/drivers/usb/gadget/function/f_printer.c
-+++ b/drivers/usb/gadget/function/f_printer.c
-@@ -31,7 +31,7 @@
- #include <linux/types.h>
- #include <linux/ctype.h>
- #include <linux/cdev.h>
--#include <linux/kref.h>
-+#include <linux/kobject.h>
+The missing error return was also mentioned as a side remark in review
+of "[PATCH net v3 0/3] net: pse-pd: fix use-after-free of PI array on
+controller unregister" and flagged by the AI review on "[PATCH net v2]
+net: pse-pd: don't enable a PI again while disabling it"; I found no
+patch for it on netdev since.
+
+Kyle, I have Cc'd you because of your RFC "net: pse-pd: Don't be a
+regulator provider". It would remove the regulator counter that gets
+stuck here, but as far as I can see a failed hardware disable would
+still not be reported there either. This patch is meant as the minimal
+fix for net and the stable kernels from 6.17 on, whatever happens to
+the RFC in net-next.
+
+Ross, I have Cc'd you because your planned v3 of "net: pse-pd: don't
+enable a PI again while disabling it" moves the power delivery retry
+into pse_pi_disable(). This patch only changes its return value, so the
+two should go in either order with a small rebase.
+
+How I found it: while porting OpenWrt to this switch for my homelab, I
+traced a PoE start-up fault to kernel console output starving the PoE
+MCU's UART (confirmed by tapping the line), and wrote a console-flood
+test for it. Running that test on OpenWrt main, which uses
+realtek-pse-mcu instead of the userspace daemon, showed the problem
+described above.
+---
+ drivers/net/pse-pd/pse_core.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/net/pse-pd/pse_core.c b/drivers/net/pse-pd/pse_core.c
+index a3d4a3d7e525..f27a0bd787bb 100644
+--- a/drivers/net/pse-pd/pse_core.c
++++ b/drivers/net/pse-pd/pse_core.c
+@@ -713,7 +713,7 @@ static int pse_pi_disable(struct regulator_dev *rdev)
+ 		pi->admin_state_enabled = 0;
  
- #include <asm/byteorder.h>
- #include <linux/io.h>
-@@ -70,7 +70,7 @@ struct printer_dev {
- 	struct usb_gadget	*gadget;
- 	s8			interface;
- 	struct usb_ep		*in_ep, *out_ep;
--	struct kref             kref;
-+	struct kobject		kobj;
- 	struct list_head	rx_reqs;	/* List of free RX structs */
- 	struct list_head	rx_reqs_active;	/* List of Active RX xfers */
- 	struct list_head	rx_buffers;	/* List of completed xfers */
-@@ -88,7 +88,7 @@ struct printer_dev {
- 	u8			printer_status;
- 	u8			reset_printer;
- 	int			minor;
--	struct cdev		printer_cdev;
-+	struct cdev		*printer_cdev;
- 	u8			printer_cdev_open;
- 	wait_queue_head_t	wait;
- 	unsigned		q_len;
-@@ -225,13 +225,17 @@ static inline struct usb_endpoint_descriptor *ep_desc(struct usb_gadget *gadget,
- 
- /*-------------------------------------------------------------------------*/
- 
--static void printer_dev_free(struct kref *kref)
-+static void printer_dev_release(struct kobject *kobj)
- {
--	struct printer_dev *dev = container_of(kref, struct printer_dev, kref);
-+	struct printer_dev *dev = container_of(kobj, struct printer_dev, kobj);
- 
- 	kfree(dev);
+ 	mutex_unlock(&pcdev->lock);
+-	return 0;
++	return ret;
  }
  
-+static const struct kobj_type printer_dev_ktype = {
-+	.release = printer_dev_release,
-+};
-+
- static struct usb_request *
- printer_req_alloc(struct usb_ep *ep, unsigned len, gfp_t gfp_flags)
- {
-@@ -348,7 +352,7 @@ printer_open(struct inode *inode, struct file *fd)
- 	unsigned long		flags;
- 	int			ret = -EBUSY;
- 
--	dev = container_of(inode->i_cdev, struct printer_dev, printer_cdev);
-+	dev = container_of(inode->i_cdev->kobj.parent, struct printer_dev, kobj);
- 
- 	spin_lock_irqsave(&dev->lock, flags);
- 
-@@ -363,7 +367,6 @@ printer_open(struct inode *inode, struct file *fd)
- 		ret = 0;
- 		/* Change the printer status to show that it's on-line. */
- 		dev->printer_status |= PRINTER_SELECTED;
--		kref_get(&dev->kref);
- 	}
- 
- 	spin_unlock_irqrestore(&dev->lock, flags);
-@@ -384,8 +387,6 @@ printer_close(struct inode *inode, struct file *fd)
- 	dev->printer_status &= ~PRINTER_SELECTED;
- 	spin_unlock_irqrestore(&dev->lock, flags);
- 
--	kref_put(&dev->kref, printer_dev_free);
--
- 	return 0;
- }
- 
-@@ -1168,9 +1169,16 @@ autoconf_fail:
- 	 * Register a character device as an interface to a user mode
- 	 * program that handles the printer specific functionality.
- 	 */
--	cdev_init(&dev->printer_cdev, &printer_io_operations);
--	dev->printer_cdev.owner = THIS_MODULE;
--	ret = cdev_add(&dev->printer_cdev, devt, 1);
-+	dev->printer_cdev = cdev_alloc();
-+	if (!dev->printer_cdev) {
-+		ERROR(dev, "Failed to allocate char device\n");
-+		ret = -ENOMEM;
-+		goto fail_cdev_alloc;
-+	}
-+	dev->printer_cdev->ops = &printer_io_operations;
-+	dev->printer_cdev->owner = THIS_MODULE;
-+	cdev_set_parent(dev->printer_cdev, &dev->kobj);
-+	ret = cdev_add(dev->printer_cdev, devt, 1);
- 	if (ret) {
- 		ERROR(dev, "Failed to open char device\n");
- 		goto fail_cdev_add;
-@@ -1179,6 +1187,10 @@ autoconf_fail:
- 	return 0;
- 
- fail_cdev_add:
-+	dev->printer_cdev->kobj.parent = NULL;
-+	kobject_put(&dev->printer_cdev->kobj);
-+	dev->printer_cdev = NULL;
-+fail_cdev_alloc:
- 	device_destroy(&usb_gadget_class, devt);
- 
- fail_rx_reqs:
-@@ -1437,7 +1449,7 @@ static void gprinter_free(struct usb_function *f)
- 
- 	opts = container_of(f->fi, struct f_printer_opts, func_inst);
- 
--	kref_put(&dev->kref, printer_dev_free);
-+	kobject_put(&dev->kobj);
- 	mutex_lock(&opts->lock);
- 	--opts->refcnt;
- 	mutex_unlock(&opts->lock);
-@@ -1454,7 +1466,8 @@ static void printer_func_unbind(struct usb_configuration *c,
- 	device_destroy(&usb_gadget_class, MKDEV(major, dev->minor));
- 
- 	/* Remove Character Device */
--	cdev_del(&dev->printer_cdev);
-+	cdev_del(dev->printer_cdev);
-+	dev->printer_cdev = NULL;
- 
- 	/* we must already have been disconnected ... no i/o may be active */
- 	WARN_ON(!list_empty(&dev->tx_reqs_active));
-@@ -1468,8 +1481,10 @@ static void printer_func_unbind(struct usb_configuration *c,
- 		printer_req_free(dev->in_ep, req);
- 	}
- 
--	if (dev->current_rx_req != NULL)
-+	if (dev->current_rx_req) {
- 		printer_req_free(dev->out_ep, dev->current_rx_req);
-+		dev->current_rx_req = NULL;
-+	}
- 
- 	while (!list_empty(&dev->rx_reqs)) {
- 		req = container_of(dev->rx_reqs.next,
-@@ -1506,7 +1521,7 @@ static struct usb_function *gprinter_alloc(struct usb_function_instance *fi)
- 		return ERR_PTR(-ENOMEM);
- 	}
- 
--	kref_init(&dev->kref);
-+	kobject_init(&dev->kobj, &printer_dev_ktype);
- 	++opts->refcnt;
- 	dev->minor = opts->minor;
- 	dev->pnp_string = &opts->pnp_string;
--- 
-2.43.0
+ static int _pse_pi_get_voltage(struct regulator_dev *rdev)
+
+---
+base-commit: 8092f60a2062c617212ef365fc78259a89286a02
+change-id: 20261222-pse-pi-disable-fb451db19bec
+
+Best regards,
+--  
+Damian Labudek <jatosaj@proton.me>
 
