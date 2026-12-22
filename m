@@ -1,10 +1,10 @@
 From: Muzaffer Kadir <muzafferkadir@mainlining.org>
-Date: Tue, 22 Dec 2026 11:16:17 +0300
-Subject: [PATCH 4/9] media: qcom: camss: Fix data-lane check
+Date: Tue, 22 Dec 2026 11:16:18 +0300
+Subject: [PATCH 5/9] media: qcom: camss: vfe-4.1: Add support for ds write
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-msm8952-camss-support-v1-4-a709c141d393@mainlining.org>
+Message-Id: <20261222-msm8952-camss-support-v1-5-a709c141d393@mainlining.org>
 References: <20261222-msm8952-camss-support-v1-0-a709c141d393@mainlining.org>
 In-Reply-To: <20261222-msm8952-camss-support-v1-0-a709c141d393@mainlining.org>
 To: Loic Poulain <loic.poulain@oss.qualcomm.com>, 
@@ -22,37 +22,97 @@ Cc: linux-arm-msm@vger.kernel.org, linux-i2c@vger.kernel.org,
  linux-media@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Muzaffer Kadir <muzafferkadir@mainlining.org>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797927403; l=985;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797927403; l=3553;
  i=muzafferkadir@mainlining.org; s=20260816; h=from:subject:message-id;
- bh=/+yPV7JZ04pG3l/MmQQzSt+RendELEkFu7hJ+1MXwdM=;
- b=zAlb96pm6zYBKV8yEZbPjDaOmwtYcEcHd0/n8ArAmxdOOb2R7QAj4jqOlq6N3NsoLYU8rhKEJ
- RG7Z1hWrnKJCaEyp3gBsEt/3jFCDss/Y3PXSU/CjvSzb20P7Ll+nO4X
+ bh=3dTYn6PtV5oPUELEpLP8pKCh7zzlnPfyhe3O+XaRrwg=;
+ b=cHKRmtfZSoB5CmXPilz0F7Yk5KTshhXqWjZiCBwAoLo71LHdPehUQqIAg45BIm4cmVrAX/NRV
+ OZMubwsguZyBezvaTwbyqesL/5BvONUjtbR9p8nt/4DrmTm6kOKWzEY
 X-Developer-Key: i=muzafferkadir@mainlining.org; a=ed25519;
  pk=4zkv4suQ3cYcO4Z7CrV8JSSjEGLBGepUtvQCFjgnYIU=
 X-Endpoint-Received: by B4 Relay for muzafferkadir@mainlining.org/20260816 with auth_id=954
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Some devices can use lane 4 in data-lanes.
+Vendor kernel does Danger/Safe write on vfe's.
 
-Fixes: ba5752445d3dd69c772560330c812ccb99ad6e18 ("media: qcom: camss: Use data-lanes starting at 1 for new CSIPHY mode")
 Signed-off-by: Muzaffer Kadir <muzafferkadir@mainlining.org>
 ---
- drivers/media/platform/qcom/camss/camss.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+ drivers/media/platform/qcom/camss/camss-vfe-4-1.c | 43 ++++++++++++++++++++++-
+ drivers/media/platform/qcom/camss/camss-vfe.h     |  1 +
+ 2 files changed, 43 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/media/platform/qcom/camss/camss.c b/drivers/media/platform/qcom/camss/camss.c
-index 189f4bada15a..17185a0e8467 100644
---- a/drivers/media/platform/qcom/camss/camss.c
-+++ b/drivers/media/platform/qcom/camss/camss.c
-@@ -5290,7 +5290,7 @@ static int camss_parse_endpoint_node(struct device *dev,
- 	for (i = 0; i < lncfg->num_data; i++) {
- 		u8 lane = mipi_csi2->data_lanes[i];
+diff --git a/drivers/media/platform/qcom/camss/camss-vfe-4-1.c b/drivers/media/platform/qcom/camss/camss-vfe-4-1.c
+index 53ebc12c4526..bdfebaa4c84a 100644
+--- a/drivers/media/platform/qcom/camss/camss-vfe-4-1.c
++++ b/drivers/media/platform/qcom/camss/camss-vfe-4-1.c
+@@ -130,6 +130,26 @@
+ #define VFE_0_BUS_BDG_QOS_CFG_7		0x2e0
+ #define VFE_0_BUS_BDG_QOS_CFG_7_CFG	0x0001aaa5
  
--		if (lane < lane_base || lane - lane_base >= MSM_CSIPHY_MAX_DATA_LANE) {
-+		if (lane < lane_base || lane - lane_base > MSM_CSIPHY_MAX_DATA_LANE) {
- 			dev_err(dev, "invalid data-lane %u\n", lane);
- 			return -EINVAL;
- 		}
++#define VFE_0_BUS_BDG_DS_CFG_0		0x988
++#define VFE_0_BUS_BDG_DS_CFG_0_CFG	0xcccc1111
++#define VFE_0_BUS_BDG_DS_CFG_1		0x98c
++#define VFE_0_BUS_BDG_DS_CFG_2		0x990
++#define VFE_0_BUS_BDG_DS_CFG_3		0x994
++#define VFE_0_BUS_BDG_DS_CFG_4		0x998
++#define VFE_0_BUS_BDG_DS_CFG_5		0x99c
++#define VFE_0_BUS_BDG_DS_CFG_6		0x9a0
++#define VFE_0_BUS_BDG_DS_CFG_7		0x9a4
++#define VFE_0_BUS_BDG_DS_CFG_8		0x9a8
++#define VFE_0_BUS_BDG_DS_CFG_9		0x9ac
++#define VFE_0_BUS_BDG_DS_CFG_10		0x9b0
++#define VFE_0_BUS_BDG_DS_CFG_11		0x9b4
++#define VFE_0_BUS_BDG_DS_CFG_12		0x9b8
++#define VFE_0_BUS_BDG_DS_CFG_13		0x9bc
++#define VFE_0_BUS_BDG_DS_CFG_14		0x9c0
++#define VFE_0_BUS_BDG_DS_CFG_15		0x9c4
++#define VFE_0_BUS_BDG_DS_CFG_16		0x9c8
++#define VFE_0_BUS_BDG_DS_CFG_16_CFG	0x00000103
++
+ #define VFE_0_RDI_CFG_x(x)		(0x2e8 + (0x4 * (x)))
+ #define VFE_0_RDI_CFG_x_RDI_STREAM_SEL_SHIFT	28
+ #define VFE_0_RDI_CFG_x_RDI_STREAM_SEL_MASK	(0xf << 28)
+@@ -784,7 +804,28 @@ static void vfe_set_qos(struct vfe_device *vfe)
+ 
+ static void vfe_set_ds(struct vfe_device *vfe)
+ {
+-	/* empty */
++	if (vfe->res->has_ds) {
++		u32 val = VFE_0_BUS_BDG_DS_CFG_0_CFG;
++		u32 val16 = VFE_0_BUS_BDG_DS_CFG_16_CFG;
++
++		writel_relaxed(val, vfe->base + VFE_0_BUS_BDG_DS_CFG_0);
++		writel_relaxed(val, vfe->base + VFE_0_BUS_BDG_DS_CFG_1);
++		writel_relaxed(val, vfe->base + VFE_0_BUS_BDG_DS_CFG_2);
++		writel_relaxed(val, vfe->base + VFE_0_BUS_BDG_DS_CFG_3);
++		writel_relaxed(val, vfe->base + VFE_0_BUS_BDG_DS_CFG_4);
++		writel_relaxed(val, vfe->base + VFE_0_BUS_BDG_DS_CFG_5);
++		writel_relaxed(val, vfe->base + VFE_0_BUS_BDG_DS_CFG_6);
++		writel_relaxed(val, vfe->base + VFE_0_BUS_BDG_DS_CFG_7);
++		writel_relaxed(val, vfe->base + VFE_0_BUS_BDG_DS_CFG_8);
++		writel_relaxed(val, vfe->base + VFE_0_BUS_BDG_DS_CFG_9);
++		writel_relaxed(val, vfe->base + VFE_0_BUS_BDG_DS_CFG_10);
++		writel_relaxed(val, vfe->base + VFE_0_BUS_BDG_DS_CFG_11);
++		writel_relaxed(val, vfe->base + VFE_0_BUS_BDG_DS_CFG_12);
++		writel_relaxed(val, vfe->base + VFE_0_BUS_BDG_DS_CFG_13);
++		writel_relaxed(val, vfe->base + VFE_0_BUS_BDG_DS_CFG_14);
++		writel_relaxed(val, vfe->base + VFE_0_BUS_BDG_DS_CFG_15);
++		writel_relaxed(val16, vfe->base + VFE_0_BUS_BDG_DS_CFG_16);
++	}
+ }
+ 
+ static void vfe_set_cgc_override(struct vfe_device *vfe, u8 wm, u8 enable)
+diff --git a/drivers/media/platform/qcom/camss/camss-vfe.h b/drivers/media/platform/qcom/camss/camss-vfe.h
+index c37526caf9a6..473226fe9942 100644
+--- a/drivers/media/platform/qcom/camss/camss-vfe.h
++++ b/drivers/media/platform/qcom/camss/camss-vfe.h
+@@ -142,6 +142,7 @@ struct vfe_subdev_resources {
+ 	char *pd_name;
+ 	bool has_vbif;
+ 	char *vbif_name;
++	bool has_ds;
+ 	const struct vfe_hw_ops *hw_ops;
+ 	const struct camss_formats *formats_rdi;
+ 	const struct camss_formats *formats_pix;
 
 -- 
 2.56.1
