@@ -1,178 +1,89 @@
-From: Aliaksandr Samatyia <grubian2@gmail.com>
-Date: Tue, 22 Dec 2026 12:50:11 +0200
-Subject: [PATCH RFC 3/3] kconfig: allow module defaults when applying a
- fragment
-MIME-Version: 1.0
+From: Bin Luo <luob87709@gmail.com>
+To: Jonathan Cameron <jic23@kernel.org>
+Cc: David Lechner <dlechner@baylibre.com>, Nuno Sa <nuno.sa@analog.com>, 
+ Andy Shevchenko <andy@kernel.org>, linux-iio@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, stable@vger.kernel.org
+Subject: [PATCH] iio: buffer: protect iio_buffer_flush_hwfifo() with
+ info_exist_lock
+Date: Tue, 22 Dec 2026 19:11:01 +0800
+Message-ID: <20261222111101.389-1-luob87709@gmail.com>
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-kconfig-fragments-rfc-v5-v1-3-80e5089793c3@gmail.com>
-References: <20261222-kconfig-fragments-rfc-v5-v1-0-80e5089793c3@gmail.com>
-In-Reply-To: <20261222-kconfig-fragments-rfc-v5-v1-0-80e5089793c3@gmail.com>
-To: Nathan Chancellor <nathan@kernel.org>, Nicolas Schier <nsc@kernel.org>
-Cc: Julian Braha <julianbraha@gmail.com>, linux-kbuild@vger.kernel.org, 
- Jonathan Corbet <corbet@lwn.net>, Shuah Khan <skhan@linuxfoundation.org>, 
- Randy Dunlap <rdunlap@infradead.org>, linux-doc@vger.kernel.org, 
- Aliaksandr Samatyia <grubian2@gmail.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=5856; i=grubian2@gmail.com;
- h=from:subject:message-id; bh=UMelrET3R4EH4/Kv6K8Q5QhWih8VyVz2lZ5KuADZteQ=;
- b=owJ4nJvAy8zAJXbqtMauyecKFzGeVktiyNYKfaZp9S13qrFaTWnE3qaW280xUxRC+I4tTVzf8
- OFSfOFj34MdpSwMYlwMsmKKLL42kpNNeLnOfVsvyQwzh5UJZAgDF6cATKSzmpHhaNaeq++1Zme1
- 6oZkiJhemSMSbdIXw/DKirmlYIW+ltwBRoYrBzYqr1x7QuSIl4s596yDMhZSkk1uLs8DTVXuGsy
- +coINACOeRr8=
-X-Developer-Key: i=grubian2@gmail.com; a=openpgp;
- fpr=4D3C1993340D0ACEF6AF1903CACB28BA93CE71A2
-X-Endpoint-Received: by B4 Relay for grubian2@gmail.com/default with auth_id=1963
+Content-Transfer-Encoding: 8bit
+MIME-Version: 1.0
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797937861; l=2646;
+ i=luob87709@gmail.com; h=from:subject:message-id;
+ bh=MyaYM+wpxTztl9APNnxfNPh0LLsShuC9mRR9erX1lIM=;
+ b=NtePg60jfVgbWqAqfkPPr5u6LaadP7zUSqiyfbVuV/fjeU+4C4iXMdAJ13McyuRBqOuVT30T7
+ wHAeHEihFf8DB2HskMZAT3sl3BwtTBGkkWdBWA++TC9gH5g0zoqjU4+
+X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
+ pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
+X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A distribution may want modular drivers while keeping boolean options
-at their normal defaults. allmodconfig also enables booleans. Setting
-every tristate to m in a fragment would override explicit selections
-and report unmet requests for unavailable drivers.
+From: Bin Luo <luob87709@gmail.com>
 
-Let KCONFIG_DEFAULT_MODULES select a module for eligible tristates
-during value calculation, after processing transitional symbols. The
-keep-builtin mode retains built-in seed values and built-in defaults.
-Leave explicit fragment values, choices and kernels without module
-support alone.
+iio_device_unregister() disables all buffers and sets indio_dev->info to
+NULL under iio_dev_opaque->info_exist_lock so that open file descriptors
+cannot invoke driver callbacks after device removal.
 
-OpenAI Codex helped design, implement and test this change.
+However, iio_buffer_read() calls iio_buffer_ready() ->
+iio_buffer_flush_hwfifo() without holding info_exist_lock. Even though
+iio_buffer_ready() performs a lockless check on indio_dev->info and
+iio_buffer_is_active(buf), a concurrent iio_device_unregister() can clear
+indio_dev->info right before iio_buffer_flush_hwfifo() dereferences
+indio_dev->info->hwfifo_flush_to_buffer:
 
-Cc: Jonathan Corbet <corbet@lwn.net>
-Cc: Shuah Khan <skhan@linuxfoundation.org>
-Cc: Randy Dunlap <rdunlap@infradead.org>
-Cc: linux-doc@vger.kernel.org
-Signed-off-by: Aliaksandr Samatyia <grubian2@gmail.com>
+  KASAN: null-ptr-deref in range [0x00000000000000a0-0x00000000000000a7]
+  RIP: 0010:iio_buffer_ready+0x1e2/0x2b0
+  Call Trace:
+   iio_buffer_read+0x2ec/0x6c0
+   vfs_read+0x16e/0xb70
+   ksys_read+0xf4/0x1c0
+
+For drivers that implement .hwfifo_flush_to_buffer, the same race also
+allows the callback to run concurrently with buffer disable or after
+iio_device_unregister() has returned and driver teardown has proceeded.
+
+Serialize iio_buffer_flush_hwfifo() with info_exist_lock, checking that
+indio_dev->info and its hwfifo_flush_to_buffer callback are still present
+and that the buffer is still active under the lock.
+
+iio_buffer_flush_hwfifo() is only reached from iio_buffer_read() in process
+context with no locks held (iio_buffer_poll() passes to_flush = 0 and never
+calls it), and driver hwfifo_flush_to_buffer callbacks only take
+driver-private locks already nested under info_exist_lock.
+
+Fixes: f4f4673b7535 ("iio: add support for hardware fifo")
+Fixes: c6f67a1f55a7 ("iio: allow userspace to flush the hwfifo with non-blocking reads")
+Cc: stable@vger.kernel.org
+Signed-off-by: Bin Luo <luob87709@gmail.com>
 ---
- Documentation/kbuild/kconfig.rst           |  7 +++++++
- scripts/kconfig/confdata.c                 | 30 ++++++++++++++++++++++++++++++
- scripts/kconfig/expr.h                     |  2 ++
- scripts/kconfig/symbol.c                   |  7 +++++++
- scripts/kconfig/tests/fragment/__init__.py | 16 ++++++++++++++++
- 5 files changed, 62 insertions(+)
+ drivers/iio/industrialio-buffer.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
 
-diff --git a/Documentation/kbuild/kconfig.rst b/Documentation/kbuild/kconfig.rst
-index 55f46e598..d0374fb09 100644
---- a/Documentation/kbuild/kconfig.rst
-+++ b/Documentation/kbuild/kconfig.rst
-@@ -99,6 +99,13 @@ Environment variables for ``*config``:
- 
-         make KCONFIG_FRAGMENT="$PWD/local.config" defconfig
- 
-+``KCONFIG_DEFAULT_MODULES``
-+    When applying a fragment, set this to ``1`` to prefer modules for
-+    selectable tristates, overriding seed values. Use ``keep-builtin``
-+    to retain built-in seed values and built-in defaults. Explicit
-+    fragment settings, migrated settings and choices take precedence.
-+    This has no effect when modules are disabled.
+diff --git a/drivers/iio/industrialio-buffer.c b/drivers/iio/industrialio-buffer.c
+index 4294101..1a5277f 100644
+--- a/drivers/iio/industrialio-buffer.c
++++ b/drivers/iio/industrialio-buffer.c
+@@ -82,9 +82,15 @@ static size_t iio_buffer_data_available(struct iio_buffer *buf)
+ static int iio_buffer_flush_hwfifo(struct iio_dev *indio_dev,
+ 				   struct iio_buffer *buf, size_t required)
+ {
+-	if (!indio_dev->info->hwfifo_flush_to_buffer)
++	struct iio_dev_opaque *iio_dev_opaque = to_iio_dev_opaque(indio_dev);
 +
- Environment variables for ``{allyes/allmod/allno/alldef/rand}config``:
++	guard(mutex)(&iio_dev_opaque->info_exist_lock);
++	if (!indio_dev->info || !indio_dev->info->hwfifo_flush_to_buffer)
+ 		return -ENODEV;
  
- ``KCONFIG_ALLCONFIG``
-diff --git a/scripts/kconfig/confdata.c b/scripts/kconfig/confdata.c
-index c9974eceb..bd5c080ba 100644
---- a/scripts/kconfig/confdata.c
-+++ b/scripts/kconfig/confdata.c
-@@ -617,6 +617,34 @@ static bool fragment_check(struct fragment_entry *e)
- 	return e->optional;
++	if (!iio_buffer_is_active(buf))
++		return 0;
++
+ 	return indio_dev->info->hwfifo_flush_to_buffer(indio_dev, required);
  }
  
-+static int conf_default_modules(void)
-+{
-+	const char *mode = getenv("KCONFIG_DEFAULT_MODULES");
-+	struct symbol *sym;
-+	bool keep;
-+
-+	if (!mode || !*mode)
-+		return 0;
-+	keep = !strcmp(mode, "keep-builtin");
-+	if (!keep && strcmp(mode, "1")) {
-+		fprintf(stderr, "invalid KCONFIG_DEFAULT_MODULES: %s\n", mode);
-+		return 1;
-+	}
-+	if (sym_get_tristate_value(modules_sym) != yes)
-+		return 0;
-+
-+	for_all_symbols(sym) {
-+		if (sym->type != S_TRISTATE || sym->flags & (SYMBOL_FRAGMENT | SYMBOL_TRANS) ||
-+		    sym_is_choice_value(sym) || sym_is_choice(sym) ||
-+		    (keep && sym->def[S_DEF_USER].tri == yes))
-+			continue;
-+		sym->flags &= ~SYMBOL_DEF_USER;
-+		sym->def[S_DEF_USER].tri = no;
-+		sym->flags |= keep ? SYMBOL_KEEP_BUILTIN : SYMBOL_DEFAULT_MOD;
-+	}
-+	return 0;
-+}
-+
- int conf_read_fragment(const char *path)
- {
- 	size_t size = 0;
-@@ -695,6 +723,8 @@ int conf_read_fragment(const char *path)
- 	}
- 
- 	sym_calc_value(modules_sym);
-+	if (conf_default_modules())
-+		goto fail;
- 	sym_clear_all_valid();
- 	list_for_each_entry(e, &entries, link) {
- 		sym_calc_value(e->sym);
-diff --git a/scripts/kconfig/expr.h b/scripts/kconfig/expr.h
-index cdf6b353e..75515675d 100644
---- a/scripts/kconfig/expr.h
-+++ b/scripts/kconfig/expr.h
-@@ -153,6 +153,8 @@ struct symbol {
- 
- /* Only set for the final configuration with a fragment. */
- #define SYMBOL_FRAGMENT     0x0002  /* explicitly requested */
-+#define SYMBOL_DEFAULT_MOD  0x0004  /* prefer a module when available */
-+#define SYMBOL_KEEP_BUILTIN 0x0010  /* prefer a module unless default y */
- 
- /* Set when symbol.def[] is used */
- #define SYMBOL_DEF        0x10000  /* First bit of SYMBOL_DEF */
-diff --git a/scripts/kconfig/symbol.c b/scripts/kconfig/symbol.c
-index 27138252c..b6706309d 100644
---- a/scripts/kconfig/symbol.c
-+++ b/scripts/kconfig/symbol.c
-@@ -570,6 +570,13 @@ void sym_calc_value(struct symbol *sym)
- 		}
- 	}
- 
-+	/* Apply module defaults only after honoring migrated user values. */
-+	if (!sym_has_value(sym) &&
-+	    ((sym->flags & SYMBOL_DEFAULT_MOD) ||
-+	     ((sym->flags & SYMBOL_KEEP_BUILTIN) && newval.tri != yes)) &&
-+	    sym_tristate_within_range(sym, mod))
-+		newval.tri = mod;
-+
- 	sym->curr = newval;
- 	sym_validate_range(sym);
- 
-diff --git a/scripts/kconfig/tests/fragment/__init__.py b/scripts/kconfig/tests/fragment/__init__.py
-index 157f00c46..99955e275 100644
---- a/scripts/kconfig/tests/fragment/__init__.py
-+++ b/scripts/kconfig/tests/fragment/__init__.py
-@@ -105,3 +105,19 @@ def test_fragment_errors(conf, tmp_path):
-     assert 'CONFIG_HIDDEN=y\n' in conf.config
-     assert apply(conf, tmp_path, 'CONFIG_HIDDEN=y\nCONFIG_ENABLE=y\n') == 0
-     assert 'CONFIG_HIDDEN=y\n' in conf.config
-+
-+
-+def test_modules(conf, tmp_path):
-+    assert apply(conf, tmp_path, '', KCONFIG_DEFAULT_MODULES='1') == 0
-+    assert 'CONFIG_DRIVER=m\n' in conf.config
-+    assert 'CONFIG_BUILTIN=m\n' in conf.config
-+    assert apply(conf, tmp_path, '', KCONFIG_DEFAULT_MODULES='keep-builtin') == 0
-+    assert 'CONFIG_DRIVER=m\n' in conf.config
-+    assert 'CONFIG_BUILTIN=y\n' in conf.config
-+    assert apply(conf, tmp_path, 'CONFIG_MODULES=n\n',
-+                 KCONFIG_DEFAULT_MODULES='1') == 0
-+    assert '# CONFIG_DRIVER is not set\n' in conf.config
-+    assert apply(conf, tmp_path, 'CONFIG_DRIVER=n\n',
-+                 KCONFIG_DEFAULT_MODULES='1') == 0
-+    assert '# CONFIG_DRIVER is not set\n' in conf.config
-+    assert apply(conf, tmp_path, '', KCONFIG_DEFAULT_MODULES='invalid') != 0
-
 -- 
-2.56.1
+2.43.0
+
 
