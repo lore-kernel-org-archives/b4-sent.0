@@ -1,11 +1,11 @@
 From: Alex Ainscow <aainscow@uk.ibm.com>
-Date: Tue, 22 Dec 2026 16:08:25 +0000
-Subject: [PATCH v3 24/30] libceph: stop attempting EC split reads against
- pre-V2 OSDs
+Date: Tue, 22 Dec 2026 16:08:26 +0000
+Subject: [PATCH v3 25/30] libceph: count a migration target's full flags in
+ ceph_pg_pool_flags()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-libceph-ec-direct-reads-pool-migration-v3-24-a0d2eba46bc1@uk.ibm.com>
+Message-Id: <20261222-libceph-ec-direct-reads-pool-migration-v3-25-a0d2eba46bc1@uk.ibm.com>
 References: <20261222-libceph-ec-direct-reads-pool-migration-v3-0-a0d2eba46bc1@uk.ibm.com>
 In-Reply-To: <20261222-libceph-ec-direct-reads-pool-migration-v3-0-a0d2eba46bc1@uk.ibm.com>
 To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
@@ -17,29 +17,28 @@ Cc: Jeff Layton <jlayton@kernel.org>, Kees Cook <kees@kernel.org>,
  linux-kernel@vger.kernel.org, linux-hardening@vger.kernel.org, 
  Alex Ainscow <aainscow@uk.ibm.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797955784; l=4044;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797955784; l=2673;
  i=aainscow@uk.ibm.com; s=20261119; h=from:subject:message-id;
- bh=EQj32hDWe051bEv5C2QMSwuQV0BaX9EgnFaoAb31XhI=;
- b=qpFseGPHY/jCuzpZd1VeyDBi48zFPc6YbE9STKEvDtMHr+dwd6Ujz89DSyyc2GP/G/A4MSwrN
- FfwqOzLn+tfATOlHZlgirdsqnBWrs1Yf3wb1LV5Yar2azoj2o8HFVme
+ bh=h9pwGjxazXqZO9b4iMQADtqK5ly6Ly7UBXafmit4EBc=;
+ b=ZcRszPLKZqZ4Hpm/Ahyb9oJDSYtn7UgcIiQSjtpttWjrstTSn3yXXuAaEH+74cuqGm3dVIFWo
+ cIpRXGjuyXmBpDr3NvEU0zy2Hqo2srk0QCpX0EfHhS4wxrjfmC316xh
 X-Developer-Key: i=aainscow@uk.ibm.com; a=ed25519;
  pk=VlrkYHn/ahAgYEx7wjI3JQeBO/6/uCw4k8oYcEnn6dE=
 X-Endpoint-Received: by B4 Relay for aainscow@uk.ibm.com/20261119 with auth_id=1568
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-An OSD from before GET_INTERNAL_VERSIONS_V2 fails a split read's version
-op with -EOPNOTSUPP, and the read then falls back to the primary.
-Without a latch every later split read re-attempts V2 and pays that
-extra round trip, which matters when read_from_replica=balance is set
-cluster-wide and the client is upgraded ahead of the OSDs.
+ceph_write_iter() fails a write with -ENOSPC up front, and makes it
+synchronous when near full, by the flags of the pool in the file's
+layout.  After a pool migration that pool is the source stub: it keeps
+its id but none of the data, and never gets a full flag, which the pool
+that holds the data now, the migration target, gets instead.  So while
+the target is full a buffered write still goes into the page cache and
+fails only at writeback, where on a pool that has not migrated write()
+fails.
 
-Latch ec_split_v2_unsupported globally on the first -EOPNOTSUPP and send
-later split reads straight to the primary.  The latch is deliberately
-not cleared on new osdmap epochs: it lasts as long as the client
-instance, so a new mount, or an rbd map once every image that shared the
-client is unmapped, re-probes after a cluster upgrade, which is far
-simpler than per-epoch re-probing and good enough.  Single-chunk direct
-reads (no version op) are unaffected.
+Every stub of a migration chain names the newest pool as its migration
+target.  Add that pool's full flags to the stub's in
+ceph_pg_pool_flags(), whose only caller is that check.
 
 Written with the help of Claude Code, an AI coding assistant.
 
@@ -47,73 +46,59 @@ Reviewed-by: Xiubo Li <xiubo.li@clyso.com>
 Tested-by: Xiubo Li <xiubo.li@clyso.com>
 Signed-off-by: Alex Ainscow <aainscow@uk.ibm.com>
 ---
- include/linux/ceph/osd_client.h |  1 +
- net/ceph/osd_client.c           | 19 ++++++++++++++++++-
- 2 files changed, 19 insertions(+), 1 deletion(-)
+ net/ceph/osdmap.c | 27 ++++++++++++++++++++++++++-
+ 1 file changed, 26 insertions(+), 1 deletion(-)
 
-diff --git a/include/linux/ceph/osd_client.h b/include/linux/ceph/osd_client.h
-index 26df7cdf0c32..39340c41e401 100644
---- a/include/linux/ceph/osd_client.h
-+++ b/include/linux/ceph/osd_client.h
-@@ -443,6 +443,7 @@ struct ceph_osd_client {
- 	struct rb_root         map_checks;
- 	struct rb_root         linger_map_checks;
- 	struct rb_root         migration_wms; /* PG -> migration watermark */
-+	bool                   ec_split_v2_unsupported; /* an OSD lacks V2 */
- 	atomic_t               num_requests;
- 	atomic_t               num_homeless;
- 	int                    abort_err;
-diff --git a/net/ceph/osd_client.c b/net/ceph/osd_client.c
-index 5998f724be54..aa8560f35507 100644
---- a/net/ceph/osd_client.c
-+++ b/net/ceph/osd_client.c
-@@ -3700,7 +3700,7 @@ static void ec_split_finish(struct ceph_ec_split *sp)
- 	bool sparse = sp->subs[0].req->r_ops[0].op == CEPH_OSD_OP_SPARSE_READ;
- 	struct ec_split_map map = {};
- 	int i, ok = 0, enoent = 0, abort_err;
--	bool done, absent, resend;
-+	bool done, absent, resend, opnotsupp = false;
+diff --git a/net/ceph/osdmap.c b/net/ceph/osdmap.c
+index 4cd5799e18dd..53745f7aa9f4 100644
+--- a/net/ceph/osdmap.c
++++ b/net/ceph/osdmap.c
+@@ -775,6 +775,21 @@ struct ceph_pg_pool_info *ceph_pg_pool_by_id(struct ceph_osdmap *map, u64 id)
+ 	return lookup_pg_pool(&map->pg_pools, id);
+ }
  
- 	for (i = 0; i < sp->num_subs; i++) {
- 		struct ceph_osd_request *sreq = sp->subs[i].req;
-@@ -3709,6 +3709,8 @@ static void ec_split_finish(struct ceph_ec_split *sp)
- 		     __func__, req, i, sp->subs[i].shard, sreq->r_result,
- 		     sreq->r_ops[0].rval, sreq->r_ops[1].rval,
- 		     sreq->r_ops[0].outdata_len);
-+		if (sreq->r_ops[1].rval == -EOPNOTSUPP)
-+			opnotsupp = true;
- 		if (sreq->r_result >= 0 && !sreq->r_ops[0].rval &&
- 		    !sreq->r_ops[1].rval)
- 			ok++;
-@@ -3716,6 +3718,18 @@ static void ec_split_finish(struct ceph_ec_split *sp)
- 			enoent++;
- 	}
- 
-+	/*
-+	 * An OSD from before GET_INTERNAL_VERSIONS_V2.  Latch it for this
-+	 * client instance and send later split reads to the primary.  The
-+	 * latch is not cleared: after a cluster upgrade, a new instance (a
-+	 * new mount, or an rbd map once every image that shared the client
-+	 * is unmapped) probes again.
-+	 */
-+	if (opnotsupp && !READ_ONCE(osdc->ec_split_v2_unsupported)) {
-+		WRITE_ONCE(osdc->ec_split_v2_unsupported, true);
-+		pr_notice("OSDs don't support get-internal-versions-v2, EC split reads go to the primary for the lifetime of this client instance\n");
-+	}
++/*
++ * The pool that holds the data of pool @pi now: a pool migration source
++ * stub keeps its id but none of the data, and every stub of a migration
++ * chain names the newest pool as its target.
++ */
++static struct ceph_pg_pool_info *
++migration_tip(struct ceph_osdmap *map, struct ceph_pg_pool_info *pi)
++{
++	struct ceph_pg_pool_info *tpi = NULL;
 +
- 	done = ok == sp->num_subs && ec_split_versions_match(sp);
- 	/* extents that can't be merged send the read to the primary too */
- 	if (done && sparse && ec_split_merge_extents(sp, &map))
-@@ -3954,6 +3968,9 @@ static bool plan_ec_split_read(struct ceph_osd_request *req,
- 	if (plan->first == last)
- 		return false;	/* a direct read of one chunk */
- 
-+	if (READ_ONCE(osdc->ec_split_v2_unsupported))
-+		return false;	/* an OSD lacks GET_INTERNAL_VERSIONS_V2 */
++	if (pi->migration_target >= 0)
++		tpi = lookup_pg_pool(&map->pg_pools, pi->migration_target);
++	return tpi ?: pi;
++}
 +
- 	plan->count = min_t(u64, plan->k, last - plan->first + 1);
- 	zone = ec_read_zone(osdc, t, pi, &t->acting);
- 	for (i = 0; i < plan->count; i++) {
+ const char *ceph_pg_pool_name_by_id(struct ceph_osdmap *map, u64 id)
+ {
+ 	struct ceph_pg_pool_info *pi;
+@@ -804,12 +819,22 @@ int ceph_pg_poolid_by_name(struct ceph_osdmap *map, const char *name)
+ }
+ EXPORT_SYMBOL(ceph_pg_poolid_by_name);
+ 
++/*
++ * The flags of pool @id, with the full flags of the pool that holds its
++ * data if it has migrated: a file layout keeps the id of the pool it was
++ * made for, which is then a stub that never gets full.
++ */
+ u64 ceph_pg_pool_flags(struct ceph_osdmap *map, u64 id)
+ {
+ 	struct ceph_pg_pool_info *pi;
+ 
+ 	pi = lookup_pg_pool(&map->pg_pools, id);
+-	return pi ? pi->flags : 0;
++	if (!pi)
++		return 0;
++
++	return pi->flags | (migration_tip(map, pi)->flags &
++			    (CEPH_POOL_FLAG_FULL | CEPH_POOL_FLAG_FULL_QUOTA |
++			     CEPH_POOL_FLAG_NEARFULL));
+ }
+ EXPORT_SYMBOL(ceph_pg_pool_flags);
+ 
 
 -- 
 Git-155)
