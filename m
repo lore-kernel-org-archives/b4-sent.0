@@ -4,20 +4,21 @@ To: Linus Walleij <linusw@kernel.org>,
  Geert Uytterhoeven <geert+renesas@glider.be>
 Cc: linux-gpio@vger.kernel.org, linux-kernel@vger.kernel.org, 
  stable@vger.kernel.org
-Subject: [PATCH 2/3] gpio: virtuser: serialize configfs dependency locking
-Date: Tue, 22 Dec 2026 20:43:05 +0800
-Message-ID: <20261222124303.496-3-luob87709@gmail.com>
+Subject: [PATCH 3/3] gpio: aggregator: serialize configfs dependency
+ locking
+Date: Tue, 22 Dec 2026 20:43:06 +0800
+Message-ID: <20261222124303.496-4-luob87709@gmail.com>
 In-Reply-To: <20261222124303.496-1-luob87709@gmail.com>
 References: <20261222124303.496-1-luob87709@gmail.com>
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
 MIME-Version: 1.0
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797943383; l=6130;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797943383; l=5421;
  i=luob87709@gmail.com; h=from:subject:message-id;
- bh=nZ89w6KxRS9q17MBdbewgfM1WsfIg1iXPKkF9JLflrM=;
- b=tu4kDxs09mNqvfmqWj5P85Qvco/gzT5FZHHRojDqWV73QPKzP9Lq3b2J2owblusbRr3tefCdG
- N239e5HkWTVAL2AlbRJrmSUsdLwIQ/f2mIYiFibUFCtP7J7V3uCnUVg
+ bh=4LnRdKyHg/cXXsKY892dsqou359mXkD45lerEw3ls6E=;
+ b=12pLawy81ob3ILewpC3LXFZTPmETEJGy/JtXL5HrItufAhWV+9Vwp08Y8Q543WBKpDgEEiJBN
+ pDmMDcePCd9CIupKX/UJ0/qZPBSu7DJhum1pKxOqTddKy9NedQq7y/A
 X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
  pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
 X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
@@ -25,203 +26,174 @@ List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
 From: Bin Luo <luob87709@gmail.com>
 
-gpio_virtuser_device_lockup_configfs() traverses dev->lookup_list and
-lookup->entry_list without holding dev->lock in
-gpio_virtuser_device_config_live_store(), while all configfs make_group()
-and release() callbacks mutate and free those entries under dev->lock.
+gpio_aggregator_lockup_configfs() traverses aggr->list_head without
+holding aggr->lock in gpio_aggregator_device_live_store(), and ignores
+the return value of configfs_depend_item_unlocked(), while
+gpio_aggregator_device_make_group() and gpio_aggregator_line_release()
+mutate and free entries in aggr->list_head under aggr->lock.
 
-Concurrent live_store() calls racing with mkdir/rmdir of lookup or
-lookup_entry directories traverse unlinked or freed list entries,
-causing KASAN slab-use-after-free, list-poison general protection faults
-in configfs_depend_item_unlocked(), and unbalanced
-configfs_undepend_item_unlocked() calls. In addition, lookup groups with
-an empty entry_list are skipped instead of being depended as leaf
-entries.
+Concurrent live_store() calls racing with mkdir/rmdir of line
+directories can traverse unlinked or freed line entries or proceed after
+configfs_depend_item_unlocked() returns -ENOENT, causing the subsequent
+unlock pass to call configfs_undepend_item_unlocked() on an item whose
+s_dependent_count is 0 and triggering BUG_ON(sd->s_dependent_count < 1)
+in configfs_undepend_item() while holding configfs_dirent_lock.
 
 Serialize configfs dependency locking under subsys->su_mutex followed by
-dev->lock (matching configfs mkdir/rmdir lock order), release su_mutex
-before calling gpio_virtuser_device_activate() while keeping dev->lock
-held, track depended items per lookup and lookup entry so partial lockup
-failures and activation failures roll back cleanly, and depend on empty
-lookup groups as leaf entries.
+aggr->lock (matching configfs mkdir/rmdir lock order), release su_mutex
+before calling gpio_aggregator_activate() while keeping aggr->lock held,
+check configfs_depend_item_unlocked() errors, and track depended lines
+so partial lockup failures and activation failures roll back cleanly.
 
-Fixes: c7c434c1dba9 ("gpio: virtuser: lock up configfs that an instantiated device depends on")
+Fixes: 86f162e73d2d ("gpio: aggregator: introduce basic configfs interface")
 Cc: stable@vger.kernel.org
 Signed-off-by: Bin Luo <luob87709@gmail.com>
 ---
- drivers/gpio/gpio-virtuser.c | 115 ++++++++++++++++++++++++++++-------
- 1 file changed, 92 insertions(+), 23 deletions(-)
+ drivers/gpio/gpio-aggregator.c | 94 +++++++++++++++++++++++++---------
+ 1 file changed, 71 insertions(+), 23 deletions(-)
 
-diff --git a/drivers/gpio/gpio-virtuser.c b/drivers/gpio/gpio-virtuser.c
-index 2c50300..3ce9f5b 100644
---- a/drivers/gpio/gpio-virtuser.c
-+++ b/drivers/gpio/gpio-virtuser.c
-@@ -1076,6 +1076,7 @@ struct gpio_virtuser_lookup {
- 	char *con_id;
- 
- 	struct list_head entry_list;
-+	bool depended;
- };
- 
- static struct gpio_virtuser_lookup *
-@@ -1096,6 +1097,7 @@ struct gpio_virtuser_lookup_entry {
- 	/* Can be negative to indicate lookup by name. */
+diff --git a/drivers/gpio/gpio-aggregator.c b/drivers/gpio/gpio-aggregator.c
+index 01ee8ed..306384b 100644
+--- a/drivers/gpio/gpio-aggregator.c
++++ b/drivers/gpio/gpio-aggregator.c
+@@ -69,6 +69,7 @@ struct gpio_aggregator_line {
  	int offset;
+ 
  	enum gpio_lookup_flags flags;
 +	bool depended;
  };
  
- static struct gpio_virtuser_lookup_entry *
-@@ -1576,27 +1578,85 @@ gpio_virtuser_device_deactivate(struct gpio_virtuser_device *dev)
+ struct gpio_aggregator_pdev_meta {
+@@ -1003,11 +1004,28 @@ static void gpio_aggregator_deactivate(struct gpio_aggregator *aggr)
+ 	fwnode_remove_software_node(swnode);
  }
  
- static void
--gpio_virtuser_device_lockup_configfs(struct gpio_virtuser_device *dev, bool lock)
-+gpio_virtuser_device_unlock_configfs(struct gpio_virtuser_device *dev)
+-static void gpio_aggregator_lockup_configfs(struct gpio_aggregator *aggr,
+-					    bool lock)
++static void gpio_aggregator_unlock_configfs(struct gpio_aggregator *aggr)
 +{
-+	struct gpio_virtuser_lookup_entry *entry;
-+	struct gpio_virtuser_lookup *lookup;
++	struct gpio_aggregator_line *line;
 +
-+	lockdep_assert_held(&dev->lock);
++	lockdep_assert_held(&aggr->lock);
 +
-+	list_for_each_entry(lookup, &dev->lookup_list, siblings) {
-+		if (lookup->depended) {
-+			configfs_undepend_item_unlocked(&lookup->group.cg_item);
-+			lookup->depended = false;
-+		}
-+		list_for_each_entry(entry, &lookup->entry_list, siblings) {
-+			if (entry->depended) {
-+				configfs_undepend_item_unlocked(&entry->group.cg_item);
-+				entry->depended = false;
-+			}
++	list_for_each_entry(line, &aggr->list_head, entry) {
++		if (line->depended) {
++			configfs_undepend_item_unlocked(&line->group.cg_item);
++			line->depended = false;
 +		}
 +	}
 +}
 +
-+static int gpio_virtuser_depend_item(struct configfs_subsystem *subsys,
-+				     struct config_item *item, bool *depended)
-+{
-+	int ret;
-+
-+	lockdep_assert_held(&subsys->su_mutex);
-+
-+	if (!item->ci_group)
-+		return -EBUSY;
-+
-+	ret = configfs_depend_item_unlocked(subsys, item);
-+	if (ret)
-+		return ret == -ENOENT ? -EBUSY : ret;
-+
-+	*depended = true;
-+	return 0;
-+}
-+
-+static int
-+gpio_virtuser_device_lock_configfs(struct gpio_virtuser_device *dev)
++static int gpio_aggregator_lock_configfs(struct gpio_aggregator *aggr)
  {
- 	struct configfs_subsystem *subsys = dev->group.cg_subsys;
- 	struct gpio_virtuser_lookup_entry *entry;
- 	struct gpio_virtuser_lookup *lookup;
+ 	struct configfs_subsystem *subsys = aggr->group.cg_subsys;
+ 	struct gpio_aggregator_line *line;
 +	int ret;
 +
 +	lockdep_assert_held(&subsys->su_mutex);
-+	lockdep_assert_held(&dev->lock);
++	lockdep_assert_held(&aggr->lock);
  
  	/*
--	 * The device only needs to depend on leaf lookup entries. This is
-+	 * The device only needs to depend on leaf entries. This is
- 	 * sufficient to lock up all the configfs entries that the
+ 	 * The device only needs to depend on leaf lines. This is
+@@ -1015,13 +1033,27 @@ static void gpio_aggregator_lockup_configfs(struct gpio_aggregator *aggr,
  	 * instantiated, alive device depends on.
  	 */
- 	list_for_each_entry(lookup, &dev->lookup_list, siblings) {
-+		if (list_empty(&lookup->entry_list)) {
-+			ret = gpio_virtuser_depend_item(subsys,
-+							&lookup->group.cg_item,
-+							&lookup->depended);
-+			if (ret)
-+				goto err_unlock;
-+			continue;
+ 	list_for_each_entry(line, &aggr->list_head, entry) {
+-		if (lock)
+-			configfs_depend_item_unlocked(
+-					subsys, &line->group.cg_item);
+-		else
+-			configfs_undepend_item_unlocked(
+-					&line->group.cg_item);
++		if (!line->group.cg_item.ci_group) {
++			ret = -EBUSY;
++			goto err_unlock;
 +		}
 +
- 		list_for_each_entry(entry, &lookup->entry_list, siblings) {
--			if (lock)
--				WARN_ON(configfs_depend_item_unlocked(
--						subsys, &entry->group.cg_item));
--			else
--				configfs_undepend_item_unlocked(
--						&entry->group.cg_item);
-+			ret = gpio_virtuser_depend_item(subsys,
-+							&entry->group.cg_item,
-+							&entry->depended);
-+			if (ret)
-+				goto err_unlock;
- 		}
++		ret = configfs_depend_item_unlocked(subsys,
++						    &line->group.cg_item);
++		if (ret) {
++			if (ret == -ENOENT)
++				ret = -EBUSY;
++			goto err_unlock;
++		}
++
++		line->depended = true;
  	}
 +
 +	return 0;
 +
 +err_unlock:
-+	gpio_virtuser_device_unlock_configfs(dev);
++	gpio_aggregator_unlock_configfs(aggr);
 +	return ret;
  }
  
  static ssize_t
-@@ -1604,6 +1664,7 @@ gpio_virtuser_device_config_live_store(struct config_item *item,
- 				       const char *page, size_t count)
+@@ -1185,6 +1217,7 @@ gpio_aggregator_device_live_store(struct config_item *item, const char *page,
+ 				  size_t count)
  {
- 	struct gpio_virtuser_device *dev = to_gpio_virtuser_device(item);
-+	struct configfs_subsystem *subsys = dev->group.cg_subsys;
+ 	struct gpio_aggregator *aggr = to_gpio_aggregator(item);
++	struct configfs_subsystem *subsys = aggr->group.cg_subsys;
  	int ret = 0;
  	bool live;
  
-@@ -1611,24 +1672,32 @@ gpio_virtuser_device_config_live_store(struct config_item *item,
- 	if (ret)
- 		return ret;
+@@ -1195,26 +1228,41 @@ gpio_aggregator_device_live_store(struct config_item *item, const char *page,
+ 	if (!try_module_get(THIS_MODULE))
+ 		return -ENOENT;
  
--	if (live)
--		gpio_virtuser_device_lockup_configfs(dev, true);
-+	if (live) {
+-	if (live && !aggr->init_via_sysfs)
+-		gpio_aggregator_lockup_configfs(aggr, true);
+-
+-	scoped_guard(mutex, &aggr->lock) {
++	if (live && !aggr->init_via_sysfs) {
 +		mutex_lock(&subsys->su_mutex);
-+		mutex_lock(&dev->lock);
-+		if (gpio_virtuser_device_is_live(dev)) {
-+			mutex_unlock(&dev->lock);
-+			mutex_unlock(&subsys->su_mutex);
-+			return -EPERM;
-+		}
- 
--	scoped_guard(mutex, &dev->lock) {
--		if (live == gpio_virtuser_device_is_live(dev))
--			ret = -EPERM;
++		mutex_lock(&aggr->lock);
+ 		if (gpio_aggregator_is_activating(aggr) ||
+-		    (live == gpio_aggregator_is_active(aggr)))
++		    gpio_aggregator_is_active(aggr)) {
+ 			ret = -EPERM;
 -		else if (live)
-+		ret = gpio_virtuser_device_lock_configfs(dev);
++			mutex_unlock(&aggr->lock);
++			mutex_unlock(&subsys->su_mutex);
++			goto out_put;
++		}
++
++		ret = gpio_aggregator_lock_configfs(aggr);
 +		mutex_unlock(&subsys->su_mutex);
 +		if (!ret) {
- 			ret = gpio_virtuser_device_activate(dev);
+ 			ret = gpio_aggregator_activate(aggr);
 -		else
--			gpio_virtuser_device_deactivate(dev);
--	}
+-			gpio_aggregator_deactivate(aggr);
 +			if (ret)
-+				gpio_virtuser_device_unlock_configfs(dev);
++				gpio_aggregator_unlock_configfs(aggr);
 +		}
-+		mutex_unlock(&dev->lock);
++		mutex_unlock(&aggr->lock);
 +	} else {
-+		guard(mutex)(&dev->lock);
++		scoped_guard(mutex, &aggr->lock) {
++			if (gpio_aggregator_is_activating(aggr) ||
++			    live == gpio_aggregator_is_active(aggr)) {
++				ret = -EPERM;
++			} else if (live) {
++				ret = gpio_aggregator_activate(aggr);
++			} else {
++				gpio_aggregator_deactivate(aggr);
++				if (!aggr->init_via_sysfs)
++					gpio_aggregator_unlock_configfs(aggr);
++			}
++		}
+ 	}
  
 -	/*
 -	 * Undepend is required only if device disablement (live == 0)
 -	 * succeeds or if device enablement (live == 1) fails.
 -	 */
--	if (live == !!ret)
--		gpio_virtuser_device_lockup_configfs(dev, false);
-+		if (!gpio_virtuser_device_is_live(dev))
-+			return -EPERM;
-+
-+		gpio_virtuser_device_deactivate(dev);
-+		gpio_virtuser_device_unlock_configfs(dev);
-+	}
+-	if (live == !!ret && !aggr->init_via_sysfs)
+-		gpio_aggregator_lockup_configfs(aggr, false);
+-
++out_put:
+ 	module_put(THIS_MODULE);
  
  	return ret ?: count;
- }
 -- 
 2.43.0
 
