@@ -1,152 +1,169 @@
-From: Wais Abawi <info@algorism.eu>
-Date: Tue, 22 Dec 2026 22:55:53 +0100
-Subject: [meta-oe][scarthgap][PATCH 2/2] opencv: fix CVE-2026-137083
+From: James Sawyer <james@jamessawyer.co.uk>
+Date: Tue, 22 Dec 2026 21:57:32 +0000
+Subject: [PATCH 5.10.y v2] tcp: ipv6: do not read ireq->pktopts from
+ tcp_v6_send_synack()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-opencv-cve-scarthgap-b4-v1-2-15658e8b6a40@algorism.eu>
-References: <20261222-opencv-cve-scarthgap-b4-v1-0-15658e8b6a40@algorism.eu>
-In-Reply-To: <20261222-opencv-cve-scarthgap-b4-v1-0-15658e8b6a40@algorism.eu>
-To: openembedded-devel@lists.openembedded.org
-Cc: Anuj Mittal <anuj.mittal@oss.qualcomm.com>, 
- Wais Abawi <info@algorism.eu>
+Message-Id: <20261222-pktopts-5-10-y-v2-1-93531f46e8a5@jamessawyer.co.uk>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WNQQ6CMBREr0L+2jb9BSq48h6GBdSvFCIlbUEbw
+ t0FXLucyZs3C3hyhjxckgUczcYbO2xBnhLQbT08iZn7lkEKqVCKko19sGPwLGcoWGQ6E6jPiI0
+ qUthGo6OH+RzCG+QcBY9Q/Xo/NR3psNt2sjU+WBeP5xkP/t/JjAyZKlMSRY1KZHjt6hd5X78jO
+ a4tn3qo1nX9Ajt3zLDOAAAA
+X-Change-ID: 20261209-pktopts-5-10-y-c401c711b683
+To: stable@vger.kernel.org
+Cc: Eric Dumazet <edumazet@kernel.org>, netdev@vger.kernel.org, 
+ Anvik Loitongbam <permissiontogallop@gmail.com>, 
+ Yingjie Wang <x-professor@outlook.com>, 
+ Jiayuan Chen <jiayuan.chen@linux.dev>, Neal Cardwell <ncardwell@google.com>, 
+ Kuniyuki Iwashima <kuniyu@google.com>, Paolo Abeni <pabeni@redhat.com>, 
+ James Sawyer <james@jamessawyer.co.uk>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797976552; l=5830;
- i=info@algorism.eu; s=20261222; h=from:subject:message-id;
- bh=4V1Q9qrI2IeFE2YeFciHzNx/kBdYTZcIHMCSFApe0Hs=;
- b=l9eJB7R8IsVSDcQDrw4/RBiIEtY8sFoRRuI6/1Nzkyls9P50TlmuDMFgkreLqp6gQ1al1O3Xk
- jgTOAFA0lSxD6H2s5jLw0zZfpPDjYpydkY+rN42UVmGXpPsXv+JWZXM
-X-Developer-Key: i=info@algorism.eu; a=ed25519;
- pk=/GXOawBxhobKhuFkVIiJsqVg3eMeboj4dpQmP4nWMfU=
-X-Endpoint-Received: by B4 Relay for info@algorism.eu/20261222 with auth_id=1969
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797976654; l=6187;
+ i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
+ bh=kIBvYPVq7yl1hKmH5gEgTLha0xgb2WjlCbZSUvC9hKE=;
+ b=3S4olG69YGthQ/JBrC3OUmk0Nu9ueO4orktwx2ghf+yiAVu3GQcuUC5rUJ0yrYcID/h/IN2oj
+ VgPPNw5YCT5CkcOxCn8qtyoaKFZWxPHcxPH4CDj6YLuoRCORTmYYTOP
+X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
+ pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
+X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-OpenCV 3.0.0 through 4.14.0 and 5.0.0 through 5.1.0 contains an
-out-of-bounds read in the built-in MJPEG encoder when writing grayscale
-frames, due to incorrect level shifting in convertToYUV(). Pixel content
-written as grayscale MJPEG video can trigger unchecked cat_table and
-huff_dc_tab lookups, leaking adjacent memory into the output file or
-crashing the process.
+From: Eric Dumazet <edumazet@kernel.org>
 
-Backport the upstream fix [1] from PR #31094. The code change applies
-unchanged; the new regression test is placed at the end of
-test_video_io.cpp because the test it follows upstream is not in 4.9.0.
+[ Upstream commit 8e069fd3fd396b89af417e50b359bc9892dd41cd ]
 
-Reference:
-https://nvd.nist.gov/vuln/detail/CVE-2026-137083
+When IPV6_FL_F_REFLECT is set on a listener, or the
+net.ipv6.flowlabel_reflect sysctl has FLOWLABEL_REFLECT_ESTABLISHED,
+tcp_v6_send_synack() reflects the flowlabel of the SYN packet,
+reading it from the skb stored in ireq->pktopts.
 
-[1] https://github.com/opencv/opencv/commit/a85f8a0de94a0fbdb7d7fef51cb5132299cf35d1
+Since commit 079096f103fa ("tcp/dccp: install syn_recv requests
+into ehash table"), request sockets are processed without holding
+the listener lock. A cpu can then process a retransmitted SYN for a
+request socket, and send a SYNACK from tcp_check_req(), while another
+cpu receives the ACK completing the 3WHS. tcp_v6_syn_recv_sock()
+consumes ireq->pktopts when it wins the hashdance, and the first cpu
+reads a freed skb:
 
-Signed-off-by: Wais Abawi <info@algorism.eu>
+  BUG: KASAN: slab-use-after-free in tcp_v6_send_synack (include/linux/skbuff.h:3152 include/linux/ipv6.h:110 net/ipv6/tcp_ipv6.c:582)
+  Read of size 8 at addr ffff88802b08b608 by task poc-ipv6-pktopt/5076
+
+  Call Trace:
+   <IRQ>
+   tcp_v6_send_synack (include/linux/skbuff.h:3152 include/linux/ipv6.h:110 net/ipv6/tcp_ipv6.c:582)
+   tcp_rtx_synack (net/ipv4/tcp_output.c:4719)
+   tcp_check_req (net/ipv4/tcp_minisocks.c:762)
+   tcp_v6_rcv (net/ipv6/tcp_ipv6.c:1826)
+   ip6_protocol_deliver_rcu (net/ipv6/ip6_input.c:479)
+   ip6_input_finish (net/ipv6/ip6_input.c:534)
+   ip6_input (include/linux/netfilter.h:325 include/linux/netfilter.h:319 net/ipv6/ip6_input.c:545)
+   ipv6_rcv (include/net/dst.h:481 net/ipv6/ip6_input.c:119 include/linux/netfilter.h:325 include/linux/netfilter.h:319 net/ipv6/ip6_input.c:351)
+
+  Freed by task 5074 on cpu 0 at 15.412249s:
+   kmem_cache_free (include/linux/kasan.h:235 mm/slub.c:2780 mm/slub.c:6630 mm/slub.c:6757)
+   tcp_v6_syn_recv_sock (net/ipv6/tcp_ipv6.c:1528)
+   tcp_check_req (net/ipv4/tcp_minisocks.c:934)
+   tcp_v6_rcv (net/ipv6/tcp_ipv6.c:1826)
+   ip6_protocol_deliver_rcu (net/ipv6/ip6_input.c:479)
+   ip6_input_finish (net/ipv6/ip6_input.c:534)
+
+Request socket migration has the same issue: reqsk_migrate_reset()
+transfers ireq->pktopts to the clone, which can be freed while
+another cpu holding a reference on the old request socket is still
+sending a SYNACK.
+
+The SYNACK timer itself is not an issue, because
+inet_csk_reqsk_queue_drop() calls timer_delete_sync().
+
+Save the flowlabel of the SYN in the request socket instead, so that
+tcp_v6_send_synack() no longer needs ireq->pktopts.
+
+As a side effect, the flowlabel is also reflected for SYN packets
+reusing a TIME_WAIT socket, as ireq->pktopts is not set in this case.
+
+[ Adapted: 5.10.y tests np->repflow rather than
+  inet6_test_bit(REPFLOW, sk), and struct tcp_request_sock has no TCP-AO
+  members, so syn_flowlabel follows syn_tos. ]
+
+Fixes: e994b2f0fb92 ("tcp: do not lock listener to process SYN packets")
+Fixes: 079096f103fa ("tcp/dccp: install syn_recv requests into ehash table")
+Fixes: c905dee62232 ("tcp: Migrate TCP_NEW_SYN_RECV requests at retransmitting SYN+ACKs.")
+Reported-by: Anvik Loitongbam <permissiontogallop@gmail.com>
+Reported-by: Yingjie Wang <x-professor@outlook.com>
+Closes: https://lore.kernel.org/netdev/82c31e4d5043f3dbd11b44177cfba779d335aae3.1793599929.git.x-professor@outlook.com/
+Signed-off-by: Eric Dumazet <edumazet@kernel.org>
+Reviewed-by: Jiayuan Chen <jiayuan.chen@linux.dev>
+Reviewed-by: Neal Cardwell <ncardwell@google.com>
+Reviewed-by: Kuniyuki Iwashima <kuniyu@google.com>
+Link: https://patch.msgid.link/20261102075441.3771550-1-edumazet@kernel.org
+Signed-off-by: Paolo Abeni <pabeni@redhat.com>
+Signed-off-by: James Sawyer <james@jamessawyer.co.uk>
 ---
- .../opencv/opencv/CVE-2026-137083.patch            | 85 ++++++++++++++++++++++
- meta-oe/recipes-support/opencv/opencv_4.9.0.bb     |  1 +
- 2 files changed, 86 insertions(+)
+Notes for the stable maintainers (not for the commit):
+- 8e069fd3fd39 has no Cc: stable. It is in 6.12.120, 6.18.66 and 7.3.7,
+  but 5.10.y still reads ireq->pktopts in tcp_v6_send_synack(), and so
+  do the other older stable trees. The change is the same as upstream; the
+  only differences are np->repflow and the position of syn_flowlabel, as
+  noted in the changelog.
+- Compile-tested only on 5.10.276 (x86_64, W=1, no new warnings in the
+  touched files). The same change was runtime-tested on 6.6.164, where an
+  unpatched kernel hits the KASAN slab-use-after-free in
+  tcp_v6_send_synack() and the patched one does not.
+- Found and backported with AI assistance, per
+  Documentation/process/coding-assistants.rst.
+---
+Changes in v2:
+- Add the Signed-off-by of the submitter, which v1 was missing. No code changes.
+- Link to v1: https://patch.msgid.link/20261209-pktopts-5-10-y-v1-1-693e08a16041@jamessawyer.co.uk
+---
+ include/linux/tcp.h | 3 +++
+ net/ipv6/tcp_ipv6.c | 5 +++--
+ 2 files changed, 6 insertions(+), 2 deletions(-)
 
-diff --git a/meta-oe/recipes-support/opencv/opencv/CVE-2026-137083.patch b/meta-oe/recipes-support/opencv/opencv/CVE-2026-137083.patch
-new file mode 100644
-index 0000000000..1965cebaec
---- /dev/null
-+++ b/meta-oe/recipes-support/opencv/opencv/CVE-2026-137083.patch
-@@ -0,0 +1,85 @@
-+From a85f8a0de94a0fbdb7d7fef51cb5132299cf35d1 Mon Sep 17 00:00:00 2001
-+From: Pu Cheng <geekpupu@gmail.com>
-+Date: Wed, 25 Nov 2026 11:48:42 +0800
-+Subject: [PATCH] videoio: fix the scale of grayscale frames in the
-+ built-in MJPEG encoder
-+
-+Merge pull request #31094 from GeekQAQ/fix-mjpeg-gray-scale
-+
-+Raised the tolerance from 10 to 16. The ARM64 difference comes from the encoder, not the decoder: the NEON DCT truncates the quantized coefficients where the scalar code rounds. For this frame the maximum error at quality 75, 90 and 100 is 11, 6 and 7 on AArch64 (under qemu) and 2 on x86. Without the fix the error is 255 at quality 75, so the test still fails on both.
-+
-+Backport Changes:
-+- The new test is added at the end of test_video_io.cpp because the
-+  test it follows upstream (Videoio_MJPEG.put_bits_no_heap_overflow)
-+  is not in 4.9.0. Code change unchanged.
-+
-+CVE: CVE-2026-137083
-+Upstream-Status: Backport [https://github.com/opencv/opencv/commit/a85f8a0de94a0fbdb7d7fef51cb5132299cf35d1]
-+
-+Signed-off-by: Wais Abawi <info@algorism.eu>
-+---
-+ modules/videoio/src/cap_mjpeg_encoder.cpp |  2 +-
-+ modules/videoio/test/test_video_io.cpp    | 39 +++++++++++++++++++++++
-+ 2 files changed, 40 insertions(+), 1 deletion(-)
-+
-+diff --git a/modules/videoio/src/cap_mjpeg_encoder.cpp b/modules/videoio/src/cap_mjpeg_encoder.cpp
-+index 2e7452cf17..af23a511bf 100644
-+--- a/modules/videoio/src/cap_mjpeg_encoder.cpp
-++++ b/modules/videoio/src/cap_mjpeg_encoder.cpp
-+@@ -1137,7 +1137,7 @@ inline void convertToYUV(int colorspace, int channels, int input_channels, short
-+         for( i = 0; i < y_limit; i++, pix_data += step, Y_data += Y_step )
-+         {
-+             for( j = 0; j < x_limit; j++ )
-+-                Y_data[j] = (short)(pix_data[j]*4 - 128*4);
-++                Y_data[j] = (short)(pix_data[j] - 128);
-+         }
-+     }
-+ }
-+diff --git a/modules/videoio/test/test_video_io.cpp b/modules/videoio/test/test_video_io.cpp
-+index 9c9cdddbff..f593a3647e 100644
-+--- a/modules/videoio/test/test_video_io.cpp
-++++ b/modules/videoio/test/test_video_io.cpp
-+@@ -1009,4 +1009,43 @@ INSTANTIATE_TEST_CASE_P(videoio, videowriter_acceleration, testing::Combine(
-+         testing::ValuesIn(hw_use_umat)
-+ ));
-+ 
-++typedef testing::TestWithParam<int> Videoio_MJPEG_Gray;
-++
-++// Grayscale frames should be read back with the values that were written.
-++TEST_P(Videoio_MJPEG_Gray, roundtrip)
-++{
-++    if (!videoio_registry::hasBackend(CAP_OPENCV_MJPEG))
-++        throw SkipTestException("CAP_OPENCV_MJPEG is not available");
-++
-++    // 8 pixel wide stripes with large and small steps between neighbour 8x8 blocks
-++    Mat frame(24, 32, CV_8UC1, Scalar::all(0));
-++    frame.colRange(8, 16).setTo(Scalar::all(255));
-++    frame.colRange(16, 24).setTo(Scalar::all(100));
-++    frame.colRange(24, 32).setTo(Scalar::all(155));
-++    frame(Rect(0, 0, 4, 4)).setTo(Scalar::all(255));
-++
-++    const std::string filename = cv::tempfile(".avi");
-++    {
-++        VideoWriter writer(filename, CAP_OPENCV_MJPEG, VideoWriter::fourcc('M', 'J', 'P', 'G'), 25.0, frame.size(), false);
-++        ASSERT_TRUE(writer.isOpened());
-++        ASSERT_TRUE(writer.set(VIDEOWRITER_PROP_QUALITY, GetParam()));
-++        ASSERT_NO_THROW(writer.write(frame));
-++    }
-++
-++    Mat decoded;
-++    {
-++        VideoCapture cap(filename, CAP_OPENCV_MJPEG);
-++        ASSERT_TRUE(cap.isOpened());
-++        ASSERT_TRUE(cap.read(decoded));
-++    }
-++    remove(filename.c_str());
-++
-++    ASSERT_EQ(frame.size(), decoded.size());
-++    if (decoded.channels() == 3)
-++        cvtColor(decoded, decoded, COLOR_BGR2GRAY);
-++    EXPECT_LE(cvtest::norm(frame, decoded, NORM_INF), 16.0);
-++}
-++
-++INSTANTIATE_TEST_CASE_P(/**/, Videoio_MJPEG_Gray, testing::Values(75, 90, 100));
-++
-+ } // namespace
-diff --git a/meta-oe/recipes-support/opencv/opencv_4.9.0.bb b/meta-oe/recipes-support/opencv/opencv_4.9.0.bb
-index 557879925e..8b72f5f54b 100644
---- a/meta-oe/recipes-support/opencv/opencv_4.9.0.bb
-+++ b/meta-oe/recipes-support/opencv/opencv_4.9.0.bb
-@@ -32,6 +32,7 @@ SRC_URI = "git://github.com/opencv/opencv.git;name=opencv;branch=4.x;protocol=ht
-            file://0001-Make-ts-module-external.patch \
-            file://0008-Do-not-embed-build-directory-in-binaries.patch \
-            file://CVE-2026-135290.patch \
-+           file://CVE-2026-137083.patch \
-            "
- SRC_URI:append:riscv64 = " file://0001-Use-Os-to-compile-tinyxml2.cpp.patch;patchdir=contrib"
+diff --git a/include/linux/tcp.h b/include/linux/tcp.h
+index 11a98144bda0..edecfc263ca6 100644
+--- a/include/linux/tcp.h
++++ b/include/linux/tcp.h
+@@ -135,6 +135,9 @@ struct tcp_request_sock {
+ 						  * after data-in-SYN.
+ 						  */
+ 	u8				syn_tos;
++#if IS_ENABLED(CONFIG_IPV6)
++	__be32				syn_flowlabel;
++#endif
+ };
  
+ static inline struct tcp_request_sock *tcp_rsk(const struct request_sock *req)
+diff --git a/net/ipv6/tcp_ipv6.c b/net/ipv6/tcp_ipv6.c
+index 23310e6a0277..cef125993347 100644
+--- a/net/ipv6/tcp_ipv6.c
++++ b/net/ipv6/tcp_ipv6.c
+@@ -545,8 +545,8 @@ static int tcp_v6_send_synack(const struct sock *sk, struct dst_entry *dst,
+ 				    &ireq->ir_v6_rmt_addr);
+ 
+ 		fl6->daddr = ireq->ir_v6_rmt_addr;
+-		if (np->repflow && ireq->pktopts)
+-			fl6->flowlabel = ip6_flowlabel(ipv6_hdr(ireq->pktopts));
++		if (np->repflow)
++			fl6->flowlabel = tcp_rsk(req)->syn_flowlabel;
+ 
+ 		tclass = READ_ONCE(sock_net(sk)->ipv4.sysctl_tcp_reflect_tos) ?
+ 				(tcp_rsk(req)->syn_tos & ~INET_ECN_MASK) |
+@@ -833,6 +833,7 @@ static void tcp_v6_init_req(struct request_sock *req,
+ 
+ 	ireq->ir_v6_rmt_addr = ipv6_hdr(skb)->saddr;
+ 	ireq->ir_v6_loc_addr = ipv6_hdr(skb)->daddr;
++	tcp_rsk(req)->syn_flowlabel = ip6_flowlabel(ipv6_hdr(skb));
+ 
+ 	/* So that link locals have meaning */
+ 	if ((!sk_listener->sk_bound_dev_if || l3_slave) &&
 
--- 
-2.53.0
+---
+base-commit: 07cb8213d114e4f92a680fdc0c8466a7f4cb23e7
+change-id: 20261209-pktopts-5-10-y-c401c711b683
+
+Best regards,
+--  
+James Sawyer <james@jamessawyer.co.uk>
 
