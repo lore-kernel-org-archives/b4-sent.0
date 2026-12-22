@@ -1,83 +1,80 @@
-From: Rong Chen <rong.chen@amlogic.com>
-Date: Tue, 22 Dec 2026 17:50:32 +0800
-Subject: [PATCH v2] mmc: meson-gx: Add reset for Response Mode Error Mask
- (RMEM)
+From: Maoyi Xie <maoyixie.tju@gmail.com>
+Date: Tue, 22 Dec 2026 18:04:44 +0800
+Subject: [PATCH wireless-next] wifi: brcmfmac: msgbuf: bound the ioctl
+ response copy
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-a4_mmc-v2-1-f0fe847ece2a@amlogic.com>
-X-B4-Tracking: v=1; b=H4sIAOdHKmsC/2XMQQ7CIBCF4as0sxYDiI268h6mMTCM7SRSGjBE0
- 3B3sVuX/8vLt0KmxJTh0q2QqHDmOLfQuw5wsvNIgn1r0FL3SmkprLmHgMJ7487u0KOTEtp5SfT
- g9wbdhtYT51dMn80t6rf+EUUJJY72ZNChR4t0teEZR8Y9xgBDrfUL1arg9J4AAAA=
-X-Change-ID: 20261120-a4_mmc-dd4b9b36cb00
-To: Ulf Hansson <ulfh@kernel.org>, 
- Neil Armstrong <neil.armstrong@linaro.org>, 
- Kevin Hilman <khilman@baylibre.com>, Jerome Brunet <jbrunet@baylibre.com>, 
- Martin Blumenstingl <martin.blumenstingl@googlemail.com>
-Cc: linux-mmc@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- linux-amlogic@lists.infradead.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org, Rong Chen <rong.chen@amlogic.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797933046; l=1820;
- i=rong.chen@amlogic.com; s=20261116; h=from:subject:message-id;
- bh=7dC81XOKrXGCyv9Nh5foFQM1eruslkR0ghYs4wKXEUI=;
- b=D+R4/LCepHRi2uq0b4zRcqQ1n/XtLWFaajaqRIIIwLM5EIQyR5vFiFEkFca0IBDiQCo/NKHH5
- WIr965V1eIyBRSPwljQsp25sPM8PmOBVKHHTCvzPK3jjPGWk5Rksq4O
-X-Developer-Key: i=rong.chen@amlogic.com; a=ed25519;
- pk=vFtPE1jHKfpAuk10u/dq9u25ZzVsUM3t2Sew8vz0YWc=
-X-Endpoint-Received: by B4 Relay for rong.chen@amlogic.com/20261116 with auth_id=1539
+Message-Id: <20261222-brcmfmac-msgbuf-ioctl-resp-len-v1-1-cae05246aa55@gmail.com>
+X-B4-Tracking: v=1; b=H4sIADtLKmsC/4WNWw6CMBBFt0Lm20lsE5G4FeNHW6YwphTSKUpC2
+ LutLsD7d+48zg5CiUng1uyQ6MXCcyygTg240cSBkPvCoM+6VVprtMlNfjIOJxns6pFnlwMmkgU
+ DRbx0SrXdVfUlUJ4siTxvX8Ed3pwokAhG2jI8fmNZ7ZNcrpJ6YI1QkZjoxlr90dVtOI4Ph7rPJ
+ ccAAAA=
+X-Change-ID: 20261222-brcmfmac-msgbuf-ioctl-resp-len-58116871dddd
+To: Arend van Spriel <arend.vanspriel@broadcom.com>
+Cc: linux-wireless@vger.kernel.org, Maoyi Xie <maoyixie.tju@gmail.com>, 
+ brcm80211@lists.linux.dev, brcm80211-dev-list.pdl@broadcom.com
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797933883; l=2063;
+ i=maoyixie.tju@gmail.com; s=20261205; h=from:subject:message-id;
+ bh=h6zoQX7NMqlJI9izCgovj5fApiBjP6WrxFMb0x2wEPg=;
+ b=R0ns7atm6DVVx2A+tiv2DdlvIBNNAP9Tz34kXfWOxrJiGpEmxDwW9WXP58X43gGcV53bynhFz
+ LcXDVA6rC2UAdeOW0v4ZpjCgJRzfD21t34zgfpzftaBQ+0AbI+9VXB2
+X-Developer-Key: i=maoyixie.tju@gmail.com; a=ed25519;
+ pk=ydzJ0f1uQvj5L6EhJ06HNQgqdJc9AbK3VpVFt+TW8R8=
+X-Endpoint-Received: by B4 Relay for maoyixie.tju@gmail.com/20261205 with auth_id=1755
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-For T7 and older SoC families, the RMEM has no effect. Starting from
-the SoC family A4, RMEM acts as an interrupt mask for the device status
-field received in R1/R1b responses.
+brcmf_msgbuf_query_dcmd() takes the packet id and the length of an ioctl
+response from the device without checking the length against skb->len.
+rx_pktids also holds the 2048-byte rx data buffers. If the device
+returns the id of such a buffer with a longer response, a request of
+more than 2048 bytes reads past the buffer. Vendor commands and long
+multicast lists can be that large.
 
-By clearing RMEM to zero, we mask these status bits from triggering
-unwanted hardware interrupts, leaving all device status validation
-to be handled by the software stack. This prevents controller hangs
-caused by spurious IRQs under specific device states, where the
-unexpected interrupt would block the MMC controller from completing
-data transmission on the bus.
+Return -EBADF if the copy would be longer than the buffer.
 
-Cc: stable@vger.kernel.org # v6.10+
-Signed-off-by: Rong Chen <rong.chen@amlogic.com>
+Found with a CodeQL-based static analysis tool that we are developing.
+Reproduced in a userspace harness under AddressSanitizer. Not tested on
+hardware.
+
+Fixes: 9a1bb60250d2 ("brcmfmac: Adding msgbuf protocol.")
+Signed-off-by: Maoyi Xie <maoyixie.tju@gmail.com>
 ---
-Changes in v2:
-- Clarify that this is a real bug fix with reproduced hang issue.
-- Add Cc: stable tag for backporting to stable kernels.
-- Link to v1: https://lore.kernel.org/r/20261120-a4_mmc-v1-1-5a84cbcdcace@amlogic.com
+I used Claude through Claude Code to help write and test this patch.
+The prompts asked it to check the CodeQL report, write the fix and run it
+in the harness.
 ---
- drivers/mmc/host/meson-gx-mmc.c | 4 ++++
- 1 file changed, 4 insertions(+)
+ drivers/net/wireless/broadcom/brcm80211/brcmfmac/msgbuf.c | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
 
-diff --git a/drivers/mmc/host/meson-gx-mmc.c b/drivers/mmc/host/meson-gx-mmc.c
-index 49df33bbd8e5..9d9b00b199b6 100644
---- a/drivers/mmc/host/meson-gx-mmc.c
-+++ b/drivers/mmc/host/meson-gx-mmc.c
-@@ -113,6 +113,7 @@
- #define SD_EMMC_CMD_RSP1 0x60
- #define SD_EMMC_CMD_RSP2 0x64
- #define SD_EMMC_CMD_RSP3 0x68
-+#define SD_EMMC_CMD_RMEM 0x150
+diff --git a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/msgbuf.c b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/msgbuf.c
+index 79c1891db597..260c2b535de3 100644
+--- a/drivers/net/wireless/broadcom/brcm80211/brcmfmac/msgbuf.c
++++ b/drivers/net/wireless/broadcom/brcm80211/brcmfmac/msgbuf.c
+@@ -534,8 +534,14 @@ static int brcmf_msgbuf_query_dcmd(struct brcmf_pub *drvr, int ifidx,
+ 		if (!skb)
+ 			return -EBADF;
  
- #define SD_EMMC_RXD 0x94
- #define SD_EMMC_TXD 0x94
-@@ -1086,6 +1087,9 @@ static void meson_mmc_cfg_init(struct meson_host *host)
- 	cfg |= CFG_ERR_ABORT;
+-		memcpy(buf, skb->data, (len < msgbuf->ioctl_resp_ret_len) ?
+-				       len : msgbuf->ioctl_resp_ret_len);
++		len = min(len, msgbuf->ioctl_resp_ret_len);
++		if (len > skb->len) {
++			bphy_err(drvr, "invalid ioctl resp len %u (max %u)\n",
++				 msgbuf->ioctl_resp_ret_len, skb->len);
++			brcmu_pkt_buf_free_skb(skb);
++			return -EBADF;
++		}
++		memcpy(buf, skb->data, len);
+ 	}
+ 	brcmu_pkt_buf_free_skb(skb);
  
- 	writel(cfg, host->regs + SD_EMMC_CFG);
-+
-+	/* ignore status in response */
-+	writel(0x0, host->regs + SD_EMMC_CMD_RMEM);
- }
- 
- static int meson_mmc_card_busy(struct mmc_host *mmc)
 
 ---
-base-commit: d2616724e01132376c78872b8324f38659af9f28
-change-id: 20261120-a4_mmc-dd4b9b36cb00
+base-commit: 73726e7bf8e67ff0c71e4034a23d16afb6412304
+change-id: 20261222-brcmfmac-msgbuf-ioctl-resp-len-58116871dddd
 
 Best regards,
 -- 
-Rong Chen <rong.chen@amlogic.com>
+Maoyi Xie <maoyixie.tju@gmail.com>
 
