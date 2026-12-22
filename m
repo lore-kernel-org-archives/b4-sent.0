@@ -1,79 +1,65 @@
-From: Chuan Liu <chuan.liu@amlogic.com>
-Date: Tue, 22 Dec 2026 20:31:00 +0800
-Subject: [PATCH v4 3/3] opp: Detect current OPP for multi-clock tables
-MIME-Version: 1.0
+From: Bin Luo <luob87709@gmail.com>
+To: Linus Walleij <linusw@kernel.org>, 
+ Bartosz Golaszewski <brgl@kernel.org>, 
+ Geert Uytterhoeven <geert+renesas@glider.be>
+Cc: linux-gpio@vger.kernel.org, linux-kernel@vger.kernel.org
+Subject: [PATCH 0/3] gpio: fix configfs dependency locking races in virtual
+ GPIO drivers
+Date: Tue, 22 Dec 2026 20:43:03 +0800
+Message-ID: <20261222124303.496-1-luob87709@gmail.com>
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-opp_core-v4-3-56dd866779b1@amlogic.com>
-References: <20261222-opp_core-v4-0-56dd866779b1@amlogic.com>
-In-Reply-To: <20261222-opp_core-v4-0-56dd866779b1@amlogic.com>
-To: Viresh Kumar <vireshk@kernel.org>, Nishanth Menon <nm@ti.com>, 
- Stephen Boyd <sboyd@kernel.org>, "Rafael J. Wysocki" <rafael@kernel.org>, 
- Viresh Kumar <viresh.kumar@linaro.org>
-Cc: linux-pm@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Martin Blumenstingl <martin.blumenstingl@googlemail.com>, 
- Chuan Liu <chuan.liu@amlogic.com>
-X-Mailer: b4 0.14.1
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797942664; l=1676;
- i=chuan.liu@amlogic.com; s=20240902; h=from:subject:message-id;
- bh=Z7qGVTMztf0JHw1h0EaBWQ0LXbwVegt5KA3wpZ4Olso=;
- b=TmetrehdevIcuyKo28GXdKYZjfs0CoxTkYj1gLlXnmQ0MV45tPD7zgceysaV+CAhRmZw3nIUz
- F0Ds2FOUT4mA1mPewr8owwO4cDarjrgqH+lF1tlx8tC5wc6aK78Wijc
-X-Developer-Key: i=chuan.liu@amlogic.com; a=ed25519;
- pk=fnKDB+81SoWGKW2GJNFkKy/ULvsDmJZRGBE7pR5Xcpo=
-X-Endpoint-Received: by B4 Relay for chuan.liu@amlogic.com/20240902 with auth_id=203
+Content-Transfer-Encoding: 8bit
+MIME-Version: 1.0
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797943383; l=2070;
+ i=luob87709@gmail.com; h=from:subject:message-id;
+ bh=LKcmt9JjwbabZfMQ7lw+DGwvOsPM/6eN2rSpzF7hgG0=;
+ b=gMWkuFFrdi1+9st4O+nYs0KumFtGYEkGVgCJnPDn9w/3ihNGbIJ7tInKWlqCXYwGmW140gnUo
+ SscrXeZaIxAAn4m4LL/5cXM/It18vr3ly1+Qq3xFQFzbAGZ+py9jt+C
+X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
+ pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
+X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-For multi-clock OPP tables, the clock handle is stored in
-opp_table->clks instead of opp_table->clk.
+The three configfs-based virtual GPIO drivers (gpio-sim, gpio-virtuser,
+and gpio-aggregator) share the same *_lockup_configfs() pattern in their
+live attribute store handlers, calling configfs_depend_item_unlocked()
+and configfs_undepend_item_unlocked() outside dev->lock / aggr->lock.
 
-Use the first clock in opp_table->clks to get the current frequency when
-opp_table->clk is not set.
+This causes KASAN slab-use-after-free, list-poison GPF, and
+BUG_ON(sd->s_dependent_count < 1) crashes in configfs_undepend_item()
+under concurrent live_store() vs mkdir/rmdir operations (and in gpio-sim
+even single-threaded by creating a hog directory while live=1, because
+gpio_sim_line_config_make_hog_item() does not reject live devices).
 
-Use _find_freq_ceil_indexed() with clock index 0 to detect the current
-OPP for both single-clock and multi-clock tables.
+This series fixes all three drivers consistently by:
+- Serializing configfs dependency locking under subsys->su_mutex ->
+  dev->lock (aggr->lock), releasing su_mutex before device activation
+  while keeping the device mutex held across activation and rollback.
+- Checking item->ci_group and configfs_depend_item_unlocked() return
+  values and tracking depended items explicitly so partial failures and
+  deactivation always undepend the exact set of depended items.
+- Locking empty leaf groups (banks in gpio-sim, lookups in
+  gpio-virtuser) and rejecting hog creation while live in gpio-sim.
 
-Signed-off-by: Chuan Liu <chuan.liu@amlogic.com>
----
- drivers/opp/core.c | 16 +++++++++++++---
- 1 file changed, 13 insertions(+), 3 deletions(-)
+Verified on x86_64 KVM with KASAN and PROVE_LOCKING (lockdep) enabled:
+all single-threaded and multi-threaded crash reproducers fail cleanly
+with zero KASAN/lockdep/WARN/BUG splats, and full functional + teardown
+regression tests pass across all three drivers (including gpio-aggregator
+legacy sysfs new_device/delete_device).
 
-diff --git a/drivers/opp/core.c b/drivers/opp/core.c
-index 4ccce7b6afcb..b121dda0fce3 100644
---- a/drivers/opp/core.c
-+++ b/drivers/opp/core.c
-@@ -769,6 +769,14 @@ static noinline struct dev_pm_opp *_find_freq_ceil(struct opp_table *opp_table,
- 					assert_single_clk);
- }
- 
-+static noinline struct dev_pm_opp *
-+_find_freq_ceil_indexed(struct opp_table *opp_table, unsigned long *freq,
-+			u32 index)
-+{
-+	return _opp_table_find_key_ceil(opp_table, freq, index, true, _read_freq,
-+					assert_clk_index);
-+}
-+
- /**
-  * dev_pm_opp_find_freq_ceil() - Search for an rounded ceil freq
-  * @dev:	device for which we do this operation
-@@ -1242,10 +1250,12 @@ static void _find_current_opp(struct device *dev, struct opp_table *opp_table)
- 	struct dev_pm_opp *opp = ERR_PTR(-ENODEV);
- 	unsigned long freq;
- 
--	if (!IS_ERR(opp_table->clk)) {
-+	if (!IS_ERR(opp_table->clk))
- 		freq = clk_get_rate(opp_table->clk);
--		opp = _find_freq_ceil(opp_table, &freq);
--	}
-+	else
-+		freq = clk_get_rate(opp_table->clks[0]);
-+
-+	opp = _find_freq_ceil_indexed(opp_table, &freq, 0);
- 
- 	/*
- 	 * Unable to find the current OPP ? Pick the first from the list since
+Bin Luo (3):
+  gpio: sim: serialize configfs dependency locking and reject hog while
+    live
+  gpio: virtuser: serialize configfs dependency locking
+  gpio: aggregator: serialize configfs dependency locking
+
+ drivers/gpio/gpio-aggregator.c |  94 ++++++++++++++++++------
+ drivers/gpio/gpio-sim.c        | 126 ++++++++++++++++++++++++++-------
+ drivers/gpio/gpio-virtuser.c   | 115 ++++++++++++++++++++++++------
+ 3 files changed, 264 insertions(+), 71 deletions(-)
 
 -- 
-2.42.0
+2.43.0
+
 
