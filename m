@@ -1,146 +1,231 @@
-From: Ernest Borowski <ernest.borowski.git@proton.me>
-Date: Tue, 22 Dec 2026 01:26:11 +0100
-Subject: [PATCH v13 22/22] ntfs: release delalloc reservations of a punched
- or collapsed range
+From: Jez Ng <jez@sfcompute.com>
+Date: Tue, 22 Dec 2026 00:27:03 +0000
+Subject: [PATCH v2] thermal: intel: hfi: Disable HFI left enabled by a
+ previous kernel
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-b4-ntfs-delalloc-fixes-v13-22-6c1c5ef47a43@proton.me>
-References: <20261222-b4-ntfs-delalloc-fixes-v13-0-6c1c5ef47a43@proton.me>
-In-Reply-To: <20261222-b4-ntfs-delalloc-fixes-v13-0-6c1c5ef47a43@proton.me>
-To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
- Baolin Liu <liubaolin12138@163.com>
-Cc: Christian Brauner <brauner@kernel.org>, Christoph Hellwig <hch@lst.de>, 
- "Darrick J. Wong" <djwong@kernel.org>, ntfs@lists.linux.dev, 
- linux-fsdevel@vger.kernel.org, linux-xfs@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Zhan Xusheng <zhanxusheng1024@gmail.com>, 
- stable@vger.kernel.org, Ernest Borowski <ernest.borowski.git@proton.me>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=4921;
- i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=aF9ijncQgg105VTKwVAn8Zm8cNeiJ23SVaXz5sIS5rQ=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmzNwxPn5t7cuene/h9nWW4ej7TUP3Q9qWH67uCqpT7l1
- qtq7v0N7ShlYRDjYpAVU2Tp+H8jxCfk26dlcVp9MHNYmUCGMHBxCsBEDOcx/HdQd+327eULsbxT
- XSn942fs41mtwmGHmG4vCGnnnfC2vY6R4XLs8dqFsqqvP2toijwW/ioR1sbQF5W2iFGl17m64GY
- kKwA=
-X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
- fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
-X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
+Message-Id: <20261222-hfi-kexec-v2-1-beb4b65626f3@sfcompute.com>
+X-B4-Tracking: v=1; b=H4sIANbDKWsC/02Nyw6CMBBFf4XM2ppSy0NW/odhYctURiMlbSEY0
+ n+3YExc3Zzk5NwVPDpCD022gsOZPNkhgThkoPvbcEdGXWIQXJQ5FxXrDbEnLqgZVlqqyhS1VAj
+ JHx0aWvbWtf2yn9QDddgCm9GTD9a997M537xft/7rzjnj7FyU4iQ7bZRQF2+0fY1TwGNaaGOMH
+ 9zVwHW4AAAA
+X-Change-ID: 20261027-hfi-kexec-e7c4b7f584be
+To: "Rafael J. Wysocki" <rafael@kernel.org>, 
+ Daniel Lezcano <daniel.lezcano@kernel.org>, Zhang Rui <rui.zhang@intel.com>, 
+ Lukasz Luba <lukasz.luba@arm.com>, 
+ Ricardo Neri <ricardo.neri-calderon@linux.intel.com>, 
+ Len Brown <len.brown@intel.com>, 
+ Stanislaw Gruszka <stanislaw.gruszka@linux.intel.com>
+Cc: "Rafael J. Wysocki" <rafael.j.wysocki@intel.com>, 
+ linux-pm@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org, Jez Ng <jez@sfcompute.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797899223; l=8551;
+ i=jez@sfcompute.com; s=20261027; h=from:subject:message-id;
+ bh=p1kRwbPkEI2ZhkLxnyu3TVklMLfd7mwZVmaXKLEHJro=;
+ b=/55jQgNleaCek0OHQRb3XMHgTFRLzt6zMkFCLfBRpirr0pl0t/A989y1dUleX7xGYM8C/Lz3Z
+ abwVoy2o8mJCS8OQ/I+Nz+PjPQUqKe924xvH/hPi7RCVuRUKhaI0UMK
+X-Developer-Key: i=jez@sfcompute.com; a=ed25519;
+ pk=e8QxvBomwv96udVoo4EZvgPDtnl1YbPysb3vNdKi8JA=
+X-Endpoint-Received: by B4 Relay for jez@sfcompute.com/20261027 with auth_id=1337
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When writeback fails to allocate a cluster, iomap leaves its folios
-clean, while the cluster stays delalloc and keeps its reservation.
-A hole punch or a collapse of the range then takes the delalloc run out
-of the runlist. Only runs with clusters on disk are freed, so the
-reservation is lost, and the volume has less free space until it is
-unmounted.
+Since commit b33f3d2677b8 ("thermal: intel: hfi: Enable HFI only when
+required"), the kernel only programs HFI when a thermal netlink client
+subscribes to events. Before that, the first CPU of each package to come
+online wrote a fresh table address and enabled HFI, which replaced any
+setup a previous kernel left behind.
 
-Reproducer: write 32 KiB into a hole and fsync() with an injected
-allocation failure. After the fsync() has failed, punch or collapse
-the range and unlink the file. With 4 KiB clusters, three clusters were
-lost.
+Now, if the previous kernel left HFI enabled, for example across kexec,
+nothing touches it. Hardware keeps writing updates into the previous
+kernel's table, which is free memory in this kernel and can be allocated
+for anything. On dual-socket Sapphire Rapids systems kexec'ing from a 6.1
+kernel into 7.0, these writes corrupted the inode hash table and caused
+oopses in find_inode_fast().
 
-Release the reservation of the delalloc runs that are taken out, as
-truncate and eviction do.
+Disable stale HFI first thing in intel_init_thermal(), which runs at CPU
+identify time: from start_kernel() for the boot CPU (SYSTEM_BOOTING) and
+from smp_init() for APs (SYSTEM_SCHEDULING). This also covers kernels
+built with CONFIG_INTEL_HFI_THERMAL=n. Since intel_init_thermal() also
+runs on post-boot CPU hotplug and resume, skip the check once
+system_state >= SYSTEM_RUNNING when CONFIG_INTEL_HFI_THERMAL is enabled
+so an incoming CPU does not disable an active HFI instance.
 
-Fixes: 495e90fa3348 ("ntfs: update attrib operations")
+A package with no CPU online at boot (e.g. with maxcpus= or nr_cpus=)
+keeps writing to the previous kernel's table until one of its CPUs comes
+online later. Keep a check in intel_hfi_online() to catch such a package
+when it first comes online; with the earlier check in
+intel_init_thermal(), that is the only case where intel_hfi_online() can
+find HFI enabled. Log a warning mentioning potential memory corruption in
+both paths, since writes may already have occurred. Only the previous
+kernel's syscore shutdown callback (commit 437ce3015e51 ("thermal: intel:
+hfi: Disable HFI on shutdown and kexec")) protects the window before a
+CPU in the package comes online; this covers previous kernels that do
+not.
+
+If a thermal netlink client subscribes later, HFI is re-enabled with this
+kernel's table on processors that honor subsequent writes to
+MSR_IA32_HW_FEEDBACK_PTR (some processors ignore writes after the first
+one following reset and keep writing to the initial table).
+
+Also update the kernel-doc of intel_hfi_online(), which still described
+it as always enabling HFI.
+
+Fixes: b33f3d2677b8 ("thermal: intel: hfi: Enable HFI only when required")
 Cc: stable@vger.kernel.org
-Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
+Suggested-by: Ricardo Neri <ricardo.neri-calderon@linux.intel.com>
+Signed-off-by: Jez Ng <jez@sfcompute.com>
 ---
- fs/ntfs/attrib.c | 35 ++++++++++++++++++-----------------
- 1 file changed, 18 insertions(+), 17 deletions(-)
+Changes in v2:
+- Rebase onto linux-pm/linux-next (7161004595a7) and drop patch 1 (applied
+  as commit 437ce3015e51).
+- Disable stale HFI early in intel_init_thermal() (guarded by
+  system_state >= SYSTEM_RUNNING when CONFIG_INTEL_HFI_THERMAL=y), keeping
+  the intel_hfi_online() check only for packages with no CPU online at
+  boot (e.g. maxcpus=/nr_cpus=).
+- Change pr_info() to pr_warn() mentioning potential memory corruption.
+- Qualify the re-enable sentence in the changelog for CPUs that ignore
+  subsequent writes to MSR_IA32_HW_FEEDBACK_PTR.
+- Retested on dual-socket Sapphire Rapids (Xeon Platinum 8462Y+, family 6
+  model 143 stepping 8, microcode 0x2b000650):
+  - Normal kexec from unpatched 7.0: stale HFI disabled on CPU 0 at 6.29s
+    and CPU 32 during smp_init() before 6.44s (ahead of ACPI init at
+    9.50s); post-boot CPU 1 offline/online left active HFI enabled.
+  - Kexec with maxcpus=1: CPU 0 disabled package 0 in intel_init_thermal();
+    post-boot online of CPU 32 hit the intel_hfi_online() fallback for
+    package 1.
+  - Verified on the same host that subsequent MSR_IA32_HW_FEEDBACK_PTR
+    writes are honored across two distinct mlocked pages (after clearing
+    HFI_UPDATED, hardware wrote fresh tables to each new address and left
+    prior pages untouched).
+- Link to v1: https://patch.msgid.link/20261028-hfi-kexec-v1-0-956234dcfb2b@sfcompute.com
 
-diff --git a/fs/ntfs/attrib.c b/fs/ntfs/attrib.c
-index 26429b690ff..d670b365720 100644
---- a/fs/ntfs/attrib.c
-+++ b/fs/ntfs/attrib.c
-@@ -4477,24 +4477,27 @@ static int ntfs_attr_make_resident(struct ntfs_inode *ni, struct ntfs_attr_searc
- }
- 
- /*
-- * ntfs_release_delalloc_from - give back the reservation of delalloc runs
-- * @ni:		non-resident ntfs attribute whose runlist is about to be truncated
-- * @start_vcn:	first vcn that is cut off
-+ * ntfs_release_delalloc_runs - give back the reservation of delalloc runs
-+ * @ni:		non-resident ntfs attribute the runs belong to
-+ * @rl:		runlist of @ni, or the runs that were taken out of it
-+ * @start_vcn:	first vcn of @rl that goes away
-  *
-  * Delayed allocation reserves vol->dirty_clusters for every LCN_DELALLOC
-  * cluster when the buffered write is done and only gives it back when
-- * writeback allocates the clusters.  Runs cut off by a truncate, or left in
-- * the runlist of an inode that is evicted, never reach writeback (their dirty
-- * folios are dropped from the page cache), so their reservation has to be
-- * released here or it is lost until unmount.
-+ * writeback allocates the clusters.  Runs that a truncate, a hole punch or a
-+ * collapse takes out, or that are left in the runlist of an inode that is
-+ * evicted, never reach writeback (their dirty folios are dropped from the page
-+ * cache), so their reservation has to be released here or it is lost until
-+ * unmount.
-  *
-  * The runlist must be locked for writing, except at eviction (see
-  * ntfs_release_delalloc_evicted()).  It need not be mapped completely:
-  * delalloc runs only exist in fragments of the runlist that are mapped.
-  */
--static void __ntfs_release_delalloc_from(struct ntfs_inode *ni, s64 start_vcn)
-+static void ntfs_release_delalloc_runs(struct ntfs_inode *ni,
-+				       const struct runlist_element *rl,
-+				       s64 start_vcn)
- {
--	struct runlist_element *rl = ni->runlist.rl;
- 	s64 nr = 0;
- 
- 	for (; rl && rl->length; rl++) {
-@@ -4508,12 +4511,6 @@ static void __ntfs_release_delalloc_from(struct ntfs_inode *ni, s64 start_vcn)
- 	ni->i_dealloc_clusters -= min_t(s64, nr, ni->i_dealloc_clusters);
- }
- 
--static void ntfs_release_delalloc_from(struct ntfs_inode *ni, s64 start_vcn)
--{
--	lockdep_assert_held_write(&ni->runlist.lock);
--	__ntfs_release_delalloc_from(ni, start_vcn);
--}
--
- /*
-  * The inode is being evicted, so nobody else can reach its runlist.  Release
-  * without the runlist lock: eviction runs from memory reclaim, and taking the
-@@ -4522,7 +4519,7 @@ static void ntfs_release_delalloc_from(struct ntfs_inode *ni, s64 start_vcn)
-  */
- void ntfs_release_delalloc_evicted(struct ntfs_inode *ni)
- {
--	__ntfs_release_delalloc_from(ni, 0);
-+	ntfs_release_delalloc_runs(ni, ni->runlist.rl, 0);
- }
- 
- /*
-@@ -4746,7 +4743,7 @@ static int ntfs_non_resident_attr_shrink(struct ntfs_inode *ni,
- 		}
- 		ntfs_attr_put_search_ctx(ctx);
- 
--		ntfs_release_delalloc_from(ni, first_free_vcn);
-+		ntfs_release_delalloc_runs(ni, ni->runlist.rl, first_free_vcn);
- 
- 		/* Truncate the runlist itself. */
- 		if (ntfs_rl_truncate_nolock(vol, &ni->runlist, first_free_vcn)) {
-@@ -6193,6 +6190,8 @@ int ntfs_non_resident_attr_collapse_range(struct ntfs_inode *ni, s64 start_vcn,
- 	}
- 	ni->runlist.rl = rl;
- 	ni->runlist.count = new_rl_cnt;
-+	/* A failed writeback leaves delalloc runs behind. */
-+	ntfs_release_delalloc_runs(ni, punch_rl, 0);
- 
- 	ni->allocated_size -= ntfs_cluster_to_bytes(vol, len);
- 	if (ni->data_size > ntfs_cluster_to_bytes(vol, start_vcn)) {
-@@ -6289,6 +6288,8 @@ int ntfs_non_resident_attr_punch_hole(struct ntfs_inode *ni, s64 start_vcn, s64
- 	}
- 	ni->runlist.rl = rl;
- 	ni->runlist.count = new_rl_count;
-+	/* A failed writeback leaves delalloc runs behind. */
-+	ntfs_release_delalloc_runs(ni, punch_rl, 0);
- 
- 	ret = ntfs_attr_update_mapping_pairs_locked(ni, 0, ni);
- 	up_write(&ni->runlist.lock);
+The v2 edits, testing, and changelog updates were done via Claude Code
+(Gemini 4 Neon), and I reviewed all of it.
+---
+ drivers/thermal/intel/intel_hfi.c   | 26 +++++++++++++++++++-------
+ drivers/thermal/intel/intel_hfi.h   |  4 ++++
+ drivers/thermal/intel/therm_throt.c | 27 +++++++++++++++++++++++++++
+ 3 files changed, 50 insertions(+), 7 deletions(-)
 
--- 
-2.56.1
+diff --git a/drivers/thermal/intel/intel_hfi.c b/drivers/thermal/intel/intel_hfi.c
+index ddecb2901ac3..651abd8b8797 100644
+--- a/drivers/thermal/intel/intel_hfi.c
++++ b/drivers/thermal/intel/intel_hfi.c
+@@ -51,7 +51,6 @@
+ 
+ /* Hardware Feedback Interface MSR configuration bits */
+ #define HW_FEEDBACK_PTR_VALID_BIT		BIT(0)
+-#define HW_FEEDBACK_CONFIG_HFI_ENABLE_BIT	BIT(0)
+ 
+ /* CPUID detection and enumeration definitions for HFI */
+ 
+@@ -418,13 +417,15 @@ static bool hfi_disable_if_enabled(void)
+ }
+ 
+ /**
+- * intel_hfi_online() - Enable HFI on @cpu
+- * @cpu:	CPU in which the HFI will be enabled
++ * intel_hfi_online() - Set up HFI on @cpu
++ * @cpu:	CPU that is coming online
+  *
+- * Enable the HFI to be used in @cpu. The HFI is enabled at the package
+- * level. The first CPU in the package to come online does the full HFI
+- * initialization. Subsequent CPUs will just link themselves to the HFI
+- * instance of their package.
++ * The HFI is enabled at the package level. The first CPU in the package to
++ * come online does the full HFI initialization, including disabling HFI if a
++ * previous kernel left it enabled and no CPU in the package was online at
++ * boot. HFI is enabled only when there are thermal netlink clients.
++ * Subsequent CPUs will just link themselves to the HFI instance of their
++ * package.
+  *
+  * This function is called before enabling the thermal vector in the local APIC
+  * in order to ensure that @cpu has an associated HFI instance when it receives
+@@ -467,6 +468,17 @@ void intel_hfi_online(unsigned int cpu)
+ 	if (hfi_instance->hdr)
+ 		goto enable;
+ 
++	/*
++	 * A previous kernel may have left HFI enabled across kexec.
++	 * intel_init_thermal() disables it on CPUs online at boot, so this
++	 * only catches a package that had no CPU online during boot (e.g.
++	 * with maxcpus= or nr_cpus=). Only the previous kernel's syscore
++	 * shutdown callback protects the time before that.
++	 */
++	if (hfi_disable_if_enabled())
++		pr_warn("HFI was enabled on package %u by a previous kernel; disabled it. Memory may be corrupted.\n",
++			pkg_id);
++
+ 	/*
+ 	 * Hardware is programmed with the physical address of the first page
+ 	 * frame of the table. Hence, the allocated memory must be page-aligned.
+diff --git a/drivers/thermal/intel/intel_hfi.h b/drivers/thermal/intel/intel_hfi.h
+index 325aa78b745c..6dfeec35e2d3 100644
+--- a/drivers/thermal/intel/intel_hfi.h
++++ b/drivers/thermal/intel/intel_hfi.h
+@@ -2,6 +2,10 @@
+ #ifndef _INTEL_HFI_H
+ #define _INTEL_HFI_H
+ 
++#include <linux/bits.h>
++
++#define HW_FEEDBACK_CONFIG_HFI_ENABLE_BIT	BIT(0)
++
+ #if defined(CONFIG_INTEL_HFI_THERMAL)
+ void __init intel_hfi_init(void);
+ void intel_hfi_online(unsigned int cpu);
+diff --git a/drivers/thermal/intel/therm_throt.c b/drivers/thermal/intel/therm_throt.c
+index 1688f6362f6f..6327b05e5d75 100644
+--- a/drivers/thermal/intel/therm_throt.c
++++ b/drivers/thermal/intel/therm_throt.c
+@@ -1382,12 +1382,39 @@ void __init therm_lvt_init(void)
+ 		lvtthmr_init = apic_read(APIC_LVTTHMR);
+ }
+ 
++static void intel_hfi_disable_stale(struct cpuinfo_x86 *c)
++{
++	u64 msr_val;
++
++	if (!cpu_has(c, X86_FEATURE_HFI))
++		return;
++
++	/*
++	 * intel_init_thermal() also runs on post-boot CPU hotplug and resume.
++	 * Before SYSTEM_RUNNING (BSP in SYSTEM_BOOTING, APs in
++	 * SYSTEM_SCHEDULING), no netlink client can have enabled HFI.
++	 */
++	if (IS_ENABLED(CONFIG_INTEL_HFI_THERMAL) && system_state >= SYSTEM_RUNNING)
++		return;
++
++	rdmsrq(MSR_IA32_HW_FEEDBACK_CONFIG, msr_val);
++	if (!(msr_val & HW_FEEDBACK_CONFIG_HFI_ENABLE_BIT))
++		return;
++
++	wrmsrq(MSR_IA32_HW_FEEDBACK_CONFIG,
++	       msr_val & ~HW_FEEDBACK_CONFIG_HFI_ENABLE_BIT);
++	pr_warn("CPU%d: HFI was enabled by a previous kernel; disabled it. Memory may be corrupted.\n",
++		smp_processor_id());
++}
++
+ void intel_init_thermal(struct cpuinfo_x86 *c)
+ {
+ 	unsigned int cpu = smp_processor_id();
+ 	struct msr val;
+ 	int tm2 = 0;
+ 
++	intel_hfi_disable_stale(c);
++
+ 	if (!intel_thermal_supported(c))
+ 		return;
+ 
+
+---
+base-commit: 7161004595a766697526af856704f9cebad77ff6
+change-id: 20261027-hfi-kexec-e7c4b7f584be
+
+Best regards,
+--  
+Jez Ng <jez@sfcompute.com>
 
