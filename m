@@ -1,11 +1,11 @@
 From: Ronald Claveau <linux-kernel-dev@aliel.fr>
-Date: Tue, 22 Dec 2026 21:50:16 +0100
-Subject: [PATCH RFT v4 04/13] clk: meson: gxbb: enable rate setting for
+Date: Tue, 22 Dec 2026 21:50:17 +0100
+Subject: [PATCH RFT v4 05/13] clk: meson: gxbb: enable rate setting for GXL
  HDMI PLL
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-aml_pll_clock-v4-4-ea35e7707803@aliel.fr>
+Message-Id: <20261222-aml_pll_clock-v4-5-ea35e7707803@aliel.fr>
 References: <20261222-aml_pll_clock-v4-0-ea35e7707803@aliel.fr>
 In-Reply-To: <20261222-aml_pll_clock-v4-0-ea35e7707803@aliel.fr>
 To: Neil Armstrong <neil.armstrong@linaro.org>, 
@@ -17,26 +17,24 @@ Cc: Lucas Tanure <tanure@linux.com>, linux-amlogic@lists.infradead.org,
  linux-clk@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
  linux-kernel@vger.kernel.org, Ronald Claveau <linux-kernel-dev@aliel.fr>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=4993;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=4392;
  i=linux-kernel-dev@aliel.fr; h=from:subject:message-id;
- bh=XJG48u4mRBoANi+O4NZBy1UNYSCX4+cJa2T3bksViHQ=;
- b=owGbwMvMwCWm1SvKXP3cUInxtFoSQ7bWo02X957/d9Ixu+d9foz0jPDjrGZqfXlN2mzZxVs0l
- 3zcna/TUcrCIMbFICumyNI/1/LEu8tHz3zdo54CM4eVCWQIAxenAEwk/y0jw0FZkyNe2bnszB8e
- luwWq7rgxPJEVbbloN33g1sKy1ovBjP8L6m3qah795RPi2tnJ0/Y8gVBbOLGbq68/j8sPxzc+FW
- EBQA=
+ bh=jUUjVEkh80GLOPBUz1xijS8VRmU7Q8lq7S20fdIUaJo=;
+ b=owGbwMvMwCWm1SvKXP3cUInxtFoSQ7bWo833ZZZaLL8l9u2pftv8vWsKT5Ueu2FZPEVObptV7
+ eOjnTv2dZSyMIhxMciKKbL0z7U88e7y0TNf96inwMxhZQIZwsDFKQATcZVm+CsUNEXXWsL27+7M
+ d9r73bbs8t1xXfixxYwDLR93aD7ud5VnZJhX61K+Y0rUj3aZaKeJArYFjbste4r/lqVulBYIr7+
+ fyg4A
 X-Developer-Key: i=linux-kernel-dev@aliel.fr; a=openpgp;
  fpr=DFD863F61375BF917F0012173953305EF1D0EC3E
 X-Endpoint-Received: by B4 Relay for linux-kernel-dev@aliel.fr/default with auth_id=744
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Currently, the GXBB HDMI PLL and its output dividers are registered
-with read-only operations, leaving HDMI clock configuration to the
-display driver via direct register writes.
+Like GXBB, the GXL HDMI PLL and its output dividers are currently
+registered with read-only operations.
 
 Configure the multiplier range, initialization register sequence, and
-`frac_mode` parameter for `gxbb_hdmi_pll_dco`, and switch it along with
-the `hdmi_pll_od`, `hdmi_pll_od2`, and `hdmi_pll` dividers from read-only
-to read-write clock ops.
+switch it along with the `gxl_hdmi_pll_od`, `gxl_hdmi_pll_od2`, and
+`gxl_hdmi_pll` dividers from read-only to read-write clock ops.
 
 Also drop `CLK_SET_RATE_PARENT` from the output dividers so they can
 scale independently without always propagating rate changes up to the
@@ -54,52 +52,40 @@ time is left untouched, and init_regs is only applied when it is off.
 
 Signed-off-by: Ronald Claveau <linux-kernel-dev@aliel.fr>
 ---
- drivers/clk/meson/gxbb.c | 45 ++++++++++++++++++++++++++++++++++-----------
- 1 file changed, 34 insertions(+), 11 deletions(-)
+ drivers/clk/meson/gxbb.c | 37 +++++++++++++++++++++++++++++--------
+ 1 file changed, 29 insertions(+), 8 deletions(-)
 
 diff --git a/drivers/clk/meson/gxbb.c b/drivers/clk/meson/gxbb.c
-index 69ba06c367f2..9ed33ca9e96f 100644
+index 9ed33ca9e96f..4d692c28f452 100644
 --- a/drivers/clk/meson/gxbb.c
 +++ b/drivers/clk/meson/gxbb.c
-@@ -233,6 +233,19 @@ static struct clk_regmap gxbb_hdmi_prediv = {
+@@ -325,6 +325,19 @@ static struct clk_regmap gxl_hdmi_prediv = {
  	},
  };
  
-+static const struct pll_mult_range gxbb_hdmi_pll_mult_range = {
-+	.min = 53,
-+	.max = 123,
++static const struct pll_mult_range gxl_hdmi_pll_mult_range = {
++	.min = 106,
++	.max = 247,
 +};
 +
-+static const struct reg_sequence gxbb_hdmi_pll_init_regs[] = {
-+	{ .reg = HHI_HDMI_PLL_CNTL2, .def = 0x00000000 },
-+	{ .reg = HHI_HDMI_PLL_CNTL3, .def = 0x0d5c5091 },
-+	{ .reg = HHI_HDMI_PLL_CNTL4, .def = 0x801da72c },
-+	{ .reg = HHI_HDMI_PLL_CNTL5, .def = 0x71486980 },
-+	{ .reg = HHI_HDMI_PLL_CNTL6, .def = 0x00000e55 },
++static const struct reg_sequence gxl_hdmi_pll_init_regs[] = {
++	{ .reg = HHI_HDMI_PLL_CNTL2, .def = 0x800cb000 },
++	{ .reg = HHI_HDMI_PLL_CNTL3, .def = 0x860f30c4 },
++	{ .reg = HHI_HDMI_PLL_CNTL4, .def = 0x0c8e0000 },
++	{ .reg = HHI_HDMI_PLL_CNTL5, .def = 0x001fa729 },
++	{ .reg = HHI_HDMI_PLL_CNTL6, .def = 0x01a31500 },
 +};
 +
- static struct clk_regmap gxbb_hdmi_pll_dco = {
+ static struct clk_regmap gxl_hdmi_pll_dco = {
  	.data = &(struct meson_clk_pll_data){
  		.en = {
-@@ -250,6 +263,11 @@ static struct clk_regmap gxbb_hdmi_pll_dco = {
- 			.shift   = 0,
- 			.width   = 12,
- 		},
-+		.frac_mode = {
-+			.reg_off = HHI_HDMI_PLL_CNTL2,
-+			.shift   = 14,
-+			.width   = 1,
-+		},
- 		.l = {
- 			.reg_off = HHI_HDMI_PLL_CNTL,
- 			.shift   = 31,
-@@ -260,10 +278,15 @@ static struct clk_regmap gxbb_hdmi_pll_dco = {
+@@ -358,10 +371,15 @@ static struct clk_regmap gxl_hdmi_pll_dco = {
  			.shift   = 28,
  			.width   = 1,
  		},
-+		.range = &gxbb_hdmi_pll_mult_range,
-+		.init_regs = gxbb_hdmi_pll_init_regs,
-+		.init_count = ARRAY_SIZE(gxbb_hdmi_pll_init_regs),
++		.range = &gxl_hdmi_pll_mult_range,
++		.init_regs = gxl_hdmi_pll_init_regs,
++		.init_count = ARRAY_SIZE(gxl_hdmi_pll_init_regs),
 +		.flags = CLK_MESON_PLL_ROUND_CLOSEST |
 +			 CLK_MESON_PLL_NOINIT_ENABLED,
  	},
@@ -108,9 +94,9 @@ index 69ba06c367f2..9ed33ca9e96f 100644
 -		.ops = &meson_clk_pll_ro_ops,
 +		.ops = &meson_clk_pll_ops,
  		.parent_hws = (const struct clk_hw *[]) {
- 			&gxbb_hdmi_prediv.hw
+ 			&gxl_hdmi_prediv.hw
  		},
-@@ -272,7 +295,7 @@ static struct clk_regmap gxbb_hdmi_pll_dco = {
+@@ -370,7 +388,7 @@ static struct clk_regmap gxl_hdmi_pll_dco = {
  		 * Display directly handle hdmi pll registers ATM, we need
  		 * NOCACHE to keep our view of the clock as accurate as possible
  		 */
@@ -119,19 +105,18 @@ index 69ba06c367f2..9ed33ca9e96f 100644
  	},
  };
  
-@@ -356,16 +379,16 @@ static struct clk_regmap gxbb_hdmi_pll_od = {
- 		.offset = HHI_HDMI_PLL_CNTL2,
- 		.shift = 16,
+@@ -446,15 +464,16 @@ static struct clk_regmap gxl_hdmi_pll_od = {
+ 		.shift = 21,
  		.width = 2,
--		.flags = CLK_DIVIDER_POWER_OF_TWO,
-+		.flags = CLK_DIVIDER_POWER_OF_TWO | CLK_DIVIDER_ROUND_CLOSEST,
+ 		.table = gxl_hdmi_pll_od_div_table,
++		.flags = CLK_DIVIDER_ROUND_CLOSEST,
  	},
  	.hw.init = &(struct clk_init_data){
  		.name = "hdmi_pll_od",
 -		.ops = &clk_regmap_divider_ro_ops,
 +		.ops = &clk_regmap_divider_ops,
  		.parent_hws = (const struct clk_hw *[]) {
- 			&gxbb_hdmi_pll_dco.hw
+ 			&gxl_hdmi_pll_dco.hw
  		},
  		.num_parents = 1,
 -		.flags = CLK_GET_RATE_NOCACHE | CLK_SET_RATE_PARENT,
@@ -139,19 +124,18 @@ index 69ba06c367f2..9ed33ca9e96f 100644
  	},
  };
  
-@@ -374,16 +397,16 @@ static struct clk_regmap gxbb_hdmi_pll_od2 = {
- 		.offset = HHI_HDMI_PLL_CNTL2,
- 		.shift = 22,
+@@ -464,15 +483,16 @@ static struct clk_regmap gxl_hdmi_pll_od2 = {
+ 		.shift = 23,
  		.width = 2,
--		.flags = CLK_DIVIDER_POWER_OF_TWO,
-+		.flags = CLK_DIVIDER_POWER_OF_TWO | CLK_DIVIDER_ROUND_CLOSEST,
+ 		.table = gxl_hdmi_pll_od_div_table,
++		.flags = CLK_DIVIDER_ROUND_CLOSEST,
  	},
  	.hw.init = &(struct clk_init_data){
  		.name = "hdmi_pll_od2",
 -		.ops = &clk_regmap_divider_ro_ops,
 +		.ops = &clk_regmap_divider_ops,
  		.parent_hws = (const struct clk_hw *[]) {
- 			&gxbb_hdmi_pll_od.hw
+ 			&gxl_hdmi_pll_od.hw
  		},
  		.num_parents = 1,
 -		.flags = CLK_GET_RATE_NOCACHE | CLK_SET_RATE_PARENT,
@@ -159,19 +143,18 @@ index 69ba06c367f2..9ed33ca9e96f 100644
  	},
  };
  
-@@ -392,16 +415,16 @@ static struct clk_regmap gxbb_hdmi_pll = {
- 		.offset = HHI_HDMI_PLL_CNTL2,
- 		.shift = 18,
+@@ -482,15 +502,16 @@ static struct clk_regmap gxl_hdmi_pll = {
+ 		.shift = 19,
  		.width = 2,
--		.flags = CLK_DIVIDER_POWER_OF_TWO,
-+		.flags = CLK_DIVIDER_POWER_OF_TWO | CLK_DIVIDER_ROUND_CLOSEST,
+ 		.table = gxl_hdmi_pll_od_div_table,
++		.flags = CLK_DIVIDER_ROUND_CLOSEST,
  	},
  	.hw.init = &(struct clk_init_data){
  		.name = "hdmi_pll",
 -		.ops = &clk_regmap_divider_ro_ops,
 +		.ops = &clk_regmap_divider_ops,
  		.parent_hws = (const struct clk_hw *[]) {
- 			&gxbb_hdmi_pll_od2.hw
+ 			&gxl_hdmi_pll_od2.hw
  		},
  		.num_parents = 1,
 -		.flags = CLK_GET_RATE_NOCACHE | CLK_SET_RATE_PARENT,
