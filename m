@@ -1,10 +1,10 @@
 From: Mayank Raut <msingh2127@gmail.com>
-Date: Tue, 22 Dec 2026 09:07:55 +0000
-Subject: [PATCH v2 3/4] clk: meson: s4: Add SC2 PLL controller data
+Date: Tue, 22 Dec 2026 09:07:56 +0000
+Subject: [PATCH v2 4/4] clk: meson: s4: Add SC2 peripheral controller data
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261222-sc2-clk-v2-3-028b71d9e1a6@gmail.com>
+Message-Id: <20261222-sc2-clk-v2-4-028b71d9e1a6@gmail.com>
 References: <20261222-sc2-clk-v2-0-028b71d9e1a6@gmail.com>
 In-Reply-To: <20261222-sc2-clk-v2-0-028b71d9e1a6@gmail.com>
 To: Neil Armstrong <neil.armstrong@linaro.org>, 
@@ -19,210 +19,98 @@ Cc: Kevin Hilman <khilman@baylibre.com>,
  linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org, 
  Jian Hu <jian.hu@amlogic.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797930473; l=6484;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797930473; l=3718;
  i=msingh2127@gmail.com; s=20261216; h=from:subject:message-id;
- bh=JvMWFWewrQIMHcDkw60+XMoII/L0cK7FAN/nVUxpMHg=;
- b=gaO4ZKJfFH6oJrW43UpDkrOvzKvxTi3EPVR6FolN8yg/YS9EIyHE0UyI3Mre1s05/9HxX8IqQ
- 86lqkCq/M55AeMNoACOjf3S1N2RZMYgRrs5k+oVWmISBuKxSwRjdges
+ bh=dNb/G9/+7d16Ldo3xiDbLO8doZ22+rj5Hb1PQDPIaP4=;
+ b=sjmW7mrv2zSdvAhYx1SaQjh/mX5VMxBE/tQmRLq10joV9Lo9BquStqbziYVFvmYh/nR/5g1bU
+ 3x90iUkM72cDL6L1q0sRTYiIhcx7didDBHGph6lCvd4URD8+yQYDP3L
 X-Developer-Key: i=msingh2127@gmail.com; a=ed25519;
  pk=ovdfAebwOSneWpC4XMCc7d3WfD6+yQ/WxX4HXjHzoWc=
 X-Endpoint-Received: by B4 Relay for msingh2127@gmail.com/20261216 with auth_id=1898
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The HiFi PLL uses a binary fractional base of 2^17 on SC2 rather than
-the decimal base of 100000 on S4. Give each provider its own DCO and
-output divider so the divider points at the correct parent. Share the
-other implemented PLLs. Leave the SC2 PCIe PLL for a separate change.
+SC2 lacks the demodulator control register (0x200), which on S4 also
+drives the external ADC clock. Keep the demodulator gate and both clock
+paths on S4 only, leave their IDs empty on SC2 and share the remaining
+definitions. This includes the HDCP22 gate and the HDCP22 ESM and SKP
+clocks, which SC2 has at the same registers as S4.
+
+Only expose the common subset for initial SC2 support. SC2-specific
+peripherals can be added separately as their consumers are enabled.
 
 Link: https://lore.kernel.org/r/e6eac847-05cb-4488-af21-0c9c62e297bf@amlogic.com
+Link: https://lore.kernel.org/r/25249fa0-cb0c-4102-be2c-9e37f225ef1b@amlogic.com
 Signed-off-by: Mayank Raut <msingh2127@gmail.com>
 ---
- drivers/clk/meson/s4-pll.c | 129 ++++++++++++++++++++++-----------------------
- 1 file changed, 64 insertions(+), 65 deletions(-)
+ drivers/clk/meson/s4-peripherals.c | 23 +++++++++++++++++++----
+ 1 file changed, 19 insertions(+), 4 deletions(-)
 
-diff --git a/drivers/clk/meson/s4-pll.c b/drivers/clk/meson/s4-pll.c
-index 56ce6f566e53..69381ecc6812 100644
---- a/drivers/clk/meson/s4-pll.c
-+++ b/drivers/clk/meson/s4-pll.c
-@@ -361,71 +361,47 @@ static const struct reg_sequence s4_hifi_pll_init_regs[] = {
- 	{ .reg = ANACTRL_HIFIPLL_CTRL6,	.def = 0x56540000 }
- };
- 
-+#define HIFI_PLL_DATA(_frac_max) {					\
-+	.en = { ANACTRL_HIFIPLL_CTRL0, 28, 1 },				\
-+	.m = { ANACTRL_HIFIPLL_CTRL0, 0, 8 },				\
-+	.n = { ANACTRL_HIFIPLL_CTRL0, 10, 5 },				\
-+	.frac = { ANACTRL_HIFIPLL_CTRL1, 0, 17 },			\
-+	.l = { ANACTRL_HIFIPLL_CTRL0, 31, 1 },				\
-+	.rst = { ANACTRL_HIFIPLL_CTRL0, 29, 1 },			\
-+	.range = &s4_gp0_pll_mult_range,				\
-+	.init_regs = s4_hifi_pll_init_regs,				\
-+	.init_count = ARRAY_SIZE(s4_hifi_pll_init_regs),		\
-+	.frac_max = (_frac_max),					\
-+	.flags = CLK_MESON_PLL_ROUND_CLOSEST,				\
-+}
-+
-+static struct clk_regmap_div_data hifi_pll_div_data = {
-+	.offset = ANACTRL_HIFIPLL_CTRL0,
-+	.shift = 16,
-+	.width = 2,
-+	.flags = CLK_DIVIDER_POWER_OF_TWO | CLK_DIVIDER_ROUND_CLOSEST,
-+};
-+
- static struct clk_regmap s4_hifi_pll_dco = {
--	.data = &(struct meson_clk_pll_data){
--		.en = {
--			.reg_off = ANACTRL_HIFIPLL_CTRL0,
--			.shift   = 28,
--			.width   = 1,
--		},
--		.m = {
--			.reg_off = ANACTRL_HIFIPLL_CTRL0,
--			.shift   = 0,
--			.width   = 8,
--		},
--		.n = {
--			.reg_off = ANACTRL_HIFIPLL_CTRL0,
--			.shift   = 10,
--			.width   = 5,
--		},
--		.frac = {
--			.reg_off = ANACTRL_HIFIPLL_CTRL1,
--			.shift   = 0,
--			.width   = 17,
--		},
--		.l = {
--			.reg_off = ANACTRL_HIFIPLL_CTRL0,
--			.shift   = 31,
--			.width   = 1,
--		},
--		.rst = {
--			.reg_off = ANACTRL_HIFIPLL_CTRL0,
--			.shift   = 29,
--			.width   = 1,
--		},
--		.range = &s4_gp0_pll_mult_range,
--		.init_regs = s4_hifi_pll_init_regs,
--		.init_count = ARRAY_SIZE(s4_hifi_pll_init_regs),
--		.frac_max = 100000,
--		.flags = CLK_MESON_PLL_ROUND_CLOSEST,
--	},
--	.hw.init = &(struct clk_init_data){
--		.name = "hifi_pll_dco",
--		.ops = &meson_clk_pll_ops,
--		.parent_data = (const struct clk_parent_data []) {
--			{ .fw_name = "xtal", }
--		},
--		.num_parents = 1,
--	},
-+	.data = &(struct meson_clk_pll_data)HIFI_PLL_DATA(100000),
-+	.hw.init = CLK_HW_INIT_FW_NAME("hifi_pll_dco", "xtal", &meson_clk_pll_ops, 0),
- };
- 
- static struct clk_regmap s4_hifi_pll = {
--	.data = &(struct clk_regmap_div_data){
--		.offset = ANACTRL_HIFIPLL_CTRL0,
--		.shift = 16,
--		.width = 2,
--		.flags = (CLK_DIVIDER_POWER_OF_TWO |
--			  CLK_DIVIDER_ROUND_CLOSEST),
--	},
--	.hw.init = &(struct clk_init_data){
--		.name = "hifi_pll",
--		.ops = &clk_regmap_divider_ops,
--		.parent_hws = (const struct clk_hw *[]) {
--			&s4_hifi_pll_dco.hw
--		},
--		.num_parents = 1,
--		.flags = CLK_SET_RATE_PARENT,
--	},
-+	.data = &hifi_pll_div_data,
-+	.hw.init = CLK_HW_INIT_HW("hifi_pll", &s4_hifi_pll_dco.hw,
-+				   &clk_regmap_divider_ops, CLK_SET_RATE_PARENT),
-+};
-+
-+static struct clk_regmap sc2_hifi_pll_dco = {
-+	.data = &(struct meson_clk_pll_data)HIFI_PLL_DATA(BIT(17)),
-+	.hw.init = CLK_HW_INIT_FW_NAME("hifi_pll_dco", "xtal", &meson_clk_pll_ops, 0),
-+};
-+
-+static struct clk_regmap sc2_hifi_pll = {
-+	.data = &hifi_pll_div_data,
-+	.hw.init = CLK_HW_INIT_HW("hifi_pll", &sc2_hifi_pll_dco.hw,
-+				   &clk_regmap_divider_ops, CLK_SET_RATE_PARENT),
- };
- 
- static struct clk_regmap s4_hdmi_pll_dco = {
-@@ -758,7 +734,7 @@ static struct clk_regmap s4_mpll3 = {
- 	},
- };
+diff --git a/drivers/clk/meson/s4-peripherals.c b/drivers/clk/meson/s4-peripherals.c
+index 0d275628e78f..5742b8fec18a 100644
+--- a/drivers/clk/meson/s4-peripherals.c
++++ b/drivers/clk/meson/s4-peripherals.c
+@@ -2999,8 +2999,8 @@ static S4_PCLK(s4_pwm_ef,	CLKCTRL_SYS_CLK_EN0_REG3,  9, CLK_IGNORE_UNUSED);
+ static S4_PCLK(s4_pwm_gh,	CLKCTRL_SYS_CLK_EN0_REG3, 10, CLK_IGNORE_UNUSED);
+ static S4_PCLK(s4_pwm_ij,	CLKCTRL_SYS_CLK_EN0_REG3, 11, CLK_IGNORE_UNUSED);
  
 -/* Array of all clocks provided by this provider */
+-static struct clk_hw *s4_peripherals_hw_clks[] = {
 +/* Clocks shared by S4 and SC2 */
- static struct clk_hw *s4_pll_hw_clks[] = {
- 	[CLKID_FIXED_PLL_DCO]		= &s4_fixed_pll_dco.hw,
- 	[CLKID_FIXED_PLL]		= &s4_fixed_pll.hw,
-@@ -776,8 +752,6 @@ static struct clk_hw *s4_pll_hw_clks[] = {
- 	[CLKID_FCLK_DIV2P5]		= &s4_fclk_div2p5.hw,
- 	[CLKID_GP0_PLL_DCO]		= &s4_gp0_pll_dco.hw,
- 	[CLKID_GP0_PLL]			= &s4_gp0_pll.hw,
--	[CLKID_HIFI_PLL_DCO]		= &s4_hifi_pll_dco.hw,
--	[CLKID_HIFI_PLL]		= &s4_hifi_pll.hw,
- 	[CLKID_HDMI_PLL_DCO]		= &s4_hdmi_pll_dco.hw,
- 	[CLKID_HDMI_PLL_OD]		= &s4_hdmi_pll_od.hw,
- 	[CLKID_HDMI_PLL]		= &s4_hdmi_pll.hw,
-@@ -794,6 +768,16 @@ static struct clk_hw *s4_pll_hw_clks[] = {
- 	[CLKID_MPLL3]			= &s4_mpll3.hw,
++static struct clk_hw *s4_peripherals_hw_clks[CLKID_ADC_EXTCLK_IN + 1] = {
+ 	[CLKID_RTC_32K_CLKIN]		= &s4_rtc_32k_by_oscin_clkin.hw,
+ 	[CLKID_RTC_32K_DIV]		= &s4_rtc_32k_by_oscin_div.hw,
+ 	[CLKID_RTC_32K_SEL]		= &s4_rtc_32k_by_oscin_sel.hw,
+@@ -3211,7 +3211,6 @@ static struct clk_hw *s4_peripherals_hw_clks[] = {
+ 	[CLKID_RSA]			= &s4_rsa.hw,
+ 	[CLKID_CPU_DEBUG]		= &s4_cpu_debug.hw,
+ 	[CLKID_VPU_INTR]		= &s4_vpu_intr.hw,
+-	[CLKID_DEMOD]			= &s4_demod.hw,
+ 	[CLKID_SAR_ADC]			= &s4_sar_adc.hw,
+ 	[CLKID_GIC]			= &s4_gic.hw,
+ 	[CLKID_PWM_AB]			= &s4_pwm_ab.hw,
+@@ -3230,6 +3229,10 @@ static struct clk_hw *s4_peripherals_hw_clks[] = {
+ 	[CLKID_CDAC_SEL]		= &s4_cdac_sel.hw,
+ 	[CLKID_CDAC_DIV]		= &s4_cdac_div.hw,
+ 	[CLKID_CDAC]			= &s4_cdac.hw,
++};
++
++static struct clk_hw *s4_peripherals_soc_clks[ARRAY_SIZE(s4_peripherals_hw_clks)] = {
++	[CLKID_DEMOD]			= &s4_demod.hw,
+ 	[CLKID_DEMOD_CORE_SEL]		= &s4_demod_core_sel.hw,
+ 	[CLKID_DEMOD_CORE_DIV]		= &s4_demod_core_div.hw,
+ 	[CLKID_DEMOD_CORE]		= &s4_demod_core.hw,
+@@ -3239,6 +3242,14 @@ static struct clk_hw *s4_peripherals_hw_clks[] = {
  };
  
-+static struct clk_hw *s4_pll_soc_clks[ARRAY_SIZE(s4_pll_hw_clks)] = {
-+	[CLKID_HIFI_PLL_DCO]		= &s4_hifi_pll_dco.hw,
-+	[CLKID_HIFI_PLL]		= &s4_hifi_pll.hw,
-+};
-+
-+static struct clk_hw *sc2_pll_soc_clks[ARRAY_SIZE(s4_pll_hw_clks)] = {
-+	[CLKID_HIFI_PLL_DCO]		= &sc2_hifi_pll_dco.hw,
-+	[CLKID_HIFI_PLL]		= &sc2_hifi_pll.hw,
-+};
-+
- static const struct reg_sequence s4_pll_init_regs[] = {
- 	{ .reg = ANACTRL_MPLL_CTRL0,	.def = 0x00000543 },
- };
-@@ -802,6 +786,17 @@ static const struct meson_clkc_data s4_pll_clkc_data = {
- 	.hw_clks = {
- 		.hws = s4_pll_hw_clks,
- 		.num = ARRAY_SIZE(s4_pll_hw_clks),
-+		.soc_hws = s4_pll_soc_clks,
-+	},
-+	.init_regs = s4_pll_init_regs,
-+	.init_count = ARRAY_SIZE(s4_pll_init_regs),
-+};
-+
-+static const struct meson_clkc_data sc2_pll_clkc_data = {
+ static const struct meson_clkc_data s4_peripherals_clkc_data = {
 +	.hw_clks = {
-+		.hws = s4_pll_hw_clks,
-+		.num = ARRAY_SIZE(s4_pll_hw_clks),
-+		.soc_hws = sc2_pll_soc_clks,
- 	},
- 	.init_regs = s4_pll_init_regs,
- 	.init_count = ARRAY_SIZE(s4_pll_init_regs),
-@@ -812,6 +807,10 @@ static const struct of_device_id s4_pll_clkc_match_table[] = {
- 		.compatible = "amlogic,s4-pll-clkc",
- 		.data = &s4_pll_clkc_data,
++		.hws = s4_peripherals_hw_clks,
++		.num = ARRAY_SIZE(s4_peripherals_hw_clks),
++		.soc_hws = s4_peripherals_soc_clks,
++	},
++};
++
++static const struct meson_clkc_data sc2_peripherals_clkc_data = {
+ 	.hw_clks = {
+ 		.hws = s4_peripherals_hw_clks,
+ 		.num = ARRAY_SIZE(s4_peripherals_hw_clks),
+@@ -3250,6 +3261,10 @@ static const struct of_device_id s4_peripherals_clkc_match_table[] = {
+ 		.compatible = "amlogic,s4-peripherals-clkc",
+ 		.data = &s4_peripherals_clkc_data,
  	},
 +	{
-+		.compatible = "amlogic,sc2-pll-clkc",
-+		.data = &sc2_pll_clkc_data,
++		.compatible = "amlogic,sc2-peripherals-clkc",
++		.data = &sc2_peripherals_clkc_data,
 +	},
  	{}
  };
- MODULE_DEVICE_TABLE(of, s4_pll_clkc_match_table);
-@@ -825,7 +824,7 @@ static struct platform_driver s4_pll_clkc_driver = {
+ MODULE_DEVICE_TABLE(of, s4_peripherals_clkc_match_table);
+@@ -3263,7 +3278,7 @@ static struct platform_driver s4_peripherals_clkc_driver = {
  };
- module_platform_driver(s4_pll_clkc_driver);
+ module_platform_driver(s4_peripherals_clkc_driver);
  
--MODULE_DESCRIPTION("Amlogic S4 PLL Clock Controller driver");
-+MODULE_DESCRIPTION("Amlogic S4 and SC2 PLL Clock Controller driver");
+-MODULE_DESCRIPTION("Amlogic S4 Peripherals Clock Controller driver");
++MODULE_DESCRIPTION("Amlogic S4 and SC2 Peripherals Clock Controller driver");
  MODULE_AUTHOR("Yu Tu <yu.tu@amlogic.com>");
  MODULE_LICENSE("GPL");
  MODULE_IMPORT_NS("CLK_MESON");
