@@ -1,71 +1,74 @@
-From: Weidong Wang <weidongw@illinois.edu>
-Date: Wed, 23 Dec 2026 16:07:49 -0600
-Subject: [PATCH] ipmi: bt-bmc: Return 0 from a zero-length read
+From: Igor Velkov <iav@iav.lv>
+Subject: [PATCH 0/2] gpio: mvebu: allow two PWM lines on one GPIO bank
+Date: Wed, 23 Dec 2026 22:21:16 +0000
+Message-Id: <20261223-mvebu-two-pwm-per-bank-v1-0-27da9b9166b0@iav.lv>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261223-kbug-l2322-v1-1-de40ee971595@illinois.edu>
-X-B4-Tracking: v=1; b=H4sIADRGLGsC/yXMTQ5AMBBA4avIrDVhGr9XEQvawSBIqyIRd1csv
- 8V7F1gyTBbK4AJDB1teF484DEANzdKTYO0NGGEaI0oxta4XM0pEUVCmZaFynSYKfLAZ6vj8ZlX
- 927p2JLW/B7jvB0ZvT6xuAAAA
-X-Change-ID: 20261223-kbug-l2322-9e7d39c8d65c
-To: Corey Minyard <corey@minyard.net>
-Cc: =?utf-8?q?C=C3=A9dric_Le_Goater?= <clg@kaod.org>, 
- Joel Stanley <joel@jms.id.au>, Arnd Bergmann <arnd@arndb.de>, 
- Jeremy Kerr <jk@ozlabs.org>, openipmi-developer@lists.sourceforge.net, 
- linux-kernel@vger.kernel.org, Weidong Wang <weidongw@illinois.edu>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798063668; l=1410;
- i=weidongw@illinois.edu; s=20261108; h=from:subject:message-id;
- bh=y9JhEkZpUOl7XMUeZcd/VRnzBJ43cE8VtDPOxNNSyuk=;
- b=IukNBdRT+yWoXRUqGf/h8x9G86iI+T0vcc9vlcR/w7IPgNWKuyx6y4mbEUNqrI77bkBQTo4lN
- X0Kor7xH8aGDqvFzLzuQ4D3GQASU2h2u6Fl/eL7OlOmkMJEcCs0DI7N
-X-Developer-Key: i=weidongw@illinois.edu; a=ed25519;
- pk=DR2S1xPEa5sELrWPfOpvUphJQ2VHC+MDc/wJavE/ifg=
-X-Endpoint-Received: by B4 Relay for weidongw@illinois.edu/20261108 with auth_id=1449
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDIyNj3dyy1KRS3ZLyfN2C8lzdgtQi3aTEvGzd1JQUEwujJHMz07REJaD
+ mgqLUtMwKsMHRsbW1AKlz0qxoAAAA
+X-Change-ID: 20261223-mvebu-two-pwm-per-bank-edd482b765fa
+To: Linus Walleij <linusw@kernel.org>, 
+ Bartosz Golaszewski <brgl@kernel.org>, 
+ =?utf-8?q?Uwe_Kleine-K=C3=B6nig?= <ukleinek@kernel.org>
+Cc: linux-gpio@vger.kernel.org, linux-pwm@vger.kernel.org, 
+ Rosen Penev <rosenp@gmail.com>, Igor Velkov <iav@iav.lv>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1917; i=iav@iav.lv;
+ h=from:subject:message-id; bh=1jZmjFQR5WUFFtd+h0f+PB9FRfHkl69gOP90U7QeLPY=;
+ b=owGbwMvMwCVmNH1q96v4SmbG02pJDNk6nsujlyziOOKx73KtanNM/JtFqZNTOxlip39xMTR1y
+ 2c7FBTXUcrCIMbFICumyDLhkMatjCVX//p7mD+AmcPKBDKEgYtTACZiWcnwv2iPTHzNfhlrq9mT
+ Hsxym8T64KtV7akQs9iFwmxV0dkTNjL8r9Q3jtyyTvXs7rh5uYX+W5kWb3tzuKq27/V2lTOZFsq
+ tTAA=
+X-Developer-Key: i=iav@iav.lv; a=openpgp;
+ fpr=90C228DA68A4D5FD4F4837E03297958BEA5F7903
+X-Endpoint-Received: by B4 Relay for iav@iav.lv/default with auth_id=1060
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-bt_bmc_read() limits the frame length to the user buffer with
-"len = count - 1", where len is a u8. For a read of 0 bytes this wraps
-to 255, so 256 bytes are copied to a user buffer of size 0. Return 0
-before waiting for a request when count is 0.
+On Armada 370, XP and 38x two blink counters serve all GPIO lines, but
+the driver ties one counter to each of the first two GPIO banks and
+allows one PWM per bank. The Kobol Helios4 has both fans on gpio1 (lines
+9 and 23), so its second fan does not probe:
 
-Found by a static analysis tool.
+  pwm-fan j17-pwm: error -EBUSY: Could not get PWM
 
-Fixes: 54f9c4d0778b ("ipmi: add an Aspeed BT IPMI BMC driver")
-Signed-off-by: Weidong Wang <weidongw@illinois.edu>
----
-The fix and the changelog were drafted with AI assistance (Claude Code,
-with a second review by OpenAI Codex), then reviewed by the submitter.
+Patch 1 moves the counter state out of the PWM chip state, with no
+functional change.
 
-Testing:
-- Compile-tested on x86_64 (allmodconfig, W=1):
-  drivers/char/ipmi/bt-bmc.o; no new warnings.
-- checkpatch.pl --strict: no errors or warnings.
----
- drivers/char/ipmi/bt-bmc.c | 3 +++
- 1 file changed, 3 insertions(+)
+Patch 2 lets each of the two banks use both counters, so one bank can
+drive two PWM lines with independent period and duty cycle. The binding
+does not change: a bank finds the other counter through the "pwm"
+resource of the node behind the other gpio alias.
 
-diff --git a/drivers/char/ipmi/bt-bmc.c b/drivers/char/ipmi/bt-bmc.c
-index a179d4797011..b7f6cfee0fdc 100644
---- a/drivers/char/ipmi/bt-bmc.c
-+++ b/drivers/char/ipmi/bt-bmc.c
-@@ -184,6 +184,9 @@ static ssize_t bt_bmc_read(struct file *file, char __user *buf,
- 
- 	WARN_ON(*ppos);
- 
-+	if (!count)
-+		return 0;
-+
- 	if (wait_event_interruptible(bt_bmc->queue,
- 				     bt_inb(bt_bmc, BT_CTRL) & BT_CTRL_H2B_ATN))
- 		return -ERESTARTSYS;
+Armada 7K/8K stays at one PWM per bank. Each CP110 there has its own
+pair of counters in its system controller, so the SoC-wide pool used
+here does not fit, and I have no such board to test on.
+
+The series is based on gpio/for-current. It builds on fixes that
+gpio/for-next does not have yet:
+
+  5576f17a4cca ("gpio: mvebu: don't request the PWM GPIO under a spinlock")
+  7808026a0a3e ("gpio: mvebu: report the PWM line's own enable bit")
+
+Tested on a Helios4 with two fans, on 7.3.11 with these patches:
+independent duty cycles and fan speeds, -EBUSY for a third request, both
+bind orders and s2idle, with no lockdep reports. The check for a missing
+counter in .get_state() was added after that run; Helios4 does not hit
+it. Armada 370, XP and 7K/8K are compile-tested only.
 
 ---
-base-commit: eecd158fbf8ab790be161d623c0f2a963171d62a
-change-id: 20261223-kbug-l2322-9e7d39c8d65c
+Igor Velkov (2):
+      gpio: mvebu: move the blink counter state into its own structure
+      gpio: mvebu: allow two PWM lines on one GPIO bank
+
+ drivers/gpio/gpio-mvebu.c | 294 +++++++++++++++++++++++++++++++++++++---------
+ 1 file changed, 241 insertions(+), 53 deletions(-)
+---
+base-commit: 27791b886049fc664dc2cb1cd517807f0895450b
+change-id: 20261223-mvebu-two-pwm-per-bank-edd482b765fa
 
 Best regards,
---  
-Weidong Wang <weidongw@illinois.edu>
+-- 
+Igor Velkov <iav@iav.lv>
 
