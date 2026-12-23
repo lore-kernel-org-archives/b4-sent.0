@@ -1,230 +1,163 @@
-From: Jerome Berclaz <jerome.berclaz@proton.me>
-Date: Wed, 23 Dec 2026 11:55:40 -0800
-Subject: [PATCH 8/8] ARM: tegra: enable LP0 on Tegra20 and Tegra30 boards
+From: Craig Keller <crgklr@pm.me>
+Date: Wed, 23 Dec 2026 15:56:22 -0500
+Subject: [PATCH mt76] wifi: mt76: mt7925: use the link's CQM RSSI threshold
+ on an MLD
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261223-tegra-lp0-v1-8-635d7889fcad@proton.me>
-References: <20261223-tegra-lp0-v1-0-635d7889fcad@proton.me>
-In-Reply-To: <20261223-tegra-lp0-v1-0-635d7889fcad@proton.me>
-To: u-boot@lists.u-boot-project.org, Ion Agorria <ion@agorria.com>
-Cc: Tom Rini <trini@konsulko.com>, 
- Ilias Apalodimas <ilias.apalodimas@linaro.org>, 
- Thierry Reding <treding@nvidia.com>, Svyatoslav Ryhel <clamor95@gmail.com>, 
- =?utf-8?q?Jonas_Schw=C3=B6bel?= <jonasschwoebel@yahoo.de>, 
- Peter Geis <pgwipeout@gmail.com>, Jerome Berclaz <jerome.berclaz@proton.me>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=7258;
- i=jerome.berclaz@proton.me; s=2026-11; h=from:subject:message-id;
- bh=35FZrQFkaikQtMJ3Gxo8sntPExhfQI9Tn7q6+ALLJMo=;
- b=owGbwMvMwCVmvC9341tRgSLG02pJDNk66hURG4J+qXH2+a7Zp7f22b2P77ijdnsFfX2xZcrmL
- QfVtz+d3lHKwiDGxSArpsjC2mCYOv8EW0Ch/rxDMHNYmUCGMHBxCsBEpp5kZDjF7vl+ivJe7h+7
- Hgpc+v7Ycq5LzMQ953LcVE/WmRTklgYy/PfNn2qe9u6fQtqtKVoqiUZzlT/rSHK8L9Dt9J/Nydr
- fygMA
-X-Developer-Key: i=jerome.berclaz@proton.me; a=openpgp;
- fpr=058031659FC80650712F9EC233BE6DB1ED151072
-X-Endpoint-Received: by B4 Relay for jerome.berclaz@proton.me/2026-11 with auth_id=1658
+Message-Id: <20261223-mt7925-cqm-rssi-v1-1-40c022315317@pm.me>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x2MSQqAMAwAvyI5G6gR16+Ih1qj5uDWiAjFv1s8D
+ sxMAGUvrNAmATzforJvEbI0AbfYbWaUMTKQoTIjynG9qoYKdOeKXlXQmdoWbNjRUEOsDs+TPP+
+ xgyiX0L/vB2fwILRnAAAA
+X-Change-ID: 20261223-mt7925-cqm-rssi-c08a5e0ec2b8
+To: Felix Fietkau <nbd@nbd.name>, Lorenzo Bianconi <lorenzo@kernel.org>, 
+ Ryder Lee <ryder.lee@mediatek.com>
+Cc: Shayne Chen <shayne.chen@mediatek.com>, 
+ Sean Wang <sean.wang@mediatek.com>, Jack Kao <jack.kao@mediatek.com>, 
+ Ming Yen Hsieh <mingyen.hsieh@mediatek.com>, linux-wireless@vger.kernel.org, 
+ stable@vger.kernel.org, Craig Keller <crgklr@pm.me>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798059394; l=5716;
+ i=crgklr@pm.me; s=20261223; h=from:subject:message-id;
+ bh=n7PpqhzKa/A+++eyys+yvxM/jNNMwxKindtY8u9z6EA=;
+ b=MK8La8AuRsvqf/kSsmG6jnym9vB79ua5IlKljj+f+8SNqOC/EI5OvimrjNC99b+L+T2e+nGq5
+ hpCUQlam1NcCBqV48TMnUIDiiQVoZT6S0z64QAYMXpuU3ciimE4gSny
+X-Developer-Key: i=crgklr@pm.me; a=ed25519;
+ pk=BxFNU3+5fxzSp12d2FNDAaMmLya2PRRnu3hVkUXC7qk=
+X-Endpoint-Received: by B4 Relay for crgklr@pm.me/20261223 with auth_id=1983
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Enable TEGRA_LP0 on the Tegra20 and Tegra30 boards that have the AES
-engine (BSEV) enabled, so that they can resume Linux from LP0: the warm
-boot image is encrypted and signed with it. The Surface RT did not
-enable its BSEV node yet, so enable it too.
+mac80211 stores the CQM RSSI threshold and hysteresis in the bss_conf of
+each link. mt7925 reads them from vif->bss_conf, which stays 0 for an MLD
+connection. The firmware is then told to watch for 0 dBm, and each event
+is compared with 0 dBm, so it is reported as "below the threshold"
+whatever the signal is.
 
-Tested on a Microsoft Surface RT (Tegra30) with U-Boot started over RCM
-and Linux suspending to LP0, waking by RTC alarm, power button and lid,
-and on an LG P990 (Tegra20), waking by RTC alarm and power button.
+wpa_supplicant's bgscan takes that for a weak signal and keeps to its
+short scan interval. With the bgscan settings NetworkManager uses, a
+station with a good signal scans for 7 s, waits 30 s and scans again for
+as long as it is connected, and traffic stalls during each scan.
 
-Signed-off-by: Jerome Berclaz <jerome.berclaz@proton.me>
+Pass the link's bss_conf to mt7925_mcu_set_rssimonitor(), and compare an
+event with the threshold of an active link; mac80211 sets the same one in
+each. Leave the monitor off while no threshold is set.
+
+Tested on an MT7925 PCIe card with a single-link MLD connection to a 6 GHz
+AP at -51 dBm, pinging the gateway every 100 ms for 74 s, twice with each
+driver:
+
+                         before          after
+  scans                  2, 2            0, 0
+  average (ms)           10.5, 10.3      5.2, 5.4
+  99th percentile (ms)   107, 101        8.7, 8.8
+  replies over 50 ms     42, 40          0, 0
+
+Fixes: 2a035ae2062f ("wifi: mt76: mt7925: cqm rssi low/high event notify")
+Cc: stable@vger.kernel.org
+Assisted-by: Claude:claude-opus-5-6
+Signed-off-by: Craig Keller <crgklr@pm.me>
 ---
- arch/arm/dts/tegra30-microsoft-surface-rt.dts | 4 ++++
- configs/endeavoru_defconfig                   | 1 +
- configs/grouper_defconfig                     | 1 +
- configs/ideapad-yoga-11_defconfig             | 1 +
- configs/mot_defconfig                         | 1 +
- configs/n1_defconfig                          | 1 +
- configs/ouya_defconfig                        | 1 +
- configs/picasso_defconfig                     | 1 +
- configs/qc750_defconfig                       | 1 +
- configs/star_defconfig                        | 1 +
- configs/surface-rt_defconfig                  | 1 +
- configs/transformer_t20_defconfig             | 1 +
- configs/transformer_t30_defconfig             | 1 +
- configs/x3_t30_defconfig                      | 1 +
- 14 files changed, 17 insertions(+)
+Tested on v7.3.10 with only this patch applied. Connections with more than
+one active link and non-MLD connections were not tested.
+---
+ drivers/net/wireless/mediatek/mt76/mt7925/main.c   |  2 +-
+ drivers/net/wireless/mediatek/mt76/mt7925/mcu.c    | 29 +++++++++++++++++-----
+ drivers/net/wireless/mediatek/mt76/mt7925/mt7925.h |  3 ++-
+ 3 files changed, 26 insertions(+), 8 deletions(-)
 
-diff --git a/arch/arm/dts/tegra30-microsoft-surface-rt.dts b/arch/arm/dts/tegra30-microsoft-surface-rt.dts
-index 77cd79cb0..56333c361 100644
---- a/arch/arm/dts/tegra30-microsoft-surface-rt.dts
-+++ b/arch/arm/dts/tegra30-microsoft-surface-rt.dts
-@@ -50,6 +50,10 @@
- 		};
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7925/main.c b/drivers/net/wireless/mediatek/mt76/mt7925/main.c
+index 8d591f26..12ad213a 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7925/main.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7925/main.c
+@@ -2236,7 +2236,7 @@ static void mt7925_link_info_changed(struct ieee80211_hw *hw,
+ 	}
+ 
+ 	if (changed & BSS_CHANGED_CQM)
+-		mt7925_mcu_set_rssimonitor(dev, vif);
++		mt7925_mcu_set_rssimonitor(dev, info);
+ 
+ 	mt792x_mutex_release(dev);
+ }
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7925/mcu.c b/drivers/net/wireless/mediatek/mt76/mt7925/mcu.c
+index 0644cc4b..7dd7594d 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7925/mcu.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7925/mcu.c
+@@ -524,6 +524,7 @@ mt7925_mcu_rssi_monitor_iter(void *priv, u8 *mac,
+ 			     struct ieee80211_vif *vif)
+ {
+ 	struct mt7925_uni_rssi_monitor_event *event = priv;
++	struct ieee80211_bss_conf *link_conf = &vif->bss_conf;
+ 	enum nl80211_cqm_rssi_threshold_event nl_event;
+ 	s32 rssi = le32_to_cpu(event->rssi);
+ 
+@@ -533,7 +534,22 @@ mt7925_mcu_rssi_monitor_iter(void *priv, u8 *mac,
+ 	if (!(vif->driver_flags & IEEE80211_VIF_SUPPORTS_CQM_RSSI))
+ 		return;
+ 
+-	if (rssi > vif->bss_conf.cqm_rssi_thold)
++	/* mac80211 keeps an MLD's threshold in its links, the same in each,
++	 * and leaves vif->bss_conf at 0
++	 */
++	if (ieee80211_vif_is_mld(vif)) {
++		u16 active_links = READ_ONCE(vif->active_links);
++
++		if (!active_links)
++			return;
++
++		link_conf = rcu_dereference(vif->link_conf[__ffs(active_links)]);
++	}
++
++	if (!link_conf || !link_conf->cqm_rssi_thold)
++		return;
++
++	if (rssi > link_conf->cqm_rssi_thold)
+ 		nl_event = NL80211_CQM_RSSI_THRESHOLD_EVENT_HIGH;
+ 	else
+ 		nl_event = NL80211_CQM_RSSI_THRESHOLD_EVENT_LOW;
+@@ -4180,9 +4196,10 @@ int mt7925_mcu_set_rxfilter(struct mt792x_dev *dev, u32 fif,
+ 				 &req, sizeof(req), true);
+ }
+ 
+-int mt7925_mcu_set_rssimonitor(struct mt792x_dev *dev, struct ieee80211_vif *vif)
++int mt7925_mcu_set_rssimonitor(struct mt792x_dev *dev,
++			       struct ieee80211_bss_conf *link_conf)
+ {
+-	struct mt792x_bss_conf *mconf = mt792x_link_conf_to_mconf(&vif->bss_conf);
++	struct mt792x_bss_conf *mconf = mt792x_link_conf_to_mconf(link_conf);
+ 	struct {
+ 		struct {
+ 			u8 bss_idx;
+@@ -4200,9 +4217,9 @@ int mt7925_mcu_set_rssimonitor(struct mt792x_dev *dev, struct ieee80211_vif *vif
+ 		},
+ 		.tag = cpu_to_le16(UNI_CMD_RSSI_MONITOR_SET),
+ 		.len = cpu_to_le16(sizeof(req) - 4),
+-		.enable = vif->cfg.assoc,
+-		.cqm_rssi_high = (s8)(vif->bss_conf.cqm_rssi_thold + vif->bss_conf.cqm_rssi_hyst),
+-		.cqm_rssi_low = (s8)(vif->bss_conf.cqm_rssi_thold - vif->bss_conf.cqm_rssi_hyst),
++		.enable = link_conf->vif->cfg.assoc && link_conf->cqm_rssi_thold,
++		.cqm_rssi_high = (s8)(link_conf->cqm_rssi_thold + link_conf->cqm_rssi_hyst),
++		.cqm_rssi_low = (s8)(link_conf->cqm_rssi_thold - link_conf->cqm_rssi_hyst),
  	};
  
-+	bsev@6001b000 {
-+		status = "okay";
-+	};
-+
- 	pinmux@70000868 {
- 		pinctrl-names = "default";
- 		pinctrl-0 = <&state_default>;
-diff --git a/configs/endeavoru_defconfig b/configs/endeavoru_defconfig
-index 3d91ba7c7..2b90f16d7 100644
---- a/configs/endeavoru_defconfig
-+++ b/configs/endeavoru_defconfig
-@@ -12,6 +12,7 @@ CONFIG_SYS_LOAD_ADDR=0x82000000
- # CONFIG_SPL_SHARES_INIT_SP_ADDR is not set
- CONFIG_SPL_HAVE_INIT_STACK=y
- CONFIG_TEGRA30=y
-+CONFIG_TEGRA_LP0=y
- CONFIG_TARGET_ENDEAVORU=y
- CONFIG_CMD_EBTUPDATE=y
- CONFIG_TEGRA_FASTBOOT_FLASH=y
-diff --git a/configs/grouper_defconfig b/configs/grouper_defconfig
-index c329ced0d..82241622b 100644
---- a/configs/grouper_defconfig
-+++ b/configs/grouper_defconfig
-@@ -12,6 +12,7 @@ CONFIG_SYS_LOAD_ADDR=0x82000000
- # CONFIG_SPL_SHARES_INIT_SP_ADDR is not set
- CONFIG_SPL_HAVE_INIT_STACK=y
- CONFIG_TEGRA30=y
-+CONFIG_TEGRA_LP0=y
- CONFIG_TARGET_GROUPER=y
- CONFIG_CMD_EBTUPDATE=y
- CONFIG_TEGRA_FASTBOOT_FLASH=y
-diff --git a/configs/ideapad-yoga-11_defconfig b/configs/ideapad-yoga-11_defconfig
-index 7160029a6..2b18699da 100644
---- a/configs/ideapad-yoga-11_defconfig
-+++ b/configs/ideapad-yoga-11_defconfig
-@@ -12,6 +12,7 @@ CONFIG_SYS_LOAD_ADDR=0x82000000
- # CONFIG_SPL_SHARES_INIT_SP_ADDR is not set
- CONFIG_SPL_HAVE_INIT_STACK=y
- CONFIG_TEGRA30=y
-+CONFIG_TEGRA_LP0=y
- CONFIG_TARGET_IDEAPAD_YOGA_11=y
- CONFIG_CMD_EBTUPDATE=y
- CONFIG_TEGRA_FASTBOOT_FLASH=y
-diff --git a/configs/mot_defconfig b/configs/mot_defconfig
-index 4c96398f1..abb39489e 100644
---- a/configs/mot_defconfig
-+++ b/configs/mot_defconfig
-@@ -12,6 +12,7 @@ CONFIG_SYS_LOAD_ADDR=0x2000000
- # CONFIG_SPL_SHARES_INIT_SP_ADDR is not set
- CONFIG_SPL_HAVE_INIT_STACK=y
- CONFIG_TEGRA20=y
-+CONFIG_TEGRA_LP0=y
- CONFIG_TARGET_MOT=y
- CONFIG_TEGRA_ENABLE_UARTB=y
- CONFIG_CMD_EBTUPDATE=y
-diff --git a/configs/n1_defconfig b/configs/n1_defconfig
-index 9aa51b3ce..57cf30141 100644
---- a/configs/n1_defconfig
-+++ b/configs/n1_defconfig
-@@ -12,6 +12,7 @@ CONFIG_SYS_LOAD_ADDR=0x2000000
- # CONFIG_SPL_SHARES_INIT_SP_ADDR is not set
- CONFIG_SPL_HAVE_INIT_STACK=y
- CONFIG_TEGRA20=y
-+CONFIG_TEGRA_LP0=y
- CONFIG_TARGET_SAMSUNG_N1=y
- CONFIG_TEGRA_ENABLE_UARTB=y
- CONFIG_CMD_EBTUPDATE=y
-diff --git a/configs/ouya_defconfig b/configs/ouya_defconfig
-index 5ccecee4e..d6db62f20 100644
---- a/configs/ouya_defconfig
-+++ b/configs/ouya_defconfig
-@@ -12,6 +12,7 @@ CONFIG_SYS_LOAD_ADDR=0x82000000
- # CONFIG_SPL_SHARES_INIT_SP_ADDR is not set
- CONFIG_SPL_HAVE_INIT_STACK=y
- CONFIG_TEGRA30=y
-+CONFIG_TEGRA_LP0=y
- CONFIG_TARGET_OUYA=y
- CONFIG_TEGRA_ENABLE_UARTD=y
- CONFIG_CMD_EBTUPDATE=y
-diff --git a/configs/picasso_defconfig b/configs/picasso_defconfig
-index 0ae401c5a..8453ebe7e 100644
---- a/configs/picasso_defconfig
-+++ b/configs/picasso_defconfig
-@@ -12,6 +12,7 @@ CONFIG_SYS_LOAD_ADDR=0x2000000
- # CONFIG_SPL_SHARES_INIT_SP_ADDR is not set
- CONFIG_SPL_HAVE_INIT_STACK=y
- CONFIG_TEGRA20=y
-+CONFIG_TEGRA_LP0=y
- CONFIG_TARGET_PICASSO=y
- CONFIG_TEGRA_ENABLE_UARTD=y
- CONFIG_CMD_EBTUPDATE=y
-diff --git a/configs/qc750_defconfig b/configs/qc750_defconfig
-index 588f6a621..8687941fb 100644
---- a/configs/qc750_defconfig
-+++ b/configs/qc750_defconfig
-@@ -12,6 +12,7 @@ CONFIG_SYS_LOAD_ADDR=0x82000000
- # CONFIG_SPL_SHARES_INIT_SP_ADDR is not set
- CONFIG_SPL_HAVE_INIT_STACK=y
- CONFIG_TEGRA30=y
-+CONFIG_TEGRA_LP0=y
- CONFIG_TARGET_QC750=y
- CONFIG_TEGRA_ENABLE_UARTD=y
- CONFIG_CMD_EBTUPDATE=y
-diff --git a/configs/star_defconfig b/configs/star_defconfig
-index 04070d817..10a06437f 100644
---- a/configs/star_defconfig
-+++ b/configs/star_defconfig
-@@ -12,6 +12,7 @@ CONFIG_SYS_LOAD_ADDR=0x2000000
- # CONFIG_SPL_SHARES_INIT_SP_ADDR is not set
- CONFIG_SPL_HAVE_INIT_STACK=y
- CONFIG_TEGRA20=y
-+CONFIG_TEGRA_LP0=y
- CONFIG_TARGET_STAR=y
- CONFIG_TEGRA_ENABLE_UARTB=y
- CONFIG_CMD_EBTUPDATE=y
-diff --git a/configs/surface-rt_defconfig b/configs/surface-rt_defconfig
-index 2eafcd817..77fbb34ee 100644
---- a/configs/surface-rt_defconfig
-+++ b/configs/surface-rt_defconfig
-@@ -12,6 +12,7 @@ CONFIG_SYS_LOAD_ADDR=0x82000000
- # CONFIG_SPL_SHARES_INIT_SP_ADDR is not set
- CONFIG_SPL_HAVE_INIT_STACK=y
- CONFIG_TEGRA30=y
-+CONFIG_TEGRA_LP0=y
- CONFIG_TARGET_SURFACE_RT=y
- CONFIG_BUTTON_CMD=y
- CONFIG_BOOTDELAY=0
-diff --git a/configs/transformer_t20_defconfig b/configs/transformer_t20_defconfig
-index e4ece34d1..52c30f05e 100644
---- a/configs/transformer_t20_defconfig
-+++ b/configs/transformer_t20_defconfig
-@@ -12,6 +12,7 @@ CONFIG_SYS_LOAD_ADDR=0x2000000
- # CONFIG_SPL_SHARES_INIT_SP_ADDR is not set
- CONFIG_SPL_HAVE_INIT_STACK=y
- CONFIG_TEGRA20=y
-+CONFIG_TEGRA_LP0=y
- CONFIG_TARGET_TRANSFORMER_T20=y
- CONFIG_TEGRA_ENABLE_UARTD=y
- CONFIG_CMD_EBTUPDATE=y
-diff --git a/configs/transformer_t30_defconfig b/configs/transformer_t30_defconfig
-index 7324a24a4..a5520c2ef 100644
---- a/configs/transformer_t30_defconfig
-+++ b/configs/transformer_t30_defconfig
-@@ -12,6 +12,7 @@ CONFIG_SYS_LOAD_ADDR=0x82000000
- # CONFIG_SPL_SHARES_INIT_SP_ADDR is not set
- CONFIG_SPL_HAVE_INIT_STACK=y
- CONFIG_TEGRA30=y
-+CONFIG_TEGRA_LP0=y
- CONFIG_TARGET_TRANSFORMER_T30=y
- CONFIG_CMD_EBTUPDATE=y
- CONFIG_TEGRA_FASTBOOT_FLASH=y
-diff --git a/configs/x3_t30_defconfig b/configs/x3_t30_defconfig
-index d8123e7ec..c6ed287a5 100644
---- a/configs/x3_t30_defconfig
-+++ b/configs/x3_t30_defconfig
-@@ -11,6 +11,7 @@ CONFIG_SYS_LOAD_ADDR=0x82000000
- # CONFIG_SPL_SHARES_INIT_SP_ADDR is not set
- CONFIG_SPL_HAVE_INIT_STACK=y
- CONFIG_TEGRA30=y
-+CONFIG_TEGRA_LP0=y
- CONFIG_TARGET_X3_T30=y
- CONFIG_TEGRA_ENABLE_UARTD=y
- CONFIG_CMD_EBTUPDATE=y
+ 	return mt76_mcu_send_msg(&dev->mt76, MCU_UNI_CMD(RSSI_MONITOR), &req,
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7925/mt7925.h b/drivers/net/wireless/mediatek/mt76/mt7925/mt7925.h
+index 636efe03..bc89f0ba 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7925/mt7925.h
++++ b/drivers/net/wireless/mediatek/mt76/mt7925/mt7925.h
+@@ -421,5 +421,6 @@ int mt7925_testmode_cmd(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
+ int mt7925_testmode_dump(struct ieee80211_hw *hw, struct sk_buff *msg,
+ 			 struct netlink_callback *cb, void *data, int len);
+ 
+-int mt7925_mcu_set_rssimonitor(struct mt792x_dev *dev, struct ieee80211_vif *vif);
++int mt7925_mcu_set_rssimonitor(struct mt792x_dev *dev,
++			       struct ieee80211_bss_conf *link_conf);
+ #endif
 
+---
+base-commit: 7ec7ce74c41551aa39e0c1d6a69c4a2c66377c32
+change-id: 20261223-mt7925-cqm-rssi-c08a5e0ec2b8
+
+Best regards,
 -- 
-2.53.0
+Craig Keller <crgklr@pm.me>
 
