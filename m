@@ -1,120 +1,87 @@
-From: Devon Openheim <devopenm@proton.me>
-Date: Wed, 23 Dec 2026 12:13:26 +0100
-Subject: [PATCH v2 4/4] arm64: dts: qcom: msm8937: add Venus video codec
- node
+From: Daejun Park <daejun7.park@samsung.com>
+Date: Wed, 23 Dec 2026 20:31:28 +0900
+Subject: [PATCH] f2fs: cache: rotate busy entries in the shrinker
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261223-b4-msm8937-venus-v2-4-f29e4eb6e7ec@proton.me>
-References: <20261223-b4-msm8937-venus-v2-0-f29e4eb6e7ec@proton.me>
-In-Reply-To: <20261223-b4-msm8937-venus-v2-0-f29e4eb6e7ec@proton.me>
-To: Bryan O'Donoghue <bod@kernel.org>, 
- Vikash Garodia <vikash.garodia@oss.qualcomm.com>, 
- Dikshita Agarwal <dikshita.agarwal@oss.qualcomm.com>, 
- Mauro Carvalho Chehab <mchehab@kernel.org>, Rob Herring <robh@kernel.org>, 
- Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>
-Cc: linux-media@vger.kernel.org, linux-arm-msm@vger.kernel.org, 
- devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
- =?utf-8?q?Barnab=C3=A1s_Cz=C3=A9m=C3=A1n?= <barnabas.czeman@mainlining.org>, 
- Devon Openheim <devopenm@proton.me>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798024477; l=2866;
- i=devopenm@proton.me; s=20261208; h=from:subject:message-id;
- bh=SeLzZljyzUXTv9HrKatKRPSDWG9ab2QtSOzo4P/lhiE=;
- b=pYNYZTg1i3VioQzUMEGp4bo9ZUxjHADdeExUrVc8tjaB9tUTdqdI360C8IGMvjlBv15KPBpof
- EoeRKuUS3VfBtsm7tjWwmbsr0VMR+BR9uaeexk+udWOAl6EAz5y376f
-X-Developer-Key: i=devopenm@proton.me; a=ed25519;
- pk=5QN9wX/PLHcvwrRZJtOUPxIcu+sgtgwwMGDIbYnlbeM=
-X-Endpoint-Received: by B4 Relay for devopenm@proton.me/20261208 with auth_id=1792
+Message-Id: <20261223-f2fs-shrink-rotate-v1-1-10d349fe96d3@samsung.com>
+X-B4-Tracking: v=1; b=H4sIAA+xK2sC/x3MzQpAUBBA4VfRrE0x/uJVZHExl0ldmpGUvLub5
+ bc45wFjFTbokgeULzHZQ0SeJjCtLiyMMkcDZVTnRAV68oa2qoQNdT/dyUjt6OaqyerSVxDDQ9n
+ L/U/74X0/8Vnt7WQAAAA=
+To: Jaegeuk Kim <jaegeuk@kernel.org>, Chao Yu <chao@kernel.org>
+Cc: Wenjie Qi <qiwenjie@xiaomi.com>, linux-f2fs-devel@lists.sourceforge.net, 
+ linux-kernel@vger.kernel.org, pdaejun@gmail.com, stable@vger.kernel.org, 
+ Daejun Park <daejun7.park@samsung.com>
+X-Mailer: b4 0.13.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798025487; l=2159;
+ i=daejun7.park@samsung.com; s=20261006; h=from:subject:message-id;
+ bh=9/ntBytpT7DhMV8tLqEWxWBMg3LCsjXT7GeJcJg0sq0=;
+ b=pZ28JCKd7tQZXRNQJX88kEFylan958PSwciLhA37V6sAUaBP8tjKmISo/4xBxqhnDoo9/3rth
+ dptE+Jih4wYBAJHLrLOeT6LmGuhX3rCLq+p/0Scuxn/9OxgsdH5ZRQ7
+X-Developer-Key: i=daejun7.park@samsung.com; a=ed25519;
+ pk=4yUfDqGRZTIj0Ik43z1GoMZRWCNm/rgX6uJuM9dtNIg=
+X-Endpoint-Received: by B4 Relay for daejun7.park@samsung.com/20261006 with auth_id=1122
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the video-codec@1d00000 node and its venus_opp_table matching
-ftbl_vcodec0_clk_src_msm8937 to msm8937.dtsi, disabled by default.
+f2fs_do_shrink_cache() leaves dirty, writeback, locked and in-use entries
+at the head of the LRU list, but counts them as scanned. A call usually
+scans 128 entries. Once 128 busy entries are at the head, every call
+looks at the same ones and frees nothing.
 
-Switch iommu-ctx@16000 (VENUS_NS) from qcom,msm-iommu-v1-ns to
-qcom,msm-iommu-v1-sec. On MSM8937, using qcom,msm-iommu-v1-ns prevents
-qcom_iommu_sec_ptbl_init() from running, causing
-qcom_scm_pas_auth_and_reset(VENUS_PAS_ID=9) to fail with -EINVAL. With
-qcom,msm-iommu-v1-sec, the secure page table initializes cleanly
-(pgtable size 135168) and Venus boots with the default
-qcom/venus-3.0/venus.mbn firmware and 4 MiB venus_mem region.
+Inode blocks of regular files are normally written only by fsync or a
+checkpoint. In a guest with 1.5 GiB of memory and no swap, 1000 new files
+were enough. Repeated reads of a file with 280,000 direct node blocks
+then grew the node cache to 1.1 GiB. A program that needed 700 MiB was
+OOM-killed.
 
-Signed-off-by: Devon Openheim <devopenm@proton.me>
+Move busy entries to the tail, as is already done for referenced entries.
+The same program then completes.
+
+Fixes: fe1c66b4a6e1 ("f2fs: cache: introduce shrinker")
+Cc: stable@vger.kernel.org
+Signed-off-by: Daejun Park <daejun7.park@samsung.com>
 ---
- arch/arm64/boot/dts/qcom/msm8937.dtsi | 50 ++++++++++++++++++++++++++++++++++-
- 1 file changed, 49 insertions(+), 1 deletion(-)
+35 seconds of reads, then the 700 MiB program, on v7.4-rc1 with the f2fs
+files of the dev branch:
 
-diff --git a/arch/arm64/boot/dts/qcom/msm8937.dtsi b/arch/arm64/boot/dts/qcom/msm8937.dtsi
-index 7de6447de..02dbc2d00 100644
---- a/arch/arm64/boot/dts/qcom/msm8937.dtsi
-+++ b/arch/arm64/boot/dts/qcom/msm8937.dtsi
-@@ -1363,6 +1363,54 @@ adreno_smmu: iommu@1c40000 {
- 			power-domains = <&gcc MSM8937_OXILI_CX_GDSC>;
- 		};
- 
-+		venus: video-codec@1d00000 {
-+			compatible = "qcom,msm8937-venus";
-+			reg = <0x01d00000 0xff000>;
-+			clocks = <&gcc GCC_VENUS0_VCODEC0_CLK>,
-+				 <&gcc GCC_VENUS0_AHB_CLK>,
-+				 <&gcc GCC_VENUS0_AXI_CLK>,
-+				 <&gcc GCC_VENUS0_CORE0_VCODEC0_CLK>;
-+			clock-names = "core", "iface", "bus", "vcodec0_core";
-+			interrupts = <GIC_SPI 44 IRQ_TYPE_LEVEL_HIGH>;
-+			power-domains = <&gcc VENUS_GDSC>,
-+					<&gcc VENUS_CORE0_GDSC>,
-+					<&rpmpd RPMPD_VDDCX>;
-+			power-domain-names = "venus", "vcodec0", "cx";
-+			iommus = <&apps_iommu 0x16>;
-+			memory-region = <&venus_mem>;
-+			operating-points-v2 = <&venus_opp_table>;
-+			status = "disabled";
-+
-+			venus_opp_table: opp-table {
-+				compatible = "operating-points-v2";
-+
-+				opp-166150000 {
-+					opp-hz = /bits/ 64 <166150000>;
-+					required-opps = <&rpmpd_opp_min_svs>;
-+				};
-+
-+				opp-240000000 {
-+					opp-hz = /bits/ 64 <240000000>;
-+					required-opps = <&rpmpd_opp_low_svs>;
-+				};
-+
-+				opp-308571428 {
-+					opp-hz = /bits/ 64 <308571428>;
-+					required-opps = <&rpmpd_opp_nom>;
-+				};
-+
-+				opp-320000000 {
-+					opp-hz = /bits/ 64 <320000000>;
-+					required-opps = <&rpmpd_opp_nom_plus>;
-+				};
-+
-+				opp-360000000 {
-+					opp-hz = /bits/ 64 <360000000>;
-+					required-opps = <&rpmpd_opp_turbo>;
-+				};
-+			};
-+		};
-+
- 		apps_iommu: iommu@1e20000 {
- 			compatible = "qcom,msm8937-iommu", "qcom,msm-iommu-v1";
- 			ranges = <0 0x01e20000 0x20000>;
-@@ -1394,7 +1442,7 @@ iommu-ctx@15000 {
- 
- 			/* VENUS_NS */
- 			iommu-ctx@16000 {
--				compatible = "qcom,msm-iommu-v1-ns";
-+				compatible = "qcom,msm-iommu-v1-sec";
- 				reg = <0x16000 0x1000>;
- 				interrupts = <GIC_SPI 113 IRQ_TYPE_LEVEL_HIGH>;
- 			};
+  1000 new files, sequential reads: OOM in 3 of 3 runs, 0 of 4 patched
+   200 new files, random reads:     OOM in 3 of 3 runs, 0 of 3 patched
 
+A checkpoint 59 to 81 seconds after the start ended the state in two
+longer runs without the patch.
+---
+ fs/f2fs/cache.c | 9 +++++----
+ 1 file changed, 5 insertions(+), 4 deletions(-)
+
+diff --git a/fs/f2fs/cache.c b/fs/f2fs/cache.c
+index 5804691e3..6c0b52736 100644
+--- a/fs/f2fs/cache.c
++++ b/fs/f2fs/cache.c
+@@ -623,13 +623,14 @@ static unsigned long f2fs_do_shrink_cache(struct f2fs_cached_block_list *cache,
+ 			continue;
+ 		}
+ 
++		/* Rotate busy entries too, to reach clean ones behind them */
+ 		if (f2fs_cache_test_dirty(entry) ||
+ 		    f2fs_cache_test_writeback(entry) ||
+-		    f2fs_cache_test_locked(entry))
+-			continue;
+-
+-		if (f2fs_cache_refcount(entry) != 1)
++		    f2fs_cache_test_locked(entry) ||
++		    f2fs_cache_refcount(entry) != 1) {
++			list_move_tail(&entry->list, &cache->lru_list);
+ 			continue;
++		}
+ 
+ 		list_move_tail(&entry->list, &dispose_list);
+ 	}
+
+---
+base-commit: 7b9e3243d8c3b553e14c283d111f274308f8975a
+change-id: 20261223-f2fs-shrink-rotate-29bad57064f5
+
+Best regards,
 -- 
-2.56.1
+Daejun Park <daejun7.park@samsung.com>
 
