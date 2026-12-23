@@ -1,10 +1,10 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Wed, 23 Dec 2026 02:19:04 +0200
-Subject: [PATCH 10/14] arm64: dts: qcom: sm8250: drop CPU cooling maps
+Date: Wed, 23 Dec 2026 02:19:05 +0200
+Subject: [PATCH 11/14] arm64: dts: qcom: sm8350: drop CPU cooling maps
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261223-qcom-cpufreq-hw-fixes-v1-10-5ac11efbcc23@oss.qualcomm.com>
+Message-Id: <20261223-qcom-cpufreq-hw-fixes-v1-11-5ac11efbcc23@oss.qualcomm.com>
 References: <20261223-qcom-cpufreq-hw-fixes-v1-0-5ac11efbcc23@oss.qualcomm.com>
 In-Reply-To: <20261223-qcom-cpufreq-hw-fixes-v1-0-5ac11efbcc23@oss.qualcomm.com>
 To: "Rafael J. Wysocki" <rafael@kernel.org>, 
@@ -20,14 +20,14 @@ Cc: linux-arm-msm@vger.kernel.org, linux-pm@vger.kernel.org,
 X-Mailer: b4 0.16.0
 X-Developer-Signature: v=1; a=openpgp-sha256; l=9490;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=iic1Dx7osLMg6RFxnzuCBNAFJYijTJsRAtoT+75gdVk=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrKxN2pTU5GBJzB6qMDuosB1uErh1XcwrWHwrmx
- WVoD9LyQoeJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCaysTdgAKCRCLPIo+Aiko
- 1SmDB/9zwIrgp4STRmGMGGoJhBq2ZYLqDN95s9zsnVQoGvIH1upnmGcSGhPgp5lScdIqmrI3hL5
- 7TTKonO/NpkEEi6JTbhfdn2c20ybamJDyHuZbvHek7OeTs6IXDSmFk/zZBQ+7t0ne1A9ppATB2l
- uXldbmv2TzYGDBHYcH6AkpMRidLYTL2ggwxUxODYCNDPmb3TwEtUAXETf/gMAJqWizuJZEbhDJh
- qy22cdwIbX7zT2+C/DEhB6om4ZyuWhUZhVSTpN0vbYShI0RtkooAkknBukz+zgQfB2hGDuvr57p
- Hx53lR4ksz/ZpRlYAM0ueI1BG1KTDNxvng8ooj0DOEQn+ERq
+ bh=rdr/xwz1shx+VelCyU/WsnFTef9ZmtMSt5RFYlnqWkk=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrKxN2PHPuOjDSSDskt3bf6QrUHnbUhY/dyhk2t
+ WjxwXiw0X+JATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCaysTdgAKCRCLPIo+Aiko
+ 1bekB/sGvQg2QN5UuLpyn4pCStxHeqbw1m3yEndmmMWFjJ57go4ko1rJ1obetXbA5xLR906mBlk
+ TWmbFs3KkTanUl5cRMNWwVzNt1c8Ody7Vex2g9KD3AO3lu9MX6N/SltUFbzuiY0z5NiG2pEvfxe
+ 076DmLZ6Pelw6/hb05/fcEHOkWYM/P8TUObeSejnx0LogYW75ZAjtI6HRBXPzojNb32Hm1yBJId
+ q58FPXEOCa9scsTo5VoHWsnL7xoQsPlG8chZC4pbzmY3tVipmBp/uAXcOmRiq4GIqZnVlIf75VP
+ DKxKlQ/fdf85p4XEUsZGuFL5XjluUziXLaIoQo5/h0bcbRT5
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
@@ -44,14 +44,14 @@ devices for CPU thermal zones").
 
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- arch/arm64/boot/dts/qcom/sm8250.dtsi | 204 -----------------------------------
+ arch/arm64/boot/dts/qcom/sm8350.dtsi | 204 -----------------------------------
  1 file changed, 204 deletions(-)
 
-diff --git a/arch/arm64/boot/dts/qcom/sm8250.dtsi b/arch/arm64/boot/dts/qcom/sm8250.dtsi
-index 992284e64d38..4597b6af0997 100644
---- a/arch/arm64/boot/dts/qcom/sm8250.dtsi
-+++ b/arch/arm64/boot/dts/qcom/sm8250.dtsi
-@@ -6351,23 +6351,6 @@ cpu0_crit: cpu-crit {
+diff --git a/arch/arm64/boot/dts/qcom/sm8350.dtsi b/arch/arm64/boot/dts/qcom/sm8350.dtsi
+index a4ef0cd7f664..46c67832aca3 100644
+--- a/arch/arm64/boot/dts/qcom/sm8350.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm8350.dtsi
+@@ -4325,23 +4325,6 @@ cpu0_crit: cpu-crit {
  					type = "critical";
  				};
  			};
@@ -75,7 +75,7 @@ index 992284e64d38..4597b6af0997 100644
  		};
  
  		cpu1-thermal {
-@@ -6394,23 +6377,6 @@ cpu1_crit: cpu-crit {
+@@ -4368,23 +4351,6 @@ cpu1_crit: cpu-crit {
  					type = "critical";
  				};
  			};
@@ -99,7 +99,7 @@ index 992284e64d38..4597b6af0997 100644
  		};
  
  		cpu2-thermal {
-@@ -6437,23 +6403,6 @@ cpu2_crit: cpu-crit {
+@@ -4411,23 +4377,6 @@ cpu2_crit: cpu-crit {
  					type = "critical";
  				};
  			};
@@ -123,7 +123,7 @@ index 992284e64d38..4597b6af0997 100644
  		};
  
  		cpu3-thermal {
-@@ -6480,23 +6429,6 @@ cpu3_crit: cpu-crit {
+@@ -4454,23 +4403,6 @@ cpu3_crit: cpu-crit {
  					type = "critical";
  				};
  			};
@@ -147,7 +147,7 @@ index 992284e64d38..4597b6af0997 100644
  		};
  
  		cpu4-top-thermal {
-@@ -6523,23 +6455,6 @@ cpu4_top_crit: cpu-crit {
+@@ -4497,23 +4429,6 @@ cpu4_top_crit: cpu-crit {
  					type = "critical";
  				};
  			};
@@ -171,7 +171,7 @@ index 992284e64d38..4597b6af0997 100644
  		};
  
  		cpu5-top-thermal {
-@@ -6566,23 +6481,6 @@ cpu5_top_crit: cpu-crit {
+@@ -4540,23 +4455,6 @@ cpu5_top_crit: cpu-crit {
  					type = "critical";
  				};
  			};
@@ -195,7 +195,7 @@ index 992284e64d38..4597b6af0997 100644
  		};
  
  		cpu6-top-thermal {
-@@ -6609,23 +6507,6 @@ cpu6_top_crit: cpu-crit {
+@@ -4583,23 +4481,6 @@ cpu6_top_crit: cpu-crit {
  					type = "critical";
  				};
  			};
@@ -219,7 +219,7 @@ index 992284e64d38..4597b6af0997 100644
  		};
  
  		cpu7-top-thermal {
-@@ -6652,23 +6533,6 @@ cpu7_top_crit: cpu-crit {
+@@ -4626,23 +4507,6 @@ cpu7_top_crit: cpu-crit {
  					type = "critical";
  				};
  			};
@@ -243,7 +243,7 @@ index 992284e64d38..4597b6af0997 100644
  		};
  
  		cpu4-bottom-thermal {
-@@ -6695,23 +6559,6 @@ cpu4_bottom_crit: cpu-crit {
+@@ -4669,23 +4533,6 @@ cpu4_bottom_crit: cpu-crit {
  					type = "critical";
  				};
  			};
@@ -267,7 +267,7 @@ index 992284e64d38..4597b6af0997 100644
  		};
  
  		cpu5-bottom-thermal {
-@@ -6738,23 +6585,6 @@ cpu5_bottom_crit: cpu-crit {
+@@ -4712,23 +4559,6 @@ cpu5_bottom_crit: cpu-crit {
  					type = "critical";
  				};
  			};
@@ -291,7 +291,7 @@ index 992284e64d38..4597b6af0997 100644
  		};
  
  		cpu6-bottom-thermal {
-@@ -6781,23 +6611,6 @@ cpu6_bottom_crit: cpu-crit {
+@@ -4755,23 +4585,6 @@ cpu6_bottom_crit: cpu-crit {
  					type = "critical";
  				};
  			};
@@ -315,7 +315,7 @@ index 992284e64d38..4597b6af0997 100644
  		};
  
  		cpu7-bottom-thermal {
-@@ -6824,23 +6637,6 @@ cpu7_bottom_crit: cpu-crit {
+@@ -4798,23 +4611,6 @@ cpu7_bottom_crit: cpu-crit {
  					type = "critical";
  				};
  			};
