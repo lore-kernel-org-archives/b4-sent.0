@@ -1,10 +1,11 @@
 From: Devon Openheim <devopenm@proton.me>
-Date: Wed, 23 Dec 2026 12:13:23 +0100
-Subject: [PATCH v2 1/4] dt-bindings: media: qcom: Document MSM8937 Venus
+Date: Wed, 23 Dec 2026 12:13:24 +0100
+Subject: [PATCH v2 2/4] media: venus: pm_helpers: support OPP pmdomain on
+ v1/v3 and guard v3 power control
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261223-b4-msm8937-venus-v2-1-f29e4eb6e7ec@proton.me>
+Message-Id: <20261223-b4-msm8937-venus-v2-2-f29e4eb6e7ec@proton.me>
 References: <20261223-b4-msm8937-venus-v2-0-f29e4eb6e7ec@proton.me>
 In-Reply-To: <20261223-b4-msm8937-venus-v2-0-f29e4eb6e7ec@proton.me>
 To: Bryan O'Donoghue <bod@kernel.org>, 
@@ -19,139 +20,177 @@ Cc: linux-media@vger.kernel.org, linux-arm-msm@vger.kernel.org,
  =?utf-8?q?Barnab=C3=A1s_Cz=C3=A9m=C3=A1n?= <barnabas.czeman@mainlining.org>, 
  Devon Openheim <devopenm@proton.me>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798024477; l=3510;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798024477; l=5072;
  i=devopenm@proton.me; s=20261208; h=from:subject:message-id;
- bh=5jy+EIpeSSCsfquWSavAdIDY44Xj+gEZQrftxP9CIwk=;
- b=wiTYbIs8k9fa2Ub0gyyaM33O3vi6rR8jxW0wXyUpBkIv3BWLfECRnsCsNxlGU+Vme58GphGsB
- gB/MsPG0OmmDoNNkjzIKiQNTFFxIfPNm1KUsimYpvbJRBWJxCJzN5Fw
+ bh=hV71rMQCcCDRn1FzPXFvZIG8jjqrYGTXFyalllY7NF8=;
+ b=IYLxGj6IuIL4CM90A0mVvjEAP8Gb1o5E/7hF9oJgLdc53dJsLBbXnbT+EMb0dAOQXVND3nPia
+ vbCeNyaoOLPC+y29SvSlV9Xm9GcFfGRPxh4wB74mZGjyX4gujQ+I5vC
 X-Developer-Key: i=devopenm@proton.me; a=ed25519;
  pk=5QN9wX/PLHcvwrRZJtOUPxIcu+sgtgwwMGDIbYnlbeM=
 X-Endpoint-Received: by B4 Relay for devopenm@proton.me/20261208 with auth_id=1792
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add a device tree binding schema for the Venus video encode and decode
-accelerator on Qualcomm MSM8937, modeled on qcom,qcm2290-venus.yaml with
-4 clocks (core, iface, bus, vcodec0_core), 3 power domains (venus,
-vcodec0, cx), iommus, memory-region, operating-points-v2, and optional
-interconnects.
+On HFI v3 SoCs with a single vcodec core that declare their core clock
+in vcodec_clks and use a separate cx power domain for OPP voltage
+scaling (such as MSM8937):
+
+- Wire up opp_pmdomain attachment (with PD_FLAG_DEV_LINK_ON |
+  PD_FLAG_REQUIRED_OPP) and OPP table registration in core_get_v1() by
+  extracting core_opp_table_get() from core_get_v4(), and drop the
+  performance state vote on power-off in core_power_v1() so
+  dev_pm_opp_set_rate() properly votes on the attached OPP power domain.
+- Remove dynamically added OPPs on failure and register a devm cleanup
+  action via devm_add_action_or_reset() calling
+  dev_pm_opp_remove_all_dynamic() in core_opp_table_get(), so dynamic
+  OPPs do not leak on probe error or device removal while
+  core->opp_pmdomain remains managed by devm_pm_domain_attach_list().
+- Guard vdec_power_v3() and venc_power_v3() to return 0 without pulsing
+  WRAPPER_VDEC_VCODEC_POWER_CONTROL / WRAPPER_VENC_VCODEC_POWER_CONTROL
+  when vcodec_clks_num is 0 or vcodec0_clks[0] / vcodec1_clks[0] is NULL.
 
 Signed-off-by: Devon Openheim <devopenm@proton.me>
 ---
- .../bindings/media/qcom,msm8937-venus.yaml         | 106 +++++++++++++++++++++
- 1 file changed, 106 insertions(+)
+ drivers/media/platform/qcom/venus/pm_helpers.c | 84 ++++++++++++++++++++------
+ 1 file changed, 66 insertions(+), 18 deletions(-)
 
-diff --git a/Documentation/devicetree/bindings/media/qcom,msm8937-venus.yaml b/Documentation/devicetree/bindings/media/qcom,msm8937-venus.yaml
-new file mode 100644
-index 000000000..49f1ae0b5
---- /dev/null
-+++ b/Documentation/devicetree/bindings/media/qcom,msm8937-venus.yaml
-@@ -0,0 +1,106 @@
-+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
-+%YAML 1.2
-+---
-+$id: http://devicetree.org/schemas/media/qcom,msm8937-venus.yaml#
-+$schema: http://devicetree.org/meta-schemas/core.yaml#
+diff --git a/drivers/media/platform/qcom/venus/pm_helpers.c b/drivers/media/platform/qcom/venus/pm_helpers.c
+index e88e66be4..72667ee72 100644
+--- a/drivers/media/platform/qcom/venus/pm_helpers.c
++++ b/drivers/media/platform/qcom/venus/pm_helpers.c
+@@ -325,6 +325,42 @@ static int vcodec_domains_get_v1(struct venus_core *core)
+ 					  &core->pmdomains);
+ }
+ 
++static void core_opp_remove_all_dynamic(void *data)
++{
++	dev_pm_opp_remove_all_dynamic(data);
++}
 +
-+title: Qualcomm MSM8937 Venus video encode and decode accelerators
++static int core_opp_table_get(struct venus_core *core)
++{
++	const struct freq_tbl *freq_tbl = core->res->freq_tbl;
++	unsigned int num_rows = core->res->freq_tbl_size;
++	struct device *dev = core->dev;
++	unsigned int i;
++	int ret;
 +
-+maintainers:
-+  - Devon Openheim <devopenm@proton.me>
++	if (!core->res->opp_pmdomain)
++		return 0;
 +
-+description:
-+  The Venus IP is a video encode and decode accelerator present
-+  on Qualcomm platforms.
++	ret = devm_pm_opp_of_add_table(dev);
++	if (!ret)
++		return 0;
 +
-+allOf:
-+  - $ref: qcom,venus-common.yaml#
++	if (ret != -ENODEV) {
++		dev_err(dev, "invalid OPP table in device tree\n");
++		return ret;
++	}
 +
-+properties:
-+  compatible:
-+    const: qcom,msm8937-venus
++	for (i = 0; i < num_rows; i++) {
++		ret = dev_pm_opp_add(dev, freq_tbl[i].freq, 0);
++		if (ret) {
++			dev_pm_opp_remove_all_dynamic(dev);
++			return ret;
++		}
++	}
 +
-+  clocks:
-+    maxItems: 4
++	return devm_add_action_or_reset(dev, core_opp_remove_all_dynamic, dev);
++}
 +
-+  clock-names:
-+    items:
-+      - const: core
-+      - const: iface
-+      - const: bus
-+      - const: vcodec0_core
+ static int core_get_v1(struct venus_core *core)
+ {
+ 	const struct venus_resources *res = core->res;
+@@ -343,6 +379,23 @@ static int core_get_v1(struct venus_core *core)
+ 	if (ret)
+ 		return ret;
+ 
++	if (res->opp_pmdomain) {
++		const struct dev_pm_domain_attach_data opp_pd_data = {
++			.pd_names = res->opp_pmdomain,
++			.num_pd_names = res->opp_pmdomain_num,
++			.pd_flags = PD_FLAG_DEV_LINK_ON | PD_FLAG_REQUIRED_OPP,
++		};
 +
-+  power-domains:
-+    maxItems: 3
++		ret = devm_pm_domain_attach_list(dev, &opp_pd_data,
++						 &core->opp_pmdomain);
++		if (ret < 0)
++			return ret;
 +
-+  power-domain-names:
-+    items:
-+      - const: venus
-+      - const: vcodec0
-+      - const: cx
++		ret = core_opp_table_get(core);
++		if (ret)
++			return ret;
++	}
 +
-+  iommus:
-+    maxItems: 1
+ 	if (!res->vcodec_pmdomains)
+ 		return 0;
+ 
+@@ -445,6 +498,10 @@ static int core_power_v1(struct venus_core *core, int on)
+ 			goto fail_vcodec_clks;
+ 
+ 	} else {
++		/* Drop the performance state vote */
++		if (core->opp_pmdomain)
++			dev_pm_opp_set_rate(core->dev, 0);
 +
-+  interconnects:
-+    maxItems: 2
+ 		if (core->res->vcodec_pmdomains) {
+ 			vcodec_domains_set_hw(core, false);
+ 			vcodec_clks_disable(core, core->vcodec_clks);
+@@ -500,6 +557,9 @@ static int vdec_power_v3(struct device *dev, int on)
+ 	struct venus_core *core = dev_get_drvdata(dev);
+ 	int ret = 0;
+ 
++	if (!core->res->vcodec_clks_num || !core->res->vcodec0_clks[0])
++		return 0;
 +
-+  interconnect-names:
-+    items:
-+      - const: video-mem
-+      - const: cpu-cfg
+ 	vcodec_control_v3(core, VIDC_SESSION_TYPE_DEC, true);
+ 
+ 	if (on == POWER_ON)
+@@ -525,6 +585,9 @@ static int venc_power_v3(struct device *dev, int on)
+ 	struct venus_core *core = dev_get_drvdata(dev);
+ 	int ret = 0;
+ 
++	if (!core->res->vcodec_clks_num || !core->res->vcodec1_clks[0])
++		return 0;
 +
-+  operating-points-v2: true
-+
-+  opp-table:
-+    type: object
-+
-+required:
-+  - compatible
-+  - power-domain-names
-+  - iommus
-+
-+unevaluatedProperties: false
-+
-+examples:
-+  - |
-+    #include <dt-bindings/clock/qcom,gcc-msm8917.h>
-+    #include <dt-bindings/interrupt-controller/arm-gic.h>
-+    #include <dt-bindings/power/qcom-rpmpd.h>
-+
-+    video-codec@1d00000 {
-+        compatible = "qcom,msm8937-venus";
-+        reg = <0x01d00000 0xff000>;
-+        clocks = <&gcc GCC_VENUS0_VCODEC0_CLK>,
-+                 <&gcc GCC_VENUS0_AHB_CLK>,
-+                 <&gcc GCC_VENUS0_AXI_CLK>,
-+                 <&gcc GCC_VENUS0_CORE0_VCODEC0_CLK>;
-+        clock-names = "core",
-+                      "iface",
-+                      "bus",
-+                      "vcodec0_core";
-+        interrupts = <GIC_SPI 44 IRQ_TYPE_LEVEL_HIGH>;
-+        power-domains = <&gcc VENUS_GDSC>,
-+                        <&gcc VENUS_CORE0_GDSC>,
-+                        <&rpmpd RPMPD_VDDCX>;
-+        power-domain-names = "venus",
-+                             "vcodec0",
-+                             "cx";
-+        iommus = <&apps_iommu 0x16>;
-+        memory-region = <&venus_mem>;
-+        operating-points-v2 = <&venus_opp_table>;
-+
-+        venus_opp_table: opp-table {
-+            compatible = "operating-points-v2";
-+
-+            opp-166150000 {
-+                opp-hz = /bits/ 64 <166150000>;
-+                required-opps = <&rpmpd_opp_min_svs>;
-+            };
-+
-+            opp-360000000 {
-+                opp-hz = /bits/ 64 <360000000>;
-+                required-opps = <&rpmpd_opp_turbo>;
-+            };
-+        };
-+    };
+ 	vcodec_control_v3(core, VIDC_SESSION_TYPE_ENC, true);
+ 
+ 	if (on == POWER_ON)
+@@ -1096,10 +1159,7 @@ static int core_resets_get(struct venus_core *core)
+ static int core_get_v4(struct venus_core *core)
+ {
+ 	struct device *dev = core->dev;
+-	const struct freq_tbl *freq_tbl = core->res->freq_tbl;
+-	unsigned int num_rows = core->res->freq_tbl_size;
+ 	const struct venus_resources *res = core->res;
+-	unsigned int i;
+ 	int ret;
+ 
+ 	ret = core_clks_get(core);
+@@ -1134,21 +1194,9 @@ static int core_get_v4(struct venus_core *core)
+ 	if (ret)
+ 		return ret;
+ 
+-	if (core->res->opp_pmdomain) {
+-		ret = devm_pm_opp_of_add_table(dev);
+-		if (ret) {
+-			if (ret == -ENODEV) {
+-				for (i = 0; i < num_rows; i++) {
+-					ret = dev_pm_opp_add(dev, freq_tbl[i].freq, 0);
+-					if (ret)
+-						return ret;
+-				}
+-			} else {
+-				dev_err(dev, "invalid OPP table in device tree\n");
+-				return ret;
+-			}
+-		}
+-	}
++	ret = core_opp_table_get(core);
++	if (ret)
++		return ret;
+ 
+ 	return 0;
+ }
 
 -- 
 2.56.1
