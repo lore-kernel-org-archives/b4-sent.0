@@ -1,231 +1,263 @@
-From: Bin Luo <luob87709@gmail.com>
-To: Neill Kapron <nkapron@google.com>, 
- Greg Kroah-Hartman <gregkh@linuxfoundation.org>
-Cc: linux-usb@vger.kernel.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org
-Subject: [PATCH v2] usb: gadget: f_printer: fix cdev lifetime and rebind
- use-after-free
-Date: Wed, 23 Dec 2026 11:08:32 +0800
-Message-ID: <20261223030832.361-1-luob87709@gmail.com>
-Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
+From: yuting liu <2509741240@qq.com>
+Date: Wed, 23 Dec 2026 03:14:08 +0000
+Subject: [PATCH v2] locks: skip the blocked list walk when no conflict is
+ possible
 MIME-Version: 1.0
+Content-Type: text/plain; charset="utf-8"
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261223-lockq-v2-1-dd084df08f4f@qq.com>
+X-B4-Tracking: v=1; b=H4sIAH88K2sC/zWNyw6CMBBFf4XM2hqmGERX/odhQetUxge1LTYa0
+ n+Xoi5Pcu65EwTyTAH2xQSeIge2wwxyVYDuu+FMgk8zgyxljVKW4mb11YkGFVa1IdORhtl9eDL
+ 8WjrH9svhqS6kxzzORs9htP69HEXM3r+Jv2ZEgWKLWuFOVUjN5uDcWts7tCmlD+F0NPGpAAAA
+X-Change-ID: 20261220-lockq-81b136fefaec
+To: viro@zeniv.linux.org.uk, cel@kernel.org, brauner@kernel.org, 
+ alex.aring@gmail.com, jack@suse.cz, jlayton@kernel.org
+Cc: linux-kernel@vger.kernel.org, linux-fsdevel@vger.kernel.org, 
+ NeilBrown <neil@brown.name>, yuting liu <2509741240@qq.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797995312; l=7477;
- i=luob87709@gmail.com; h=from:subject:message-id;
- bh=NpWlcHyUsUB6vU2S4336lDKzogj13QJHgiH39Mg0mxM=;
- b=PwRBfalniLz0drojBlyrmr1xqjnqCoNBk5DhHbV6tB3vY9jqTuU2/CovvYbjFUrKOM06wHele
- QiclYAgxNbUClQYKENNFpffxsCIIT8+/Gz9fnvezslsJFaPyvxDBkdB
-X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
- pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
-X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797995647; l=8982;
+ i=2509741240@qq.com; s=20261220; h=from:subject:message-id;
+ bh=tNzNdZ/zRlCnWZBsV1hmTBJVh5nvUedmaXXoYX10/Fo=;
+ b=WSELFjYAvMAEOJjJWF7yPyQnSO79u5Qoof2HF6/1T2PR4ACat5vHI19yGrgXlCHL3hnF70mMH
+ cUO1N8iENFRAvtHf0gHaobZIxwxWDAWIcIH9c2tPBYTs5Q+VZL4GdyB
+X-Developer-Key: i=2509741240@qq.com; a=ed25519;
+ pk=TOp+GjtaDk2Y9UhlGweNV+/YgF4nwjd0NJyI74uYls0=
+X-Endpoint-Received: by B4 Relay for 2509741240@qq.com/20261220 with auth_id=1940
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Bin Luo <luob87709@gmail.com>
+__locks_insert_block() walks the blocked list of a lock to find the first
+request on it that conflicts with the new waiter, and queues the new
+waiter behind that request. Requests that do not conflict with each
+other all end up on the same list, so the walk gets longer with every
+one of them: when N such requests wait for the same lock, the i-th of
+them walks i-1 entries, N^2/2 conflict checks in total, all under the
+global blocked_lock_lock.
 
-struct printer_dev embeds struct cdev directly and frees itself through
-an independent dev->kref dropped in printer_close() and gprinter_free().
-This breaks character device lifetime rules in two ways:
+This is what happens when the threads of one process wait for a POSIX
+lock held by another process, since locks of the same owner do not
+conflict, and when readers wait for a writer to give up its lock, no
+matter who owns the read requests.
 
-1. If userspace keeps /dev/g_printerN open across gadget unbind and
-   removal, closing the fd runs printer_close() before __fput() calls
-   cdev_put(). printer_close() drops the last dev->kref and frees dev
-   together with the embedded cdev, causing a slab-use-after-free in
-   cdev_put().
+Keep a summary of each blocked list in the lock that owns it, in two
+bits of a new ->flc_blocked_flags field: whether a write lock was
+requested and whether requests of different owners were queued. Both
+are only ever set and are cleared when the list becomes empty, so they
+are cheap to maintain and can only be stale in a way that causes a walk
+that was not needed. A new waiter that asks for a read lock while no
+write lock was requested, or that owns every request on the list,
+cannot conflict with anything on it and is appended without a walk.
 
-2. If the gadget is unbound and bound again while an old fd is still
-   open, printer_func_bind() calls cdev_init() on the in-use embedded
-   cdev, corrupting its kobject refcount and triggering a refcount
-   underflow / use-after-free when the old fd is closed.
+A waiter that may conflict is queued exactly as before, so the
+resulting queue is the same in every case. Chains of conflicting
+requests, where each list holds a single entry, gain nothing from this.
 
-Replace dev->kref with an embedded struct kobject and allocate a fresh
-struct cdev via cdev_alloc() on each bind with cdev_set_parent() pointed
-at &dev->kobj. That keeps struct printer_dev alive until the last cdev
-reference is released after cdev_put(), and avoids reinitializing a live
-cdev on rebind.
+Measured in a QEMU TCG guest, so only the comparison within a column
+is meaningful. N threads of one process block in F_SETLKW on a range
+locked by another process; the table gives the time from the first
+pthread_create() until all of them sleep on the lock (two runs, median
+of 3 repetitions each, averaged):
 
-Also clear dev->current_rx_req, dev->current_rx_bytes, and
-dev->current_rx_buf under dev->lock when freeing dev->current_rx_req in
-printer_func_unbind() so a partial read before unbind does not leave
-stale RX state across rebind or in printer_poll().
+			before		after		pipe instead of the lock
+	N =  6400		 1.44 s		 1.27 s		 1.22 s
+	N = 12800		 4.41 s		 2.65 s		 2.74 s
+	N = 25600		15.7 s		 5.18 s		 4.79 s
 
-Fixes: e8d5f92b8d30 ("usb: gadget: function: printer: fix use-after-free in __lock_acquire")
-Fixes: b26394bd567e ("usb: gadget: f_printer: convert to new function interface with backward compatibility")
-Cc: stable@vger.kernel.org
-Signed-off-by: Bin Luo <luob87709@gmail.com>
+system time:
+
+	N =  6400		 3.17 s		 2.23 s		 2.18 s
+	N = 12800		 9.04 s		 4.92 s		 4.77 s
+	N = 25600		30.5 s		 9.72 s		 8.44 s
+
+The last column is the same program with the threads blocking in
+read() on a pipe instead of on the lock: with the patch, queueing on
+the lock costs about as much as blocking on a pipe.
+
+Tested with a program that queues POSIX, OFD and flock requests from
+threads and processes behind a held lock, checking the order of the
+grants, that no two conflicting locks are ever held, and that nothing
+is left waiting. The queue built for a fixed insertion order is
+identical before and after the patch.
+
+Signed-off-by: yuting liu <2509741240@qq.com>
 ---
-Changes in v2:
-- Also reset dev->current_rx_bytes and dev->current_rx_buf under dev->lock
-  when freeing dev->current_rx_req in printer_func_unbind() so partial reads
-  before unbind cannot leave dangling RX state after rebind.
-- Replace Fixes: 30adce93d5c4 with Fixes: b26394bd567e.
-- Tested on dummy_hcd KVM including a partial-read -> unbind -> rebind ->
-  poll/read regression test in addition to close-after-removal and rebind
-  cycles.
- drivers/usb/gadget/function/f_printer.c | 54 +++++++++++++++++--------
- 1 file changed, 37 insertions(+), 17 deletions(-)
+ fs/locks.c               | 99 ++++++++++++++++++++++++++++++++++++++++++++++++
+ include/linux/filelock.h |  9 +++++
+ 2 files changed, 108 insertions(+)
 
-diff --git a/drivers/usb/gadget/function/f_printer.c b/drivers/usb/gadget/function/f_printer.c
-index 10eeeed..b8afeae 100644
---- a/drivers/usb/gadget/function/f_printer.c
-+++ b/drivers/usb/gadget/function/f_printer.c
-@@ -31,7 +31,7 @@
- #include <linux/types.h>
- #include <linux/ctype.h>
- #include <linux/cdev.h>
--#include <linux/kref.h>
-+#include <linux/kobject.h>
- 
- #include <asm/byteorder.h>
- #include <linux/io.h>
-@@ -70,7 +70,7 @@ struct printer_dev {
- 	struct usb_gadget	*gadget;
- 	s8			interface;
- 	struct usb_ep		*in_ep, *out_ep;
--	struct kref             kref;
-+	struct kobject		kobj;
- 	struct list_head	rx_reqs;	/* List of free RX structs */
- 	struct list_head	rx_reqs_active;	/* List of Active RX xfers */
- 	struct list_head	rx_buffers;	/* List of completed xfers */
-@@ -88,7 +88,7 @@ struct printer_dev {
- 	u8			printer_status;
- 	u8			reset_printer;
- 	int			minor;
--	struct cdev		printer_cdev;
-+	struct cdev		*printer_cdev;
- 	u8			printer_cdev_open;
- 	wait_queue_head_t	wait;
- 	unsigned		q_len;
-@@ -225,13 +225,17 @@ static inline struct usb_endpoint_descriptor *ep_desc(struct usb_gadget *gadget,
- 
- /*-------------------------------------------------------------------------*/
- 
--static void printer_dev_free(struct kref *kref)
-+static void printer_dev_release(struct kobject *kobj)
- {
--	struct printer_dev *dev = container_of(kref, struct printer_dev, kref);
-+	struct printer_dev *dev = container_of(kobj, struct printer_dev, kobj);
- 
- 	kfree(dev);
+diff --git a/fs/locks.c b/fs/locks.c
+index 6e4ff7fce..f5b634c6d 100644
+--- a/fs/locks.c
++++ b/fs/locks.c
+@@ -465,6 +465,9 @@ static void locks_move_blocks(struct file_lock *new, struct file_lock *fl)
+ 	list_for_each_entry(f, &new->c.flc_blocked_requests,
+ 			    c.flc_blocked_member)
+ 		f->c.flc_blocker = &new->c;
++	/* The summary of the list moves along with it. */
++	new->c.flc_blocked_flags = fl->c.flc_blocked_flags;
++	fl->c.flc_blocked_flags = 0;
+ 	spin_unlock(&blocked_lock_lock);
  }
  
-+static const struct kobj_type printer_dev_ktype = {
-+	.release = printer_dev_release,
-+};
+@@ -752,8 +755,12 @@ static void locks_delete_global_blocked(struct file_lock_core *waiter)
+  */
+ static void __locks_unlink_block(struct file_lock_core *waiter)
+ {
++	struct file_lock_core *blocker = waiter->flc_blocker;
 +
- static struct usb_request *
- printer_req_alloc(struct usb_ep *ep, unsigned len, gfp_t gfp_flags)
- {
-@@ -348,7 +352,7 @@ printer_open(struct inode *inode, struct file *fd)
- 	unsigned long		flags;
- 	int			ret = -EBUSY;
- 
--	dev = container_of(inode->i_cdev, struct printer_dev, printer_cdev);
-+	dev = container_of(inode->i_cdev->kobj.parent, struct printer_dev, kobj);
- 
- 	spin_lock_irqsave(&dev->lock, flags);
- 
-@@ -363,7 +367,6 @@ printer_open(struct inode *inode, struct file *fd)
- 		ret = 0;
- 		/* Change the printer status to show that it's on-line. */
- 		dev->printer_status |= PRINTER_SELECTED;
--		kref_get(&dev->kref);
- 	}
- 
- 	spin_unlock_irqrestore(&dev->lock, flags);
-@@ -384,8 +387,6 @@ printer_close(struct inode *inode, struct file *fd)
- 	dev->printer_status &= ~PRINTER_SELECTED;
- 	spin_unlock_irqrestore(&dev->lock, flags);
- 
--	kref_put(&dev->kref, printer_dev_free);
--
- 	return 0;
+ 	locks_delete_global_blocked(waiter);
+ 	list_del_init(&waiter->flc_blocked_member);
++	if (blocker && list_empty(&blocker->flc_blocked_requests))
++		blocker->flc_blocked_flags = 0;
  }
  
-@@ -1168,9 +1169,16 @@ autoconf_fail:
- 	 * Register a character device as an interface to a user mode
- 	 * program that handles the printer specific functionality.
- 	 */
--	cdev_init(&dev->printer_cdev, &printer_io_operations);
--	dev->printer_cdev.owner = THIS_MODULE;
--	ret = cdev_add(&dev->printer_cdev, devt, 1);
-+	dev->printer_cdev = cdev_alloc();
-+	if (!dev->printer_cdev) {
-+		ERROR(dev, "Failed to allocate char device\n");
-+		ret = -ENOMEM;
-+		goto fail_cdev_alloc;
-+	}
-+	dev->printer_cdev->ops = &printer_io_operations;
-+	dev->printer_cdev->owner = THIS_MODULE;
-+	cdev_set_parent(dev->printer_cdev, &dev->kobj);
-+	ret = cdev_add(dev->printer_cdev, devt, 1);
- 	if (ret) {
- 		ERROR(dev, "Failed to open char device\n");
- 		goto fail_cdev_add;
-@@ -1179,6 +1187,10 @@ autoconf_fail:
- 	return 0;
+ static void __locks_wake_up_blocks(struct file_lock_core *blocker)
+@@ -838,6 +845,87 @@ int locks_delete_block(struct file_lock *waiter)
+ }
+ EXPORT_SYMBOL(locks_delete_block);
  
- fail_cdev_add:
-+	dev->printer_cdev->kobj.parent = NULL;
-+	kobject_put(&dev->printer_cdev->kobj);
-+	dev->printer_cdev = NULL;
-+fail_cdev_alloc:
- 	device_destroy(&usb_gadget_class, devt);
++/*
++ * ->flc_blocked_flags summarises the requests on ->flc_blocked_requests while
++ * that list is not empty:
++ *
++ *   FLC_BLOCKED_WRITER  a request for a write lock was queued
++ *   FLC_BLOCKED_MIXED   requests with more than one owner were queued
++ *
++ * The flags are only ever set, and are cleared when the list becomes empty, so
++ * they may describe requests that are gone again. They are protected by
++ * blocked_lock_lock.
++ */
++
++/*
++ * Whether a conflict between @flc1 and @flc2 is ruled out because they have the
++ * same owner: POSIX and OFD locks with the same ->flc_owner never conflict,
++ * and so flock locks on the same file. This does not apply to leases.
++ */
++static bool locks_same_owner(struct file_lock_core *flc1,
++			     struct file_lock_core *flc2)
++{
++	if (flc1->flc_flags & FL_FLOCK)
++		return flc1->flc_file == flc2->flc_file;
++	if (flc1->flc_flags & (FL_POSIX | FL_OFDLCK))
++		return flc1->flc_owner == flc2->flc_owner;
++	return false;
++}
++
++/*
++ * Whether @waiter may conflict with a request on the non-empty
++ * ->flc_blocked_requests list of @blocker. False is exact, true only means
++ * that the list has to be walked.
++ *
++ * Must be called with blocked_lock_lock held.
++ */
++static bool locks_may_be_blocked(struct file_lock_core *blocker,
++				 struct file_lock_core *waiter)
++{
++	struct file_lock_core *flc;
++	unsigned char flags = blocker->flc_blocked_flags;
++
++	lockdep_assert_held(&blocked_lock_lock);
++
++	/* Two read locks never conflict. */
++	if (waiter->flc_type != F_WRLCK && !(flags & FLC_BLOCKED_WRITER))
++		return false;
++
++	if (flags & FLC_BLOCKED_MIXED)
++		return true;
++
++	/* Every request on the list has the owner of the first one. */
++	flc = list_first_entry(&blocker->flc_blocked_requests,
++			       struct file_lock_core, flc_blocked_member);
++	return !locks_same_owner(flc, waiter);
++}
++
++/*
++ * Record @waiter, which was just added to the ->flc_blocked_requests list of
++ * @blocker, in the summary of that list.
++ *
++ * Must be called with blocked_lock_lock held.
++ */
++static void locks_note_blocked(struct file_lock_core *blocker,
++			       struct file_lock_core *waiter)
++{
++	struct file_lock_core *flc;
++
++	lockdep_assert_held(&blocked_lock_lock);
++
++	if (waiter->flc_type == F_WRLCK)
++		blocker->flc_blocked_flags |= FLC_BLOCKED_WRITER;
++
++	if (blocker->flc_blocked_flags & FLC_BLOCKED_MIXED)
++		return;
++
++	/* @waiter is the only request on the list: start the summary anew. */
++	flc = list_first_entry(&blocker->flc_blocked_requests,
++			       struct file_lock_core, flc_blocked_member);
++	if (flc != waiter && !locks_same_owner(flc, waiter))
++		blocker->flc_blocked_flags |= FLC_BLOCKED_MIXED;
++}
++
+ /* Insert waiter into blocker's block list.
+  * We use a circular list so that processes can be easily woken up in
+  * the order they blocked. The documentation doesn't require this but
+@@ -862,14 +950,25 @@ static void __locks_insert_block(struct file_lock_core *blocker,
  
- fail_rx_reqs:
-@@ -1437,7 +1449,7 @@ static void gprinter_free(struct usb_function *f)
+ 	BUG_ON(!list_empty(&waiter->flc_blocked_member));
+ new_blocker:
++	/*
++	 * Requests that don't conflict with each other all end up on the same
++	 * list, so walking it for each of them is quadratic once many of them
++	 * queue up behind the same lock. Walk it only when the new waiter may
++	 * conflict with something on it.
++	 */
++	if (list_empty(&blocker->flc_blocked_requests) ||
++	    !locks_may_be_blocked(blocker, waiter))
++		goto add;
+ 	list_for_each_entry(flc, &blocker->flc_blocked_requests, flc_blocked_member)
+ 		if (conflict(flc, waiter)) {
+ 			blocker =  flc;
+ 			goto new_blocker;
+ 		}
++add:
+ 	waiter->flc_blocker = blocker;
+ 	list_add_tail(&waiter->flc_blocked_member,
+ 		      &blocker->flc_blocked_requests);
++	locks_note_blocked(blocker, waiter);
  
- 	opts = container_of(f->fi, struct f_printer_opts, func_inst);
+ 	if ((blocker->flc_flags & (FL_POSIX|FL_OFDLCK)) == FL_POSIX)
+ 		locks_insert_global_blocked(waiter);
+diff --git a/include/linux/filelock.h b/include/linux/filelock.h
+index e909db319..ffac9846d 100644
+--- a/include/linux/filelock.h
++++ b/include/linux/filelock.h
+@@ -23,6 +23,14 @@
  
--	kref_put(&dev->kref, printer_dev_free);
-+	kobject_put(&dev->kobj);
- 	mutex_lock(&opts->lock);
- 	--opts->refcnt;
- 	mutex_unlock(&opts->lock);
-@@ -1448,13 +1460,15 @@ static void printer_func_unbind(struct usb_configuration *c,
- {
- 	struct printer_dev	*dev;
- 	struct usb_request	*req;
-+	unsigned long		flags;
+ #define FL_CLOSE_POSIX (FL_POSIX | FL_CLOSE)
  
- 	dev = func_to_printer(f);
- 
- 	device_destroy(&usb_gadget_class, MKDEV(major, dev->minor));
- 
- 	/* Remove Character Device */
--	cdev_del(&dev->printer_cdev);
-+	cdev_del(dev->printer_cdev);
-+	dev->printer_cdev = NULL;
- 
- 	/* we must already have been disconnected ... no i/o may be active */
- 	WARN_ON(!list_empty(&dev->tx_reqs_active));
-@@ -1468,8 +1482,14 @@ static void printer_func_unbind(struct usb_configuration *c,
- 		printer_req_free(dev->in_ep, req);
- 	}
- 
--	if (dev->current_rx_req != NULL)
--		printer_req_free(dev->out_ep, dev->current_rx_req);
-+	spin_lock_irqsave(&dev->lock, flags);
-+	req = dev->current_rx_req;
-+	dev->current_rx_req = NULL;
-+	dev->current_rx_bytes = 0;
-+	dev->current_rx_buf = NULL;
-+	spin_unlock_irqrestore(&dev->lock, flags);
-+	if (req)
-+		printer_req_free(dev->out_ep, req);
- 
- 	while (!list_empty(&dev->rx_reqs)) {
- 		req = container_of(dev->rx_reqs.next,
-@@ -1506,7 +1526,7 @@ static struct usb_function *gprinter_alloc(struct usb_function_instance *fi)
- 		return ERR_PTR(-ENOMEM);
- 	}
- 
--	kref_init(&dev->kref);
-+	kobject_init(&dev->kobj, &printer_dev_ktype);
- 	++opts->refcnt;
- 	dev->minor = opts->minor;
- 	dev->pnp_string = &opts->pnp_string;
--- 
-2.43.0
++/*
++ * Flags for file_lock_core::flc_blocked_flags, a summary of the requests on
++ * ->flc_blocked_requests that lets locks.c skip walking that list when a new
++ * waiter cannot conflict with any of them.
++ */
++#define FLC_BLOCKED_WRITER	BIT(0)	/* a write lock was requested */
++#define FLC_BLOCKED_MIXED	BIT(1)	/* requests of several owners */
++
+ /*
+  * Special return value from posix_lock_file() and vfs_lock_file() for
+  * asynchronous locking.
+@@ -117,6 +125,7 @@ struct file_lock_core {
+ 	fl_owner_t flc_owner;
+ 	unsigned int flc_flags;
+ 	unsigned char flc_type;
++	unsigned char flc_blocked_flags;	/* FLC_BLOCKED_* */
+ 	pid_t flc_pid;
+ 	int flc_link_cpu;		/* what cpu's list is this on? */
+ 	wait_queue_head_t flc_wait;
 
+---
+base-commit: 741be8d29b7ed4f9410ff8e70589e93b816f150a
+change-id: 20261220-lockq-81b136fefaec
+
+Best regards,
+--  
+yuting liu <2509741240@qq.com>
 
