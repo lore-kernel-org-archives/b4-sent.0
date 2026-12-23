@@ -1,221 +1,228 @@
-From: Gleb Pesin <dormancygrace@gmail.com>
-Date: Wed, 23 Dec 2026 08:29:16 +0000
-Subject: [PATCH RFC nf-next v5 2/2] selftests: netfilter: check source MAC
- changes on a bridged flow
+From: Muness Castle <muness@gmail.com>
+Date: Wed, 23 Dec 2026 03:30:58 -0500
+Subject: [PATCH v2] blk-mq-sched: preserve nr_requests and async_depth
+ across nr_hw_queues updates
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261223-mt7620-nf-flowtable-mac-submit-20261209-v5-2-e66747d525dc@gmail.com>
-References: <20261223-mt7620-nf-flowtable-mac-submit-20261209-v5-0-e66747d525dc@gmail.com>
-In-Reply-To: <20261223-mt7620-nf-flowtable-mac-submit-20261209-v5-0-e66747d525dc@gmail.com>
-To: netfilter-devel@vger.kernel.org, 
- Pablo Neira Ayuso <pablo@netfilter.org>, 
- Willem de Bruijn <willemb@google.com>
-Cc: Florian Westphal <fw@strlen.de>, Phil Sutter <phil@nwl.cc>, 
- coreteam@netfilter.org, "David S. Miller" <davem@davemloft.net>, 
- Eric Dumazet <edumazet@kernel.org>, Jakub Kicinski <kuba@kernel.org>, 
- Paolo Abeni <pabeni@redhat.com>, Simon Horman <horms@kernel.org>, 
- netdev@vger.kernel.org, Shuah Khan <shuah@kernel.org>, 
- linux-kselftest@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Florian Fainelli <florian.fainelli@broadcom.com>, 
- Julius Bairaktaris <julius@bairaktaris.de>, 
- Gleb Pesin <dormancygrace@gmail.com>
+Message-Id: <20261223-preserve-nr-requests-v2-1-5f98daf7747f@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAMGGK2sC/4WNSw6CQBBEr0J67Rim+Ux05T0MCxhbaCMfp2GiI
+ XN3BzyAqdVLXlWtIOSYBM7JCo48C49DBDwkYLt6aEnxLTJgiqVGRDU5ihVPanDK0WshmUU1xqY
+ F6jrPyECsRunO7332Wv1YluZBdt62NqNjmUf32X+93rw/F16rGCRzyjNryqy4tH3Nz6Mde6hCC
+ F8BEjZyygAAAA==
+X-Change-ID: 20261222-preserve-nr-requests-b7c0521a43e7
+To: Jens Axboe <axboe@kernel.dk>
+Cc: linux-block@vger.kernel.org, Nilay Shroff <nilay@linux.ibm.com>, 
+ Yu Kuai <yukuai3@huawei.com>, Ming Lei <ming.lei@redhat.com>, 
+ Muness Castle <muness@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798014558; l=5978;
- i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
- bh=sGxbb72SpMd1ncu9pySTbdyga7C6GtwuTBVYLcKxh88=;
- b=kZkR/W0jsVt4lrSrGIJWdjgWnnr6CWyOaHKlNAqr88+nUxqwoDxZJSiiLqQR4YGAkzTBnPJPi
- AnfP2t//2m1COtwIGdhZ8yBMCHBlvtGlr0qReiAW4iWrFwVuHInuMGJ
-X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
- pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
-X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798014660; l=7616;
+ i=muness@gmail.com; s=default; h=from:subject:message-id;
+ bh=MfdjXnf1MpSMNMxAHUK/fVrj8fqbc2NWNa3/ljZgbH8=;
+ b=vwMkdfZYSjnpc+yhZNE/VZ2RsMOXm6WvkHQNmylrYXnwPRahwyO+Ywjj6CDcb2wVyFwV1i+w1
+ 8YTDB9ZoRF+CtOlnjp62Z9647c6Z9Ax+iwWMpzOXQx7fGmbzx638tn1
+X-Developer-Key: i=muness@gmail.com; a=ed25519;
+ pk=CeuHI1uwRcea/uWSYKXSFiSA5Em8VgDH2xNX6HpjDpo=
+X-Endpoint-Received: by B4 Relay for muness@gmail.com/default with auth_id=1970
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the bridged source address regression to nft_flowtable.sh. Route a
-TCP stream through two bridges and change one bridge address while the
-connection is offloaded. Update the peer neighbour entry, then check
-the Ethernet source address at the receiver and the forwarding counter
-on the router. Both directions use direct transmit so a cached dst in
-the opposite direction cannot conceal the bug.
+When __blk_mq_update_nr_hw_queues() reallocates scheduler resources for
+queues that already have an I/O scheduler attached,
+blk_mq_alloc_sched_res_batch() calls blk_mq_alloc_sched_res(), which
+always sizes scheduler tags using blk_mq_default_nr_requests(set). On
+reattach, blk_mq_init_sched() overwrites q->nr_requests with
+et->nr_requests, and each scheduler's ->init_sched() resets
+q->async_depth back to the default derived from q->nr_requests. This
+silently reverts userspace queue/nr_requests and queue/async_depth
+tuning after events such as controller resets, queue-count changes, or
+resume.
 
-Repeat the test with a VLAN upper on the bridge. The VLAN device
-supplies the source address in this case.
+Pass nr_requests into blk_mq_alloc_sched_res(). Keep
+blk_mq_default_nr_requests(set) for explicit scheduler switches in
+elevator_change(), and pass q->nr_requests from
+blk_mq_alloc_sched_res_batch() so the existing queue depth is preserved
+across nr_hw_queues updates.
 
-The old source address counter continues growing on the unpatched
-kernel. It stops with the fix, while the new address counter grows.
-Use the existing test script and avoid a conntrack userspace dependency.
-Record skip and failure status and let the remaining subtests run.
-OpenAI Codex (GPT-6) assisted with the test and QEMU runs.
+To also preserve a user-configured queue/async_depth, save
+q->async_depth in elv_change_ctx before switching the elevator to none
+in blk_mq_elv_switch_none(), and restore min(ctx->async_depth,
+q->nr_requests) followed by ->depth_updated() after reattaching in
+elv_update_nr_hw_queues(). Guard queue_async_depth_store() with
+down_read_trylock(&set->update_nr_hwq_lock), matching
+queue_requests_store() and elv_iosched_store(), so reading
+q->async_depth in blk_mq_elv_switch_none() is serialized against
+concurrent sysfs writes and writers get -EBUSY rather than a spurious
+-EINVAL while the elevator is transiently detached.
 
-Signed-off-by: Gleb Pesin <dormancygrace@gmail.com>
+Tested with null_blk (hw_queue_depth=64) in QEMU arm64 with
+CONFIG_PROVE_LOCKING=y across submit_queues 1 -> 2 -> 1 for both
+non-shared and shared_tag_bitmap=1 tagsets with mq-deadline (1024/64
+and 32/16), kyber (512/100), and bfq (512/64); an explicit
+mq-deadline -> kyber switch still resets to defaults (128/96), and
+concurrent queue/async_depth writes against submit_queues updates
+return -EBUSY cleanly with no lockdep warnings.
+
+Signed-off-by: Muness Castle <muness@gmail.com>
 ---
- .../selftests/net/netfilter/nft_flowtable.sh       | 152 +++++++++++++++++++++
- 1 file changed, 152 insertions(+)
+Changes in v2:
+- Preserve user-configured queue/async_depth across nr_hw_queues updates
+  by saving q->async_depth in elv_change_ctx before elevator_set_none()
+  and restoring it via ->depth_updated() after reattach (per Jens Axboe's
+  review).
+- Serialize queue_async_depth_store() with down_read_trylock() on
+  set->update_nr_hwq_lock so saving q->async_depth in
+  blk_mq_elv_switch_none() cannot race with concurrent sysfs writes.
+- Re-tested in QEMU arm64 with CONFIG_PROVE_LOCKING=y across custom
+  nr_requests/async_depth combinations and concurrent sysfs race stress.
+- Link to v1: https://patch.msgid.link/20261222-preserve-nr-requests-v1-1-12e7943c7635@gmail.com
 
-diff --git a/tools/testing/selftests/net/netfilter/nft_flowtable.sh b/tools/testing/selftests/net/netfilter/nft_flowtable.sh
-index 449c518bd947..9378254f4fd5 100755
---- a/tools/testing/selftests/net/netfilter/nft_flowtable.sh
-+++ b/tools/testing/selftests/net/netfilter/nft_flowtable.sh
-@@ -29,6 +29,158 @@ log_netns=$(sysctl -n net.netfilter.nf_log_all_netns)
- checktool "nft --version" "run test without nft tool"
- checktool "socat -h" "run test without socat"
- 
-+# Both paths must use direct transmit. A cached dst in the opposite
-+# direction could otherwise invalidate the flow on a route change.
-+test_bridge_source_mac()
-+(
-+	set -e
-+	local client_dev=eth0 router_dev=br1
-+	local vlan=$1
-+	local old=02:00:00:10:00:01
-+	local new=02:00:00:10:00:02
-+
-+	if [ "$vlan" = vlan ]; then
-+		client_dev=vlan10
-+		router_dev=br1.10
-+	fi
-+
-+	local client="" server="" router=""
-+	setup_ns client server router || exit $?
-+	trap cleanup_all_ns EXIT
-+
-+	skip()
-+	{
-+		echo "SKIP: $*"
-+		exit "$ksft_skip"
-+	}
-+
-+	setup_link()
-+	{
-+		local ns=$1 i=$2 mac=$3
-+		local upper=br$i bridge_mac=$3
-+
-+		ip link add "port$i" netns "$router" type veth peer name eth0 \
-+			netns "$ns" || skip "cannot create veth pair"
-+		ip -n "$ns" link set eth0 up
-+		if [ "$vlan" = vlan ]; then
-+			ip -n "$ns" link add link eth0 name vlan10 type vlan id 10 ||
-+				skip "cannot create VLAN"
-+			ip -n "$ns" link set vlan10 up
-+			bridge_mac=02:00:00:30:00:0$i
-+			upper=br$i.10
-+		fi
-+		ip -n "$ns" addr add "10.0.$i.2/24" dev "$client_dev"
-+		ip -n "$ns" route add default via "10.0.$i.1"
-+		ip -n "$router" link add "br$i" address "$bridge_mac" type bridge ||
-+			skip "cannot create bridge"
-+		ip -n "$router" link set "port$i" master "br$i"
-+		ip -n "$router" link set "port$i" up
-+		ip -n "$router" link set "br$i" up
-+		if [ "$vlan" = vlan ]; then
-+			ip -n "$router" link add link "br$i" name "$upper" \
-+				address "$mac" type vlan id 10
-+			ip -n "$router" link set "$upper" up
-+		fi
-+		ip -n "$router" addr add "10.0.$i.1/24" dev "$upper"
-+	}
-+
-+	packets()
-+	{
-+		ip netns exec "$client" nft list counter ip test "$1" |
-+			awk '/packets/ { print $2 }'
-+	}
-+
-+	setup_link "$client" 1 "$old"
-+	setup_link "$server" 2 02:00:00:20:00:01
-+	ip netns exec "$router" sysctl -qw net.ipv4.ip_forward=1
-+	ip netns exec "$client" ping -c 1 -W 2 10.0.2.2 >/dev/null
-+
-+	ip netns exec "$router" nft -f - <<-RULES || skip "cannot set up flowtable"
-+	table ip test {
-+		counter slow {}
-+		flowtable ft {
-+			hook ingress priority 0
-+			devices = { port1, port2 }
-+		}
-+		chain transit {
-+			type filter hook forward priority 0
-+			meta l4proto tcp counter name slow flow add @ft
-+		}
-+	}
-+	RULES
-+
-+	ip netns exec "$client" nft -f - <<-RULES || skip "cannot set up MAC counters"
-+	table ip test {
-+		counter before {}
-+		counter after {}
-+		chain input {
-+			type filter hook input priority 0
-+			tcp dport 12345 ether saddr $old counter name before
-+			tcp dport 12345 ether saddr $new counter name after
-+		}
-+	}
-+	RULES
-+
-+	ip netns exec "$client" socat -u TCP4-LISTEN:12345 OPEN:/dev/null &
-+	wait_local_port_listen "$client" 12345 tcp
-+	ip netns exec "$server" sh -c '
-+		while printf "%4096s" x; do sleep 0.05; done
-+	' | ip netns exec "$server" socat -u STDIN TCP4:10.0.1.2:12345 &
-+
-+	# shellcheck disable=SC2329 # called by the wait helper
-+	slow_packets()
-+	{
-+		ip netns exec "$router" nft list counter ip test slow |
-+			awk '/packets/ { print $2 }'
-+	}
-+
-+	# A growing receiver counter with no new forwarded packets in the
-+	# slow path demonstrates offload without relying on conntrack-tools.
-+	# shellcheck disable=SC2329 # called by the wait helper
-+	offloaded()
-+	{
-+		local start
-+
-+		start=$(slow_packets) || return 1
-+		[ -n "$start" ] &&
-+			slowwait_for_counter 2 5 packets "$1" >/dev/null &&
-+			[ "$(slow_packets)" = "$start" ]
-+	}
-+
-+	if ! slowwait 10 offloaded before; then
-+		echo "FAIL: no offloaded traffic with the initial source MAC"
-+		exit 1
-+	fi
-+
-+	ip -n "$router" link set "$router_dev" address "$new"
-+	ip -n "$client" neigh replace 10.0.1.1 lladdr "$new" nud permanent dev "$client_dev"
-+
-+	if ! slowwait 10 offloaded after; then
-+		echo "FAIL: no offloaded traffic with the new source MAC"
-+		exit 1
-+	fi
-+
-+	last=$(packets before)
-+	if ! slowwait_for_counter 5 5 packets after >/dev/null ||
-+	   [ "$(packets before)" != "$last" ]; then
-+		echo "FAIL: stale source MAC after flow replacement"
-+		exit 1
-+	fi
-+	echo "PASS: offloaded TCP flow uses the new $router_dev source MAC"
-+)
-+
-+if [ "$#" -eq 0 ]; then
-+	for mode in bridge vlan; do
-+		test_bridge_source_mac "$mode"
-+		rc=$?
-+		if [ "$rc" -eq "$ksft_skip" ]; then
-+			[ "$ret" -eq 0 ] && ret=$rc
-+		elif [ "$rc" -ne 0 ]; then
-+			ret=$rc
-+		fi
-+	done
-+fi
-+
- setup_ns ns1 ns2 nsr1 nsr2
- 
- cleanup() {
+To: Jens Axboe <axboe@kernel.dk>
+Cc: linux-block@vger.kernel.org
+---
+ block/blk-mq-sched.c |  9 +++++----
+ block/blk-mq-sched.h |  3 ++-
+ block/blk-mq.c       |  1 +
+ block/blk-sysfs.c    |  6 ++++++
+ block/elevator.c     | 12 +++++++++++-
+ block/elevator.h     |  2 ++
+ 6 files changed, 27 insertions(+), 6 deletions(-)
 
--- 
-2.53.0
+diff --git a/block/blk-mq-sched.c b/block/blk-mq-sched.c
+index d7b45778732b..2ef2f2fca7ea 100644
+--- a/block/blk-mq-sched.c
++++ b/block/blk-mq-sched.c
+@@ -552,12 +552,12 @@ struct elevator_tags *blk_mq_alloc_sched_tags(struct blk_mq_tag_set *set,
+ int blk_mq_alloc_sched_res(struct request_queue *q,
+ 		struct elevator_type *type,
+ 		struct elevator_resources *res,
+-		unsigned int nr_hw_queues)
++		unsigned int nr_hw_queues,
++		unsigned int nr_requests)
+ {
+ 	struct blk_mq_tag_set *set = q->tag_set;
+ 
+-	res->et = blk_mq_alloc_sched_tags(set, nr_hw_queues,
+-			blk_mq_default_nr_requests(set));
++	res->et = blk_mq_alloc_sched_tags(set, nr_hw_queues, nr_requests);
+ 	if (!res->et)
+ 		return -ENOMEM;
+ 
+@@ -595,7 +595,8 @@ int blk_mq_alloc_sched_res_batch(struct xarray *elv_tbl,
+ 			}
+ 
+ 			ret = blk_mq_alloc_sched_res(q, q->elevator->type,
+-					&ctx->res, nr_hw_queues);
++					&ctx->res, nr_hw_queues,
++					q->nr_requests);
+ 			if (ret)
+ 				goto out_unwind;
+ 		}
+diff --git a/block/blk-mq-sched.h b/block/blk-mq-sched.h
+index 5678e15bd33c..c085b49cb590 100644
+--- a/block/blk-mq-sched.h
++++ b/block/blk-mq-sched.h
+@@ -28,7 +28,8 @@ struct elevator_tags *blk_mq_alloc_sched_tags(struct blk_mq_tag_set *set,
+ int blk_mq_alloc_sched_res(struct request_queue *q,
+ 		struct elevator_type *type,
+ 		struct elevator_resources *res,
+-		unsigned int nr_hw_queues);
++		unsigned int nr_hw_queues,
++		unsigned int nr_requests);
+ int blk_mq_alloc_sched_res_batch(struct xarray *elv_tbl,
+ 		struct blk_mq_tag_set *set, unsigned int nr_hw_queues);
+ int blk_mq_alloc_sched_ctx_batch(struct xarray *elv_tbl,
+diff --git a/block/blk-mq.c b/block/blk-mq.c
+index b33d9ddae4b9..b1bb5382e61c 100644
+--- a/block/blk-mq.c
++++ b/block/blk-mq.c
+@@ -5227,6 +5227,7 @@ static int blk_mq_elv_switch_none(struct request_queue *q,
+ 		 * taken above later.
+ 		 */
+ 		ctx->type = q->elevator->type;
++		ctx->async_depth = q->async_depth;
+ 		elevator_set_none(q);
+ 	}
+ 	return 0;
+diff --git a/block/blk-sysfs.c b/block/blk-sysfs.c
+index 520972676ab4..af4684ef5191 100644
+--- a/block/blk-sysfs.c
++++ b/block/blk-sysfs.c
+@@ -145,6 +145,7 @@ static ssize_t
+ queue_async_depth_store(struct gendisk *disk, const char *page, size_t count)
+ {
+ 	struct request_queue *q = disk->queue;
++	struct blk_mq_tag_set *set;
+ 	unsigned int memflags;
+ 	unsigned long nr;
+ 	int ret;
+@@ -159,6 +160,10 @@ queue_async_depth_store(struct gendisk *disk, const char *page, size_t count)
+ 	if (nr == 0)
+ 		return -EINVAL;
+ 
++	set = q->tag_set;
++	if (!down_read_trylock(&set->update_nr_hwq_lock))
++		return -EBUSY;
++
+ 	memflags = blk_mq_freeze_queue(q);
+ 	scoped_guard(mutex, &q->elevator_lock) {
+ 		if (q->elevator) {
+@@ -170,6 +175,7 @@ queue_async_depth_store(struct gendisk *disk, const char *page, size_t count)
+ 		}
+ 	}
+ 	blk_mq_unfreeze_queue(q, memflags);
++	up_read(&set->update_nr_hwq_lock);
+ 
+ 	return ret;
+ }
+diff --git a/block/elevator.c b/block/elevator.c
+index 502858417175..81e3c050c2b8 100644
+--- a/block/elevator.c
++++ b/block/elevator.c
+@@ -676,7 +676,8 @@ static int elevator_change(struct request_queue *q, struct elv_change_ctx *ctx)
+ 
+ 	if (strncmp(ctx->name, "none", 4)) {
+ 		ret = blk_mq_alloc_sched_res(q, ctx->type, &ctx->res,
+-				set->nr_hw_queues);
++				set->nr_hw_queues,
++				blk_mq_default_nr_requests(set));
+ 		if (ret)
+ 			return ret;
+ 	}
+@@ -725,6 +726,15 @@ void elv_update_nr_hw_queues(struct request_queue *q,
+ 		mutex_lock(&q->elevator_lock);
+ 		/* force to reattach elevator after nr_hw_queue is updated */
+ 		ret = elevator_switch(q, ctx);
++		if (!ret) {
++			/*
++			 * ->init_sched() set the default async_depth for
++			 * q->nr_requests, put back what the queue had.
++			 */
++			q->async_depth = min(ctx->async_depth, q->nr_requests);
++			if (ctx->type->ops.depth_updated)
++				ctx->type->ops.depth_updated(q);
++		}
+ 		mutex_unlock(&q->elevator_lock);
+ 	}
+ 	blk_mq_unfreeze_queue_nomemrestore(q);
+diff --git a/block/elevator.h b/block/elevator.h
+index b55b7e7ec977..1b26710d2954 100644
+--- a/block/elevator.h
++++ b/block/elevator.h
+@@ -54,6 +54,8 @@ struct elv_change_ctx {
+ 	struct elevator_type *type;
+ 	/* store elevator resources */
+ 	struct elevator_resources res;
++	/* async_depth to restore after an nr_hw_queues update */
++	unsigned int async_depth;
+ };
+ 
+ struct elevator_mq_ops {
+
+---
+base-commit: e46edab31f2e4aed7a7b44218c351b8e986f92f4
+change-id: 20261222-preserve-nr-requests-b7c0521a43e7
+
+Best regards,
+--  
+Muness Castle <muness@gmail.com>
 
