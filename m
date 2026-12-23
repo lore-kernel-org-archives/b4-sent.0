@@ -1,228 +1,81 @@
-From: Muness Castle <muness@gmail.com>
-Date: Wed, 23 Dec 2026 03:30:58 -0500
-Subject: [PATCH v2] blk-mq-sched: preserve nr_requests and async_depth
- across nr_hw_queues updates
+From: Weidong Wang <weidongw@illinois.edu>
+Date: Wed, 23 Dec 2026 02:31:51 -0600
+Subject: [PATCH v2] ipmi: ipmb: Stop the transmit thread before clearing
+ client and slave
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261223-preserve-nr-requests-v2-1-5f98daf7747f@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAMGGK2sC/4WNSw6CQBBEr0J67Rim+Ux05T0MCxhbaCMfp2GiI
- XN3BzyAqdVLXlWtIOSYBM7JCo48C49DBDwkYLt6aEnxLTJgiqVGRDU5ihVPanDK0WshmUU1xqY
- F6jrPyECsRunO7332Wv1YluZBdt62NqNjmUf32X+93rw/F16rGCRzyjNryqy4tH3Nz6Mde6hCC
- F8BEjZyygAAAA==
-X-Change-ID: 20261222-preserve-nr-requests-b7c0521a43e7
-To: Jens Axboe <axboe@kernel.dk>
-Cc: linux-block@vger.kernel.org, Nilay Shroff <nilay@linux.ibm.com>, 
- Yu Kuai <yukuai3@huawei.com>, Ming Lei <ming.lei@redhat.com>, 
- Muness Castle <muness@gmail.com>
+Message-Id: <20261223-kbug-l2310-v2-1-369c9585d216@illinois.edu>
+X-B4-Tracking: v=1; b=H4sIAPeGK2sC/22NQQ6CMBBFr0JmbU07GBBX3sOwsO0URgmYljYaw
+ t0tuHX5kvffXyCQZwpwKRbwlDjwNGbAQwGmv48dCbaZASVWChHFU8dODFgqKWpjTo08U+kqCXn
+ w8uT4vcdu7Y9D1A8y81bYjJ7DPPnP/pbU5v0NJyWUcLqplbNG1+SuPAw8ThyOZCO067p+AQS/p
+ lW5AAAA
+X-Change-ID: 20261222-kbug-l2310-7cc4908e3f60
+To: Corey Minyard <corey@minyard.net>
+Cc: Andrew Manley <andrew.manley@sealingtech.com>, 
+ openipmi-developer@lists.sourceforge.net, linux-kernel@vger.kernel.org, 
+ Weidong Wang <weidongw@illinois.edu>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798014660; l=7616;
- i=muness@gmail.com; s=default; h=from:subject:message-id;
- bh=MfdjXnf1MpSMNMxAHUK/fVrj8fqbc2NWNa3/ljZgbH8=;
- b=vwMkdfZYSjnpc+yhZNE/VZ2RsMOXm6WvkHQNmylrYXnwPRahwyO+Ywjj6CDcb2wVyFwV1i+w1
- 8YTDB9ZoRF+CtOlnjp62Z9647c6Z9Ax+iwWMpzOXQx7fGmbzx638tn1
-X-Developer-Key: i=muness@gmail.com; a=ed25519;
- pk=CeuHI1uwRcea/uWSYKXSFiSA5Em8VgDH2xNX6HpjDpo=
-X-Endpoint-Received: by B4 Relay for muness@gmail.com/default with auth_id=1970
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798014711; l=1855;
+ i=weidongw@illinois.edu; s=20261108; h=from:subject:message-id;
+ bh=XCbjJ8Az+abqNJYk89MFelJQ8bVJO2Hd/cPQ4blb5hs=;
+ b=scqyJPpU99pdr3QX3gL3CBWqKKTGbN4ShyE4vcxZm7o4Gze8kHQ9tJZmOYzm9VhHZfhSlUI/o
+ XCEDC2YlD1rA9oTeG1LRYg464Yk/BS/qBxY11yrHVhF0zlWQ+a2etGh
+X-Developer-Key: i=weidongw@illinois.edu; a=ed25519;
+ pk=DR2S1xPEa5sELrWPfOpvUphJQ2VHC+MDc/wJavE/ifg=
+X-Endpoint-Received: by B4 Relay for weidongw@illinois.edu/20261108 with auth_id=1449
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When __blk_mq_update_nr_hw_queues() reallocates scheduler resources for
-queues that already have an I/O scheduler attached,
-blk_mq_alloc_sched_res_batch() calls blk_mq_alloc_sched_res(), which
-always sizes scheduler tags using blk_mq_default_nr_requests(set). On
-reattach, blk_mq_init_sched() overwrites q->nr_requests with
-et->nr_requests, and each scheduler's ->init_sched() resets
-q->async_depth back to the default derived from q->nr_requests. This
-silently reverts userspace queue/nr_requests and queue/async_depth
-tuning after events such as controller resets, queue-count changes, or
-resume.
+ipmi_ipmb_cleanup() clears iidev->client before stopping the thread, so
+a thread waiting for a response retries and oopses in i2c_transfer().
+Stop the thread once the slave is unregistered, before the slave device
+is released and the pointers are cleared.
 
-Pass nr_requests into blk_mq_alloc_sched_res(). Keep
-blk_mq_default_nr_requests(set) for explicit scheduler switches in
-elevator_change(), and pass q->nr_requests from
-blk_mq_alloc_sched_res_batch() so the existing queue depth is preserved
-across nr_hw_queues updates.
+Found by a static analysis tool.
 
-To also preserve a user-configured queue/async_depth, save
-q->async_depth in elv_change_ctx before switching the elevator to none
-in blk_mq_elv_switch_none(), and restore min(ctx->async_depth,
-q->nr_requests) followed by ->depth_updated() after reattaching in
-elv_update_nr_hw_queues(). Guard queue_async_depth_store() with
-down_read_trylock(&set->update_nr_hwq_lock), matching
-queue_requests_store() and elv_iosched_store(), so reading
-q->async_depth in blk_mq_elv_switch_none() is serialized against
-concurrent sysfs writes and writers get -EBUSY rather than a spurious
--EINVAL while the elevator is transiently detached.
-
-Tested with null_blk (hw_queue_depth=64) in QEMU arm64 with
-CONFIG_PROVE_LOCKING=y across submit_queues 1 -> 2 -> 1 for both
-non-shared and shared_tag_bitmap=1 tagsets with mq-deadline (1024/64
-and 32/16), kyber (512/100), and bfq (512/64); an explicit
-mq-deadline -> kyber switch still resets to defaults (128/96), and
-concurrent queue/async_depth writes against submit_queues updates
-return -EBUSY cleanly with no lockdep warnings.
-
-Signed-off-by: Muness Castle <muness@gmail.com>
+Fixes: 63c4eb347164 ("ipmi:ipmb: Add initial support for IPMI over IPMB")
+Signed-off-by: Weidong Wang <weidongw@illinois.edu>
 ---
 Changes in v2:
-- Preserve user-configured queue/async_depth across nr_hw_queues updates
-  by saving q->async_depth in elv_change_ctx before elevator_set_none()
-  and restoring it via ->depth_updated() after reattach (per Jens Axboe's
-  review).
-- Serialize queue_async_depth_store() with down_read_trylock() on
-  set->update_nr_hwq_lock so saving q->async_depth in
-  blk_mq_elv_switch_none() cannot race with concurrent sysfs writes.
-- Re-tested in QEMU arm64 with CONFIG_PROVE_LOCKING=y across custom
-  nr_requests/async_depth combinations and concurrent sysfs race stress.
-- Link to v1: https://patch.msgid.link/20261222-preserve-nr-requests-v1-1-12e7943c7635@gmail.com
+- Stop the thread after i2c_slave_unregister() (Corey Minyard), before
+  i2c_unregister_device(), since the thread reads iidev->slave->addr.
+- v1: https://lore.kernel.org/all/20261222-kbug-l2310-v1-1-fb971fdcb7ef@illinois.edu/
 
-To: Jens Axboe <axboe@kernel.dk>
-Cc: linux-block@vger.kernel.org
+The fix and the changelog were drafted with AI assistance (Claude Code,
+with a second review by OpenAI Codex), then reviewed by the submitter.
+
+Testing:
+- Compile-tested on x86_64 (allmodconfig, W=1):
+  drivers/char/ipmi/ipmi_ipmb.o; no new warnings.
+- checkpatch.pl --strict: no errors or warnings.
 ---
- block/blk-mq-sched.c |  9 +++++----
- block/blk-mq-sched.h |  3 ++-
- block/blk-mq.c       |  1 +
- block/blk-sysfs.c    |  6 ++++++
- block/elevator.c     | 12 +++++++++++-
- block/elevator.h     |  2 ++
- 6 files changed, 27 insertions(+), 6 deletions(-)
+ drivers/char/ipmi/ipmi_ipmb.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/block/blk-mq-sched.c b/block/blk-mq-sched.c
-index d7b45778732b..2ef2f2fca7ea 100644
---- a/block/blk-mq-sched.c
-+++ b/block/blk-mq-sched.c
-@@ -552,12 +552,12 @@ struct elevator_tags *blk_mq_alloc_sched_tags(struct blk_mq_tag_set *set,
- int blk_mq_alloc_sched_res(struct request_queue *q,
- 		struct elevator_type *type,
- 		struct elevator_resources *res,
--		unsigned int nr_hw_queues)
-+		unsigned int nr_hw_queues,
-+		unsigned int nr_requests)
+diff --git a/drivers/char/ipmi/ipmi_ipmb.c b/drivers/char/ipmi/ipmi_ipmb.c
+index 0396e024c1b0..fdbc4a33eb6b 100644
+--- a/drivers/char/ipmi/ipmi_ipmb.c
++++ b/drivers/char/ipmi/ipmi_ipmb.c
+@@ -445,12 +445,12 @@ static void ipmi_ipmb_cleanup(struct ipmi_ipmb_dev *iidev)
  {
- 	struct blk_mq_tag_set *set = q->tag_set;
- 
--	res->et = blk_mq_alloc_sched_tags(set, nr_hw_queues,
--			blk_mq_default_nr_requests(set));
-+	res->et = blk_mq_alloc_sched_tags(set, nr_hw_queues, nr_requests);
- 	if (!res->et)
- 		return -ENOMEM;
- 
-@@ -595,7 +595,8 @@ int blk_mq_alloc_sched_res_batch(struct xarray *elv_tbl,
- 			}
- 
- 			ret = blk_mq_alloc_sched_res(q, q->elevator->type,
--					&ctx->res, nr_hw_queues);
-+					&ctx->res, nr_hw_queues,
-+					q->nr_requests);
- 			if (ret)
- 				goto out_unwind;
- 		}
-diff --git a/block/blk-mq-sched.h b/block/blk-mq-sched.h
-index 5678e15bd33c..c085b49cb590 100644
---- a/block/blk-mq-sched.h
-+++ b/block/blk-mq-sched.h
-@@ -28,7 +28,8 @@ struct elevator_tags *blk_mq_alloc_sched_tags(struct blk_mq_tag_set *set,
- int blk_mq_alloc_sched_res(struct request_queue *q,
- 		struct elevator_type *type,
- 		struct elevator_resources *res,
--		unsigned int nr_hw_queues);
-+		unsigned int nr_hw_queues,
-+		unsigned int nr_requests);
- int blk_mq_alloc_sched_res_batch(struct xarray *elv_tbl,
- 		struct blk_mq_tag_set *set, unsigned int nr_hw_queues);
- int blk_mq_alloc_sched_ctx_batch(struct xarray *elv_tbl,
-diff --git a/block/blk-mq.c b/block/blk-mq.c
-index b33d9ddae4b9..b1bb5382e61c 100644
---- a/block/blk-mq.c
-+++ b/block/blk-mq.c
-@@ -5227,6 +5227,7 @@ static int blk_mq_elv_switch_none(struct request_queue *q,
- 		 * taken above later.
- 		 */
- 		ctx->type = q->elevator->type;
-+		ctx->async_depth = q->async_depth;
- 		elevator_set_none(q);
+ 	if (iidev->slave) {
+ 		i2c_slave_unregister(iidev->slave);
++		ipmi_ipmb_stop_thread(iidev);
+ 		if (iidev->slave != iidev->client)
+ 			i2c_unregister_device(iidev->slave);
  	}
- 	return 0;
-diff --git a/block/blk-sysfs.c b/block/blk-sysfs.c
-index 520972676ab4..af4684ef5191 100644
---- a/block/blk-sysfs.c
-+++ b/block/blk-sysfs.c
-@@ -145,6 +145,7 @@ static ssize_t
- queue_async_depth_store(struct gendisk *disk, const char *page, size_t count)
- {
- 	struct request_queue *q = disk->queue;
-+	struct blk_mq_tag_set *set;
- 	unsigned int memflags;
- 	unsigned long nr;
- 	int ret;
-@@ -159,6 +160,10 @@ queue_async_depth_store(struct gendisk *disk, const char *page, size_t count)
- 	if (nr == 0)
- 		return -EINVAL;
- 
-+	set = q->tag_set;
-+	if (!down_read_trylock(&set->update_nr_hwq_lock))
-+		return -EBUSY;
-+
- 	memflags = blk_mq_freeze_queue(q);
- 	scoped_guard(mutex, &q->elevator_lock) {
- 		if (q->elevator) {
-@@ -170,6 +175,7 @@ queue_async_depth_store(struct gendisk *disk, const char *page, size_t count)
- 		}
- 	}
- 	blk_mq_unfreeze_queue(q, memflags);
-+	up_read(&set->update_nr_hwq_lock);
- 
- 	return ret;
+ 	iidev->slave = NULL;
+ 	iidev->client = NULL;
+-	ipmi_ipmb_stop_thread(iidev);
  }
-diff --git a/block/elevator.c b/block/elevator.c
-index 502858417175..81e3c050c2b8 100644
---- a/block/elevator.c
-+++ b/block/elevator.c
-@@ -676,7 +676,8 @@ static int elevator_change(struct request_queue *q, struct elv_change_ctx *ctx)
  
- 	if (strncmp(ctx->name, "none", 4)) {
- 		ret = blk_mq_alloc_sched_res(q, ctx->type, &ctx->res,
--				set->nr_hw_queues);
-+				set->nr_hw_queues,
-+				blk_mq_default_nr_requests(set));
- 		if (ret)
- 			return ret;
- 	}
-@@ -725,6 +726,15 @@ void elv_update_nr_hw_queues(struct request_queue *q,
- 		mutex_lock(&q->elevator_lock);
- 		/* force to reattach elevator after nr_hw_queue is updated */
- 		ret = elevator_switch(q, ctx);
-+		if (!ret) {
-+			/*
-+			 * ->init_sched() set the default async_depth for
-+			 * q->nr_requests, put back what the queue had.
-+			 */
-+			q->async_depth = min(ctx->async_depth, q->nr_requests);
-+			if (ctx->type->ops.depth_updated)
-+				ctx->type->ops.depth_updated(q);
-+		}
- 		mutex_unlock(&q->elevator_lock);
- 	}
- 	blk_mq_unfreeze_queue_nomemrestore(q);
-diff --git a/block/elevator.h b/block/elevator.h
-index b55b7e7ec977..1b26710d2954 100644
---- a/block/elevator.h
-+++ b/block/elevator.h
-@@ -54,6 +54,8 @@ struct elv_change_ctx {
- 	struct elevator_type *type;
- 	/* store elevator resources */
- 	struct elevator_resources res;
-+	/* async_depth to restore after an nr_hw_queues update */
-+	unsigned int async_depth;
- };
- 
- struct elevator_mq_ops {
+ static void ipmi_ipmb_remove(struct i2c_client *client)
 
 ---
-base-commit: e46edab31f2e4aed7a7b44218c351b8e986f92f4
-change-id: 20261222-preserve-nr-requests-b7c0521a43e7
+base-commit: fa24f871aa15441dc509b2642318b82d7f5bbf0d
+change-id: 20261222-kbug-l2310-7cc4908e3f60
 
 Best regards,
 --  
-Muness Castle <muness@gmail.com>
+Weidong Wang <weidongw@illinois.edu>
 
