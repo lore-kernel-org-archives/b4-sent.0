@@ -1,137 +1,130 @@
-From: Ivan Bush <zzallirog@gmail.com>
-Date: Wed, 23 Dec 2026 10:26:40 +0200
-Subject: [PATCH v2] block, bfq: fix null pointer dereference in
- bfq_end_wr_async()
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH RFC nf-next v5 0/2] netfilter: flowtable: expire stale
+ direct source MACs
+Date: Wed, 23 Dec 2026 08:29:14 +0000
+Message-Id: <20261223-mt7620-nf-flowtable-mac-submit-20261209-v5-0-e66747d525dc@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261223-bfq-end-wr-null-v2-1-4f490fb279d6@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAL+FK2sC/3WNyw6CMBBFf4XM2jG2KIgr/8Ow6GMKY6BoC6gh/
- LuAa5cnOffcCSIFpgiXZIJAI0fu/AJyl4Cpla8I2S4M8iAzIWWK2j2RvMVXQD80DZ4KaZVVxTn
- VDpbVI5Dj91a8lT+Og76T6dfMatQc+y58tstRrN7/+ihQYJ6ZLDfHQmjlrlWruNmbroVynucvA
- WDTs8AAAAA=
-X-Change-ID: 20261223-bfq-end-wr-null-592dada983bf
-To: Yu Kuai <yukuai@fygo.io>, Jens Axboe <axboe@kernel.dk>
-Cc: Tejun Heo <tj@kernel.org>, Josef Bacik <josef@bacik.io>, 
- Zheng Qixing <zhengqixing@huawei.com>, linux-block@vger.kernel.org, 
- cgroups@vger.kernel.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org, Ivan Bush <zzallirog@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/5XPzU7EIBAH8FfZcHa0DF2gnkxMfACvxgPQYYvph
+ ylY12z67tK6h2ZP9Tgf/ObPhUUaA0X2eLiwkaYQw9Dn4nh3YK4x/Ykg1LlmWKDkWGjokpJYQO/
+ Bt8N3MrYl6IyD+GW7kOC6V0GJpRZIKKQyLGufI/lwXi+9sdeX56WXkZ7Oib3/zTPxQS4t55apN
+ ZHAjqZ3zdIavA8umPbh+go4Ii57TYhpGH/WL0x89f+dduLAQTonjuSVzNmfTp0J7b0bujXdhBu
+ Xy/0uQgG6RiRdeVs7unXF1lX7XZFdFMoqYUWplbx1y61b7XfLxTVcGMHLyhm9ded5/gX/frkoM
+ AIAAA==
+X-Change-ID: 20261208-mt7620-nf-flowtable-mac-submit-20261209-424832e2367a
+To: netfilter-devel@vger.kernel.org, 
+ Pablo Neira Ayuso <pablo@netfilter.org>, 
+ Willem de Bruijn <willemb@google.com>
+Cc: Florian Westphal <fw@strlen.de>, Phil Sutter <phil@nwl.cc>, 
+ coreteam@netfilter.org, "David S. Miller" <davem@davemloft.net>, 
+ Eric Dumazet <edumazet@kernel.org>, Jakub Kicinski <kuba@kernel.org>, 
+ Paolo Abeni <pabeni@redhat.com>, Simon Horman <horms@kernel.org>, 
+ netdev@vger.kernel.org, Shuah Khan <shuah@kernel.org>, 
+ linux-kselftest@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Florian Fainelli <florian.fainelli@broadcom.com>, 
+ Julius Bairaktaris <julius@bairaktaris.de>, 
+ Gleb Pesin <dormancygrace@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798014399; l=4327;
- i=zzallirog@gmail.com; s=20261223; h=from:subject:message-id;
- bh=dosoZWpDJiwdkHxY8e7RS7uFDzGLvVPMiPJM4LAs+jM=;
- b=MYl9jItl5mgwewE6HHrfN8d8iqBnGZePP3AhEamsR2he82HT5/xRSyZ1klt67jolForHvFLXp
- 2JVtRYTMELAALXRZvXcn7EnIPm1ykLVY/7rWGdTqFnvFkziKnlWa/Q0
-X-Developer-Key: i=zzallirog@gmail.com; a=ed25519;
- pk=lZz+81R9r898iMEbjgrAixZS1qFnOWjDZHnIMbutqi4=
-X-Endpoint-Received: by B4 Relay for zzallirog@gmail.com/20261223 with auth_id=1972
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798014558; l=4792;
+ i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
+ bh=CXVDNrrrbCeXED7AEVmkRYpMePgQYxxw7mZgJuP7mSQ=;
+ b=0O4mtGE+pbdTIvrnUYxthdQMdrknn60239k4yGqjR3BGqvvj1brrE79FZyuOsNRnN5KuSdRWn
+ 7kec9XI4trfCFhKqRQIFOcNje0IvFjLhLrRN309tCmbOG3pdYRo8rtx
+X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
+ pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
+X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Writing 0 to the low_latency attribute of bfq oopses if the queue was
-switched to bfq while a removed cgroup had bios in flight, and these
-bios are still not done:
+When a bridge changes its MAC address, an offloaded flow can keep
+sending frames with the old source even after the peer updates its
+neighbour entry. The same cached source goes into hardware rewrite
+actions.
 
-  BUG: kernel NULL pointer dereference, address: 0000000000000160
-  #PF: supervisor read access in kernel mode
-  Oops: Oops: 0000 [#1] SMP
-  CPU: 1 UID: 0 PID: 206 Comm: sh Not tainted 7.3.9 #1 PREEMPT(full)
-  RIP: 0010:bfq_end_wr_async_queues+0x18/0x70
-  Call Trace:
-   <TASK>
-   bfq_end_wr_async+0x6c/0xb0
-   bfq_low_latency_store+0xfa/0x120
-   elv_attr_store+0x5a/0x80
-   kernfs_fop_write_iter+0x108/0x160
-   vfs_write+0x126/0x190
-   ksys_write+0x65/0xa0
-   do_syscall_64+0xbc/0x300
-   entry_SYSCALL_64_after_hwframe+0x4b/0x53
-   </TASK>
+Patch 1 records the device that supplied each direct source address.
+It checks for changes during route GC. The source can remain stale
+until the next GC pass and hardware teardown.
 
-Since commit 5e9220389920 ("blk-cgroup: skip dying blkg in
-blkcg_activate_policy()"), blkcg_activate_policy() skips a blkg that
-blkg_destroy() has already unhashed, so such a blkg gets no bfq policy
-data. It stays on q->blkg_list until blkg_free_workfn() runs, that is,
-until the last bio that refers to it is done. When blk-throttle holds
-these bios back for a limit of the parent cgroup, that takes seconds.
-bfq_end_wr_async() walks q->blkg_list and passes blkg_to_bfqg(blkg),
-which is NULL for this blkg, to bfq_end_wr_async_queues().
+The v4 generation check in generic GC and the table user count in
+generic teardown depended on the namespace outliving deferred act_ct
+cleanup. Drop both dependencies. Use 32 counters per namespace (128
+bytes plus alignment padding), indexed by the source ifindex.
+This trades two generation reads per bidirectional direct flow per
+pass for fewer lookups and writes when unrelated devices disappear.
+An ifindex collision can still cause extra checks for that bucket.
 
-A queue that was just switched to bfq has low_latency set, so the first
-0 written to the attribute takes this path.
+Patch 2 covers a bridge and a VLAN upper on a bridge. Both cases
+fail on 73726e7bf8e6 and pass with patch 1. I also tested the relevant
+parts of Florian Fainelli's Northstar v4 (patches 3 through 5)
+on this base. They fixed the plain bridge case, but the VLAN case
+still used the old source. The two series overlap on plain bridges.
 
-The task dies with q->blkcg_mutex, q->queue_lock and bfqd->lock held and
-interrupts disabled. Every CPU that submits IO to the disk after that
-spins on bfqd->lock in bfq_bio_merge() with interrupts disabled. If it
-is the system disk, the machine hangs.
+Both cases passed together with those changes after merging
+uses_bridge in nf_flow_table_path.c. Both also passed with Julius
+Bairaktaris's v12 roaming changes and their prerequisite after
+a manual merge preserving the bridge encapsulation index.
+All twenty roaming cases passed in four groups of five, with
+fixed MTUs and transfer size. The unmodified long runner reached
+its QEMU time limit.
 
-Skip the blkgs that have no bfq policy data. They have no async queues
-whose weight raising could be ended.
+In x86-64 QEMU the full flowtable test, UDP, VLAN, bond, tunnel,
+PPP, cross-namespace, repeated address changes and veth churn
+passed. Creating, querying and deleting standalone tc ct actions
+also passed. In a separate GCC 14 build, tc ct commit processed
+bidirectional TCP, conntrack reported OFFLOAD, and three namespaces
+were removed while their TCP sessions were active. The tests also
+passed on the unmodified base. No kernel warnings were observed.
+With KASAN, lockdep and DEBUG_ATOMIC_SLEEP enabled, active tc ct
+cleanup, ICMP, standalone actions and both source MAC tests passed.
 
-Fixes: 5e9220389920 ("blk-cgroup: skip dying blkg in blkcg_activate_policy()")
-Cc: stable@vger.kernel.org
-Signed-off-by: Ivan Bush <zzallirog@gmail.com>
----
-Reproducer (cgroup v2, as root):
+On a WE826-T2 with local MT7620 DSA and PPE development drivers,
+I ran three bidirectional IPv4 NAT and routed IPv6 tests from RAM.
+The receiver saw one transition to the new source in each case.
+All four directions were bound before and after the address
+change except in one IPv6 run. Both directions of one connection
+hashed to the same pair with one reserved slot. Only three of
+four directions were bound in each snapshot despite both flows
+showing HW_OFFLOAD. The development drivers are outside this series.
 
- 1. Create a cgroup P with "+io" in cgroup.subtree_control, and a
-    cgroup C in it.
- 2. Write "none" to queue/scheduler of the disk.
- 3. Write "MAJ:MIN rbps=4096" to P/io.max.
- 4. Drop the page cache and let a task in C read a large file from the
-    disk with buffered reads. Its readahead waits in blk-throttle.
- 5. After 0.7 s kill the task with SIGKILL and remove C. cgroup.stat of
-    the root cgroup shows nr_dying_subsys_io 1.
- 6. Write "bfq" to queue/scheduler.
- 7. Write "0" to queue/iosched/low_latency. This write oopses.
+OpenAI Codex (GPT-6) assisted with the revisions, tests and changelog.
 
-Tested on v7.3.9 in a QEMU guest with 2 CPUs and an emulated NVMe disk,
-with PROVE_LOCKING, PROVE_RCU and DEBUG_OBJECTS enabled:
+Changes in v5:
+- Rebase on nf-next and compare with the Northstar v4 path changes.
+- Isolate counters from adjacent fields and acquire only on a
+  generation mismatch in GC.
+- Add a VLAN upper case alongside the plain bridge test.
+- Keep namespace accesses out of generic table GC and destruction.
+- Drop the racy users check and group events by source ifindex.
+- Sample the generation before copying each direct source address.
+- Remove the obsolete intermediate source address and both writes.
+- Preserve skip and failure status while running the remaining tests.
+- Link to v4: https://lore.kernel.org/r/20261219-mt7620-nf-flowtable-mac-submit-20261209-v4-0-2a13a3149ca8@gmail.com
 
- - without the patch: oops at the first attempt in 3 boots out of 3
- - with the patch: 3 attempts out of 3 pass
- - stress with the patch: 144 cycles in 6.5 minutes, no warnings. A
-   cycle throttles the writes of a cgroup, kills the writer, removes the
-   cgroup, lifts the limit, switches to bfq and writes 0 to low_latency,
-   while other cgroups do IO and are created and removed.
-
-The CachyOS build of v7.3.9 oopses the same way in 4 boots out of 4.
-
-Affected, by code inspection: master, 7.4.y, 7.3.y, 7.2.y, 6.18.y, 6.12.y
-and 6.6.y. In 6.1.y blkg_destroy() takes the blkg off q->blkg_list, so
-that branch is fine. The patch applies as is down to 7.2.y; 6.18.y,
-6.12.y and 6.6.y need a one-line context change.
----
-Changes in v2:
-- Sign off with my name.
-- Trim the commit message and the notes.
-- No code changes.
-- Link to v1: https://patch.msgid.link/20261223-bfq-end-wr-null-v1-1-76c67c491baf@gmail.com
----
- block/bfq-cgroup.c | 4 ++++
- 1 file changed, 4 insertions(+)
-
-diff --git a/block/bfq-cgroup.c b/block/bfq-cgroup.c
-index 6039c63..a9c8eef 100644
---- a/block/bfq-cgroup.c
-+++ b/block/bfq-cgroup.c
-@@ -953,6 +953,10 @@ void bfq_end_wr_async(struct bfq_data *bfqd)
- 	list_for_each_entry(blkg, &q->blkg_list, q_node) {
- 		struct bfq_group *bfqg = blkg_to_bfqg(blkg);
- 
-+		/* a blkg that was dying when bfq was activated has no bfq data */
-+		if (!bfqg)
-+			continue;
-+
- 		bfq_end_wr_async_queues(bfqd, bfqg);
- 	}
- 	bfq_end_wr_async_queues(bfqd, bfqd->root_group);
+Changes in v4:
+- Place the generation beside mutable net namespace fields.
+- Count active flowtables and filter irrelevant netdev events.
+- Sample the generation once per GC walk; skip non-direct flows.
+- Put the regression in nft_flowtable.sh without conntrack userspace.
+- Preserve bridge path source handling alongside Julius v12.
+- Link to v3: https://lore.kernel.org/r/20261217-mt7620-nf-flowtable-mac-submit-20261209-v3-0-237b73b34876@gmail.com
 
 ---
-base-commit: 204d9a62039b78714199e4e77b03d07618af1f3e
-change-id: 20261223-bfq-end-wr-null-592dada983bf
+Gleb Pesin (2):
+      netfilter: flowtable: expire direct flows with a stale source MAC
+      selftests: netfilter: check source MAC changes on a bridged flow
+
+ include/net/netfilter/nf_flow_table.h              |   5 +-
+ include/net/netns/flow_table.h                     |  14 ++
+ net/netfilter/nf_flow_table_core.c                 |  47 ++++++-
+ net/netfilter/nf_flow_table_path.c                 |  36 +++--
+ net/netfilter/nf_tables_api.c                      |  10 ++
+ .../selftests/net/netfilter/nft_flowtable.sh       | 152 +++++++++++++++++++++
+ 6 files changed, 250 insertions(+), 14 deletions(-)
+---
+base-commit: 73726e7bf8e67ff0c71e4034a23d16afb6412304
+change-id: 20261208-mt7620-nf-flowtable-mac-submit-20261209-424832e2367a
 
 Best regards,
 --  
-Ivan Bush <zzallirog@gmail.com>
+Gleb Pesin <dormancygrace@gmail.com>
 
