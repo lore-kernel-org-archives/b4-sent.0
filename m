@@ -1,78 +1,94 @@
 From: James Sawyer <james@jamessawyer.co.uk>
-Date: Wed, 23 Dec 2026 12:03:21 +0000
-Subject: [PATCH] usb: gadget: uvc: do not make configfs attributes
+Date: Wed, 23 Dec 2026 12:14:44 +0000
+Subject: [PATCH] csky: abiv1: do not make the alignment sysctls
  world-writable
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261223-usb-uvc-configfs-perm-v1-1-19644ca4a51f@jamessawyer.co.uk>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMwQqDMAyA4VeRnBeoEZzuVcYOa5dohFVprAzEd
- 1/njt/h/3cwTsoGt2qHxJuazrGgvlQQxmccGPVVDOSorYkazOYxbwHDHEUHMVw4vdE3LM5JLx1
- dobRLYtHP+b0//rbsJw7rbwbH8QUOA/t5eQAAAA==
-X-Change-ID: 20261223-usb-uvc-configfs-perm-b3ef00f9f827
-To: Neill Kapron <nkapron@google.com>, 
- Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
- Laurent Pinchart <laurent.pinchart@ideasonboard.com>
-Cc: linux-usb@vger.kernel.org, linux-kernel@vger.kernel.org, 
+Message-Id: <20261223-csky-alignment-sysctl-perm-v1-1-c17b39526fdc@jamessawyer.co.uk>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMwQ6CMAwA0F8hPduEbckS+RXjYdQOizDJOo2E8
+ O9OPL7L20A5Cyt0zQaZ36LyTBXm1ADdQxoY5VYNtrXeWOuQ9LFimGRIM6eCuiqVCRfOMzofoyf
+ TOhPOUIMlc5TPkV+uf+urH5nKb4R9/wJv5xBdfgAAAA==
+X-Change-ID: 20261223-csky-alignment-sysctl-perm-36ff6c1031a9
+To: Guo Ren <guoren@kernel.org>, Arnd Bergmann <arnd@arndb.de>
+Cc: linux-csky@vger.kernel.org, linux-kernel@vger.kernel.org, 
  stable@vger.kernel.org, James Sawyer <james@jamessawyer.co.uk>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798027400; l=2116;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798028084; l=2195;
  i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
- bh=kCUGXd3hhsKe2uWG0mamaCetD8UToWTZmwI6IYpVqdk=;
- b=tpxmD24Gna+QoTxaeWGTbBBOZ/HhKo2lwgCtyypheFha3ZByZoMC3WxKPDAELbFhhCAkEnCdQ
- D994MKENOdqCwjb8/HXqz04UC7udVQPhPBxmFNQgaDhyyveOoxp7N0n
+ bh=PqG0RGQspsdyba0Ci8bAiLeH4g2kkxPPu9aK6b1SaQ8=;
+ b=1jRhzIKdMd01uWHy10E+TzC8lHmi35qeApRKTYd2TlvpqQKm9drDlA90n424IN0lXpapDYWkZ
+ njDFzY5whW5CNPrZC3FAOtCnGEXLAJDP58JCMkXOHIJPWjgl2obm54o
 X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
  pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
 X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Commit 27681abc4295 ("usb: gadget: uvc: fix permissions of configfs
-attributes") restored write access to the UVC_ATTR() attributes with
-S_IWUGO instead of S_IWUSR, so every one of them has been mode 0666
-since. configfs directories are 0755, so any local user can rewrite the
-descriptors of a UVC function that root has set up but not yet bound:
-the control header, the processing unit, camera and output terminal
-fields, the streaming header and the format, frame and color matching
-attributes. The host sees the result the next time the gadget is bound.
+The four sysctls under /proc/sys/csky/csky_alignment are mode 0666, so
+any local user can change system-wide policy:
 
-For example, on a stock 7.0 kernel with a uvc.0 function created by
-root:
+ - kernel_enable=0 stops the kernel fixing up its own unaligned
+   accesses; csky_alignment() then prints an alert and kills the
+   current task with make_task_dead(SIGKILL) unless an exception table
+   entry covers the access.
+ - user_enable=0 makes every process on the system get SIGBUS on an
+   unaligned access instead of having it emulated.
+ - kernel_count and user_count can be reset or set to any value.
 
-  $ cd .../uvc.0/control/terminal/camera/default
-  $ sudo -u nobody sh -c 'echo 0 > bmControls'; cat bmControls
-  0 0 0
+Make them 0644 so only root can change them.
 
-Use 0644, which matches CONFIGFS_ATTR() and every other configfs
-attribute in the tree. sysfs rejects other-writable attributes at
-build time with VERIFY_OCTAL_PERMISSIONS().
-
-Fixes: 27681abc4295 ("usb: gadget: uvc: fix permissions of configfs attributes")
+Fixes: 081860b970ad ("csky: Exception handling and mm-fault")
+Fixes: c7e6f0e99227 ("csky: Support kernel non-aligned access")
 Cc: stable@vger.kernel.org
 Signed-off-by: James Sawyer <james@jamessawyer.co.uk>
 ---
 Found while auditing other-writable kernel interfaces with LLM
-assistance; reproduced as uid nobody on a stock 7.0 kernel.
+assistance; verified by reading the source.
 ---
- drivers/usb/gadget/function/uvc_configfs.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+ arch/csky/abiv1/alignment.c | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
 
-diff --git a/drivers/usb/gadget/function/uvc_configfs.c b/drivers/usb/gadget/function/uvc_configfs.c
-index 70a1415ea401..1f58291eb23d 100644
---- a/drivers/usb/gadget/function/uvc_configfs.c
-+++ b/drivers/usb/gadget/function/uvc_configfs.c
-@@ -24,7 +24,7 @@
- #define UVC_ATTR(prefix, cname, aname) \
- static struct configfs_attribute prefix##attr_##cname = { \
- 	.ca_name	= __stringify(aname),				\
--	.ca_mode	= S_IRUGO | S_IWUGO,				\
-+	.ca_mode	= 0644,					\
- 	.ca_owner	= THIS_MODULE,					\
- 	.show		= prefix##cname##_show,				\
- 	.store		= prefix##cname##_store,			\
+diff --git a/arch/csky/abiv1/alignment.c b/arch/csky/abiv1/alignment.c
+index aee904833dec..d84e10f7b9d1 100644
+--- a/arch/csky/abiv1/alignment.c
++++ b/arch/csky/abiv1/alignment.c
+@@ -305,28 +305,28 @@ static const struct ctl_table alignment_tbl[] = {
+ 		.procname = "kernel_enable",
+ 		.data = &align_kern_enable,
+ 		.maxlen = sizeof(align_kern_enable),
+-		.mode = 0666,
++		.mode = 0644,
+ 		.proc_handler = &proc_dointvec
+ 	},
+ 	{
+ 		.procname = "user_enable",
+ 		.data = &align_usr_enable,
+ 		.maxlen = sizeof(align_usr_enable),
+-		.mode = 0666,
++		.mode = 0644,
+ 		.proc_handler = &proc_dointvec
+ 	},
+ 	{
+ 		.procname = "kernel_count",
+ 		.data = &align_kern_count,
+ 		.maxlen = sizeof(align_kern_count),
+-		.mode = 0666,
++		.mode = 0644,
+ 		.proc_handler = &proc_dointvec
+ 	},
+ 	{
+ 		.procname = "user_count",
+ 		.data = &align_usr_count,
+ 		.maxlen = sizeof(align_usr_count),
+-		.mode = 0666,
++		.mode = 0644,
+ 		.proc_handler = &proc_dointvec
+ 	},
+ };
 
 ---
 base-commit: 6628e7d4c6b25c8d18f1345e3a20d21829aae7e4
-change-id: 20261223-usb-uvc-configfs-perm-b3ef00f9f827
+change-id: 20261223-csky-alignment-sysctl-perm-36ff6c1031a9
 
 Best regards,
 --  
