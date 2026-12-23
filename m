@@ -1,11 +1,11 @@
 From: Christopher Griffin <christophergriffin05@gmail.com>
-Date: Wed, 23 Dec 2026 10:11:09 -0600
-Subject: [PATCH ath-next 1/2] wifi: ath12k: report unacknowledged MPDUs as
- TX retries
+Date: Wed, 23 Dec 2026 10:11:10 -0600
+Subject: [PATCH ath-next 2/2] wifi: ath12k: count frames that were given up
+ as TX failed
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261223-b4-ath12k-tx-retry-failed-counters-v1-1-62da6b1a6dfe@gmail.com>
+Message-Id: <20261223-b4-ath12k-tx-retry-failed-counters-v1-2-62da6b1a6dfe@gmail.com>
 References: <20261223-b4-ath12k-tx-retry-failed-counters-v1-0-62da6b1a6dfe@gmail.com>
 In-Reply-To: <20261223-b4-ath12k-tx-retry-failed-counters-v1-0-62da6b1a6dfe@gmail.com>
 To: Jeff Johnson <jjohnson@kernel.org>
@@ -17,44 +17,31 @@ Cc: Sarika Sharma <sarika.sharma@oss.qualcomm.com>,
  linux-kernel@vger.kernel.org, 
  Christopher Griffin <christophergriffin05@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798042268; l=6723;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798042268; l=4267;
  i=christophergriffin05@gmail.com; s=20261024; h=from:subject:message-id;
- bh=t1mWjAPYxfk7Zyafuwon5KucYpB3cJCqt1ZpaOOH7Kg=;
- b=wcldecLqwWONe2uoVD6ttssKfUkEZAlkP7wRTrmD3myEb4F3bGCYu8sPNHDGO6uDlZnCSTw/l
- cYbGKpyuz/vB7UYXNT5yD+Lvano6LFn2tAJGvscYtI2+SOoEx2qHGht
+ bh=+yEcinPz0bWKMFQgTEtOHhHmCYiweuZY8p0ndVqHM1I=;
+ b=6rTsbvbLVPJHvt7W5nKLYGvlhhnFTglzL9SHi+3fkt1Yjhu1rbCxvEi3q/yNxgAE5cDwmlAww
+ bQsh+bPU0fvBSiELERnL7mkCAlw8AfsuDv/VQMghUwKAjgjoSks4Mhv
 X-Developer-Key: i=christophergriffin05@gmail.com; a=ed25519;
  pk=oa9tkTNpiGoFWdGvpDHXLSobApmsh9BfrJRJrRJAvWA=
 X-Endpoint-Received: by B4 Relay for christophergriffin05@gmail.com/20261024 with auth_id=1309
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ath12k reports mpdu_tried - mpdu_success of each PPDU, the MPDUs that
-have to be sent again, as "tx failed" of a station. As "tx retries" it
-reports the PPDU's long and short retry counters, which stay near zero
-on a busy link. So a good link shows many failed frames and no retries.
+mac80211 counts a frame as failed when the driver reports its TX status
+without an ACK. ath12k does not report the status of frames that the
+hardware or firmware removed from the queue, it only frees them. When a
+station has left, those are nearly all of its frames, so its "tx failed"
+stays near zero.
 
-Since commit 1635ecc61a24 ("wifi: ath12k: account TX stats only when
-ACK/BA status is present") a PPDU is only counted when the firmware
-gives its ACK or BA status. That stopped a PPDU from being counted
-twice, but the firmware gives no such status for a PPDU that the
-station did not answer, so those MPDUs are not counted at all.
+Count the frames that were released without an ACK in the driver, for
+each link peer, and report that as TX failed. Frames sent with the no
+ACK policy are left out.
 
-Report the unacknowledged MPDUs as TX retries. Also count them when the
-completion status of the PPDU is a response timeout or mismatch, which
-is a final result as well. A report without a result yet is still
-skipped. Leave TX failed to mac80211 for now.
-
-On a QCN9274 AP, 12 second downloads to one station, three on each band
-with each driver. The firmware's figure is mpdu_requeued in the pdev TX
-stats (htt_stats type 1):
-
-          tx retries     tx retries             firmware
-          before         after                  (after)
-  6 GHz   126, 101, 94   11930, 11228, 10722    11930, 11228, 10722
-  5 GHz   6, 4, 2        26816, 26210, 26158    26816, 26210, 26159
-  2.4 GHz 44, 39, 38     7259, 6796, 7377       7290, 6796, 7386
-
-The firmware counts for the whole radio. On 2.4 GHz, where another
-station was associated, the "after" figures are the sum of both.
+A station left a QCN9274 AP without a deauthentication, and the AP kept
+sending it pings. Before this series "tx failed" rose by 8 while about
+130 frames were queued to it. Now it rose by 149 while about 120 were
+queued, the rest being queued already. In downloads to a station in
+range it stayed at zero.
 
 The change and this message were written with Claude, an AI coding
 assistant.
@@ -62,127 +49,84 @@ assistant.
 Tested-on: QCN9274 hw2.0 PCI WLAN.WBE.1.6-01243-QCAHKSWPL_SILICONZ-1
 
 Fixes: a0b963e1da5b ("wifi: ath12k: fetch tx_retry and tx_failed from htt_ppdu_stats_user_cmpltn_common_tlv")
-Fixes: 1635ecc61a24 ("wifi: ath12k: account TX stats only when ACK/BA status is present")
 Signed-off-by: Christopher Griffin <christophergriffin05@gmail.com>
 ---
- drivers/net/wireless/ath/ath12k/dp_htt.c  | 39 +++++++++++++++++++++----------
- drivers/net/wireless/ath/ath12k/dp_peer.h |  3 +--
- drivers/net/wireless/ath/ath12k/mac.c     |  8 ++-----
- 3 files changed, 30 insertions(+), 20 deletions(-)
+ drivers/net/wireless/ath/ath12k/dp_peer.h     |  1 +
+ drivers/net/wireless/ath/ath12k/mac.c         |  4 ++++
+ drivers/net/wireless/ath/ath12k/wifi7/dp_tx.c | 17 +++++++++++++++++
+ 3 files changed, 22 insertions(+)
 
-diff --git a/drivers/net/wireless/ath/ath12k/dp_htt.c b/drivers/net/wireless/ath/ath12k/dp_htt.c
-index 25c1f915defde..aee743ad81c04 100644
---- a/drivers/net/wireless/ath/ath12k/dp_htt.c
-+++ b/drivers/net/wireless/ath/ath12k/dp_htt.c
-@@ -183,6 +183,32 @@ int ath12k_dp_htt_tlv_iter(struct ath12k_base *ab, const void *ptr, size_t len,
- 	return 0;
- }
- 
-+/* Number of MPDUs in this PPDU that the station did not acknowledge */
-+static u16
-+ath12k_htt_ppdu_get_unacked_mpdus(const struct htt_ppdu_user_stats *usr_stats)
-+{
-+	const struct htt_ppdu_stats_usr_cmpltn_cmn *cmn = &usr_stats->cmpltn_cmn;
-+	u16 tried, success;
-+
-+	if (!(usr_stats->tlv_flags & BIT(HTT_PPDU_STATS_TAG_USR_COMPLTN_COMMON)))
-+		return 0;
-+
-+	/* The firmware can report a PPDU before its ACK or BA is known and
-+	 * report it again with the result. Count it once: when the ACK or BA
-+	 * status is present, or when the station did not respond.
-+	 */
-+	if (!(usr_stats->tlv_flags &
-+	      BIT(HTT_PPDU_STATS_TAG_USR_COMPLTN_ACK_BA_STATUS)) &&
-+	    cmn->status != HTT_PPDU_STATS_USER_STATUS_RESP_TIMEOUT &&
-+	    cmn->status != HTT_PPDU_STATS_USER_STATUS_RESP_MISMATCH)
-+		return 0;
-+
-+	tried = le16_to_cpu(cmn->mpdu_tried);
-+	success = le16_to_cpu(cmn->mpdu_success);
-+
-+	return tried > success ? tried - success : 0;
-+}
-+
- static void
- ath12k_update_per_peer_tx_stats(struct ath12k_pdev_dp *dp_pdev,
- 				struct htt_ppdu_stats *ppdu_stats, u8 user)
-@@ -200,7 +226,6 @@ ath12k_update_per_peer_tx_stats(struct ath12k_pdev_dp *dp_pdev,
- 	u16 tones, rate = 0, succ_pkts = 0;
- 	u32 tx_duration = 0;
- 	u8 tid = HTT_PPDU_STATS_NON_QOS_TID;
--	u16 tx_retry_failed = 0, tx_retry_count = 0;
- 	bool is_ampdu = false, is_ofdma;
- 
- 	if (!(usr_stats->tlv_flags & BIT(HTT_PPDU_STATS_TAG_USR_RATE)))
-@@ -218,15 +243,6 @@ ath12k_update_per_peer_tx_stats(struct ath12k_pdev_dp *dp_pdev,
- 		tid = le32_get_bits(usr_stats->ack_ba.info,
- 				    HTT_PPDU_STATS_ACK_BA_INFO_TID_NUM);
- 
--		if (usr_stats->tlv_flags & BIT(HTT_PPDU_STATS_TAG_USR_COMPLTN_COMMON)) {
--			tx_retry_failed =
--				__le16_to_cpu(usr_stats->cmpltn_cmn.mpdu_tried) -
--				__le16_to_cpu(usr_stats->cmpltn_cmn.mpdu_success);
--			tx_retry_count =
--				HTT_USR_CMPLTN_LONG_RETRY(usr_stats->cmpltn_cmn.flags) +
--				HTT_USR_CMPLTN_SHORT_RETRY(usr_stats->cmpltn_cmn.flags);
--		}
--
- 		if (common->fes_duration_us)
- 			tx_duration = le32_to_cpu(common->fes_duration_us);
- 	}
-@@ -332,8 +348,7 @@ ath12k_update_per_peer_tx_stats(struct ath12k_pdev_dp *dp_pdev,
- 		break;
- 	}
- 
--	peer->tx_retry_failed += tx_retry_failed;
--	peer->tx_retry_count += tx_retry_count;
-+	peer->tx_retries += ath12k_htt_ppdu_get_unacked_mpdus(usr_stats);
- 	peer->txrate.nss = nss;
- 	peer->tx_duration += tx_duration;
- 	memcpy(&peer->last_txrate, &peer->txrate, sizeof(struct rate_info));
 diff --git a/drivers/net/wireless/ath/ath12k/dp_peer.h b/drivers/net/wireless/ath/ath12k/dp_peer.h
-index f43c3337aa374..68648304b5dae 100644
+index 68648304b5dae..09115734996f7 100644
 --- a/drivers/net/wireless/ath/ath12k/dp_peer.h
 +++ b/drivers/net/wireless/ath/ath12k/dp_peer.h
-@@ -114,8 +114,7 @@ struct ath12k_dp_link_peer {
- 	u8 rssi_comb;
+@@ -115,6 +115,7 @@ struct ath12k_dp_link_peer {
  	struct ewma_avg_rssi avg_rssi;
  	struct ath12k_dp_peer_stats peer_stats;
--	u32 tx_retry_failed;
--	u32 tx_retry_count;
-+	u32 tx_retries;
+ 	u32 tx_retries;
++	u32 tx_failed;
  };
  
  void ath12k_dp_link_peer_unmap_event(struct ath12k_base *ab, u16 peer_id);
 diff --git a/drivers/net/wireless/ath/ath12k/mac.c b/drivers/net/wireless/ath/ath12k/mac.c
-index 429925b6270d8..c8936507193da 100644
+index c8936507193da..f754dc9232e46 100644
 --- a/drivers/net/wireless/ath/ath12k/mac.c
 +++ b/drivers/net/wireless/ath/ath12k/mac.c
-@@ -14058,10 +14058,8 @@ void ath12k_mac_op_sta_statistics(struct ieee80211_hw *hw,
- 		return;
+@@ -14059,7 +14059,9 @@ void ath12k_mac_op_sta_statistics(struct ieee80211_hw *hw,
  	}
  
--	sinfo->tx_retries = peer->tx_retry_count;
--	sinfo->tx_failed = peer->tx_retry_failed;
-+	sinfo->tx_retries = peer->tx_retries;
+ 	sinfo->tx_retries = peer->tx_retries;
++	sinfo->tx_failed = peer->tx_failed;
  	sinfo->filled |= BIT_ULL(NL80211_STA_INFO_TX_RETRIES);
--	sinfo->filled |= BIT_ULL(NL80211_STA_INFO_TX_FAILED);
++	sinfo->filled |= BIT_ULL(NL80211_STA_INFO_TX_FAILED);
  
  	spin_unlock_bh(&dp->dp_lock);
  }
-@@ -14133,10 +14131,8 @@ void ath12k_mac_op_link_sta_statistics(struct ieee80211_hw *hw,
- 
+@@ -14132,7 +14134,9 @@ void ath12k_mac_op_link_sta_statistics(struct ieee80211_hw *hw,
  	link_sinfo->filled |= BIT_ULL(NL80211_STA_INFO_SIGNAL_AVG);
  
--	link_sinfo->tx_retries = peer->tx_retry_count;
--	link_sinfo->tx_failed = peer->tx_retry_failed;
-+	link_sinfo->tx_retries = peer->tx_retries;
+ 	link_sinfo->tx_retries = peer->tx_retries;
++	link_sinfo->tx_failed = peer->tx_failed;
  	link_sinfo->filled |= BIT_ULL(NL80211_STA_INFO_TX_RETRIES);
--	link_sinfo->filled |= BIT_ULL(NL80211_STA_INFO_TX_FAILED);
++	link_sinfo->filled |= BIT_ULL(NL80211_STA_INFO_TX_FAILED);
  
  	/* TODO: Use real NF instead of default one. */
  	signal = peer->rssi_comb;
+diff --git a/drivers/net/wireless/ath/ath12k/wifi7/dp_tx.c b/drivers/net/wireless/ath/ath12k/wifi7/dp_tx.c
+index 26435d7afd397..32c65997381b8 100644
+--- a/drivers/net/wireless/ath/ath12k/wifi7/dp_tx.c
++++ b/drivers/net/wireless/ath/ath12k/wifi7/dp_tx.c
+@@ -743,6 +743,19 @@ static void ath12k_wifi7_dp_tx_update_txcompl(struct ath12k_pdev_dp *dp_pdev,
+ 	spin_unlock_bh(&dp->dp_lock);
+ }
+ 
++static void ath12k_wifi7_dp_tx_count_failed(struct ath12k_pdev_dp *dp_pdev,
++					    u16 peer_id)
++{
++	struct ath12k_dp *dp = dp_pdev->dp;
++	struct ath12k_dp_link_peer *peer;
++
++	spin_lock_bh(&dp->dp_lock);
++	peer = ath12k_dp_link_peer_find_by_peerid(dp_pdev, peer_id);
++	if (peer)
++		peer->tx_failed++;
++	spin_unlock_bh(&dp->dp_lock);
++}
++
+ static void ath12k_wifi7_dp_tx_complete_msdu(struct ath12k_pdev_dp *dp_pdev,
+ 					     struct ath12k_tx_desc_params *desc_params,
+ 					     struct hal_tx_status *ts,
+@@ -807,6 +820,10 @@ static void ath12k_wifi7_dp_tx_complete_msdu(struct ath12k_pdev_dp *dp_pdev,
+ 	/* skip tx rate update from ieee80211_status*/
+ 	info->status.rates[0].idx = -1;
+ 
++	if (ts->status != HAL_WBM_TQM_REL_REASON_FRAME_ACKED &&
++	    !(info->flags & IEEE80211_TX_CTL_NO_ACK))
++		ath12k_wifi7_dp_tx_count_failed(dp_pdev, ts->peer_id);
++
+ 	switch (ts->status) {
+ 	case HAL_WBM_TQM_REL_REASON_FRAME_ACKED:
+ 		if (!(info->flags & IEEE80211_TX_CTL_NO_ACK)) {
 
 -- 
 2.43.0
