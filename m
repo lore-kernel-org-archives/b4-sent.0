@@ -1,217 +1,136 @@
-From: Xianwei Zhao <xianwei.zhao@amlogic.com>
-Date: Wed, 23 Dec 2026 02:19:52 +0000
-Subject: [PATCH v7 2/2] thermal: amlogic: Add support for A9 thermal
- controller
+From: Albert Wong <nanami@yosoro.hk>
+Subject: [PATCH v4 0/2] iio: imu: Add support for QST QMI8658C
+Date: Wed, 23 Dec 2026 18:28:14 +0800
+Message-Id: <20261223-qmi8658-v2-v4-0-906a33f141f3@yosoro.hk>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261223-a9-thermal-v7-2-c0caca5835c9@amlogic.com>
-References: <20261223-a9-thermal-v7-0-c0caca5835c9@amlogic.com>
-In-Reply-To: <20261223-a9-thermal-v7-0-c0caca5835c9@amlogic.com>
-To: Guillaume La Roque <glaroque@baylibre.com>, 
- "Rafael J. Wysocki" <rafael@kernel.org>, 
- Daniel Lezcano <daniel.lezcano@kernel.org>, Zhang Rui <rui.zhang@intel.com>, 
- Lukasz Luba <lukasz.luba@arm.com>, Rob Herring <robh@kernel.org>, 
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/23MTQrCMBBA4auEWXcknZr0Z+U9xEXMpDaIjSYSL
+ KV3l3ZVwe2D982QXPQuQSdmiC775MMInTgWAuxgxptDz9AJIEm6pJLw9fCNVg1mwivrnlrNFbO
+ FQsAzut5/Nux8KQQMPr1DnDY701r/MplQolSuZttwaWo+TSGFGA7DHVYmV/u1+VkrlNj2RllVS
+ 6uM3a/LsnwBA5GWPd8AAAA=
+X-Change-ID: 20261212-qmi8658-v2-bd6f296d3ddc
+To: Jonathan Cameron <jic23@kernel.org>, 
+ David Lechner <dlechner@baylibre.com>, 
+ =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
+ Andy Shevchenko <andy@kernel.org>, Rob Herring <robh@kernel.org>, 
  Krzysztof Kozlowski <krzk+dt@kernel.org>, 
  Conor Dooley <conor+dt@kernel.org>
-Cc: linux-pm@vger.kernel.org, linux-amlogic@lists.infradead.org, 
- devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Xianwei Zhao <xianwei.zhao@amlogic.com>
+Cc: Siratul Islam <siratul.islam@linux.dev>, 
+ =?utf-8?q?Uwe_Kleine-K=C3=B6nig?= <u.kleine-koenig@baylibre.com>, 
+ linux-iio@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, Albert Wong <nanami@yosoro.hk>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797992392; l=6389;
- i=xianwei.zhao@amlogic.com; s=20251216; h=from:subject:message-id;
- bh=U1x44iYoBni686u4YHnpR184JfbCNWT0Cb8vodkCEAE=;
- b=6ZTeufD4XjSzlgIB7HF1k5sWqgRk7GlD2Mv/RTf7iJbh/RO7P4Cn6QRy7p2Skh5trSU7+iz52
- 4oQFOwbLWmeAPuk82AbJBK4LJ9mnEJ/NBT0jtaHDcbOR+xRShbDyfj0
-X-Developer-Key: i=xianwei.zhao@amlogic.com; a=ed25519;
- pk=dWwxtWCxC6FHRurOmxEtr34SuBYU+WJowV/ZmRJ7H+k=
-X-Endpoint-Received: by B4 Relay for xianwei.zhao@amlogic.com/20251216 with auth_id=578
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798021697; l=5455;
+ i=nanami@yosoro.hk; h=from:subject:message-id;
+ bh=+u10+VFzEkFjRXhasi6/Kn/Badjndk9uxpv2MH2Z0q8=;
+ b=ojwF3A20a8KwWVJj15SVzg9sT0W+3K63uvri1bAqmpid7M4Bw7+lFZOSfjb/S8rndIQBHoOpK
+ IKXzLbMNA9+D+p7doRaASvrt4NOgt+BbMjK7qdN11cUYVZ0oaGu5pdM
+X-Developer-Key: i=nanami@yosoro.hk; a=ed25519;
+ pk=547Q2jsqEWm9bjQGtAn/OBVUeMr6sXvlFoaDP8VMPnc=
+X-Endpoint-Received: by B4 Relay for nanami@yosoro.hk/default with auth_id=1742
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add support for the Amlogic A9 thermal controller.
+This series adds Device Tree bindings and an I2C IIO driver for the QST
+QMI8658C 6-axis IMU (3-axis accelerometer, 3-axis gyroscope, and die
+temperature sensor).
 
-The A9 thermal controller uses different calibration parameters, requires
-separate core and bus clocks, and supports a hardware over-temperature
-reset mechanism, and restore the hardware reset configuration after resume.
+None of the existing drivers under drivers/iio/imu/ or the QST
+magnetometer drivers (qmc5883l, qmc6308) match this chip: the QMI8658C
+uses the QST/FIS2108 register layout (WHO_AM_I 0x05 at 0x00,
+CTRL1..CTRL9 at 0x02..0x0a, contiguous 16-bit output registers at
+0x33..0x40, soft reset 0xb0 to 0x60, and coupled 6DOF/accel-only ODR
+encodings).
 
-Signed-off-by: Xianwei Zhao <xianwei.zhao@amlogic.com>
+As an initial driver policy to keep the shared 6DOF ODR table, both
+accelerometer and gyroscope remain enabled while the device is bound and
+are read via I2C direct-mode transfers; hardware FIFO buffering and
+runtime PM are left for follow-up patches. Tested on a Raspberry Pi 4B
+over I2C (0x6b, REVISION_ID 0x7b).
+
+Changes in v4:
+- Update author, maintainer, and Signed-off-by name to Albert Wong.
+- Split qmi8658c_power_down() into two devm actions
+  (qmi8658c_disable_osc() after clearing CTRL1.SensorDisable and
+  qmi8658c_disable_sensors() after enabling CTRL7) so mid-init failures
+  return the chip to Power-Down.
+- Drop redundant <linux/bits.h>, reformat QMI8658C_STATUS0_DATA_READY,
+  introduce a local mask variable in the STATUS0 poll, and add a summary
+  comment explaining why regmap caching is omitted.
+- Link to v3: https://lore.kernel.org/r/20261218-qmi8658-v2-v3-0-9fa5c570c5ac@yosoro.hk
+
+Changes in v3:
+- Rename the driver file, Kconfig symbol, symbols, and
+  i2c_driver.driver.name to qmi8658c to match the first supported part
+  (Siratul).
+- Drop REGCACHE_MAPLE and volatile_table/regcache_drop_region() since
+  regcache_sync() is not used in this initial driver, and the driver
+  already tracks active FS/ODR indices in struct qmi8658c_data (Siratul).
+- Add a precious_table for QMI8658C_REG_STATUS0 so regmap debugfs dumps
+  cannot clear readiness bits observed to clear on read, and tighten
+  rd_ranges/wr_ranges (and register defines) to the registers actually
+  used (Jonathan, Sashiko).
+- Accumulate STATUS0 bits (seen |= status) in a single
+  regmap_read_poll_timeout() loop so bits cleared on read are not lost if
+  ADA and GDA assert across different poll iterations (Sashiko).
+- Write CTRL2 and CTRL3 individually via regmap_write() in
+  qmi8658c_set_samp_freq() instead of regmap_bulk_write(), as Datasheet
+  Rev A Section 16.1 forbids burst writes to configuration registers.
+- Document why accelerometer and gyroscope ODRs stay synchronized
+  (Jonathan).
+- Use regmap_update_bits_check() when clearing CTRL1.SensorDisable before
+  soft reset and wait 20 ms (t0 max 15 ms, Section 7.3) when exiting
+  Power-Down, avoiding any extra delay on cold boot.
+- Clean up register macro indentation/grouping, unify
+  QMI8658C_RESET_DELAY_US, document CTRL7 power-down writes, reorder
+  immutable orientation above mutex in struct qmi8658c_data, fix reverse
+  Xmas tree ordering and 80-column formatting, move the dedicated-driver
+  rationale to the cover letter, and switch Link: to Datasheet:
+  (Jonathan, Siratul).
+- Link to v2: https://lore.kernel.org/r/20261212-qmi8658-v2-v2-0-05e7dc8d1a7d@yosoro.hk
+
+Changes in v2:
+- Drop the RFC tag and switch to b4 web relay so the series stays in a
+  single thread (Jonathan, Andy).
+- Explain why a dedicated driver is needed rather than extending an
+  existing IMU or QST driver (Andy).
+- dt-bindings: lowercase interrupt-names to int1/int2 (Krzysztof), update
+  datasheet link to Rev A, and drop L: from MAINTAINERS (Jonathan).
+- Expose a single shared sampling_frequency (info_mask_shared_by_all)
+  updating CTRL2 and CTRL3 together to match the untagged FIFO ODR
+  constraint, and inline qmi8658_update_locked() (Jonathan).
+- Align 6DOF ODRs (28.025..7174.4 Hz), gyro full-scale table (max
+  +/-1024 dps), VDDIO-before-VDD power-up order, POR/reset t0 delay
+  (20 ms via fsleep()), and regmap access ranges (excluding reserved
+  0x07) with official Datasheet Rev A.
+- Add REGCACHE_MAPLE with a volatile table, clear CTRL1.SensorDisable
+  before soft reset, and replace the fixed post-enable sleep in
+  chip_init() with a one-shot STATUS0 readiness poll on the first raw
+  read (Sashiko, hardware testing).
+- Clean up IWYU headers (drop mod_devicetable.h and device.h, use
+  asm/byteorder.h), use a named initializer in qmi8658_id[], use
+  sign_extend32() and MILLI, downgrade unexpected WHO_AM_I to dev_info(),
+  drop data->dev, move devm_add_action_or_reset() to probe(), and remove
+  the extra blank line in Makefile (Jonathan, Andy, Uwe).
+- Link to v1: https://lore.kernel.org/linux-iio/tencent_B56B88B0062C57D844D703DB526F00460A09@qq.com/
+- Link to v1 (patches): https://lore.kernel.org/linux-iio/tencent_022CC05CE10211C280F48ABCE864A0552A06@qq.com/
+
 ---
- drivers/thermal/amlogic_thermal.c | 91 +++++++++++++++++++++++++++++++++++++++
- 1 file changed, 91 insertions(+)
+Albert Wong (2):
+      dt-bindings: iio: imu: Add QST QMI8658C
+      iio: imu: Add driver for QST QMI8658C
 
-diff --git a/drivers/thermal/amlogic_thermal.c b/drivers/thermal/amlogic_thermal.c
-index 8971c5304e5d..81a571032962 100644
---- a/drivers/thermal/amlogic_thermal.c
-+++ b/drivers/thermal/amlogic_thermal.c
-@@ -45,6 +45,17 @@
- 		 TSENSOR_CFG_REG1_DEM_EN |	\
- 		 TSENSOR_CFG_REG1_CH_SEL)
- 
-+#define TSENSOR_CFG_REG2			0x8
-+	#define TSENSOR_CFG_REG2_HITEMP_EN	BIT(31)
-+	#define TSENSOR_CFG_REG2_REBOOT_EN	BIT(30)
-+	#define TSENSOR_CFG_REG2_REBOOT_CODE	GENMASK(15, 4)
-+	#define TSENSOR_CFG_REG2_REBOOT_TIME	GENMASK(23, 16)
-+	#define TSENSOR_CFG_REG2_ENABLE		\
-+		(TSENSOR_CFG_REG2_HITEMP_EN |	\
-+		 TSENSOR_CFG_REG2_REBOOT_EN)
-+
-+#define TSENSOR_REBOOT_TIME_MAX		FIELD_PREP(TSENSOR_CFG_REG2_REBOOT_TIME, 0xff)
-+
- #define TSENSOR_STAT0			0x40
- 
- #define TSENSOR_STAT9			0x64
-@@ -85,6 +96,7 @@ struct amlogic_thermal_soc_calib_data {
-  * @u_efuse_off: register offset to read fused calibration value
-  * @calibration_parameters: calibration parameters structure pointer
-  * @regmap_config: regmap config for the device
-+ * @reset_temp: the hardware-controlled reset temperature value
-  * @use_sm: read data from secure monitor instead of efuse
-  * This structure is required for configuration of amlogic thermal driver.
-  */
-@@ -92,6 +104,7 @@ struct amlogic_thermal_data {
- 	int u_efuse_off;
- 	const struct amlogic_thermal_soc_calib_data *calibration_parameters;
- 	const struct regmap_config *regmap_config;
-+	u32 reset_temp;
- 	bool use_sm;
- };
- 
-@@ -104,6 +117,7 @@ struct amlogic_thermal {
- 	int num_clks;
- 	struct thermal_zone_device *tzd;
- 	u32 trim_info;
-+	u32 reset_temp_code;
- 	struct meson_sm_firmware *sm_fw;
- 	u32 tsensor_id;
- };
-@@ -139,6 +153,56 @@ static int amlogic_thermal_code_to_millicelsius(struct amlogic_thermal *pdata,
- 	return temp;
- }
- 
-+/*
-+ * Calculate a temperature code from a temperature value .
-+ * The unit of the temperature is degree milliCelsius.
-+ */
-+static u32 amlogic_thermal_millicelsius_to_code(struct amlogic_thermal *pdata)
-+{
-+	const struct amlogic_thermal_soc_calib_data *param =
-+					pdata->data->calibration_parameters;
-+	int millicelsius = pdata->data->reset_temp;
-+
-+	s64 factor, uptat, uefuse;
-+	u32 temp_code;
-+
-+	uefuse = pdata->trim_info & TSENSOR_TRIM_SIGN_MASK ?
-+			     ~(pdata->trim_info & TSENSOR_TRIM_TEMP_MASK) + 1 :
-+			     (pdata->trim_info & TSENSOR_TRIM_TEMP_MASK);
-+
-+	factor = param->B + div_s64(millicelsius, 100);
-+	factor = BIT(16) * factor;
-+	factor = div_s64(factor, param->A);
-+	factor = factor - uefuse;
-+
-+	uptat = param->n * factor;
-+	uptat = div_s64(uptat, BIT(16));
-+	uptat = param->m - uptat;
-+
-+	factor = factor * 100;
-+	if (uptat <= 0)
-+		return TSENSOR_TEMP_MASK;
-+
-+	factor = div_s64(factor, uptat);
-+	temp_code = ((factor >> TSENSOR_CALIB_SHIFT) & TSENSOR_TEMP_MASK) + TSENSOR_CALIB_OFFSET;
-+	if (temp_code > TSENSOR_TEMP_MASK)
-+		return TSENSOR_TEMP_MASK;
-+
-+	return temp_code;
-+}
-+
-+static void amlogic_tsensor_setup_hw_reset(struct amlogic_thermal *data)
-+{
-+	regmap_update_bits(data->regmap, TSENSOR_CFG_REG2,
-+			   TSENSOR_CFG_REG2_ENABLE, 0);
-+	regmap_update_bits(data->regmap, TSENSOR_CFG_REG2, TSENSOR_CFG_REG2_REBOOT_CODE,
-+			   data->reset_temp_code << TSENSOR_CALIB_SHIFT);
-+	regmap_update_bits(data->regmap, TSENSOR_CFG_REG2, TSENSOR_CFG_REG2_REBOOT_TIME,
-+			   TSENSOR_REBOOT_TIME_MAX);
-+	regmap_update_bits(data->regmap, TSENSOR_CFG_REG2,
-+			   TSENSOR_CFG_REG2_ENABLE, TSENSOR_CFG_REG2_ENABLE);
-+}
-+
- static int amlogic_thermal_enable(struct amlogic_thermal *data)
- {
- 	int ret;
-@@ -147,6 +211,9 @@ static int amlogic_thermal_enable(struct amlogic_thermal *data)
- 	if (ret)
- 		return ret;
- 
-+	if (data->reset_temp_code)
-+		amlogic_tsensor_setup_hw_reset(data);
-+
- 	regmap_update_bits(data->regmap, TSENSOR_CFG_REG1,
- 			   TSENSOR_CFG_REG1_ENABLE, TSENSOR_CFG_REG1_ENABLE);
- 
-@@ -155,6 +222,9 @@ static int amlogic_thermal_enable(struct amlogic_thermal *data)
- 
- static void amlogic_thermal_disable(struct amlogic_thermal *data)
- {
-+	if (data->reset_temp_code)
-+		regmap_update_bits(data->regmap, TSENSOR_CFG_REG2,
-+				   TSENSOR_CFG_REG2_ENABLE, 0);
- 	regmap_update_bits(data->regmap, TSENSOR_CFG_REG1,
- 			   TSENSOR_CFG_REG1_ENABLE, 0);
- 	clk_bulk_disable_unprepare(data->num_clks, data->clks);
-@@ -260,6 +330,13 @@ static const struct amlogic_thermal_soc_calib_data amlogic_thermal_g12a = {
- 	.n = 324,
- };
- 
-+static const struct amlogic_thermal_soc_calib_data amlogic_thermal_a9 = {
-+	.A = 9164,
-+	.B = 2747,
-+	.m = 370,
-+	.n = 270,
-+};
-+
- static const struct amlogic_thermal_data amlogic_thermal_g12a_cpu_param = {
- 	.u_efuse_off = 0x128,
- 	.calibration_parameters = &amlogic_thermal_g12a,
-@@ -278,6 +355,13 @@ static const struct amlogic_thermal_data amlogic_thermal_a1_cpu_param = {
- 	.regmap_config = &amlogic_thermal_regmap_config_g12a,
- };
- 
-+static const struct amlogic_thermal_data amlogic_thermal_a9_param = {
-+	.use_sm			= true,
-+	.calibration_parameters	= &amlogic_thermal_a9,
-+	.regmap_config		= &amlogic_thermal_regmap_config_g12a,
-+	.reset_temp		= 110000,
-+};
-+
- static const struct amlogic_thermal_data amlogic_thermal_t7_param = {
- 	.use_sm			= true,
- 	.calibration_parameters	= &amlogic_thermal_g12a,
-@@ -297,6 +381,10 @@ static const struct of_device_id of_amlogic_thermal_match[] = {
- 		.compatible = "amlogic,a1-cpu-thermal",
- 		.data = &amlogic_thermal_a1_cpu_param,
- 	},
-+	{
-+		.compatible = "amlogic,a9-thermal",
-+		.data = &amlogic_thermal_a9_param,
-+	},
- 	{
- 		.compatible = "amlogic,t7-thermal",
- 		.data = &amlogic_thermal_t7_param,
-@@ -341,6 +429,9 @@ static int amlogic_thermal_probe(struct platform_device *pdev)
- 	if (ret)
- 		return ret;
- 
-+	if (pdata->data->reset_temp)
-+		pdata->reset_temp_code = amlogic_thermal_millicelsius_to_code(pdata);
-+
- 	ret = amlogic_thermal_enable(pdata);
- 	if (ret)
- 		return ret;
+ .../bindings/iio/imu/qstcorp,qmi8658c.yaml         |  71 +++
+ MAINTAINERS                                        |   6 +
+ drivers/iio/imu/Kconfig                            |  12 +
+ drivers/iio/imu/Makefile                           |   1 +
+ drivers/iio/imu/qmi8658c.c                         | 664 +++++++++++++++++++++
+ 5 files changed, 754 insertions(+)
+---
+base-commit: 0b5bb03d26a268f2606e3f574b277a1105136328
+change-id: 20261212-qmi8658-v2-bd6f296d3ddc
 
+Best regards,
 -- 
-2.52.0
+Albert Wong <nanami@yosoro.hk>
 
