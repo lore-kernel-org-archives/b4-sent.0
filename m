@@ -1,118 +1,103 @@
 From: Thomas Roos <thomas@roosesweb.de>
-Date: Wed, 23 Dec 2026 02:30:09 +0100
-Subject: [PATCH RESEND RFC] bitbake.conf: Make serial do_compile part of
- the task hash
+Subject: [meta-python][PATCH v2 00/11] Recipes for Home Assistant 2026.12
+Date: Wed, 23 Dec 2026 03:01:02 +0100
+Message-Id: <20261223-to-meta-python-v2-0-e9ce0caf087a@roosesweb.de>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261223-b4-serial-compile-hash-v1-1-994cc856d0ee@roosesweb.de>
-To: openembedded-core@lists.openembedded.org
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/03MQQrCMBBG4auEf90BndoEcpXSRRtHO4JJSVJRS
+ u8u6sblW7xvQ5GsUuDNhiwPLZoivOHGIMxjvArpGd6AD2yPzEw10V3qSMurzilS51q27Dpnwwm
+ NwZLlos8v2A+/Lut0k1A/Sv+3Dtj3N5+IzYd/AAAA
+X-Change-ID: 20261222-to-meta-python-5732627576c4
+To: openembedded-devel@lists.openembedded.org
+Cc: Thomas Roos <thomas@roosesweb.de>, Khem Raj <raj.khem@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797989408; l=4202;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797991262; l=3845;
  i=thomas@roosesweb.de; s=20261222; h=from:subject:message-id;
- bh=LaiBnaI2gQBf0iWG2kkcomRKdxgC/7+4/aRuWuuC9Pw=;
- b=a5KsIVXuSqm11byjpA4drXmVzs7XnYXC8i5Z+yPe8BOI8vnHpe1aghbKP9ZgNpmdkgWsFOHpO
- ERBpjkoPivZDZ0c77kGsUbBrjkcrLdwO5YQdmuUiMcR9hHo2edkmeXu
+ bh=xv9E57h1QtWXCUUSC/VgimCKM4d4pgus9eJ2YC3r6os=;
+ b=PIVwuzvZyp2QmWyr72VbVjUG/oGf894N3XCkswycbFWyszWLMgyn3rgo7ImbuhV10IeYBcwkl
+ tN9RONLCzZvAfJ4nQqcVpaA7AOGraVpJ4wFP9RWsIbutUJ+Swmk0LRV
 X-Developer-Key: i=thomas@roosesweb.de; a=ed25519;
  pk=GZwKL/Qvq2KBmk/P/CZ47Z5bSM9Exb7p633PoRhVb8E=
 X-Endpoint-Received: by B4 Relay for thomas@roosesweb.de/20261222 with auth_id=1967
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-PARALLEL_MAKE is excluded from the task hashes, so that machines with a
-different number of cores can share sstate. This also hides a recipe
-being switched to PARALLEL_MAKE = "", which is the usual workaround for
-races in a parallel build. The hash stays the same and an object from
-the earlier parallel build is reused, even if that build was affected
-by the race.
+These recipes are needed for Home Assistant 2026.12.3 in meta-homeassistant
+(https://github.com/meta-homeassistant/meta-homeassistant/pull/217), but they
+are not specific to it.
 
-For example, after building python3-cython-native 3.3.1 in parallel and
-then adding PARALLEL_MAKE = "" to the recipe, a build with an empty
-TMPDIR takes everything from sstate and does not run do_compile.
+- tinycss2 imports webencodings, but did not depend on it.
+- pyzipper is a new dependency of xknxproject. It is patched to use pycryptodome,
+  so pycryptodomex is not needed any more.
+- meteorjson is a fork of orjson, which several packages switched to.
+  meteorjson-orjson provides the orjson module on top of it.
+- sqlalchemy 2.1 needs a small patch until openembedded-core has Cython 3.3.
+- pillow gets WebP support.
+- The other recipes are new dependencies.
 
-Add a marker to the do_compile dependencies if PARALLEL_MAKE is empty.
-The number of jobs still does not matter, and "-j 1" is treated like
-any other number of jobs.
+Tested on qemux86-64: the ptests of pyzipper, dpkt, striprtf, asyncpg and
+meteorjson-orjson pass, and so do those of xknxproject, which uses pyzipper and
+striprtf. The ptests of Home Assistant, aiortsp, pyrate-limiter and meteorjson
+were run with v1 and not repeated; the last three recipes did not change.
 
-This changes the hashes of the recipes which set PARALLEL_MAKE = "" and
-of everything depending on them, for "bitbake world" in nodistro that is
-do_compile of 181 out of 1085 recipes. Builds with an empty PARALLEL_MAKE
-in local.conf no longer share sstate with parallel builds. Only
-do_compile is covered.
-
-Add a selftest for this.
-
-AI-Generated: Claude Code, Claude Opus 5.6
 Signed-off-by: Thomas Roos <thomas@roosesweb.de>
-Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 ---
- meta/conf/bitbake.conf                      |  5 +++++
- meta/lib/oeqa/selftest/cases/sstatetests.py | 29 +++++++++++++++++++++++++++++
- 2 files changed, 34 insertions(+)
+Changes in v2:
+- Drop python3-pycryptodomex, as asked by Khem. The other users of it that I know
+  are in other layers, and I have patches for them as well.
+- python3-pyzipper: use pycryptodome, update to 0.4.0, which fixes
+  CVE-2026-44722, and update the license.
+- python3-pyzipper, python3-dpkt, python3-striprtf, python3-asyncpg,
+  python3-meteorjson-orjson: add ptests.
+- python3-sqlalchemy: fix the format of the Upstream-Status in the patch.
+- Link to v1: https://lore.kernel.org/r/20261222-to-meta-python-v1-0-c8dba9241292@roosesweb.de
 
-diff --git a/meta/conf/bitbake.conf b/meta/conf/bitbake.conf
-index c46e97247c..5196dfe4ec 100644
---- a/meta/conf/bitbake.conf
-+++ b/meta/conf/bitbake.conf
-@@ -850,6 +850,11 @@ BB_NUMBER_THREADS ?= "${@oe.utils.cpu_count()}"
- 
- # Default to setting automatically based on cpu count
- PARALLEL_MAKE ?= "-j ${@oe.utils.cpu_count()}"
-+# PARALLEL_MAKE is not part of the task hashes, as the number of jobs must not
-+# matter. Building serially can change the output though, e.g. when it avoids a
-+# race, so add a marker to the hash of the recipes which do that.
-+SERIAL_COMPILE_MARKER = "1"
-+do_compile[vardeps] += "${@'' if d.getVar('PARALLEL_MAKE') else 'SERIAL_COMPILE_MARKER'}"
- 
- # Default parallelism and resource usage for xz
- XZ_MEMLIMIT ?= "50%"
-diff --git a/meta/lib/oeqa/selftest/cases/sstatetests.py b/meta/lib/oeqa/selftest/cases/sstatetests.py
-index f6082887d0..b70078ef26 100644
---- a/meta/lib/oeqa/selftest/cases/sstatetests.py
-+++ b/meta/lib/oeqa/selftest/cases/sstatetests.py
-@@ -663,6 +663,35 @@ BB_SIGNATURE_HANDLER = "OEBasicHash"
- 
-         self.fail("sstate hashes not identical.")
- 
-+    def test_sstate_serial_compile_sigs(self):
-+        """
-+        The number of make jobs must not change the do_compile checksum of a
-+        recipe, but building it serially must, and only for that recipe.
-+        """
-+        def compile_hashes(name, parallel_make):
-+            tmpdir = self.topdir + "/tmp-sstateserial-" + name
-+            self.track_for_cleanup(tmpdir)
-+            self.write_config("""
-+TMPDIR = "%s"
-+BB_SIGNATURE_HANDLER = "OEBasicHash"
-+PARALLEL_MAKE = "-j 2"
-+PARALLEL_MAKE:pn-zlib = "%s"
-+""" % (tmpdir, parallel_make))
-+            bitbake("zlib xz -S none")
-+            hashes = {}
-+            for recipe in ("zlib", "xz"):
-+                sigs = glob.glob(tmpdir + "/stamps/*/%s/*.do_compile.sigdata.*" % recipe)
-+                self.assertEqual(len(sigs), 1, "Expected one do_compile sigdata file for %s: %s" % (recipe, sigs))
-+                hashes[recipe] = sigs[0].rsplit(".", 1)[1]
-+            return hashes
-+
-+        jobs2 = compile_hashes("jobs2", "-j 2")
-+        jobs4 = compile_hashes("jobs4", "-j 4")
-+        serial = compile_hashes("serial", "")
-+        self.assertEqual(jobs2, jobs4)
-+        self.assertNotEqual(jobs2["zlib"], serial["zlib"])
-+        self.assertEqual(jobs2["xz"], serial["xz"])
-+
-     def test_sstate_movelayer_samesigs(self):
-         """
-         The sstate checksums of two builds with the same oe-core layer in two
+To: openembedded-devel@lists.openembedded.org
+Cc: Khem Raj <raj.khem@gmail.com>
 
 ---
-base-commit: f7efa524a612f37f63693c9c06767621438768e3
-change-id: 20261223-b4-serial-compile-hash-9cfde37aca66
+Thomas Roos (11):
+      python3-tinycss2: add missing runtime dependency
+      python3-meteorjson: add recipe
+      python3-meteorjson-orjson: add recipe
+      python3-sqlalchemy: upgrade 2.0.54 -> 2.1.10
+      python3-dpkt: add recipe
+      python3-aiortsp: add recipe
+      python3-pyrate-limiter: add recipe
+      python3-pyzipper: add recipe
+      python3-striprtf: add recipe
+      python3-pillow: enable WebP support
+      python3-asyncpg: add recipe
+
+ .../include/ptest-packagelists-meta-python.inc     |   8 ++
+ .../python/python3-aiortsp_1.4.0.bb                |  19 +++
+ .../python/python3-asyncpg/run-ptest               |   4 +
+ .../python/python3-asyncpg_0.32.0.bb               |  25 ++++
+ .../recipes-devtools/python/python3-dpkt/run-ptest |   3 +
+ .../recipes-devtools/python/python3-dpkt_1.9.8.bb  |  15 ++
+ .../python/python3-meteorjson-crates.inc           |  62 ++++++++
+ .../python3-meteorjson-orjson/test_orjson.py       |  12 ++
+ .../python/python3-meteorjson-orjson_0.1.0.bb      |  22 +++
+ ...1-Guard-avx512-module-with-x86-target-cfg.patch |  37 +++++
+ ...eature-detection-macro-in-pystrref-object.patch |  34 +++++
+ ...ep-loads-in-a-64-KiB-worker-thread-after-.patch | 159 +++++++++++++++++++++
+ .../python/python3-meteorjson_3.13.0.bb            |  58 ++++++++
+ .../python/python3-pillow_13.0.0.bb                |   4 +-
+ .../python/python3-pyrate-limiter_4.5.1.bb         |  34 +++++
+ ...Use-pycryptodome-instead-of-pycryptodomex.patch | 106 ++++++++++++++
+ ...0002-pyproject.toml-only-package-pyzipper.patch |  28 ++++
+ .../python/python3-pyzipper/run-ptest              |   4 +
+ .../python/python3-pyzipper_0.4.0.bb               |  29 ++++
+ .../0001-pyproject.toml-accept-Cython-3.2.patch    |  34 +++++
+ ...hemy_2.0.54.bb => python3-sqlalchemy_2.1.10.bb} |   6 +-
+ .../python/python3-striprtf_0.0.29.bb              |  13 ++
+ .../python/python3-tinycss2_1.5.1.bb               |   2 +
+ 23 files changed, 715 insertions(+), 3 deletions(-)
+---
+base-commit: 27c62307166e9d74a45f23c1191cc5757fccee18
+change-id: 20261222-to-meta-python-5732627576c4
 
 Best regards,
---
-Thomas Roos <thomas@roosesweb.de>
--- 
+--  
 Thomas Roos <thomas@roosesweb.de>
 
