@@ -1,156 +1,231 @@
-From: zzallirog <zzallirog@gmail.com>
-Date: Wed, 23 Dec 2026 04:59:42 +0200
-Subject: [PATCH] block, bfq: fix null pointer dereference in
- bfq_end_wr_async()
-MIME-Version: 1.0
+From: Bin Luo <luob87709@gmail.com>
+To: Neill Kapron <nkapron@google.com>, 
+ Greg Kroah-Hartman <gregkh@linuxfoundation.org>
+Cc: linux-usb@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org
+Subject: [PATCH v2] usb: gadget: f_printer: fix cdev lifetime and rebind
+ use-after-free
+Date: Wed, 23 Dec 2026 11:08:32 +0800
+Message-ID: <20261223030832.361-1-luob87709@gmail.com>
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261223-bfq-end-wr-null-v1-1-76c67c491baf@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAB05K2sC/yXMQQ7CIBBA0as0s3YSO0QjXqVxAWXQMYRWKNWk4
- e5SXb7F/xtkTsIZrt0GiVfJMsWG/tDB+DDxziiuGehI555IofUv5OjwnTCWEPCkyRln9EVZD62
- aE3v5/I7D7e9c7JPHZd9ArV8gL7jRcwAAAA==
-X-Change-ID: 20261223-bfq-end-wr-null-592dada983bf
-To: Yu Kuai <yukuai@fygo.io>, Jens Axboe <axboe@kernel.dk>
-Cc: Tejun Heo <tj@kernel.org>, Josef Bacik <josef@bacik.io>, 
- Zheng Qixing <zhengqixing@huawei.com>, linux-block@vger.kernel.org, 
- cgroups@vger.kernel.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org, zzallirog <zzallirog@gmail.com>
+Content-Transfer-Encoding: 8bit
+MIME-Version: 1.0
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797994781; l=5666;
- i=zzallirog@gmail.com; s=20261223; h=from:subject:message-id;
- bh=0ko972+ZxpZtGnO5ohrp0KZbX+Kgf933fmKXwBnf8Iw=;
- b=QsaG2GV86KgHkudZ706F11uuKWl1k+jTUrzMnYz6L1aLwLFEQ2LxRT4MHdFTfcRrpn25gIh9k
- MdiDATVMeeZBYWRneUOuG66WCrsuN5akzeTTivjfe/P+LeGafQcEFDg
-X-Developer-Key: i=zzallirog@gmail.com; a=ed25519;
- pk=lZz+81R9r898iMEbjgrAixZS1qFnOWjDZHnIMbutqi4=
-X-Endpoint-Received: by B4 Relay for zzallirog@gmail.com/20261223 with auth_id=1972
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797995312; l=7477;
+ i=luob87709@gmail.com; h=from:subject:message-id;
+ bh=NpWlcHyUsUB6vU2S4336lDKzogj13QJHgiH39Mg0mxM=;
+ b=PwRBfalniLz0drojBlyrmr1xqjnqCoNBk5DhHbV6tB3vY9jqTuU2/CovvYbjFUrKOM06wHele
+ QiclYAgxNbUClQYKENNFpffxsCIIT8+/Gz9fnvezslsJFaPyvxDBkdB
+X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
+ pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
+X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Writing 0 to the low_latency attribute of bfq oopses if the queue was
-switched to bfq while a removed cgroup had bios in flight, and these
-bios are still not done:
+From: Bin Luo <luob87709@gmail.com>
 
-  BUG: kernel NULL pointer dereference, address: 0000000000000160
-  #PF: supervisor read access in kernel mode
-  Oops: Oops: 0000 [#1] SMP
-  CPU: 1 UID: 0 PID: 206 Comm: sh Not tainted 7.3.9 #1 PREEMPT(full)
-  RIP: 0010:bfq_end_wr_async_queues+0x18/0x70
-  Call Trace:
-   <TASK>
-   bfq_end_wr_async+0x6c/0xb0
-   bfq_low_latency_store+0xfa/0x120
-   elv_attr_store+0x5a/0x80
-   kernfs_fop_write_iter+0x108/0x160
-   vfs_write+0x126/0x190
-   ksys_write+0x65/0xa0
-   do_syscall_64+0xbc/0x300
-   entry_SYSCALL_64_after_hwframe+0x4b/0x53
-   </TASK>
+struct printer_dev embeds struct cdev directly and frees itself through
+an independent dev->kref dropped in printer_close() and gprinter_free().
+This breaks character device lifetime rules in two ways:
 
-Since commit 5e9220389920 ("blk-cgroup: skip dying blkg in
-blkcg_activate_policy()"), blkcg_activate_policy() skips a blkg that
-blkg_destroy() has already unhashed, so such a blkg gets no bfq policy
-data. It stays on q->blkg_list until blkg_free_workfn() runs, that is,
-until the last bio that refers to it is done. When blk-throttle holds
-these bios back for a limit of the parent cgroup, that takes seconds.
-bfq_end_wr_async() walks q->blkg_list and passes blkg_to_bfqg(blkg),
-which is NULL for this blkg, to bfq_end_wr_async_queues().
+1. If userspace keeps /dev/g_printerN open across gadget unbind and
+   removal, closing the fd runs printer_close() before __fput() calls
+   cdev_put(). printer_close() drops the last dev->kref and frees dev
+   together with the embedded cdev, causing a slab-use-after-free in
+   cdev_put().
 
-A queue that was just switched to bfq has low_latency set, so the first
-0 written to the attribute takes this path.
+2. If the gadget is unbound and bound again while an old fd is still
+   open, printer_func_bind() calls cdev_init() on the in-use embedded
+   cdev, corrupting its kobject refcount and triggering a refcount
+   underflow / use-after-free when the old fd is closed.
 
-The task dies with q->blkcg_mutex, q->queue_lock and bfqd->lock held and
-interrupts disabled. Every CPU that submits IO to the disk after that
-spins on bfqd->lock in bfq_bio_merge() with interrupts disabled. If it
-is the system disk, the machine hangs.
+Replace dev->kref with an embedded struct kobject and allocate a fresh
+struct cdev via cdev_alloc() on each bind with cdev_set_parent() pointed
+at &dev->kobj. That keeps struct printer_dev alive until the last cdev
+reference is released after cdev_put(), and avoids reinitializing a live
+cdev on rebind.
 
-Skip the blkgs that have no bfq policy data. They have no async queues
-whose weight raising could be ended.
+Also clear dev->current_rx_req, dev->current_rx_bytes, and
+dev->current_rx_buf under dev->lock when freeing dev->current_rx_req in
+printer_func_unbind() so a partial read before unbind does not leave
+stale RX state across rebind or in printer_poll().
 
-Found with the help of an AI coding assistant (Claude).
-
-Fixes: 5e9220389920 ("blk-cgroup: skip dying blkg in blkcg_activate_policy()")
+Fixes: e8d5f92b8d30 ("usb: gadget: function: printer: fix use-after-free in __lock_acquire")
+Fixes: b26394bd567e ("usb: gadget: f_printer: convert to new function interface with backward compatibility")
 Cc: stable@vger.kernel.org
-Signed-off-by: zzallirog <zzallirog@gmail.com>
+Signed-off-by: Bin Luo <luob87709@gmail.com>
 ---
-How this was made: a machine of mine hung, with nothing in the log, at
-the end of a script that removes a throttled cgroup, selects bfq and
-writes 0 to low_latency. An AI coding assistant (Claude) found the path
-above by reading the code, wrote the reproducer, this patch and its
-changelog, and ran the tests below. The hang is tied to this bug only by
-the reproducer. If you prefer another fix, please take this as a report.
+Changes in v2:
+- Also reset dev->current_rx_bytes and dev->current_rx_buf under dev->lock
+  when freeing dev->current_rx_req in printer_func_unbind() so partial reads
+  before unbind cannot leave dangling RX state after rebind.
+- Replace Fixes: 30adce93d5c4 with Fixes: b26394bd567e.
+- Tested on dummy_hcd KVM including a partial-read -> unbind -> rebind ->
+  poll/read regression test in addition to close-after-removal and rebind
+  cycles.
+ drivers/usb/gadget/function/f_printer.c | 54 +++++++++++++++++--------
+ 1 file changed, 37 insertions(+), 17 deletions(-)
 
-Reproducer (cgroup v2, as root):
-
- 1. Create a cgroup P with "+io" in cgroup.subtree_control, and a
-    cgroup C in it.
- 2. Write "none" to queue/scheduler of the disk.
- 3. Write "MAJ:MIN rbps=4096" to P/io.max.
- 4. Drop the page cache and let a task in C read a large file from the
-    disk with buffered reads. Its readahead waits in blk-throttle.
- 5. After 0.7 s kill the task with SIGKILL and remove C. cgroup.stat of
-    the root cgroup shows nr_dying_subsys_io 1.
- 6. Write "bfq" to queue/scheduler.
- 7. Write "0" to queue/iosched/low_latency. This write oopses.
-
-Results in a QEMU guest with 2 CPUs and an emulated NVMe disk. The two
-v7.3.9 kernels have PROVE_LOCKING, PROVE_RCU and DEBUG_OBJECTS:
-
- - v7.3.9: oops at the first attempt in 3 boots out of 3.
- - v7.3.9 with this patch: 3 attempts out of 3 passed. A loop of none,
-   io.cost.qos on, a write limit of 30 MiB/s on P, a cp in a new C, cp
-   killed, C removed, limit lifted, io.cost.qos off, bfq, low_latency 0,
-   with other cgroups doing IO and being created and removed at the
-   same time, ran 144 cycles in 6.5 minutes without a warning.
- - v7.3.9 as built by CachyOS (7.3.9-1; its bfq-cgroup.c and
-   blk-cgroup.c are those of v7.3.9): oops at the first attempt in 4
-   boots out of 4. The loop oopsed in cycles 2 and 4, and in cycle 69
-   when nothing else did IO. With any one of the following changes to
-   the steps, 3 attempts out of 3 passed: step 7 left out; C not
-   removed in step 5; the limit lifted after step 6 and step 7 done
-   once nr_dying_subsys_io was 0; bfq selected while C was alive;
-   low_latency already 0 before step 5.
-
-Built and run: v7.3.9 only. By reading, master, 7.4.y, 7.3.y, 7.2.y,
-6.18.y, 6.12.y and 6.6.y have 5e9220389920 and the same walk without a
-check. The patch applies as is down to 7.2.y. In 6.18.y, 6.12.y and
-6.6.y one context line differs: git am rejects the patch, patch(1)
-applies it with fuzz 1. 6.1.y has 5e9220389920 too, but blkg_destroy()
-takes the blkg off q->blkg_list there, so it is not affected.
-
-Not covered: blk_should_throtl() uses the throtl_grp of the bio's blkg
-without a check as well. To get there, a bio must take its blkg, the
-cgroup must be removed and blk-throttle activated on the disk, and only
-then the bio submitted. I found no practical way to do that and did not
-try it.
-
-The same commit is on a branch, on top of master of 2026-12-22:
-https://github.com/zzallirog/linux/tree/bfq-end-wr-async-null
----
- block/bfq-cgroup.c | 4 ++++
- 1 file changed, 4 insertions(+)
-
-diff --git a/block/bfq-cgroup.c b/block/bfq-cgroup.c
-index 6039c63..a9c8eef 100644
---- a/block/bfq-cgroup.c
-+++ b/block/bfq-cgroup.c
-@@ -953,6 +953,10 @@ void bfq_end_wr_async(struct bfq_data *bfqd)
- 	list_for_each_entry(blkg, &q->blkg_list, q_node) {
- 		struct bfq_group *bfqg = blkg_to_bfqg(blkg);
+diff --git a/drivers/usb/gadget/function/f_printer.c b/drivers/usb/gadget/function/f_printer.c
+index 10eeeed..b8afeae 100644
+--- a/drivers/usb/gadget/function/f_printer.c
++++ b/drivers/usb/gadget/function/f_printer.c
+@@ -31,7 +31,7 @@
+ #include <linux/types.h>
+ #include <linux/ctype.h>
+ #include <linux/cdev.h>
+-#include <linux/kref.h>
++#include <linux/kobject.h>
  
-+		/* a blkg that was dying when bfq was activated has no bfq data */
-+		if (!bfqg)
-+			continue;
+ #include <asm/byteorder.h>
+ #include <linux/io.h>
+@@ -70,7 +70,7 @@ struct printer_dev {
+ 	struct usb_gadget	*gadget;
+ 	s8			interface;
+ 	struct usb_ep		*in_ep, *out_ep;
+-	struct kref             kref;
++	struct kobject		kobj;
+ 	struct list_head	rx_reqs;	/* List of free RX structs */
+ 	struct list_head	rx_reqs_active;	/* List of Active RX xfers */
+ 	struct list_head	rx_buffers;	/* List of completed xfers */
+@@ -88,7 +88,7 @@ struct printer_dev {
+ 	u8			printer_status;
+ 	u8			reset_printer;
+ 	int			minor;
+-	struct cdev		printer_cdev;
++	struct cdev		*printer_cdev;
+ 	u8			printer_cdev_open;
+ 	wait_queue_head_t	wait;
+ 	unsigned		q_len;
+@@ -225,13 +225,17 @@ static inline struct usb_endpoint_descriptor *ep_desc(struct usb_gadget *gadget,
+ 
+ /*-------------------------------------------------------------------------*/
+ 
+-static void printer_dev_free(struct kref *kref)
++static void printer_dev_release(struct kobject *kobj)
+ {
+-	struct printer_dev *dev = container_of(kref, struct printer_dev, kref);
++	struct printer_dev *dev = container_of(kobj, struct printer_dev, kobj);
+ 
+ 	kfree(dev);
+ }
+ 
++static const struct kobj_type printer_dev_ktype = {
++	.release = printer_dev_release,
++};
 +
- 		bfq_end_wr_async_queues(bfqd, bfqg);
+ static struct usb_request *
+ printer_req_alloc(struct usb_ep *ep, unsigned len, gfp_t gfp_flags)
+ {
+@@ -348,7 +352,7 @@ printer_open(struct inode *inode, struct file *fd)
+ 	unsigned long		flags;
+ 	int			ret = -EBUSY;
+ 
+-	dev = container_of(inode->i_cdev, struct printer_dev, printer_cdev);
++	dev = container_of(inode->i_cdev->kobj.parent, struct printer_dev, kobj);
+ 
+ 	spin_lock_irqsave(&dev->lock, flags);
+ 
+@@ -363,7 +367,6 @@ printer_open(struct inode *inode, struct file *fd)
+ 		ret = 0;
+ 		/* Change the printer status to show that it's on-line. */
+ 		dev->printer_status |= PRINTER_SELECTED;
+-		kref_get(&dev->kref);
  	}
- 	bfq_end_wr_async_queues(bfqd, bfqd->root_group);
+ 
+ 	spin_unlock_irqrestore(&dev->lock, flags);
+@@ -384,8 +387,6 @@ printer_close(struct inode *inode, struct file *fd)
+ 	dev->printer_status &= ~PRINTER_SELECTED;
+ 	spin_unlock_irqrestore(&dev->lock, flags);
+ 
+-	kref_put(&dev->kref, printer_dev_free);
+-
+ 	return 0;
+ }
+ 
+@@ -1168,9 +1169,16 @@ autoconf_fail:
+ 	 * Register a character device as an interface to a user mode
+ 	 * program that handles the printer specific functionality.
+ 	 */
+-	cdev_init(&dev->printer_cdev, &printer_io_operations);
+-	dev->printer_cdev.owner = THIS_MODULE;
+-	ret = cdev_add(&dev->printer_cdev, devt, 1);
++	dev->printer_cdev = cdev_alloc();
++	if (!dev->printer_cdev) {
++		ERROR(dev, "Failed to allocate char device\n");
++		ret = -ENOMEM;
++		goto fail_cdev_alloc;
++	}
++	dev->printer_cdev->ops = &printer_io_operations;
++	dev->printer_cdev->owner = THIS_MODULE;
++	cdev_set_parent(dev->printer_cdev, &dev->kobj);
++	ret = cdev_add(dev->printer_cdev, devt, 1);
+ 	if (ret) {
+ 		ERROR(dev, "Failed to open char device\n");
+ 		goto fail_cdev_add;
+@@ -1179,6 +1187,10 @@ autoconf_fail:
+ 	return 0;
+ 
+ fail_cdev_add:
++	dev->printer_cdev->kobj.parent = NULL;
++	kobject_put(&dev->printer_cdev->kobj);
++	dev->printer_cdev = NULL;
++fail_cdev_alloc:
+ 	device_destroy(&usb_gadget_class, devt);
+ 
+ fail_rx_reqs:
+@@ -1437,7 +1449,7 @@ static void gprinter_free(struct usb_function *f)
+ 
+ 	opts = container_of(f->fi, struct f_printer_opts, func_inst);
+ 
+-	kref_put(&dev->kref, printer_dev_free);
++	kobject_put(&dev->kobj);
+ 	mutex_lock(&opts->lock);
+ 	--opts->refcnt;
+ 	mutex_unlock(&opts->lock);
+@@ -1448,13 +1460,15 @@ static void printer_func_unbind(struct usb_configuration *c,
+ {
+ 	struct printer_dev	*dev;
+ 	struct usb_request	*req;
++	unsigned long		flags;
+ 
+ 	dev = func_to_printer(f);
+ 
+ 	device_destroy(&usb_gadget_class, MKDEV(major, dev->minor));
+ 
+ 	/* Remove Character Device */
+-	cdev_del(&dev->printer_cdev);
++	cdev_del(dev->printer_cdev);
++	dev->printer_cdev = NULL;
+ 
+ 	/* we must already have been disconnected ... no i/o may be active */
+ 	WARN_ON(!list_empty(&dev->tx_reqs_active));
+@@ -1468,8 +1482,14 @@ static void printer_func_unbind(struct usb_configuration *c,
+ 		printer_req_free(dev->in_ep, req);
+ 	}
+ 
+-	if (dev->current_rx_req != NULL)
+-		printer_req_free(dev->out_ep, dev->current_rx_req);
++	spin_lock_irqsave(&dev->lock, flags);
++	req = dev->current_rx_req;
++	dev->current_rx_req = NULL;
++	dev->current_rx_bytes = 0;
++	dev->current_rx_buf = NULL;
++	spin_unlock_irqrestore(&dev->lock, flags);
++	if (req)
++		printer_req_free(dev->out_ep, req);
+ 
+ 	while (!list_empty(&dev->rx_reqs)) {
+ 		req = container_of(dev->rx_reqs.next,
+@@ -1506,7 +1526,7 @@ static struct usb_function *gprinter_alloc(struct usb_function_instance *fi)
+ 		return ERR_PTR(-ENOMEM);
+ 	}
+ 
+-	kref_init(&dev->kref);
++	kobject_init(&dev->kobj, &printer_dev_ktype);
+ 	++opts->refcnt;
+ 	dev->minor = opts->minor;
+ 	dev->pnp_string = &opts->pnp_string;
+-- 
+2.43.0
 
----
-base-commit: 204d9a62039b78714199e4e77b03d07618af1f3e
-change-id: 20261223-bfq-end-wr-null-592dada983bf
-
-Best regards,
---  
-zzallirog <zzallirog@gmail.com>
 
