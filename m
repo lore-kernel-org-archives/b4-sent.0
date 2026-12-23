@@ -1,102 +1,60 @@
-From: James Sawyer <james@jamessawyer.co.uk>
-Date: Wed, 23 Dec 2026 14:10:53 +0000
-Subject: [PATCH] SUNRPC: hash auth.unix.ip entries with a keyed hash of the
- whole address
+From: Daejun Park <daejun7.park@samsung.com>
+Subject: [PATCH 0/2] mm: zswap: stop usage from growing far past
+ memory.zswap.max
+Date: Wed, 23 Dec 2026 23:36:53 +0900
+Message-Id: <20261223-zswap-max-recheck-v1-0-4303ee403756@samsung.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261223-sunrpc-ipmap-siphash-v1-1-fe6b2c73daff@jamessawyer.co.uk>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMwQqDMAyA4VeRnBdoK+vBV5EdsprZCHahmWMgv
- vu6efwO/7+DcRU2GLodKr/F5Fka/KWDlKnMjDI1Q3Ah+hB6tK1UTSi6kqKJZrKM5K89uzi56Al
- aqpUf8vlvx9tp2+4Lp9fvBcfxBVNVZRR4AAAA
-X-Change-ID: 20261223-sunrpc-ipmap-siphash-a153e06d061a
-To: Trond Myklebust <trondmy@kernel.org>, Anna Schumaker <anna@kernel.org>, 
- Chuck Lever <cel@kernel.org>, Jeff Layton <jlayton@kernel.org>, 
- NeilBrown <neil@brown.name>, Olga Kornievskaia <okorniev@redhat.com>, 
- Dai Ngo <Dai.Ngo@oracle.com>, Tom Talpey <tom@talpey.com>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Simon Horman <horms@kernel.org>
-Cc: linux-nfs@vger.kernel.org, netdev@vger.kernel.org, 
- linux-kernel@vger.kernel.org, James Sawyer <james@jamessawyer.co.uk>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798035053; l=2722;
- i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
- bh=ri/sohsY2Qszsvnpq7F8FCizvoR6A8YV0a7cZXPG8wA=;
- b=vTQhLLCGzji+C0xx3wOoAUiy3jIHUCqWzk3NrGfL4w0f40nxjk886dFVUWCGspufp4zsmDahz
- qnN3AV65S9DDgS1KokAAxh9AdC2to8QNy7pzvjnb8VcAhVZhYagYYpk
-X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
- pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
-X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
+X-B4-Tracking: v=1; b=H4sIAIXcK2sC/x3MSwqAMAwA0atI1gZMKgpeRVzUGjWIH1rQonh3i
+ 8u3mHkgiFcJ0GQPeDk16L4lUJ6Bm+02CeqQDFxwRcwG73DZA1cb0YubxS1YjyX1RGxM5SB1h5d
+ R4/9su/f9ANY8d+djAAAA
+To: Johannes Weiner <hannes@cmpxchg.org>, Yosry Ahmed <yosry@kernel.org>, 
+ Nhat Pham <nphamcs@gmail.com>, Andrew Morton <akpm@linux-foundation.org>, 
+ Tejun Heo <tj@kernel.org>, 
+ =?utf-8?q?Michal_Koutn=C3=BD?= <mkoutny@suse.com>, 
+ Shuah Khan <shuah@kernel.org>
+Cc: linux-mm@kvack.org, cgroups@vger.kernel.org, 
+ linux-kselftest@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Shakeel Butt <shakeel.butt@linux.dev>, 
+ Joanne Koong <joannelkoong@gmail.com>, 
+ =?utf-8?q?Tom=C3=A1s_Senart?= <ts@perfloop.ai>, 
+ Hao Jia <jiahao.kernel@gmail.com>, 
+ "Kanchana P. Sridhar" <kanchanapsridhar2026@gmail.com>, pdaejun@gmail.com, 
+ Daejun Park <daejun7.park@samsung.com>
+X-Mailer: b4 0.13.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798036613; l=941;
+ i=daejun7.park@samsung.com; s=20261006; h=from:subject:message-id;
+ bh=mPjL1/tgvbwEgj1Por37tmyG+Bf3Gi4zQtjYJf8v0e4=;
+ b=mELspb4+ssdaPH3NWReLVSuDH3buLPPvCZiYQFU7gaGzq5uRFriaK1tFvO4ry9hsQBy9eIyl5
+ W/xIWVggy7lDcQ+qBWs9bAa605pcWPfsp+Q2Vvu/6AMt7NQaQyw37UD
+X-Developer-Key: i=daejun7.park@samsung.com; a=ed25519;
+ pk=4yUfDqGRZTIj0Ik43z1GoMZRWCNm/rgX6uJuM9dtNIg=
+X-Endpoint-Received: by B4 Relay for daejun7.park@samsung.com/20261006 with auth_id=1122
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-hash_ip6() is hash_32(ipv6_addr_hash(ip), IP_HASHBITS). ipv6_addr_hash()
-XOR-folds the four words of the address and hash_32() has no key, so a
-client that owns a /64 can pick source addresses with the same fold and
-put every one of them in the same one of the 256 buckets.
+Mostly with large folios, zswap usage can grow far past
+memory.zswap.max. Patch 1 fixes that and patch 2 adds a test.
 
-Entries are created for any client address that sends an RPC with a
-non-zero procedure, before export permission is known: rpc.mountd
-answers "no domain" and the negative entry stays for its ttl, 30
-minutes by default. Every lookup of a new address walks the bucket,
-and insertion walks it again under the cache-wide hash_lock.
-
-On a 2 vCPU VM running Ubuntu's 7.0 kernel with nfs-kernel-server, after
-20,000 NFSv3 GETATTR calls from different addresses of one /64, a lookup
-for a new address took on average 14 us when the addresses were random
-and 689 us when they shared a fold.
-
-Hash the whole address with siphash and a random key.
-
-Fixes: 1da177e4c3f4 ("Linux-2.6.12-rc2")
-Signed-off-by: James Sawyer <james@jamessawyer.co.uk>
----
-Found by reading the source with LLM assistance. The timings above are
-from a stock Ubuntu 7.0 kernel; the patched kernel was built from
-v7.4-rc1 and booted in a VM serving NFSv3, but I have no in-kernel
-timing comparison between patched and unpatched kernels.
----
- net/sunrpc/svcauth_unix.c | 12 +++++++++++-
- 1 file changed, 11 insertions(+), 1 deletion(-)
-
-diff --git a/net/sunrpc/svcauth_unix.c b/net/sunrpc/svcauth_unix.c
-index a68fe44d1f62..2bd206c3165b 100644
---- a/net/sunrpc/svcauth_unix.c
-+++ b/net/sunrpc/svcauth_unix.c
-@@ -11,6 +11,8 @@
- #include <linux/err.h>
- #include <linux/seq_file.h>
- #include <linux/hash.h>
-+#include <linux/net.h>
-+#include <linux/siphash.h>
- #include <linux/string.h>
- #include <linux/slab.h>
- #include <net/sock.h>
-@@ -117,9 +119,17 @@ static void ip_map_put(struct kref *kref)
- 	kfree_rcu(im, m_rcu);
- }
- 
-+static siphash_key_t ip_map_hash_key __read_mostly;
-+
-+/*
-+ * The address comes from whoever connects, so hash all of it with a secret
-+ * key: ipv6_addr_hash() XOR-folds the address and hash_32() has no key, which
-+ * let a client that owns a /64 put all of its addresses in one bucket.
-+ */
- static inline int hash_ip6(const struct in6_addr *ip)
- {
--	return hash_32(ipv6_addr_hash(ip), IP_HASHBITS);
-+	net_get_random_once(&ip_map_hash_key, sizeof(ip_map_hash_key));
-+	return siphash(ip, sizeof(*ip), &ip_map_hash_key) & (IP_HASHMAX - 1);
- }
- static int ip_map_match(struct cache_head *corig, struct cache_head *cnew)
- {
+In 220 runs of test_zswap per kernel, with the zswap shrinker off, the
+new test failed 219 times without patch 1 and passed 219 times with it.
+In the remaining run on each kernel, the program was OOM killed in
+test_no_invasive_cgroup_shrink, which puts the program itself under a
+memory.max of 2M.
 
 ---
-base-commit: 6628e7d4c6b25c8d18f1345e3a20d21829aae7e4
-change-id: 20261223-sunrpc-ipmap-siphash-a153e06d061a
+Daejun Park (2):
+      mm: zswap: check memory.zswap.max again after writeback
+      selftests/cgroup: test memory.zswap.max with THP swapout
+
+ mm/zswap.c                                  |   2 +-
+ tools/testing/selftests/cgroup/test_zswap.c | 134 ++++++++++++++++++++++++++++
+ 2 files changed, 135 insertions(+), 1 deletion(-)
+---
+base-commit: 204d9a62039b78714199e4e77b03d07618af1f3e
+change-id: 20261223-zswap-max-recheck-7f41b112336c
 
 Best regards,
---  
-James Sawyer <james@jamessawyer.co.uk>
+-- 
+Daejun Park <daejun7.park@samsung.com>
 
