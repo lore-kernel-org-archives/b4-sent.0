@@ -1,98 +1,77 @@
 From: Thomas Roos <thomas@roosesweb.de>
-Date: Wed, 23 Dec 2026 03:01:06 +0100
-Subject: [meta-python][PATCH v2 04/11] python3-sqlalchemy: upgrade 2.0.54
- -> 2.1.10
+Date: Wed, 23 Dec 2026 03:01:07 +0100
+Subject: [meta-python][PATCH v2 05/11] python3-dpkt: add recipe
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261223-to-meta-python-v2-4-e9ce0caf087a@roosesweb.de>
+Message-Id: <20261223-to-meta-python-v2-5-e9ce0caf087a@roosesweb.de>
 References: <20261223-to-meta-python-v2-0-e9ce0caf087a@roosesweb.de>
 In-Reply-To: <20261223-to-meta-python-v2-0-e9ce0caf087a@roosesweb.de>
 To: openembedded-devel@lists.openembedded.org
 Cc: Thomas Roos <thomas@roosesweb.de>, Khem Raj <raj.khem@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797991262; l=3227;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797991262; l=2178;
  i=thomas@roosesweb.de; s=20261222; h=from:subject:message-id;
- bh=8ZuoHhKKOFIGfjPsPmwmx+NXBlfFQAFJjWbCeqVApmc=;
- b=zvy5SuCWn0EL47LNJKsplfO+DTZgk+G80noN3Dn2R0XBKqw0n87u5BKCQZ1w/ZDMzuZrUx+Xx
- j/pCDtEp4OPAcaQhhi45jmedLDBtGx/mTjenDBlBX06784BuxZq+sq/
+ bh=oTOR6437qDjqfozkuzoYzO4Slm9wz4mluhC/AiFjxOw=;
+ b=YzcE7bvP92+Xwvb1wjSKZCVrGE5GN66RPjKXUjZL09oda73ZGmR8/cQlIouB1MUTqIdpQ/aQx
+ m/dC5OBhbzPDzwg+Kd3b6WmrVhESMImvG7V4OqFecvLNt5Ku2aZBUkM
 X-Developer-Key: i=thomas@roosesweb.de; a=ed25519;
  pk=GZwKL/Qvq2KBmk/P/CZ47Z5bSM9Exb7p633PoRhVb8E=
 X-Endpoint-Received: by B4 Relay for thomas@roosesweb.de/20261222 with auth_id=1967
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add a patch to build with Cython 3.2, openembedded-core does not have 3.3 yet.
+Packet creation and parsing library, used by aiortsp.
 
 AI-Generated: Claude Code
 Signed-off-by: Thomas Roos <thomas@roosesweb.de>
 ---
- .../0001-pyproject.toml-accept-Cython-3.2.patch    | 34 ++++++++++++++++++++++
- ...hemy_2.0.54.bb => python3-sqlalchemy_2.1.10.bb} |  6 +++-
- 2 files changed, 39 insertions(+), 1 deletion(-)
+ .../conf/include/ptest-packagelists-meta-python.inc       |  1 +
+ .../recipes-devtools/python/python3-dpkt/run-ptest        |  3 +++
+ meta-python/recipes-devtools/python/python3-dpkt_1.9.8.bb | 15 +++++++++++++++
+ 3 files changed, 19 insertions(+)
 
-diff --git a/meta-python/recipes-devtools/python/python3-sqlalchemy/0001-pyproject.toml-accept-Cython-3.2.patch b/meta-python/recipes-devtools/python/python3-sqlalchemy/0001-pyproject.toml-accept-Cython-3.2.patch
-new file mode 100644
-index 0000000000..12059c192f
+diff --git a/meta-python/conf/include/ptest-packagelists-meta-python.inc b/meta-python/conf/include/ptest-packagelists-meta-python.inc
+index 05f4e57cee..aef0b40622 100644
+--- a/meta-python/conf/include/ptest-packagelists-meta-python.inc
++++ b/meta-python/conf/include/ptest-packagelists-meta-python.inc
+@@ -25,6 +25,7 @@ PTESTS_FAST_META_PYTHON = "\
+     python3-dasbus \
+     python3-dominate \
+     python3-dnspython \
++    python3-dpkt \
+     python3-evdev \
+     python3-execnet \
+     python3-fastjsonschema \
+diff --git a/meta-python/recipes-devtools/python/python3-dpkt/run-ptest b/meta-python/recipes-devtools/python/python3-dpkt/run-ptest
+new file mode 100755
+index 0000000000..1ea4c47b0e
 --- /dev/null
-+++ b/meta-python/recipes-devtools/python/python3-sqlalchemy/0001-pyproject.toml-accept-Cython-3.2.patch
-@@ -0,0 +1,34 @@
-+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
-+From: Thomas Roos <thomas@roosesweb.de>
-+Date: Sun, 20 Dec 2026 14:31:32 +0100
-+Subject: [PATCH] pyproject.toml: accept Cython 3.2
++++ b/meta-python/recipes-devtools/python/python3-dpkt/run-ptest
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# The tests are part of the modules.
++pytest --automake -o python_files='*.py' --pyargs dpkt
+diff --git a/meta-python/recipes-devtools/python/python3-dpkt_1.9.8.bb b/meta-python/recipes-devtools/python/python3-dpkt_1.9.8.bb
+new file mode 100644
+index 0000000000..b5d11d60c4
+--- /dev/null
++++ b/meta-python/recipes-devtools/python/python3-dpkt_1.9.8.bb
+@@ -0,0 +1,15 @@
++SUMMARY = "Fast and simple packet creation and parsing"
++DESCRIPTION = "dpkt creates and parses packets and has definitions for the basic TCP/IP protocols."
++HOMEPAGE = "https://github.com/kbandla/dpkt"
++LICENSE = "BSD-3-Clause"
++LIC_FILES_CHKSUM = "file://LICENSE;md5=331b9d636187a21a45111966949ad115"
 +
-+oe-core still ships Cython 3.2.9; the 3.3 upgrade is held back by a
-+reproducibility bug (https://github.com/cython/cython/issues/8136).
++SRC_URI += "file://run-ptest"
++SRC_URI[sha256sum] = "43f8686e455da5052835fd1eda2689d51de3670aac9799b1b00cfd203927ee45"
 +
-+SQLAlchemy 2.1 builds with Cython 3.2.9: built with 3.2.9 and with
-+3.3.2, the C extensions load and test/base, test/sql, test/engine and
-+test/orm/test_query.py give the same result (11389 passed; one failure
-+in both, from running the tests against the installed package).
++inherit pypi setuptools3 ptest-python-pytest
 +
-+Drop once oe-core has Cython >= 3.3.
-+
-+Upstream-Status: Inappropriate [oe-core specific]
-+Signed-off-by: Thomas Roos <thomas@roosesweb.de>
-+---
-+ pyproject.toml | 2 +-
-+ 1 file changed, 1 insertion(+), 1 deletion(-)
-+
-+diff --git a/pyproject.toml b/pyproject.toml
-+index a1bf2e8..a7e3b47 100644
-+--- a/pyproject.toml
-++++ b/pyproject.toml
-+@@ -2,7 +2,7 @@
-+ build-backend = "setuptools.build_meta"
-+ requires = [
-+     "setuptools>=77.0.3",
-+-    "cython>=3.3; platform_python_implementation == 'CPython'", # Skip cython when using pypy
-++    "cython>=3.2; platform_python_implementation == 'CPython'", # Skip cython when using pypy
-+ ]
-+ 
-+ 
-diff --git a/meta-python/recipes-devtools/python/python3-sqlalchemy_2.0.54.bb b/meta-python/recipes-devtools/python/python3-sqlalchemy_2.1.10.bb
-similarity index 72%
-rename from meta-python/recipes-devtools/python/python3-sqlalchemy_2.0.54.bb
-rename to meta-python/recipes-devtools/python/python3-sqlalchemy_2.1.10.bb
-index ce9553f02c..31661e6e82 100644
---- a/meta-python/recipes-devtools/python/python3-sqlalchemy_2.0.54.bb
-+++ b/meta-python/recipes-devtools/python/python3-sqlalchemy_2.1.10.bb
-@@ -4,10 +4,14 @@ HOMEPAGE = "https://www.sqlalchemy.org/"
- LICENSE = "MIT"
- LIC_FILES_CHKSUM = "file://LICENSE;md5=53a9111717b305b0fae0d704a24925c3"
- 
--SRC_URI[sha256sum] = "baa8521e8ee9f24e75dfc7aaabc08020e551ef0d48d7c3e3536f5cddf277586b"
-+SRC_URI += "file://0001-pyproject.toml-accept-Cython-3.2.patch"
-+SRC_URI[sha256sum] = "fea5643722303be9cd9a9bb18924fb451046522d3a83d9b1dea118411575b182"
- 
- inherit pypi python_setuptools_build_meta cython
- 
-+# Fail instead of silently building the pure Python fallback
-+export REQUIRE_SQLALCHEMY_CEXT = "1"
-+
- RDEPENDS:${PN} += " \
-     python3-asyncio \
-     python3-compression \
++RDEPENDS:${PN} += "\
++    python3-compression \
++    python3-netclient \
++"
 
 -- 
 2.56.1
