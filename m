@@ -1,11 +1,11 @@
 From: Jerome Berclaz <jerome.berclaz@proton.me>
-Date: Wed, 23 Dec 2026 11:55:34 -0800
-Subject: [PATCH 2/8] ARM: tegra20: warmboot: fix the flow controller
- register writes
+Date: Wed, 23 Dec 2026 11:55:35 -0800
+Subject: [PATCH 3/8] ARM: tegra: warmboot: encrypt the header fields and
+ the copied code
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261223-tegra-lp0-v1-2-635d7889fcad@proton.me>
+Message-Id: <20261223-tegra-lp0-v1-3-635d7889fcad@proton.me>
 References: <20261223-tegra-lp0-v1-0-635d7889fcad@proton.me>
 In-Reply-To: <20261223-tegra-lp0-v1-0-635d7889fcad@proton.me>
 To: u-boot@lists.u-boot-project.org, Ion Agorria <ion@agorria.com>
@@ -15,61 +15,84 @@ Cc: Tom Rini <trini@konsulko.com>,
  =?utf-8?q?Jonas_Schw=C3=B6bel?= <jonasschwoebel@yahoo.de>, 
  Peter Geis <pgwipeout@gmail.com>, Jerome Berclaz <jerome.berclaz@proton.me>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1691;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=3137;
  i=jerome.berclaz@proton.me; s=2026-11; h=from:subject:message-id;
- bh=aO2lxf8/dalO9f02cyx50eeJ746CWa0JK2/dRrJvrHA=;
- b=owGbwMvMwCVmvC9341tRgSLG02pJDNk66qUPTdSmh28Q2PpIVjluquyb0+9Yn67//8M5ocvq0
- dRAWfGGjlIWBjEuBlkxRRbWBsPU+SfYAgr15x2CmcPKBDKEgYtTACYi84qR4eOqC/KuD46+0dAy
- PSrNdvzszq/mr9j7GsRf/mnV7wizXc/w39kzyLzCeebnlLq7vVacVoxKsVtiy92+flu/4dU/09L
- VbAA=
+ bh=xDPU5/WR/DOItge+3jUBq86Ewu2Sv0PMqQXM3HQXCuA=;
+ b=owGbwMvMwCVmvC9341tRgSLG02pJDNk66mUlP3VKj/RknpimuzEx+NWjh9rG5u3JGR+XFFqut
+ 2VyfX6go5SFQYyLQVZMkYW1wTB1/gm2gEL9eYdg5rAygQxh4OIUgInkXWRkmCl2MOL+vbdCT09u
+ /CYj43ta2ab90YImhh07b88LqJ9wIY/hr9SkntpkD40nE/bESfx5uXclv5i4+M8bF3Ob9AqOMCu
+ acgAA
 X-Developer-Key: i=jerome.berclaz@proton.me; a=openpgp;
  fpr=058031659FC80650712F9EC233BE6DB1ED151072
 X-Endpoint-Received: by B4 Relay for jerome.berclaz@proton.me/2026-11 with auth_id=1658
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-wb_start() passes the values of the flow controller registers to
-writel() instead of their addresses:
+On ODM production secure devices, the encrypted warm boot image built
+by warmboot_prepare_code() is corrupt, and the boot ROM rejects it.
 
-	writel(0, flow->halt_cpu_events);
-	writel(reg, flow->halt_cop_events);
+encrypt_wb_code() expects its source to have the same layout as the
+image, a header followed by the code, and skips the first 0x20 bytes
+(up to random_aes_block) of both. But it is called with wb_start, the
+bare code without a header, as the source. As a result, the header
+fields after random_aes_block (length_secure, destination, entry_point,
+code_length) hold code bytes 0x20-0x3f instead, the first 0x40 bytes of
+the code are missing from the image, and 0x40 bytes past the end of the
+code are read. The boot ROM decrypts the image, finds invalid header
+fields and rejects it.
 
-The first one writes 0 to whatever address the CPU halt register
-holds, so CPU0 is never explicitly un-halted. The second one, meant to
-halt the AVP once the CPU is running, writes to the address held in
-the AVP halt register, most likely the 0x41000014 programmed earlier
-for the 20 ms halt. That is no register at all, so the AVP never
-halts and keeps writing to that address while the CPU resumes.
+Fix this the way the unencrypted case already works: copy the code
+behind the header first, then encrypt the header and the code in place.
+Also stop on an encryption error instead of signing a partly written
+image.
 
-Take the register addresses, as the Tegra30 code does.
+Tested on a Tegra30 device (Microsoft Surface RT, ODM production secure)
+with a port of this code, by decrypting the generated image with the
+device's SBK. Before this change, the destination and entry_point fields
+held code bytes. After it, the header is as expected (destination =
+entry_point = NV_WB_RUN_ADDRESS, correct lengths), the CMAC is valid and
+the code is intact; the device resumes from LP0 with the Tegra30 warm
+boot code added later in this series, which builds its image the same
+way. On Tegra20, an LG P990 (not fused, so the image is neither
+encrypted nor signed) resumes from LP0 with this change. The encrypted
+path is only build-tested on Tegra20.
 
-Fixes: 6570438a70f0 ("tegra: Add warmboot implementation")
+Fixes: f230bc6cf7b1 ("ARM: tegra: Add LP0 support for ODM production")
 Signed-off-by: Jerome Berclaz <jerome.berclaz@proton.me>
 ---
- arch/arm/mach-tegra/tegra20/warmboot_avp.c | 4 ++--
- 1 file changed, 2 insertions(+), 2 deletions(-)
+ arch/arm/mach-tegra/tegra20/warmboot.c | 20 ++++++++++++++------
+ 1 file changed, 14 insertions(+), 6 deletions(-)
 
-diff --git a/arch/arm/mach-tegra/tegra20/warmboot_avp.c b/arch/arm/mach-tegra/tegra20/warmboot_avp.c
-index 65bbe1825..6ac1148fd 100644
---- a/arch/arm/mach-tegra/tegra20/warmboot_avp.c
-+++ b/arch/arm/mach-tegra/tegra20/warmboot_avp.c
-@@ -192,7 +192,7 @@ void wb_start(void)
- 	pllx_base.bypass = 0;
- 	writel(pllx_base.word, &clkrst->crc_pll_simple[SIMPLE_PLLX].pll_base);
+diff --git a/arch/arm/mach-tegra/tegra20/warmboot.c b/arch/arm/mach-tegra/tegra20/warmboot.c
+index 3fd39fe3c..153d74e03 100644
+--- a/arch/arm/mach-tegra/tegra20/warmboot.c
++++ b/arch/arm/mach-tegra/tegra20/warmboot.c
+@@ -284,12 +284,20 @@ int warmboot_prepare_code(u32 seg_address, u32 seg_length)
+ 	dst_header->entry_point = NV_WB_RUN_ADDRESS;
+ 	dst_header->code_length = length;
  
--	writel(0, flow->halt_cpu_events);
-+	writel(0, &flow->halt_cpu_events);
+-	if (is_encrypted)
+-		encrypt_wb_code((u8 *)wb_start, (u8 *)dst_header,
+-				length + sizeof(struct wb_header));
+-	else
+-		/* copy the wb code directly following dst_header */
+-		memcpy((char *)(dst_header + 1), (char *)wb_start, length);
++	/* copy the wb code directly following dst_header */
++	memcpy((char *)(dst_header + 1), (char *)wb_start, length);
++
++	/*
++	 * Encrypt in place, from random_aes_block on: the header fields the
++	 * boot ROM checks after decryption (length_secure, destination,
++	 * entry_point, code_length) and the code that follows them.
++	 */
++	if (is_encrypted) {
++		err = encrypt_wb_code((u8 *)dst_header, (u8 *)dst_header,
++				      length + sizeof(struct wb_header));
++		if (err)
++			goto fail;
++	}
  
- 	reg = CPU_CMPLX_CPURESET0 | CPU_CMPLX_DBGRESET0 | CPU_CMPLX_DERESET0;
- 	writel(reg, &clkrst->crc_cpu_cmplx_clr);
-@@ -214,7 +214,7 @@ void wb_start(void)
- 	/* avp_halt: */
- avp_halt:
- 	reg = EVENT_MODE_STOP | EVENT_JTAG;
--	writel(reg, flow->halt_cop_events);
-+	writel(reg, &flow->halt_cop_events);
- 	goto avp_halt;
- 
- do_reset:
+ 	if (is_signed)
+ 		err = sign_wb_code(seg_address, dst_header->length_insecure);
 
 -- 
 2.53.0
