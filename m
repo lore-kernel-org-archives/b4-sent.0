@@ -1,96 +1,63 @@
-From: Stephan Botes <stephanbotesIT@proton.me>
-Date: Thu, 24 Dec 2026 00:31:40 +0200
-Subject: [PATCH v2] usb: core: config: use corrected values for
- wBytesPerInterval limit
+From: Thomas Roos <thomas@roosesweb.de>
+Subject: [meta-virtualization][PATCH 0/3] libkrun: run containers as small
+ virtual machines
+Date: Thu, 24 Dec 2026 00:34:37 +0100
+Message-Id: <20261224-libkrun-v1-0-ff5e7eb5fb6d@roosesweb.de>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261224-b4-usb-config-wbytes-v2-1-511149e025f7@proton.me>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMMQ6DMAxA0atEnmsJrMDQq1QMJDjgDqGKSaFC3
- L0Bxjf8v4NyElZ4mh0Sf0VljgX0MOCnPo6MMhQDVdTWRBadxawO/RyDjLi638KKPti6b9mGphq
- gpJ/EQbZr++pua3Zv9sv5guP4A+dXdo54AAAA
-X-Change-ID: 20261224-b4-usb-config-wbytes-cf41a6e4f50d
-To: Greg Kroah-Hartman <gregkh@linuxfoundation.org>
-Cc: linux-usb@vger.kernel.org, Stephan Botes <stephanbotesIT@proton.me>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yXMQQ6CMBBA0as0s6ZJKQTTXoWwmMKgo1jMtCVGw
+ t2JuvyL93dIJEwJvNpBaOPEawSv6krBeMN4Jc0TeAXW2K62ttULh4eUqLFzF+fCPJnGQKXgJTT
+ z+3fqh3+nEu405i/vn5RRbyy54MIfzLzGAY7jBNYh7qSAAAAA
+X-Change-ID: 20261224-libkrun-a69799bfd030
+To: meta-virtualization@lists.yoctoproject.org
+Cc: bruce.ashfield@gmail.com
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798065147; l=3024;
- i=stephanbotesIT@proton.me; s=20261224; h=from:subject:message-id;
- bh=lh6Od0RxAju0g1x6+FJwQVhKekh+leEU4PgWhiivLSA=;
- b=Y1UHkHxp560Q96dw/yB56lKdWExrhVoi9CYdJH21Ne/zEnfkfz5tiejk4EXw9Uow2SZpjl5W/
- hM1iz3sZcKEBooGU7ADhUoLGkmZr8VbcT1w+veYIdjQrKfhr67jgcYH
-X-Developer-Key: i=stephanbotesIT@proton.me; a=ed25519;
- pk=XUek6CHQQaU78CegTfAWR3nrH3ed61JxgQCLVIR+7qE=
-X-Endpoint-Received: by B4 Relay for stephanbotesIT@proton.me/20261224 with auth_id=1984
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798068877; l=1340;
+ i=thomas@roosesweb.de; s=20261222; h=from:subject:message-id;
+ bh=GQ0ENniTE9UIS5Rl5SMXwoKh1dnX/OSpwMASbCjzgQk=;
+ b=GLUCvHu84T0AUUdIgglYHPUhVZh1X35WHLkXdDXlyEZkUKlwc9eMdX9ILjHUF0Q4IgdAzAWoX
+ Xk0RymUBOdkBRZuqYf2cYP7ymNW8FHBsdUSwH23R9MDLjO5GYA6dVIt
+X-Developer-Key: i=thomas@roosesweb.de; a=ed25519;
+ pk=GZwKL/Qvq2KBmk/P/CZ47Z5bSM9Exb7p633PoRhVb8E=
+X-Endpoint-Received: by B4 Relay for thomas@roosesweb.de/20261222 with auth_id=1967
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-usb_parse_ss_endpoint_companion() stores corrected bMaxBurst and
-bmAttributes values in ep->ss_ep_comp when a device reports values that
-are out of range, but then calculates the wBytesPerInterval limit from
-the raw descriptor. The limit can therefore be larger than what the
-endpoint is able to transfer, and an excessive wBytesPerInterval is
-accepted.
+This series lets crun run each container in a small virtual machine with its
+own kernel (krun):
 
-On interrupt IN endpoints, where a wBytesPerInterval smaller than
-wMaxPacketSize is replaced by the limit, the result can also be zero:
-with wMaxPacketSize = 1024 and bMaxBurst = 63 the limit is 65536, which
-is truncated to 0 by cpu_to_le16().
+- libkrunfw: the guest kernel as a shared library
+- libkrun: the virtual machine monitor, also a library
+- crun: a PACKAGECONFIG to use them, off by default
 
-desc used to point to the stored copy of the descriptor, so the
-corrected values were used. This was lost when the
-usb_host_ss_ep_comp structure was removed. Calculate the limit from
-ep->ss_ep_comp again. Nothing changes for descriptors whose values are
-in range.
+To try it, enable the option, install podman and crun, and run:
 
-The problem was found by static review with Antigravity, an AI coding
-assistant. The fix and this changelog were revised with Claude Opus 5.6.
+  podman run --rm -it --runtime krun alpine uname -r
 
-Fixes: 842f16905dfc ("USB: remove the usb_host_ss_ep_comp structure")
-Signed-off-by: Stephan Botes <stephanbotesIT@proton.me>
+The user needs access to /dev/kvm.
+
+The versions belong together: crun loads libkrun.so.1, and libkrun 1.19 loads
+libkrunfw.so.5. The newer libkrun 2 and libkrunfw 6 do not work with it.
+
+Signed-off-by: Thomas Roos <thomas@roosesweb.de>
 ---
-The old and new versions of the function were tested in a userspace
-harness with ASan and UBSan. The new version no longer gives 0
-in the case described in the changelog, and results are the same for all
-in-range descriptors tried. drivers/usb/core/ in usb-next builds without
-warnings (x86_64 defconfig, gcc 16, W=1). Not tested on hardware.
----
-Changes in v2:
-- Send as a proper patch email.
-- Drop patches 1/3 and 2/3. Patch 1/3 did not change which descriptors
-  are rejected. Patch 2/3 claimed a zero bLength could stall the eUSB2
-  loop, but usb_parse_configuration() already rules that out.
-- Drop the U16_MAX clamps, which had no effect.
-- Correct the description and add a Fixes tag.
-- Link to v1: https://lore.kernel.org/r/_tQCVIlaUKxO7vj87uyr9xSpUc1glwDccBxoAMfidnhCMCwAIPPLRLJlWF-uT0dy77z3CEpFVzQ7woBTwI60BInCX4KvdMmwYWZCntofo2s=@proton.me
----
- drivers/usb/core/config.c | 6 +++---
- 1 file changed, 3 insertions(+), 3 deletions(-)
+Thomas Roos (3):
+      libkrunfw: add recipe
+      libkrun: add recipe
+      crun: add PACKAGECONFIG for krun
 
-diff --git a/drivers/usb/core/config.c b/drivers/usb/core/config.c
-index 0e79b7f8a..2f031ea6a 100644
---- a/drivers/usb/core/config.c
-+++ b/drivers/usb/core/config.c
-@@ -170,12 +170,12 @@ static void usb_parse_ss_endpoint_companion(struct device *ddev, int cfgno,
- 	}
- 
- 	if (usb_endpoint_xfer_isoc(&ep->desc))
--		max_tx = (desc->bMaxBurst + 1) *
--			(USB_SS_MULT(desc->bmAttributes)) *
-+		max_tx = (ep->ss_ep_comp.bMaxBurst + 1) *
-+			(USB_SS_MULT(ep->ss_ep_comp.bmAttributes)) *
- 			usb_endpoint_maxp(&ep->desc);
- 	else if (usb_endpoint_xfer_int(&ep->desc))
- 		max_tx = usb_endpoint_maxp(&ep->desc) *
--			(desc->bMaxBurst + 1);
-+			(ep->ss_ep_comp.bMaxBurst + 1);
- 	else
- 		max_tx = 999999;
- 	/*
-
+ recipes-containers/crun/crun_git.bb                |   3 +
+ recipes-containers/libkrun/libkrun-crates.inc      | 394 +++++++++++++++++++++
+ recipes-containers/libkrun/libkrun_1.19.8.bb       |  51 +++
+ recipes-containers/libkrunfw/files/run-ptest       |   3 +
+ .../libkrunfw/files/test-libkrunfw.c               |  45 +++
+ recipes-containers/libkrunfw/libkrunfw_5.6.5.bb    |  86 +++++
+ 6 files changed, 582 insertions(+)
 ---
-base-commit: 190437dbf86ed6ae20b8d57d45f9c559c49abfe9
-change-id: 20261224-b4-usb-config-wbytes-cf41a6e4f50d
+base-commit: 7195b76ca5420c47bbeed5b99174c58c5951a0e2
+change-id: 20261224-libkrun-a69799bfd030
 
 Best regards,
 --  
-Stephan Botes <stephanbotesIT@proton.me>
+Thomas Roos <thomas@roosesweb.de>
 
