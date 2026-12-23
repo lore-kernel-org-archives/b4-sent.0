@@ -1,136 +1,78 @@
 From: James Sawyer <james@jamessawyer.co.uk>
-Date: Wed, 23 Dec 2026 12:01:30 +0000
-Subject: [PATCH v2] vdpa/mlx5: do not use a fixed Toeplitz key for the RX
- TIR
+Date: Wed, 23 Dec 2026 12:03:21 +0000
+Subject: [PATCH] usb: gadget: uvc: do not make configfs attributes
+ world-writable
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261223-b4-vdpa-rss-key-v2-1-47f5bfd26832@jamessawyer.co.uk>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WNyw6CMBBFf4V07RA6RSKu/A/Doo9RChFIB6qE8
- O8Crl2e5NxzF8EUPLG4JosIFD37vtsAT4mwte6eBN5tLDDDQiIqMDlEN2gIzNDSDK68KFNgVuJ
- Zi201BHr4z1G8Vz/myTRkxz2zG7XnsQ/zcRnl7v2vRwkSKHfKWKlVQe7W6Bcx6/dMIbV9OrWiW
- tf1CxO4NTHIAAAA
-X-Change-ID: 20261223-b4-vdpa-rss-key-d983b620925a
-To: Dragos Tatulea <dtatulea@nvidia.com>, 
- "Michael S. Tsirkin" <mst@redhat.com>, Jason Wang <jasowangio@gmail.com>, 
- =?utf-8?q?Eugenio_P=C3=A9rez?= <eperezma@redhat.com>, 
- Xuan Zhuo <xuanzhuo@linux.alibaba.com>
-Cc: virtualization@lists.linux.dev, James Sawyer <james@jamessawyer.co.uk>
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261223-usb-uvc-configfs-perm-v1-1-19644ca4a51f@jamessawyer.co.uk>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMwQqDMAyA4VeRnBeoEZzuVcYOa5dohFVprAzEd
+ 1/njt/h/3cwTsoGt2qHxJuazrGgvlQQxmccGPVVDOSorYkazOYxbwHDHEUHMVw4vdE3LM5JLx1
+ dobRLYtHP+b0//rbsJw7rbwbH8QUOA/t5eQAAAA==
+X-Change-ID: 20261223-usb-uvc-configfs-perm-b3ef00f9f827
+To: Neill Kapron <nkapron@google.com>, 
+ Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
+ Laurent Pinchart <laurent.pinchart@ideasonboard.com>
+Cc: linux-usb@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org, James Sawyer <james@jamessawyer.co.uk>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798027290; l=4876;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798027400; l=2116;
  i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
- bh=zU0se1SuwFhktvtqeatOxCdj2RS3Cps3Tocx3lDGGnk=;
- b=2wEfPwXQ2nPreFgA91ueb3/MJWom66lHpst/mb7tMNZTMGRMB/EFg+jntbV9KYkHVywHhfPDr
- ABiGkoyMsXEBB9HSh4v6I6JmFIyb48HcZF4HvS+YMswo+I52oBin/V8
+ bh=kCUGXd3hhsKe2uWG0mamaCetD8UToWTZmwI6IYpVqdk=;
+ b=tpxmD24Gna+QoTxaeWGTbBBOZ/HhKo2lwgCtyypheFha3ZByZoMC3WxKPDAELbFhhCAkEnCdQ
+ D994MKENOdqCwjb8/HXqz04UC7udVQPhPBxmFNQgaDhyyveOoxp7N0n
 X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
  pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
 X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-create_tir() programs a fixed, built-in Toeplitz key, so which receive
-virtqueue a guest flow lands on depends only on its 4-tuple, and anyone
-with the driver source can compute it. A remote sender can therefore
-pick flows that share a chosen flow's virtqueue (and vCPU), defeating
-the spreading the TIR exists to provide.
+Commit 27681abc4295 ("usb: gadget: uvc: fix permissions of configfs
+attributes") restored write access to the UVC_ATTR() attributes with
+S_IWUGO instead of S_IWUSR, so every one of them has been mode 0666
+since. configfs directories are 0755, so any local user can rewrite the
+descriptors of a UVC function that root has set up but not yet bound:
+the control header, the processing unit, camera and output terminal
+fields, the streaming header and the format, frame and color matching
+attributes. The host sees the result the next time the gadget is bound.
 
-Give each device its own random key, generated once when the device is
-added and kept across teardown and setup.
+For example, on a stock 7.0 kernel with a uvc.0 function created by
+root:
 
-netdev_rss_key_fill() is not used, for two reasons. The guest can see
-which virtqueue each of its flows arrives on, and Toeplitz is linear in
-the key, so a guest could solve for the host-wide key that the host's
-own NICs use. And the TIR hashes symmetrically
-(rx_hash_symmetric, i.e. RXH_XFRM_SYM_OR_XOR), so each port enters the
-hash twice, as sport | dport and sport ^ dport. The fixup in
-netdev_rss_key_fill() sets the key bit that maps a field's lowest bit
-to hash bit 0 at every 16-bit offset. With the two port fields on
-16-bit boundaries, flipping bit 0 of sport for an even dport flips both
-inputs and the two contributions cancel, so with two virtqueues sport 2k
-and 2k + 1 always share a queue (Sashiko pointed this out on v1; a
-simulation of the fixup agrees).
+  $ cd .../uvc.0/control/terminal/camera/default
+  $ sudo -u nobody sh -c 'echo 0 > bmControls'; cat bmControls
+  0 0 0
 
+Use 0644, which matches CONFIGFS_ATTR() and every other configfs
+attribute in the tree. sysfs rejects other-writable attributes at
+build time with VERIFY_OCTAL_PERMISSIONS().
+
+Fixes: 27681abc4295 ("usb: gadget: uvc: fix permissions of configfs attributes")
+Cc: stable@vger.kernel.org
 Signed-off-by: James Sawyer <james@jamessawyer.co.uk>
 ---
-See the patch description.
+Found while auditing other-writable kernel interfaces with LLM
+assistance; reproduced as uid nobody on a stock 7.0 kernel.
 ---
-Changes in v2:
-- Use a per-device get_random_bytes() key instead of
-  netdev_rss_key_fill() fixup cancels under the symmetric (OR/XOR) hash
-  this TIR uses (both points from Sashiko's review of v1).
-- Drop RFC: v1 asked which key to use; the second point settles it.
-- Link to v1: https://patch.msgid.link/20261223-b4-vdpa-rss-key-v1-1-e4d3bc1a36ed@jamessawyer.co.uk
+ drivers/usb/gadget/function/uvc_configfs.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
-To: Dragos Tatulea <dtatulea@nvidia.com>
-To: "Michael S. Tsirkin" <mst@redhat.com>
-To: Jason Wang <jasowangio@gmail.com>
-To: Eugenio Pérez <eperezma@redhat.com>
-To: Xuan Zhuo <xuanzhuo@linux.alibaba.com>
-Cc: virtualization@lists.linux.dev
-netdev_rss_key_fill(): keeps the host-wide key from guests, and the
----
- drivers/vdpa/mlx5/net/mlx5_vnet.c | 10 ++++------
- drivers/vdpa/mlx5/net/mlx5_vnet.h |  2 ++
- 2 files changed, 6 insertions(+), 6 deletions(-)
-
-diff --git a/drivers/vdpa/mlx5/net/mlx5_vnet.c b/drivers/vdpa/mlx5/net/mlx5_vnet.c
-index a175f734517d..aa2b1b7ddcd7 100644
---- a/drivers/vdpa/mlx5/net/mlx5_vnet.c
-+++ b/drivers/vdpa/mlx5/net/mlx5_vnet.c
-@@ -2,6 +2,7 @@
- /* Copyright (c) 2020 Mellanox Technologies Ltd. */
- 
- #include <linux/module.h>
-+#include <linux/random.h>
- #include <linux/vdpa.h>
- #include <linux/vringh.h>
- #include <uapi/linux/virtio_net.h>
-@@ -1822,11 +1823,6 @@ static int create_tir(struct mlx5_vdpa_net *ndev)
- #define HASH_IP_L4PORTS                                                                            \
- 	(MLX5_HASH_FIELD_SEL_SRC_IP | MLX5_HASH_FIELD_SEL_DST_IP | MLX5_HASH_FIELD_SEL_L4_SPORT |  \
- 	 MLX5_HASH_FIELD_SEL_L4_DPORT)
--	static const u8 rx_hash_toeplitz_key[] = { 0x2c, 0xc6, 0x81, 0xd1, 0x5b, 0xdb, 0xf4, 0xf7,
--						   0xfc, 0xa2, 0x83, 0x19, 0xdb, 0x1a, 0x3e, 0x94,
--						   0x6b, 0x9e, 0x38, 0xd9, 0x2c, 0x9c, 0x03, 0xd1,
--						   0xad, 0x99, 0x44, 0xa7, 0xd9, 0x56, 0x3d, 0x59,
--						   0x06, 0x3c, 0x25, 0xf3, 0xfc, 0x1f, 0xdc, 0x2a };
- 	void *rss_key;
- 	void *outer;
- 	void *tirc;
-@@ -1844,7 +1840,8 @@ static int create_tir(struct mlx5_vdpa_net *ndev)
- 	MLX5_SET(tirc, tirc, rx_hash_symmetric, 1);
- 	MLX5_SET(tirc, tirc, rx_hash_fn, MLX5_RX_HASH_FN_TOEPLITZ);
- 	rss_key = MLX5_ADDR_OF(tirc, tirc, rx_hash_toeplitz_key);
--	memcpy(rss_key, rx_hash_toeplitz_key, sizeof(rx_hash_toeplitz_key));
-+	BUILD_BUG_ON(sizeof(ndev->rss_key) != MLX5_FLD_SZ_BYTES(tirc, rx_hash_toeplitz_key));
-+	memcpy(rss_key, ndev->rss_key, sizeof(ndev->rss_key));
- 
- 	outer = MLX5_ADDR_OF(tirc, tirc, rx_hash_field_selector_outer);
- 	MLX5_SET(rx_hash_field_select, outer, l3_prot_type, MLX5_L3_PROT_TYPE_IPV4);
-@@ -3922,6 +3919,7 @@ static int mlx5_vdpa_dev_add(struct vdpa_mgmt_dev *v_mdev, const char *name,
- 		return PTR_ERR(ndev);
- 
- 	ndev->mvdev.max_vqs = max_vqs;
-+	get_random_bytes(ndev->rss_key, sizeof(ndev->rss_key));
- 	mvdev = &ndev->mvdev;
- 	mvdev->mdev = mdev;
- 	/* cpu_to_mlx5vdpa16() below depends on this flag */
-diff --git a/drivers/vdpa/mlx5/net/mlx5_vnet.h b/drivers/vdpa/mlx5/net/mlx5_vnet.h
-index 00e79a7d0be8..d88e6b9056c1 100644
---- a/drivers/vdpa/mlx5/net/mlx5_vnet.h
-+++ b/drivers/vdpa/mlx5/net/mlx5_vnet.h
-@@ -59,6 +59,8 @@ struct mlx5_vdpa_net {
- 	bool needs_teardown;
- 	u32 cur_num_vqs;
- 	u32 rqt_size;
-+	/* Toeplitz key of the RX TIR, private to this device */
-+	u8 rss_key[40];
- 	bool nb_registered;
- 	struct notifier_block nb;
- 	struct vdpa_callback config_cb;
+diff --git a/drivers/usb/gadget/function/uvc_configfs.c b/drivers/usb/gadget/function/uvc_configfs.c
+index 70a1415ea401..1f58291eb23d 100644
+--- a/drivers/usb/gadget/function/uvc_configfs.c
++++ b/drivers/usb/gadget/function/uvc_configfs.c
+@@ -24,7 +24,7 @@
+ #define UVC_ATTR(prefix, cname, aname) \
+ static struct configfs_attribute prefix##attr_##cname = { \
+ 	.ca_name	= __stringify(aname),				\
+-	.ca_mode	= S_IRUGO | S_IWUGO,				\
++	.ca_mode	= 0644,					\
+ 	.ca_owner	= THIS_MODULE,					\
+ 	.show		= prefix##cname##_show,				\
+ 	.store		= prefix##cname##_store,			\
 
 ---
-base-commit: 52ea7895c537e60cb3b6e15831ab729d3f9fac2e
-change-id: 20261223-b4-vdpa-rss-key-d983b620925a
+base-commit: 6628e7d4c6b25c8d18f1345e3a20d21829aae7e4
+change-id: 20261223-usb-uvc-configfs-perm-b3ef00f9f827
 
 Best regards,
 --  
