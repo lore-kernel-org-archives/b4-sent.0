@@ -1,22 +1,18 @@
 From: Thomas Roos <thomas@roosesweb.de>
-Date: Wed, 23 Dec 2026 02:16:42 +0100
-Subject: [PATCH RFC] bitbake.conf: Make serial do_compile part of the task
- hash
+Date: Wed, 23 Dec 2026 02:30:09 +0100
+Subject: [PATCH RESEND RFC] bitbake.conf: Make serial do_compile part of
+ the task hash
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261223-b4-serial-compile-hash-v1-1-9c2c395c3397@roosesweb.de>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yXMwQqCQBRG4Ve5/Gsv5BgTzTboAdyGi3G8NjdMZ
- SYjEN89rO2B863IklQyHK1I8tas0whHZUEI0Y93Ye3gCOZgbGlMxe2R98UPHKbnrINw9DnyOfS
- dVCcfvLUoCHOSXj8/+Ib6ekHzj3lpHxJeO4lt+wIFqmH7fwAAAA==
-X-Change-ID: 20261223-b4-serial-compile-hash-9cfde37aca66
+Message-Id: <20261223-b4-serial-compile-hash-v1-1-994cc856d0ee@roosesweb.de>
 To: openembedded-core@lists.openembedded.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797988601; l=4164;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797989408; l=4202;
  i=thomas@roosesweb.de; s=20261222; h=from:subject:message-id;
- bh=WYmC3A/27wReSqAm0+1ZGrPyZhtdT2FEPUlg0XxQ8X4=;
- b=LLasAGzTO5TXVxZ8a546utEtcMS5ThORpFXh1fLGSJ0gQgZQZ2UZaemN40Qszt9bgjgvgi0xP
- f/LpNrx4WBRCwcmP1twZk68UKMJvUWMNgzXmZOjgyHYXjYCqOBqL9vQ
+ bh=LaiBnaI2gQBf0iWG2kkcomRKdxgC/7+4/aRuWuuC9Pw=;
+ b=a5KsIVXuSqm11byjpA4drXmVzs7XnYXC8i5Z+yPe8BOI8vnHpe1aghbKP9ZgNpmdkgWsFOHpO
+ ERBpjkoPivZDZ0c77kGsUbBrjkcrLdwO5YQdmuUiMcR9hHo2edkmeXu
 X-Developer-Key: i=thomas@roosesweb.de; a=ed25519;
  pk=GZwKL/Qvq2KBmk/P/CZ47Z5bSM9Exb7p633PoRhVb8E=
 X-Endpoint-Received: by B4 Relay for thomas@roosesweb.de/20261222 with auth_id=1967
@@ -115,6 +111,8 @@ base-commit: f7efa524a612f37f63693c9c06767621438768e3
 change-id: 20261223-b4-serial-compile-hash-9cfde37aca66
 
 Best regards,
---  
+--
+Thomas Roos <thomas@roosesweb.de>
+-- 
 Thomas Roos <thomas@roosesweb.de>
 
