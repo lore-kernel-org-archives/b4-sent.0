@@ -1,17 +1,13 @@
 From: Gleb Pesin <dormancygrace@gmail.com>
-Subject: [PATCH net v3 0/8] net: ethernet: mtk_eth_soc: balance resources
- and teardown
-Date: Wed, 23 Dec 2026 00:34:09 +0000
-Message-Id: <20261223-mtk-eth-resource-fixes-v3-0-1d01af3e6104@gmail.com>
+Date: Wed, 23 Dec 2026 00:34:10 +0000
+Subject: [PATCH net v3 1/8] net: ethernet: mtk_eth_soc: allocate DSA
+ metadata before starting DMA
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3XQwZLCIAwG4Fdxct64JbZaPe17OB6ABptdW3YAO
- 7vj9N2l6MGLR37Il4QbRA7CEQ6rGwSeJIof82HzsYLfwE7+yt0RRk5weoTxar7ZphwD5MT2ejw
- zSrcEVNFWkapxSD/Iqcf83F+DZSwUurplo50hbndLcS8x+fBf2k+qdHoSzTtiUlghN9zW2XD7u
- vo6D1oua+uHMuFEr8z+LUOZqXa06ZrOtdvOvDJzdoyOjCbo0fbLZt45saIvn/knUBERzPMd1qz
- 84T4BAAA=
-X-Change-ID: 20261214-mtk-eth-resource-fixes-f48ebafb2e87
+Message-Id: <20261223-mtk-eth-resource-fixes-v3-1-1d01af3e6104@gmail.com>
+References: <20261223-mtk-eth-resource-fixes-v3-0-1d01af3e6104@gmail.com>
+In-Reply-To: <20261223-mtk-eth-resource-fixes-v3-0-1d01af3e6104@gmail.com>
 To: Felix Fietkau <nbd@nbd.name>, Lorenzo Bianconi <lorenzo@kernel.org>, 
  Andrew Lunn <andrew+netdev@lunn.ch>, 
  "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
@@ -31,69 +27,129 @@ Cc: Frank Wunderlich <frank-w@public-files.de>,
  Stefan Roese <sr@denx.de>, bpf@vger.kernel.org, 
  Piotr Kubik <piotr@kubik.pl>, Gleb Pesin <dormancygrace@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797986055; l=2714;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797986055; l=4049;
  i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
- bh=EioN8apVWg1fp7B9dQpctyVvCacBMsTNshRCad6cDKA=;
- b=/7/m6Hte/4zJsIr5hogh69nmIa0nFwaz6IbdGkF4ezQSBf/RcBCnxDCeumdvD3KVzW77PNH/E
- y1CI+ayzLz5AtWNpdEF/CvC5vJGvYBYnlI8sZ+XJtwvbhWdomWYA1vF
+ bh=srlQ0sIF9vrCRCe8vaRAfR8hMApBdu0lXAhvdEcuoZE=;
+ b=Jg2Uk3RyWF5XGxvNjk5JrOcO9hJFDn7uM+AZIqWQ8LcuUnna/Y4R5BlOJ8HrN1EX3TPCAhDvT
+ 8eIu4YkWwyJBlkPgRFbX6HpxmOpQy+DNB+GL2rcMEEV+ggVfP3TnT46
 X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
  pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
 X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Fix error recovery and removal with shared DMA rings. Allocate DSA
-metadata before DMA starts, account for each MAC's ownership, unwind
-clocks on failure and drain reset work. Close the MACs together and
-replace XDP programs per MAC without reopening devices.
+On NETSYS v1 with MediaTek DSA untagging, mtk_open() can fail to
+allocate a metadata destination after starting phylink and the TX
+queues and taking a reference on the shared DMA engine. A failed
+ndo_open does not set IFF_UP. Closing the interface therefore does
+not call ndo_stop to release the PHY and the DMA reference.
 
-Patch 8 keeps a failed MAC off the shared ring. In v3 the completion
-path checks for stopped queues before taking the lock. The XDP path
-rejects a busy ring early and rechecks under the lock.
+If the PHY is still attached, a retry can fail with -EBUSY. On a
+fixed link, the next open can take a second reference and leave DMA
+running after the last close.
 
-I tested with two synthetic MACs, BPF links and KUnit under QEMU
-with lockdep. I also used a WE826-T2 RAM image with local MT7620
-support. This hardware cannot exercise native NETSYS v2/v3 XDP.
-I have no hardware XDP performance or WED client results.
+Move the allocation ahead of the PHY connection and DMA setup.
+Keep the existing per-engine cache so a retry can reuse the entries
+allocated before an error. Leave the register writes for interfaces
+without hardware untagging in their original place.
 
-An AI review agent identified issues with recovery and locking.
-OpenAI Codex (GPT-6) assisted with the fixes, tests and changelog.
+The MT7620 DSA RFC included this change. Split it out to fix the
+failure on existing NETSYS v1 devices.
 
-Changes in v3:
-- Rebase on net after 4b307e743f96. Keep notifier teardown in
-  mtk_free_dev() and queue registered MACs in one RTNL section.
-- Skip page_lock on TX completions with no active stopped queue.
-- Pair stop and completion barriers and recheck before wakeup.
-- Restore an early XDP busy check before the locked check.
-- Correct the reference to patch 1 in the second commit message.
-- Link to v2: https://lore.kernel.org/r/20261219-mtk-eth-resource-fixes-v2-0-0723d5df86db@gmail.com
+I found the failure during code review with OpenAI Codex (GPT-6),
+which also assisted with the fix, tests and commit message.
 
-Changes in v2:
-- Clarify the stable prerequisite for DMA ownership tracking.
-- Drain reset work before unregistering the frame engine.
-- Close all MACs before the first ndo_uninit.
-- Remove XDP stop/reopen and scope the XDP program to each MAC.
-- Gate TX and XDP redirect on the MAC's DMA ownership.
-- Link to v1: https://lore.kernel.org/r/20261215-mtk-eth-resource-fixes-v1-0-e5e84e87f940@gmail.com
+I compiled the driver's open and stop functions in a host harness
+with stubbed netdev, phylink and DMA operations. On NETSYS v1 with
+MTK DSA untagging and no XDP, fail each of the seven allocations
+in turn, retry the open, then close all open MACs. Repeat with a
+second MAC already up. Before this change all 14 cases left a DMA
+reference. After it all 14 balanced. I did not inject faults on
+hardware or run kernel selftests.
 
+Fixes: c6d96df9fa2c ("net: ethernet: mtk_eth_soc: drop generic vlan rx offload, only use DSA untagging")
+Link: https://lore.kernel.org/r/20261213-mt7620-dsa-rfc-draft-20261208-v5-3-04f79bebed10@gmail.com
+Signed-off-by: Gleb Pesin <dormancygrace@gmail.com>
 ---
-Gleb Pesin (8):
-      net: ethernet: mtk_eth_soc: allocate DSA metadata before starting DMA
-      net: ethernet: mtk_eth_soc: track DMA ownership per MAC
-      net: ethernet: mtk_eth_soc: disable clocks on MT7628 reset failure
-      net: ethernet: mtk_eth_soc: drain reset work before teardown
-      net: ethernet: mtk_eth_soc: unregister MACs together on removal
-      net: ethernet: mtk_eth_soc: update XDP without reopening the MAC
-      net: ethernet: mtk_eth_soc: keep XDP programs per MAC
-      net: ethernet: mtk_eth_soc: gate TX on per-MAC DMA ownership
+ drivers/net/ethernet/mediatek/mtk_eth_soc.c | 48 +++++++++++++++++++----------
+ 1 file changed, 31 insertions(+), 17 deletions(-)
 
- drivers/net/ethernet/mediatek/mtk_eth_soc.c | 214 ++++++++++++++++------------
- drivers/net/ethernet/mediatek/mtk_eth_soc.h |   6 +-
- 2 files changed, 124 insertions(+), 96 deletions(-)
----
-base-commit: 1652daa01848c9abdb134ff73fcaa2b8dff9e647
-change-id: 20261214-mtk-eth-resource-fixes-f48ebafb2e87
+diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.c b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
+index 2acadebb036e..31f056ff75ee 100644
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
+@@ -3571,6 +3571,28 @@ static bool mtk_uses_dsa(struct net_device *dev)
+ #endif
+ }
+ 
++static int mtk_dsa_metadata_init(struct mtk_eth *eth)
++{
++	int i;
++
++	for (i = 0; i < ARRAY_SIZE(eth->dsa_meta); i++) {
++		struct metadata_dst *md_dst = eth->dsa_meta[i];
++
++		if (md_dst)
++			continue;
++
++		md_dst = metadata_dst_alloc(0, METADATA_HW_PORT_MUX,
++					    GFP_KERNEL);
++		if (!md_dst)
++			return -ENOMEM;
++
++		md_dst->u.port_info.port_id = i;
++		eth->dsa_meta[i] = md_dst;
++	}
++
++	return 0;
++}
++
+ static int mtk_device_event(struct notifier_block *n, unsigned long event, void *ptr)
+ {
+ 	struct mtk_mac *mac = container_of(n, struct mtk_mac, device_notifier);
+@@ -3629,10 +3651,17 @@ static int mtk_open(struct net_device *dev)
+ 	struct mtk_mac *mac = netdev_priv(dev);
+ 	struct mtk_eth *eth = mac->hw;
+ 	struct mtk_mac *target_mac;
+-	int i, err, ppe_num, mtu;
++	int err, ppe_num, mtu;
+ 
+ 	ppe_num = eth->soc->ppe_num;
+ 
++	if (!mtk_is_netsys_v2_or_greater(eth) &&
++	    mtk_uses_dsa(dev) && !eth->prog) {
++		err = mtk_dsa_metadata_init(eth);
++		if (err)
++			return err;
++	}
++
+ 	err = phylink_of_phy_connect(mac->phylink, mac->of_node, 0);
+ 	if (err) {
+ 		netdev_err(dev, "%s: could not attach PHY: %d\n", __func__,
+@@ -3695,22 +3724,7 @@ static int mtk_open(struct net_device *dev)
+ 	if (mtk_is_netsys_v2_or_greater(eth))
+ 		return 0;
+ 
+-	if (mtk_uses_dsa(dev) && !eth->prog) {
+-		for (i = 0; i < ARRAY_SIZE(eth->dsa_meta); i++) {
+-			struct metadata_dst *md_dst = eth->dsa_meta[i];
+-
+-			if (md_dst)
+-				continue;
+-
+-			md_dst = metadata_dst_alloc(0, METADATA_HW_PORT_MUX,
+-						    GFP_KERNEL);
+-			if (!md_dst)
+-				return -ENOMEM;
+-
+-			md_dst->u.port_info.port_id = i;
+-			eth->dsa_meta[i] = md_dst;
+-		}
+-	} else {
++	if (!mtk_uses_dsa(dev) || eth->prog) {
+ 		/* Hardware DSA untagging and VLAN RX offloading need to be
+ 		 * disabled if at least one MAC does not use DSA.
+ 		 */
 
-Best regards,
---  
-Gleb Pesin <dormancygrace@gmail.com>
+-- 
+2.53.0
 
