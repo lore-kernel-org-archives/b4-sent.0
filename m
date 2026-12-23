@@ -1,10 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Wed, 23 Dec 2026 02:19:07 +0200
-Subject: [PATCH 13/14] arm64: dts: qcom: sar2130p: drop CPU cooling maps
+Date: Wed, 23 Dec 2026 02:19:08 +0200
+Subject: [PATCH 14/14] arm64: dts: qcom: sdm845: add the 2764.8 and 2784.0
+ MHz big-cluster OPPs
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261223-qcom-cpufreq-hw-fixes-v1-13-5ac11efbcc23@oss.qualcomm.com>
+Message-Id: <20261223-qcom-cpufreq-hw-fixes-v1-14-5ac11efbcc23@oss.qualcomm.com>
 References: <20261223-qcom-cpufreq-hw-fixes-v1-0-5ac11efbcc23@oss.qualcomm.com>
 In-Reply-To: <20261223-qcom-cpufreq-hw-fixes-v1-0-5ac11efbcc23@oss.qualcomm.com>
 To: "Rafael J. Wysocki" <rafael@kernel.org>, 
@@ -18,139 +19,61 @@ To: "Rafael J. Wysocki" <rafael@kernel.org>,
 Cc: linux-arm-msm@vger.kernel.org, linux-pm@vger.kernel.org, 
  devicetree@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=3670;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1480;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=AobkGY0hT/zz4yL3h5oPO6DZoMNImXmcujS0yBfIAS4=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrKxN4L2CbMTbvAWfPfUXytAy+GnfyHyDyKxYFR
- uezmEU81fGJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCaysTeAAKCRCLPIo+Aiko
- 1X+bB/4kaxpvrn03CLi6fbEIGfAs2QvsCPqLrtULMUlENlD4fLcG8/Ma5Qmjna7TxnBdyZ010U5
- +oODoic9d0SUHyZjjVd7yrvnMea56Nk2r/pp2UJUgodPfBcD4vAx4jLd0WmIjrSN0gydOFQrIQw
- 3Q4b/TW7symCnJ+Vjztq/u6wp3Q0tPzSq/2kt0AuoxTZvgYWi0g3vp695O18Vi6gf+FtN+f0I1c
- WlNl6by7FfsN7yiknK3y06FhqxEjsOl6ohqN748b2RvwftX9cuU18FrSoYQlvJ193lwTcxqOxeM
- 3Rc6GUp0FGu/T/eX4DHxhCut2ZrFNnxuvZdA7cdf2qRto2aE
+ bh=fBVJgDDRP9FQBOPDLyJaihPNAPKER1PBomGMXE8nE0A=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrKxN4e8ogXdftqmPS9OeyBTGkwHMjvQCWYqfln
+ RIssEURQfqJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCaysTeAAKCRCLPIo+Aiko
+ 1c8+B/9mogcPS2o64Oohgt/O9Kki0X4C1BVuJTOoBwjgwr1GwadRlXgFq84WzYjbEXsZ6ZPDioR
+ TOQiFzut92aV4dM+NsyyukaDeziItMH23hsDyd670MdsS1Pr/Hkhm1VSxI+coen3giGGS6GurBl
+ QqhtFdps4fwfyLMbS4z2zElJD95I7niIlzzwz/BvGr40eSScCs327Cg/vR+3o22Xp6iY96FEc0y
+ cxwUAJ0LFeCCN0qUrUrq5x5IAtEORKTb6jIFiIpGEqPTz2Tc2k7wIcELutG5dQo1kBWOslHLrBM
+ bh5qIERaw1lC5bBqSLt6IdiGZY8UfGNy/EfVYX6m48W1qKXH
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The CPUs are thermally limited by LMh, which throttles them in hardware
-and reports it to cpufreq through the dcvsh interrupts. The cooling maps
-of the CPU thermal zones add a second, software throttle driven by the
-same temperatures.
+The big-cluster LUT of Qualcomm SDM845 has turbo rows at 2707.2, 2764.8,
+2784.0 and 2803.2 MHz, but the OPP table only covers 2803.2 MHz, so
+cpufreq can't use the others.
 
-Drop them and leave CPU thermal mitigation to LMh, as was done for SDM845
-in commit 52e3b2ca6f9d ("arm64: dts: qcom: sdm845: Remove cpufreq cooling
-devices for CPU thermal zones").
+Add OPPs for 2764.8 and 2784.0 MHz, which the hardware runs at their
+nominal frequency while a single core is active. Vote the same bandwidth
+as for the neighbouring 2745.6 and 2803.2 MHz OPPs, following the
+downstream frequency-to-bandwidth maps, which keep the same votes from
+2745.6 MHz up.
+
+Leave out 2707.2 MHz: with one core active, requesting it runs the
+cluster at about 2646 MHz, slower than requesting 2649.6 MHz, which then
+runs at about 2704 MHz.
 
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- arch/arm64/boot/dts/qcom/sar2130p.dtsi | 72 ----------------------------------
- 1 file changed, 72 deletions(-)
+ arch/arm64/boot/dts/qcom/sdm845.dtsi | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
 
-diff --git a/arch/arm64/boot/dts/qcom/sar2130p.dtsi b/arch/arm64/boot/dts/qcom/sar2130p.dtsi
-index cc4077005e66..911735b95103 100644
---- a/arch/arm64/boot/dts/qcom/sar2130p.dtsi
-+++ b/arch/arm64/boot/dts/qcom/sar2130p.dtsi
-@@ -3208,24 +3208,6 @@ cpu0-critical {
- 					type = "critical";
- 				};
- 			};
--
--			cooling-maps {
--				map0 {
--					trip = <&cpu0_alert0>;
--					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
--							 <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
--							 <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
--							 <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
--				};
--
--				map1 {
--					trip = <&cpu0_alert1>;
--					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
--							 <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
--							 <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
--							 <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
--				};
--			};
+diff --git a/arch/arm64/boot/dts/qcom/sdm845.dtsi b/arch/arm64/boot/dts/qcom/sdm845.dtsi
+index c69fe753fabe..99981bf86511 100644
+--- a/arch/arm64/boot/dts/qcom/sdm845.dtsi
++++ b/arch/arm64/boot/dts/qcom/sdm845.dtsi
+@@ -635,6 +635,16 @@ cpu4_opp31: opp-2745600000 {
+ 			opp-peak-kBps = <7216000 25497600>;
  		};
  
- 		cpu1-thermal {
-@@ -3250,24 +3232,6 @@ cpu1-critical {
- 					type = "critical";
- 				};
- 			};
--
--			cooling-maps {
--				map0 {
--					trip = <&cpu1_alert0>;
--					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
--							 <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
--							 <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
--							 <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
--				};
--
--				map1 {
--					trip = <&cpu1_alert1>;
--					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
--							 <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
--							 <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
--							 <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
--				};
--			};
- 		};
- 
- 		cpu2-thermal {
-@@ -3292,24 +3256,6 @@ cpu2-critical {
- 					type = "critical";
- 				};
- 			};
--
--			cooling-maps {
--				map0 {
--					trip = <&cpu2_alert0>;
--					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
--							 <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
--							 <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
--							 <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
--				};
--
--				map1 {
--					trip = <&cpu2_alert1>;
--					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
--							 <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
--							 <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
--							 <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
--				};
--			};
- 		};
- 
- 		cpu3-thermal {
-@@ -3334,24 +3280,6 @@ cpu3-critical {
- 					type = "critical";
- 				};
- 			};
--
--			cooling-maps {
--				map0 {
--					trip = <&cpu3_alert0>;
--					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
--							 <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
--							 <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
--							 <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
--				};
--
--				map1 {
--					trip = <&cpu3_alert1>;
--					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
--							 <&cpu1 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
--							 <&cpu2 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
--							 <&cpu3 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
--				};
--			};
- 		};
- 
- 		gpuss0-thermal {
++		opp-2764800000 {
++			opp-hz = /bits/ 64 <2764800000>;
++			opp-peak-kBps = <7216000 25497600>;
++		};
++
++		opp-2784000000 {
++			opp-hz = /bits/ 64 <2784000000>;
++			opp-peak-kBps = <7216000 25497600>;
++		};
++
+ 		cpu4_opp32: opp-2803200000 {
+ 			opp-hz = /bits/ 64 <2803200000>;
+ 			opp-peak-kBps = <7216000 25497600>;
 
 -- 
 2.47.3
