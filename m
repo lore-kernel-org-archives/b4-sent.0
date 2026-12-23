@@ -1,127 +1,117 @@
 From: Xiubo Li <xiubo.li@clyso.com>
-Date: Wed, 23 Dec 2026 09:55:41 +0100
-Subject: [PATCH v3 2/2] ceph: don't wait forever for undrainable dirty refs
- in vmtruncate
+Subject: [PATCH v3 0/2] ceph: fix MDS requests left on a wait list
+Date: Wed, 23 Dec 2026 10:01:03 +0100
+Message-Id: <20261223-b4-ceph-fix-abort-request-uaf-new-v3-0-72a73b04e011@clyso.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261223-b4-ceph-fix-null-oldest-snapc-new-v3-2-40b4e2512a43@clyso.com>
-References: <20261223-b4-ceph-fix-null-oldest-snapc-new-v3-0-40b4e2512a43@clyso.com>
-In-Reply-To: <20261223-b4-ceph-fix-null-oldest-snapc-new-v3-0-40b4e2512a43@clyso.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42Oyw6CMBQFf4V07TWlvIor/8O4aMtFapRiCygh/
+ LstxoQly0lOZs5MHFqNjpyimVgctdOm9ZAcIqIa0d4QdOWZMMpyylkBMgWFXQO1/oCQxvZg8TW
+ g62EQNbT4BlHymqu8EpQi8Z7Ooh+vjcv1x26Qd1R9EIdFo11v7LSeGOOw+/f4jt4YQwxljimnV
+ SYo42f1mJw5KvMkoTeyrbHcY2TeKDMsEpVLlmV0a1yW5QstAUboNgEAAA==
+X-Change-ID: 20260827-b4-ceph-fix-abort-request-uaf-new-a98f8c6da00e
 To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
  Viacheslav Dubeyko <slava@dubeyko.com>, Sage Weil <sage@newdream.net>
 Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org, Xiubo Li <xiubo.li@clyso.com>
+ Xiubo Li <xiubo.li@clyso.com>, stable@vger.kernel.org
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798016148; l=4661;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798016526; l=4205;
  i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
- bh=Mghd57X0oOnymv7B2fXdn69laqRkrGRBxqydAEzMmic=;
- b=gCMkBEp46ywyuHDyl4zfqw9XFe9NPDq3OzOcCV+5EkylER/JRgcTKZpQwT7g74bkGb61aPw2A
- hiVJGOP/AoLDbSaHPF8Yunl3ZMRsS4FiOgN2f1NXIsiqADvbfymciia
+ bh=oEZ4l7RlXj3vk3Zn4Hnz8608vkZLtoiNkEAL951I4MU=;
+ b=wdNgnORncbbkAvL6zkN9P7A3mpmNNnOkpMPyRvMiss/c7e407dGLMCJzp0RcysViEViUTqAAS
+ R0Hz5kcbWy0AdSW0umPeosrvUoE3TcsAz6uoFcA/GzRrJ+bHrqCXt6r
 X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
  pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
 X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When a session is lost, ceph_purge_inode_cap() removes all cap_snaps
-of the inode, but the dirty folios referencing their snap contexts
-survive in the page cache.  Their refs are left in i_wrbuffer_ref
-while no cap_snap owns them, so i_wrbuffer_ref_head stays below
-i_wrbuffer_ref forever, and the flush in __ceph_do_pending_vmtruncate()
-can never drain them: ceph_writepages_start() writes back only the
-folios of the oldest context with dirty data, which is never theirs,
-and with no cap_snap and no head refs left get_oldest_context()
-returns NULL and it bails out with -ENODATA without writing anything.
-The retry loop then spins forever while holding i_truncate_mutex,
-starving concurrent truncates and unlinks on the same inode.
+An MDS request aborted while it is parked on a wait list (r_wait) can
+be unregistered and freed while it is still linked, and the next
+__wake_requests() walk of that list then uses it after free.  A
+forwarded request that is still parked can also be added to a wait
+list a second time.
 
-Keep flushing while any cap_snap still has dirty pages, so that the
-snapped data reaches the OSDs before the page cache is truncated, and
-skip the flush only once none has: then only orphaned refs are left,
-whose cap_snaps are gone and which no flush can write back.
-truncate_pagecache() below discards those of the orphaned folios
-beyond the new size and drops their refs, which
-ceph_put_wrbuffer_cap_refs() tolerates for a missing cap_snap.  The
-ones below the new size stay orphaned; this patch only stops the
-truncate from waiting for them forever.
+Patch 1 makes handle_forward() take a request off r_wait before
+resending it, as the other paths that resend a request do.  Patch 2
+takes a request off r_wait whenever it is unregistered, and unregisters
+an aborted request that is still parked once its waiter is done with
+it; a request in flight stays registered for its unsafe and safe
+replies.
 
-Tested on a KASAN kernel against a vstart cluster (1 active and 2
-standby MDS), with test-only injection that holds back cap_snap
-writeback until released and runs a vmtruncate to 0 on the inode.  A
-client eviction (without blocklisting) left 4 orphaned refs, and a
-newer snapshot s2 had a cap_snap with 4 dirty pages.  The writeback was
-then released and the 4 pages were read back from .snap/s2:
+The use-after-free, as first seen (trimmed):
 
-  kernel       vmtruncate                        .snap/s2 bytes
-  base         keeps looping after s2 drained    16384/16384
-  this patch   waits for s2, then skips the 4    16384/16384
-               orphaned refs and returns
+ refcount_t: addition on 0; use-after-free.
+ WARNING: lib/refcount.c:25 at refcount_warn_saturate+0x6a/0x90
+ Workqueue: ceph-msgr ceph_con_workfn [libceph]
+ RIP: 0010:refcount_warn_saturate+0x6a/0x90
+ Call Trace:
+  <TASK>
+  __wake_requests+0x3af/0x3d0 [ceph]
+  mds_dispatch+0xad/0x240 [ceph]
+  ceph_con_process_message+0x88/0x1c0 [libceph]
+  ceph_con_v1_try_read+0x316/0x6f0 [libceph]
+  ceph_con_workfn+0x1f4/0x500 [libceph]
+  process_one_work+0x234/0x600
+  worker_thread+0x1e5/0x3c0
+  kthread+0xf5/0x130
+  ret_from_fork+0x24a/0x360
+  ret_from_fork_asm+0x1a/0x30
+  </TASK>
 
-Skipping as soon as the refs exceed the cap_snaps' dirty pages, as an
-earlier version of this patch did, returns at once and drops all 8
-folios: 0/16384 bytes of s2 survive.  With a dirty cap_snap and no
-orphaned refs, every variant waits for the flush and keeps the data.
-
-Fixes: a6d37ccdd240 ("ceph: remove the capsnaps when removing caps")
-Cc: stable@vger.kernel.org
 Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
 ---
- fs/ceph/inode.c | 41 +++++++++++++++++++++++++++++++++++------
- 1 file changed, 35 insertions(+), 6 deletions(-)
+Changes in v3:
+- Do not unregister an aborted request that has reached the MDS
+  (Alex).  v2 did, and a mkdir killed after its unsafe reply was not
+  replayed after an MDS failover with the journal paused: the
+  directory was lost.  Unregister only a request still parked on a
+  wait list.  Unregistering every request without an unsafe reply was
+  tested too: it loses a mkdir killed just before its unsafe reply in
+  the same way, and leaks the caps the MDS issued in a late reply (a
+  killed readdir of 300 entries: 2 caps held, 302 issued).
+- Take the request off r_wait in __unregister_request(), not only in
+  the abort path.  A forward sequence overflow aborts a parked request
+  without the abort path, and a further forward then unregistered it
+  while still on the wait list (WARN + KASAN use-after-free, on base
+  and with the abort-path-only unlink).
+- Unregister a parked request whatever aborted it, not only when the
+  wait itself failed: a forward sequence overflow and an interrupted
+  file lock wait complete the waiter with 0 and left the request
+  parked and registered.
+- New patch 1: handle_forward() resent a forwarded request without
+  taking it off r_wait, so a parked request was added to a wait list
+  twice ("list_add double add", and a BUG with
+  CONFIG_BUG_ON_DATA_CORRUPTION).  Patch 2 relies on it.
+- Drop the handle_reply() change of v2: the abort path no longer
+  unregisters a request that has reached the MDS, so it cannot race
+  with the trace fill any more.
+- Link to v2: https://patch.msgid.link/20260829-b4-ceph-fix-abort-request-uaf-new-v2-1-b5e73c6b2550@clyso.com
 
-diff --git a/fs/ceph/inode.c b/fs/ceph/inode.c
-index ab5d556dc3f8..acfcae30c0be 100644
---- a/fs/ceph/inode.c
-+++ b/fs/ceph/inode.c
-@@ -2441,12 +2441,41 @@ void __ceph_do_pending_vmtruncate(struct inode *inode)
- 	 * possibly truncate them.. so write AND block!
- 	 */
- 	if (ci->i_wrbuffer_ref_head < ci->i_wrbuffer_ref) {
--		spin_unlock(&ci->i_ceph_lock);
--		doutc(cl, "%p %llx.%llx flushing snaps first\n", inode,
--		      ceph_vinop(inode));
--		filemap_write_and_wait_range(&inode->i_data, 0,
--					     inode->i_sb->s_maxbytes);
--		goto retry;
-+		struct ceph_cap_snap *capsnap;
-+		int snap_dirty = 0;
-+
-+		list_for_each_entry(capsnap, &ci->i_cap_snaps, ci_item)
-+			snap_dirty += capsnap->dirty_pages;
-+
-+		/*
-+		 * i_wrbuffer_ref - i_wrbuffer_ref_head should equal
-+		 * the sum of capsnap->dirty_pages.  A session loss
-+		 * removes all cap_snaps (ceph_purge_inode_cap()) while
-+		 * the dirty folios referencing their contexts survive
-+		 * in the page cache, leaving orphaned refs that no
-+		 * flush can drain: ceph_writepages_start() writes back
-+		 * only the folios of the oldest context with dirty data,
-+		 * which is never theirs.  While a cap_snap still has
-+		 * dirty pages, flush and wait for them: its data must
-+		 * reach the OSDs before the page cache is truncated.
-+		 * Once none has, only orphaned refs are left and waiting
-+		 * would spin forever while holding i_truncate_mutex, so
-+		 * go on: truncate_pagecache() below discards those of
-+		 * the folios beyond the new size and drops their refs,
-+		 * which ceph_put_wrbuffer_cap_refs() tolerates for the
-+		 * missing cap_snap.  Those below it stay orphaned.
-+		 */
-+		if (snap_dirty) {
-+			spin_unlock(&ci->i_ceph_lock);
-+			doutc(cl, "%p %llx.%llx flushing snaps first\n", inode,
-+			      ceph_vinop(inode));
-+			filemap_write_and_wait_range(&inode->i_data, 0,
-+						     inode->i_sb->s_maxbytes);
-+			goto retry;
-+		}
-+		doutc(cl, "%p %llx.%llx %d orphaned dirty refs\n", inode,
-+		      ceph_vinop(inode),
-+		      ci->i_wrbuffer_ref - ci->i_wrbuffer_ref_head);
- 	}
- 
- 	/* there should be no reader or writer */
+Changes in v2:
+- Closed a race between the new abort-path unregister and
+  handle_reply()'s trace fill: the fill path links
+  r_unsafe_target_item onto the inode's unsafe list without
+  mdsc->mutex, so the abort path can list_del_init() the item before
+  it is ever linked (a no-op), after which the fill links it and no
+  one is left to unlink it -- the item then dangles past the request's
+  lifetime and the next link on that inode trips DEBUG_LIST ("list_add
+  corruption") (reproduced under victim-kill + failover stress).  Take
+  mdsc->mutex around the link and only link when the request is not
+  aborted and is still registered in the request tree.
+- Link to v1: https://patch.msgid.link/20260828-b4-ceph-fix-abort-request-uaf-new-v1-1-96e480d5a028@clyso.com
 
--- 
-2.53.0
+---
+Xiubo Li (2):
+      ceph: take a forwarded request off its wait list before resending it
+      ceph: unregister aborted requests in ceph_mdsc_wait_request()
+
+ fs/ceph/mds_client.c | 23 ++++++++++++++++++++++-
+ 1 file changed, 22 insertions(+), 1 deletion(-)
+---
+base-commit: 52117d176e394dade7c2ef9d39db3d623f0d92cc
+change-id: 20260827-b4-ceph-fix-abort-request-uaf-new-a98f8c6da00e
+
+Best regards,
+--  
+Xiubo Li <xiubo.li@clyso.com>
 
