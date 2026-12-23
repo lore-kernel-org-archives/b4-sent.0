@@ -1,80 +1,99 @@
-From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Wed, 23 Dec 2026 02:19:08 +0200
-Subject: [PATCH 14/14] arm64: dts: qcom: sdm845: add the 2764.8 and 2784.0
- MHz big-cluster OPPs
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH net v3 0/8] net: ethernet: mtk_eth_soc: balance resources
+ and teardown
+Date: Wed, 23 Dec 2026 00:34:09 +0000
+Message-Id: <20261223-mtk-eth-resource-fixes-v3-0-1d01af3e6104@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261223-qcom-cpufreq-hw-fixes-v1-14-5ac11efbcc23@oss.qualcomm.com>
-References: <20261223-qcom-cpufreq-hw-fixes-v1-0-5ac11efbcc23@oss.qualcomm.com>
-In-Reply-To: <20261223-qcom-cpufreq-hw-fixes-v1-0-5ac11efbcc23@oss.qualcomm.com>
-To: "Rafael J. Wysocki" <rafael@kernel.org>, 
- Viresh Kumar <viresh.kumar@linaro.org>, 
- Zhongqiu Han <zhongqiu.han@oss.qualcomm.com>, 
- Manivannan Sadhasivam <mani@kernel.org>, 
- Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>
-Cc: linux-arm-msm@vger.kernel.org, linux-pm@vger.kernel.org, 
- devicetree@vger.kernel.org
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3XQwZLCIAwG4Fdxct64JbZaPe17OB6ABptdW3YAO
+ 7vj9N2l6MGLR37Il4QbRA7CEQ6rGwSeJIof82HzsYLfwE7+yt0RRk5weoTxar7ZphwD5MT2ejw
+ zSrcEVNFWkapxSD/Iqcf83F+DZSwUurplo50hbndLcS8x+fBf2k+qdHoSzTtiUlghN9zW2XD7u
+ vo6D1oua+uHMuFEr8z+LUOZqXa06ZrOtdvOvDJzdoyOjCbo0fbLZt45saIvn/knUBERzPMd1qz
+ 84T4BAAA=
+X-Change-ID: 20261214-mtk-eth-resource-fixes-f48ebafb2e87
+To: Felix Fietkau <nbd@nbd.name>, Lorenzo Bianconi <lorenzo@kernel.org>, 
+ Andrew Lunn <andrew+netdev@lunn.ch>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
+ Matthias Brugger <matthias.bgg@gmail.com>, 
+ AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
+ Russell King <linux@armlinux.org.uk>, Alexei Starovoitov <ast@kernel.org>, 
+ Daniel Borkmann <daniel@iogearbox.net>, 
+ Jesper Dangaard Brouer <hawk@kernel.org>, 
+ John Fastabend <john.fastabend@gmail.com>, 
+ Stanislav Fomichev <sdf@fomichev.me>, Sean Wang <sean.wang@mediatek.com>
+Cc: Frank Wunderlich <frank-w@public-files.de>, 
+ =?utf-8?q?Ar=C4=B1n=C3=A7_=C3=9CNAL?= <arinc.unal@arinc9.com>, 
+ netdev@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ linux-arm-kernel@lists.infradead.org, linux-mediatek@lists.infradead.org, 
+ John Crispin <john@phrozen.org>, Michael Lee <igvtee@gmail.com>, 
+ Stefan Roese <sr@denx.de>, bpf@vger.kernel.org, 
+ Piotr Kubik <piotr@kubik.pl>, Gleb Pesin <dormancygrace@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1480;
- i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=fBVJgDDRP9FQBOPDLyJaihPNAPKER1PBomGMXE8nE0A=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrKxN4e8ogXdftqmPS9OeyBTGkwHMjvQCWYqfln
- RIssEURQfqJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCaysTeAAKCRCLPIo+Aiko
- 1c8+B/9mogcPS2o64Oohgt/O9Kki0X4C1BVuJTOoBwjgwr1GwadRlXgFq84WzYjbEXsZ6ZPDioR
- TOQiFzut92aV4dM+NsyyukaDeziItMH23hsDyd670MdsS1Pr/Hkhm1VSxI+coen3giGGS6GurBl
- QqhtFdps4fwfyLMbS4z2zElJD95I7niIlzzwz/BvGr40eSScCs327Cg/vR+3o22Xp6iY96FEc0y
- cxwUAJ0LFeCCN0qUrUrq5x5IAtEORKTb6jIFiIpGEqPTz2Tc2k7wIcELutG5dQo1kBWOslHLrBM
- bh5qIERaw1lC5bBqSLt6IdiGZY8UfGNy/EfVYX6m48W1qKXH
-X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
- fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
-X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797986055; l=2714;
+ i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
+ bh=EioN8apVWg1fp7B9dQpctyVvCacBMsTNshRCad6cDKA=;
+ b=/7/m6Hte/4zJsIr5hogh69nmIa0nFwaz6IbdGkF4ezQSBf/RcBCnxDCeumdvD3KVzW77PNH/E
+ y1CI+ayzLz5AtWNpdEF/CvC5vJGvYBYnlI8sZ+XJtwvbhWdomWYA1vF
+X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
+ pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
+X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The big-cluster LUT of Qualcomm SDM845 has turbo rows at 2707.2, 2764.8,
-2784.0 and 2803.2 MHz, but the OPP table only covers 2803.2 MHz, so
-cpufreq can't use the others.
+Fix error recovery and removal with shared DMA rings. Allocate DSA
+metadata before DMA starts, account for each MAC's ownership, unwind
+clocks on failure and drain reset work. Close the MACs together and
+replace XDP programs per MAC without reopening devices.
 
-Add OPPs for 2764.8 and 2784.0 MHz, which the hardware runs at their
-nominal frequency while a single core is active. Vote the same bandwidth
-as for the neighbouring 2745.6 and 2803.2 MHz OPPs, following the
-downstream frequency-to-bandwidth maps, which keep the same votes from
-2745.6 MHz up.
+Patch 8 keeps a failed MAC off the shared ring. In v3 the completion
+path checks for stopped queues before taking the lock. The XDP path
+rejects a busy ring early and rechecks under the lock.
 
-Leave out 2707.2 MHz: with one core active, requesting it runs the
-cluster at about 2646 MHz, slower than requesting 2649.6 MHz, which then
-runs at about 2704 MHz.
+I tested with two synthetic MACs, BPF links and KUnit under QEMU
+with lockdep. I also used a WE826-T2 RAM image with local MT7620
+support. This hardware cannot exercise native NETSYS v2/v3 XDP.
+I have no hardware XDP performance or WED client results.
 
-Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
+An AI review agent identified issues with recovery and locking.
+OpenAI Codex (GPT-6) assisted with the fixes, tests and changelog.
+
+Changes in v3:
+- Rebase on net after 4b307e743f96. Keep notifier teardown in
+  mtk_free_dev() and queue registered MACs in one RTNL section.
+- Skip page_lock on TX completions with no active stopped queue.
+- Pair stop and completion barriers and recheck before wakeup.
+- Restore an early XDP busy check before the locked check.
+- Correct the reference to patch 1 in the second commit message.
+- Link to v2: https://lore.kernel.org/r/20261219-mtk-eth-resource-fixes-v2-0-0723d5df86db@gmail.com
+
+Changes in v2:
+- Clarify the stable prerequisite for DMA ownership tracking.
+- Drain reset work before unregistering the frame engine.
+- Close all MACs before the first ndo_uninit.
+- Remove XDP stop/reopen and scope the XDP program to each MAC.
+- Gate TX and XDP redirect on the MAC's DMA ownership.
+- Link to v1: https://lore.kernel.org/r/20261215-mtk-eth-resource-fixes-v1-0-e5e84e87f940@gmail.com
+
 ---
- arch/arm64/boot/dts/qcom/sdm845.dtsi | 10 ++++++++++
- 1 file changed, 10 insertions(+)
+Gleb Pesin (8):
+      net: ethernet: mtk_eth_soc: allocate DSA metadata before starting DMA
+      net: ethernet: mtk_eth_soc: track DMA ownership per MAC
+      net: ethernet: mtk_eth_soc: disable clocks on MT7628 reset failure
+      net: ethernet: mtk_eth_soc: drain reset work before teardown
+      net: ethernet: mtk_eth_soc: unregister MACs together on removal
+      net: ethernet: mtk_eth_soc: update XDP without reopening the MAC
+      net: ethernet: mtk_eth_soc: keep XDP programs per MAC
+      net: ethernet: mtk_eth_soc: gate TX on per-MAC DMA ownership
 
-diff --git a/arch/arm64/boot/dts/qcom/sdm845.dtsi b/arch/arm64/boot/dts/qcom/sdm845.dtsi
-index c69fe753fabe..99981bf86511 100644
---- a/arch/arm64/boot/dts/qcom/sdm845.dtsi
-+++ b/arch/arm64/boot/dts/qcom/sdm845.dtsi
-@@ -635,6 +635,16 @@ cpu4_opp31: opp-2745600000 {
- 			opp-peak-kBps = <7216000 25497600>;
- 		};
- 
-+		opp-2764800000 {
-+			opp-hz = /bits/ 64 <2764800000>;
-+			opp-peak-kBps = <7216000 25497600>;
-+		};
-+
-+		opp-2784000000 {
-+			opp-hz = /bits/ 64 <2784000000>;
-+			opp-peak-kBps = <7216000 25497600>;
-+		};
-+
- 		cpu4_opp32: opp-2803200000 {
- 			opp-hz = /bits/ 64 <2803200000>;
- 			opp-peak-kBps = <7216000 25497600>;
+ drivers/net/ethernet/mediatek/mtk_eth_soc.c | 214 ++++++++++++++++------------
+ drivers/net/ethernet/mediatek/mtk_eth_soc.h |   6 +-
+ 2 files changed, 124 insertions(+), 96 deletions(-)
+---
+base-commit: 1652daa01848c9abdb134ff73fcaa2b8dff9e647
+change-id: 20261214-mtk-eth-resource-fixes-f48ebafb2e87
 
--- 
-2.47.3
+Best regards,
+--  
+Gleb Pesin <dormancygrace@gmail.com>
 
