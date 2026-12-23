@@ -1,138 +1,242 @@
+From: Rahul Kumar Rai <learn.rahul.rai@gmail.com>
+Date: Wed, 23 Dec 2026 16:22:56 +0530
+Subject: [PATCH] drm/xe/pagefault: Wake a worker which is asleep for a new
+ page fault
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261223-sched-taprio-v4-v4-1-9bd59cd70801@certik.com>
-X-B4-Tracking: v=1; b=H4sIAFKVK2sC/yWMywrCMBBFf6XM2gFNYyH+irjIY2pGJCmZtAil/
- 26iy3O49+wgVJgEbsMOhTYWzqmBPg3go01PQg6NQZ3VdFFqRPGRAla7FM64aSRtHM3maiY9Qns
- thWb+/Ip3SFTh8Zeyuhf52lt95qwQumKTj10JpVBzfmP3cBxfHaeYW5gAAAA=
-X-Change-ID: 20261223-sched-taprio-v4-e49bef959643
-From: Dickson Wu <dickson.wu@certik.com>
-Date: Wed, 23 Dec 2026 09:35:44 +0000
-Subject: [PATCH net v4] net/sched: taprio: check the usable txtime window
-To: netdev@vger.kernel.org
-Cc: vinicius.gomes@intel.com, jhs@mojatatu.com, jiri@resnulli.us, 
- davem@davemloft.net, edumazet@kernel.org, kuba@kernel.org, 
- pabeni@redhat.com, willemb@google.com, horms@kernel.org, 
- vedang.patel@intel.com
+Message-Id: <20261223-pagefault-wake-v1-1-c4412fc147e5@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMOw6DMBBF0a2gqWMJD3IKthKlGMyDDCCCbH4SY
+ u84pDzFvQdFBEWkMjsoYNWo3zHBPjLyHxlbGK2TiXN+WubCTNKikWWYzSY9jBfH1rncgStK0RT
+ Q6H4PX++/41J18PPvQud5AemA2zFyAAAA
+X-Change-ID: 20261223-pagefault-wake-ca5215505e2b
+To: Matthew Brost <matthew.brost@intel.com>, 
+ =?utf-8?q?Thomas_Hellstr=C3=B6m?= <thomas.hellstrom@linux.intel.com>, 
+ Rodrigo Vivi <rodrigo.vivi@intel.com>, David Airlie <airlied@gmail.com>, 
+ Simona Vetter <simona@ffwll.ch>, 
+ Maciej Patelczyk <maciej.patelczyk@intel.com>
+Cc: intel-xe@lists.freedesktop.org, dri-devel@lists.freedesktop.org, 
+ linux-kernel@vger.kernel.org, matthew.auld@intel.com, 
+ Rahul Kumar Rai <learn.rahul.rai@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798018386; l=4873;
- i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
- bh=6LuDypM48xJ2po2plulxhyouzyLR7EYsez3DQ+RdbQg=;
- b=jWOCyYzyGkH3KzzCFcPDCcw+W1GKxA2C+SpfqPKYa1nr1RhRhdJYG/exAfpdgK6I0V3IMWow+
- JithAUvMIsFDmYtWL7Kog2jreSi0Jte7bO4dGIALAqA4wIMVOECifAR
-X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
- pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
-X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798023176; l=8168;
+ i=learn.rahul.rai@gmail.com; s=20260822; h=from:subject:message-id;
+ bh=1uV3xRJZqw65QyqfMvGsYdPLhKL081jqTUOTGOMkdAo=;
+ b=brh5ENDJDZoCjQrBkSLLUmtFmU/bgAZDB7/SsIIoD2Kpz32uVLa65TvTNSa0rVCnvIHQ0J0SQ
+ UtSJD+lbgy2BgR05c24FZG2fssyAyHRWlkrTlL87MWdX2fPRD6yDNw/
+X-Developer-Key: i=learn.rahul.rai@gmail.com; a=ed25519;
+ pk=FKMDyIZj21KmruJbeSaCjxqun1AusvFUl0dM21tRMF4=
+X-Endpoint-Received: by B4 Relay for learn.rahul.rai@gmail.com/20260822 with auth_id=970
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-In txtime-assist mode, find_entry_to_transmit() compares a packet's
-transmission time with the configured entry interval. A cycle can end
-an entry earlier, leaving a window shorter than the packet. The
-function still selects that entry, and get_packet_txtime() retries
-one cycle at a time while holding the qdisc lock. It never finds a
-window that fits.
+All page fault workers pull from a single queue, so that a fault does
+not have to wait for an unrelated one. The wakeup, however, is addressed
+to a single worker: xe_pagefault_handler() queues the work item of worker
+current_pf_work++ % num_pf_work, whatever that worker is doing.
 
-The search also considers an entry starting exactly at the cycle end,
-even though the schedule restarts at its first entry there. Stop the
-search at the cycle boundary and compare the packet duration against
-the positive usable window. Keep the configured interval as a second
-limit: a cycle extension can make the computed window longer than the
-entry, and accepting a longer packet can cross an admin handover. A
-packet that fits no active entry takes the existing drop path.
+A work item never runs on two threads at once. If the chosen worker is
+servicing a fault, queue_work() only marks its work item as pending, and
+it runs again once that fault is done. If the other workers have found
+the queue empty and returned, nobody else looks at the queue, and the new
+fault waits for the unrelated one although there is a worker which could
+service it:
 
-A link speed change can make the search and retry loop disagree if
-they compute the packet duration separately. Pass one duration from
-the caller so both checks use the same value.
+  IRQ                    worker 0           worker 1
+  fault A, wake 0
+                         service A
+  fault B, wake 1
+                         .                  service B
+                         .                  queue empty, return
+  fault C, wake 0
+                         .                  (asleep)
+                         A done
+                         service C
 
-An unprivileged user can trigger the lockup in a user and network
-namespace with one packet.
+With the default of two workers this happens to every other fault which
+arrives while one worker is busy and the other one is asleep. Servicing a
+fault can take long, when a large BO is migrated or a userptr is repinned
+for example, and the queue is shared by all VMs of the device, so C may
+well belong to another process than A.
 
-A reproducer is available on request.
+Faults which were chained but do not match the range which has been
+serviced are affected as well. They are put back into the queue without
+waking anybody, so the worker which puts them back services all of them,
+one after the other.
 
-This bug was found and the fix prepared with AI coding tools (OpenAI Codex
-agents, with review by Claude).
+Keep track of which workers are going to look at the queue again. Wake
+one which is not for a new fault, and let a worker which takes a fault
+and leaves others behind wake another one. If every worker is awake, no
+wakeup is needed, since each of them looks at the queue before it
+returns.
 
-Fixes: 4cfd5779bd6e ("taprio: Add support for txtime-assist mode")
-Signed-off-by: Dickson Wu <dickson.wu@certik.com>
+The state can be seen in debugfs: for as long as A takes, pagefault_info
+shows a queued fault and a worker whose cache is invalid. In the second
+case parallel_pagefault_count does not go up, no matter how many workers
+there are.
+
+The problem was found by checking a TLA+ model of the wakeup logic with
+the TLC model checker. It was reproduced without a GPU by running
+xe_pagefault.c on the workqueues of a User Mode Linux kernel, with the
+functions which service a fault replaced by a sleep. With fault A held
+for three seconds, C is not serviced during that time while worker 1 is
+asleep. With this change C is serviced right away. It has not been tested
+on hardware.
+
+The model, the test, this change and this message were written with the
+help of an AI coding assistant (Claude Code, Anthropic).
+
+Fixes: 6c1004142270 ("drm/xe: Use a single page-fault queue with multiple workers")
+Signed-off-by: Rahul Kumar Rai <learn.rahul.rai@gmail.com>
 ---
-Changes in v4:
-- Keep the original bounded usable-window fix and one-duration check.
-- Reject a nonpositive computed window before subtracting its endpoints.
-- Retain the configured entry interval as an upper bound when an extension
-  makes the computed window longer than the interval.
-- Remove the admin fallback and extended-oper-cycle probe. Their far-future
-  searches could run a very long retry loop and delay later packets sharing an
-  entry. The unpatched net tip already drops packets which fit only those
-  extended windows.
-- Leave the projected-candidate limitation in the review's third example as
-  it is on the unpatched tip; this patch does not add that path.
-- v3: https://lore.kernel.org/r/20261218-sched-taprio-txtime-v3-1-ab3d6f3adc4d@certik.com
-- v2: https://lore.kernel.org/r/20261210-sched-taprio-v2c-v2-1-7042eb1abe72@certik.com
-- v1: https://lore.kernel.org/r/20261205-sched-taprio2-v1-1-09c11317bcad@certik.com
+ drivers/gpu/drm/xe/xe_device_types.h    |  2 --
+ drivers/gpu/drm/xe/xe_pagefault.c       | 53 +++++++++++++++++++++------------
+ drivers/gpu/drm/xe/xe_pagefault_types.h |  7 +++++
+ 3 files changed, 41 insertions(+), 21 deletions(-)
 
- net/sched/sch_taprio.c | 16 +++++++++-------
- 1 file changed, 9 insertions(+), 7 deletions(-)
-
-diff --git a/net/sched/sch_taprio.c b/net/sched/sch_taprio.c
-index 9902a87c28fa..50788289e4c2 100644
---- a/net/sched/sch_taprio.c
-+++ b/net/sched/sch_taprio.c
-@@ -355,19 +355,18 @@ static struct sched_entry *find_entry_to_transmit(struct sk_buff *skb,
- 						  ktime_t time,
- 						  ktime_t *interval_start,
- 						  ktime_t *interval_end,
-+						  ktime_t packet_transmit_time,
- 						  bool validate_interval)
+diff --git a/drivers/gpu/drm/xe/xe_device_types.h b/drivers/gpu/drm/xe/xe_device_types.h
+index 8c82dfc893a3..79a03f968a1f 100644
+--- a/drivers/gpu/drm/xe/xe_device_types.h
++++ b/drivers/gpu/drm/xe/xe_device_types.h
+@@ -336,8 +336,6 @@ struct xe_device {
+ 		struct xarray asid_to_vm;
+ 		/** @usm.next_asid: next ASID, used to cyclical alloc asids */
+ 		u32 next_asid;
+-		/** @usm.current_pf_work: current page fault work item */
+-		u32 current_pf_work;
+ 		/** @usm.lock: protects UM state */
+ 		struct rw_semaphore lock;
+ 		/** @usm.pagefault_wq: page fault work queue, unbound, high priority */
+diff --git a/drivers/gpu/drm/xe/xe_pagefault.c b/drivers/gpu/drm/xe/xe_pagefault.c
+index 162903db99cd..cb82fbc1633d 100644
+--- a/drivers/gpu/drm/xe/xe_pagefault.c
++++ b/drivers/gpu/drm/xe/xe_pagefault.c
+@@ -505,6 +505,29 @@ static bool xe_pagefault_queue_empty(struct xe_pagefault_queue *pf_queue)
+ 	return pf_queue->head == pf_queue->tail;
+ }
+ 
++/*
++ * Workers share the queue, but a wakeup is addressed to a single worker, and
++ * queueing the work of a worker which is servicing a fault does not run it
++ * until that fault is done. So wake a worker which is asleep. If there is none,
++ * every worker is going to look at the queue again and no wakeup is needed.
++ */
++static void xe_pagefault_wake_worker(struct xe_device *xe)
++{
++	struct xe_pagefault_work *pf_work = xe->usm.pf_workers;
++	int i;
++
++	lockdep_assert_held(&xe->usm.pf_queue.lock);
++
++	for (i = 0; i < xe->info.num_pf_work; ++i, ++pf_work) {
++		if (pf_work->awake)
++			continue;
++
++		pf_work->awake = true;
++		queue_work(xe->usm.pagefault_wq, &pf_work->work);
++		break;
++	}
++}
++
+ static bool xe_pagefault_queue_pop(struct xe_pagefault_queue *pf_queue,
+ 				   struct xe_pagefault **pf, int id)
  {
--	ktime_t curr_intv_start, curr_intv_end, cycle_end, packet_transmit_time;
-+	ktime_t curr_intv_start, curr_intv_end, cycle_end;
- 	ktime_t earliest_txtime = KTIME_MAX, txtime, cycle, transmit_end_time;
- 	struct sched_entry *entry = NULL, *entry_found = NULL;
--	struct taprio_sched *q = qdisc_priv(sch);
- 	struct net_device *dev = qdisc_dev(sch);
- 	bool entry_available = false;
- 	s32 cycle_elapsed;
- 	int tc, n;
+@@ -517,9 +540,13 @@ static bool xe_pagefault_queue_pop(struct xe_pagefault_queue *pf_queue,
  
- 	tc = netdev_get_prio_tc_map(dev, skb->priority);
--	packet_transmit_time = length_to_duration(q, qdisc_pkt_len(skb));
+ 	guard(spinlock_irq)(&pf_queue->lock);
  
- 	*interval_start = 0;
- 	*interval_end = 0;
-@@ -385,11 +384,13 @@ static struct sched_entry *find_entry_to_transmit(struct sk_buff *skb,
- 		curr_intv_end = get_interval_end_time(sched, admin, entry,
- 						      curr_intv_start);
++	pf_work = xe->usm.pf_workers + id;
++
+ 	for (*pf = NULL; !*pf;) {
+-		if (xe_pagefault_queue_empty(pf_queue))
++		if (xe_pagefault_queue_empty(pf_queue)) {
++			pf_work->awake = false;
+ 			return false;
++		}
  
--		if (ktime_after(curr_intv_start, cycle_end))
-+		if (!ktime_before(curr_intv_start, cycle_end))
- 			break;
- 
- 		if (!(entry->gate_mask & BIT(tc)) ||
--		    packet_transmit_time > entry->interval)
-+		    packet_transmit_time > entry->interval ||
-+		    !ktime_after(curr_intv_end, curr_intv_start) ||
-+		    packet_transmit_time > ktime_sub(curr_intv_end, curr_intv_start))
+ 		lpf = xe_pagefault_queue_tail_fault(pf_queue);
+ 		xe_pagefault_queue_advance(pf_queue);
+@@ -540,7 +567,6 @@ static bool xe_pagefault_queue_pop(struct xe_pagefault_queue *pf_queue,
+ 	 * false, the mismatched fault is requeued after the initial fault is
+ 	 * acknowledged.
+ 	 */
+-	pf_work = xe->usm.pf_workers + id;
+ 	if (FIELD_GET(XE_PAGEFAULT_REQUEUE_MASK,
+ 		      lpf->consumer.fault_type_level))
+ 		align = SZ_4K;
+@@ -578,8 +604,11 @@ static bool xe_pagefault_queue_pop(struct xe_pagefault_queue *pf_queue,
  			continue;
+ 		}
  
- 		txtime = entry->next_txtime;
-@@ -437,7 +438,8 @@ static bool is_valid_interval(struct sk_buff *skb, struct Qdisc *sch)
- 	admin = rcu_dereference(q->admin_sched);
+-		if (!xe_pagefault_try_chain(pf_queue, lpf))
++		if (!xe_pagefault_try_chain(pf_queue, lpf)) {
++			/* More to do than this worker can service at once */
++			xe_pagefault_wake_worker(xe);
+ 			break;
++		}
  
- 	entry = find_entry_to_transmit(skb, sch, sched, admin, skb->tstamp,
--				       &interval_start, &interval_end, true);
-+				       &interval_start, &interval_end,
-+				       length_to_duration(q, qdisc_pkt_len(skb)), true);
- 	rcu_read_unlock();
+ 		xe_pagefault_queue_advance(pf_queue);
+ 	}
+@@ -926,23 +955,12 @@ void xe_pagefault_reset(struct xe_device *xe, struct xe_gt *gt)
+ 	xe_pagefault_queue_reset(xe, gt, &xe->usm.pf_queue);
+ }
  
- 	return entry;
-@@ -530,7 +532,7 @@ static long get_packet_txtime(struct sk_buff *skb, struct Qdisc *sch)
- 		entry = find_entry_to_transmit(skb, sch, sched, admin,
- 					       minimum_time,
- 					       &interval_start, &interval_end,
--					       false);
-+					       packet_transmit_time, false);
- 		if (!entry) {
- 			txtime = 0;
- 			goto done;
--- 
-2.43.0
+-/*
+- * This function can race with multiple page fault producers, but worst case we
+- * stick a page fault on the same queue for consumption.
+- */
+-static int xe_pagefault_work_index(struct xe_device *xe)
+-{
+-	lockdep_assert_held(&xe->usm.pf_queue.lock);
+-
+-	return xe->usm.current_pf_work++ % xe->info.num_pf_work;
+-}
+-
+ /**
+  * xe_pagefault_handler() - Page fault handler
+  * @xe: xe device instance
+  * @pf: Page fault
+  *
+- * Sink the page fault to a queue (i.e., a memory buffer) and queue a worker to
++ * Sink the page fault to a queue (i.e., a memory buffer) and wake a worker to
+  * service it. Safe to be called from IRQ or process context. Reclaim safe.
+  *
+  * Return: 0 on success, errno on failure
+@@ -969,10 +987,7 @@ int xe_pagefault_handler(struct xe_device *xe, struct xe_pagefault *pf)
+ 			xe_pagefault_queue_advance(pf_queue);
+ 		}
+ 	} else {
+-		int work_index = xe_pagefault_work_index(xe);
+-
+-		queue_work(xe->usm.pagefault_wq,
+-			   &xe->usm.pf_workers[work_index].work);
++		xe_pagefault_wake_worker(xe);
+ 	}
+ 
+ 	return 0;
+diff --git a/drivers/gpu/drm/xe/xe_pagefault_types.h b/drivers/gpu/drm/xe/xe_pagefault_types.h
+index cebc9d8f6c13..c34df7f09c7e 100644
+--- a/drivers/gpu/drm/xe/xe_pagefault_types.h
++++ b/drivers/gpu/drm/xe/xe_pagefault_types.h
+@@ -289,6 +289,13 @@ struct xe_pagefault_work {
+ 	struct xe_device *xe;
+ 	/** @id: Identifier for this work item */
+ 	int id;
++	/**
++	 * @awake: Worker has been woken and has not found the queue empty since,
++	 * so it is going to look at the queue again.
++	 *
++	 * Protected by the page fault queue lock.
++	 */
++	bool awake;
+ 	/**
+ 	 * @cache: Page fault cache for the currently processed fault
+ 	 *
+
+---
+base-commit: 98209c0af1b6728dbf0f9092b0c970016ad9faaf
+change-id: 20261223-pagefault-wake-ca5215505e2b
+
+Best regards,
+--  
+Rahul Kumar Rai <learn.rahul.rai@gmail.com>
+
