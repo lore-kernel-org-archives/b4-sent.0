@@ -1,242 +1,89 @@
-From: Rahul Kumar Rai <learn.rahul.rai@gmail.com>
-Date: Wed, 23 Dec 2026 16:22:56 +0530
-Subject: [PATCH] drm/xe/pagefault: Wake a worker which is asleep for a new
- page fault
+From: Alexandre Rapaille <arapaille@atlr-engineering.com>
+Date: Wed, 23 Dec 2026 11:53:48 +0100
+Subject: [PATCH] rpmsg: qcom_smd: Don't add pollers to the channel wait
+ queue
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261223-pagefault-wake-v1-1-c4412fc147e5@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMOw6DMBBF0a2gqWMJD3IKthKlGMyDDCCCbH4SY
- u84pDzFvQdFBEWkMjsoYNWo3zHBPjLyHxlbGK2TiXN+WubCTNKikWWYzSY9jBfH1rncgStK0RT
- Q6H4PX++/41J18PPvQud5AemA2zFyAAAA
-X-Change-ID: 20261223-pagefault-wake-ca5215505e2b
-To: Matthew Brost <matthew.brost@intel.com>, 
- =?utf-8?q?Thomas_Hellstr=C3=B6m?= <thomas.hellstrom@linux.intel.com>, 
- Rodrigo Vivi <rodrigo.vivi@intel.com>, David Airlie <airlied@gmail.com>, 
- Simona Vetter <simona@ffwll.ch>, 
- Maciej Patelczyk <maciej.patelczyk@intel.com>
-Cc: intel-xe@lists.freedesktop.org, dri-devel@lists.freedesktop.org, 
- linux-kernel@vger.kernel.org, matthew.auld@intel.com, 
- Rahul Kumar Rai <learn.rahul.rai@gmail.com>
+Message-Id: <20261223-smd-poll-uaf-v1-1-9355a2489940@atlr-engineering.com>
+X-B4-Tracking: v=1; b=H4sIADuoK2sC/y2NwQqDMBBEf0X23AUTqYX+Sulhk6x1i42SVRHEf
+ 29ie3zDzJsdlJOwwr3aIfEqKmPMYC4V+J7ii1FCZrC1bY21Deon4DQOAy7Uoavp5pvWB3M1kCd
+ T4k62U/d4/lgX92Y/F0dpOFJGlyj6vkQnRt5m/B8YOI4vLVZcFJUAAAA=
+X-Change-ID: 20261223-smd-poll-uaf-b0a7c36cd151
+To: Bjorn Andersson <andersson@kernel.org>, 
+ Mathieu Poirier <mathieu.poirier@linaro.org>
+Cc: Loic Poulain <loic.poulain@oss.qualcomm.com>, 
+ Stephan Gerhold <stephan@gerhold.net>, linux-remoteproc@vger.kernel.org, 
+ linux-arm-msm@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org, Alexandre Rapaille <arapaille@atlr-engineering.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798023176; l=8168;
- i=learn.rahul.rai@gmail.com; s=20260822; h=from:subject:message-id;
- bh=1uV3xRJZqw65QyqfMvGsYdPLhKL081jqTUOTGOMkdAo=;
- b=brh5ENDJDZoCjQrBkSLLUmtFmU/bgAZDB7/SsIIoD2Kpz32uVLa65TvTNSa0rVCnvIHQ0J0SQ
- UtSJD+lbgy2BgR05c24FZG2fssyAyHRWlkrTlL87MWdX2fPRD6yDNw/
-X-Developer-Key: i=learn.rahul.rai@gmail.com; a=ed25519;
- pk=FKMDyIZj21KmruJbeSaCjxqun1AusvFUl0dM21tRMF4=
-X-Endpoint-Received: by B4 Relay for learn.rahul.rai@gmail.com/20260822 with auth_id=970
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798023227; l=2206;
+ i=arapaille@atlr-engineering.com; s=20261118; h=from:subject:message-id;
+ bh=viclZKw6ED13SqVbH5gXxL10A8fOxNO3hrVm6OAkKVM=;
+ b=cFmJTptqsYzN0G/QTWh/Cs3F3oj2kNtj8AfknXxs/NhhrPLkuWpRIMvgkNLSIEpBjgw0HSeVH
+ 7DFMS5Q4gU6Chq2nhh80gUTmLET2Q63jArt1HK3jO/FOG3eyT295Wj3
+X-Developer-Key: i=arapaille@atlr-engineering.com; a=ed25519;
+ pk=xskH/sIiNU/aZCeGeBB1TK/AuiG3MXlX0m2wMlbMl08=
+X-Endpoint-Received: by B4 Relay for arapaille@atlr-engineering.com/20261118 with auth_id=1560
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-All page fault workers pull from a single queue, so that a fault does
-not have to wait for an unrelated one. The wakeup, however, is addressed
-to a single worker: xe_pagefault_handler() queues the work item of worker
-current_pf_work++ % num_pf_work, whatever that worker is doing.
+A file polling an SMD channel can stay open after the modem stops and
+the channel is freed. It is still on the channel's wait queue then, so
+removing it writes to freed memory.
 
-A work item never runs on two threads at once. If the chosen worker is
-servicing a fault, queue_work() only marks its work item as pending, and
-it runs again once that fault is done. If the other workers have found
-the queue empty and returned, nobody else looks at the queue, and the new
-fault waits for the unrelated one although there is a worker which could
-service it:
+On a Fairphone 2, keeping /dev/wwan0at0 in an epoll set during a modem
+crash triggers it every time:
 
-  IRQ                    worker 0           worker 1
-  fault A, wake 0
-                         service A
-  fault B, wake 1
-                         .                  service B
-                         .                  queue empty, return
-  fault C, wake 0
-                         .                  (asleep)
-                         A done
-                         service C
+  list_del corruption. prev->next should be c5122a9c, but was 6b6b6b6b.
+   remove_wait_queue+0x24/0x50
+   eventpoll_release_file+0x80/0xe4
+   __fput+0x2a0/0x2f0
+   sys_close+0x30/0x70
 
-With the default of two workers this happens to every other fault which
-arrives while one worker is busy and the other one is asleep. Servicing a
-fault can take long, when a large BO is migrated or a userptr is repinned
-for example, and the queue is shared by all VMs of the device, so C may
-well belong to another process than A.
+That queue is only woken after a blocking sender asks for it, and
+poll() never does. Drop the poll_wait().
 
-Faults which were chained but do not match the range which has been
-serviced are affected as well. They are put back into the queue without
-waking anybody, so the worker which puts them back services all of them,
-one after the other.
-
-Keep track of which workers are going to look at the queue again. Wake
-one which is not for a new fault, and let a worker which takes a fault
-and leaves others behind wake another one. If every worker is awake, no
-wakeup is needed, since each of them looks at the queue before it
-returns.
-
-The state can be seen in debugfs: for as long as A takes, pagefault_info
-shows a queued fault and a worker whose cache is invalid. In the second
-case parallel_pagefault_count does not go up, no matter how many workers
-there are.
-
-The problem was found by checking a TLA+ model of the wakeup logic with
-the TLC model checker. It was reproduced without a GPU by running
-xe_pagefault.c on the workqueues of a User Mode Linux kernel, with the
-functions which service a fault replaced by a sleep. With fault A held
-for three seconds, C is not serviced during that time while worker 1 is
-asleep. With this change C is serviced right away. It has not been tested
-on hardware.
-
-The model, the test, this change and this message were written with the
-help of an AI coding assistant (Claude Code, Anthropic).
-
-Fixes: 6c1004142270 ("drm/xe: Use a single page-fault queue with multiple workers")
-Signed-off-by: Rahul Kumar Rai <learn.rahul.rai@gmail.com>
+Fixes: adaa11b02c34 ("rpmsg: qcom_smd: Implement endpoint "poll"")
+Cc: stable@vger.kernel.org
+Signed-off-by: Alexandre Rapaille <arapaille@atlr-engineering.com>
 ---
- drivers/gpu/drm/xe/xe_device_types.h    |  2 --
- drivers/gpu/drm/xe/xe_pagefault.c       | 53 +++++++++++++++++++++------------
- drivers/gpu/drm/xe/xe_pagefault_types.h |  7 +++++
- 3 files changed, 41 insertions(+), 21 deletions(-)
+Tested with epoll and poll() on next-20261221, plus my smem fix [1] and
+Loic's patch [2]. His patch uses the same queue but doesn't fix this.
 
-diff --git a/drivers/gpu/drm/xe/xe_device_types.h b/drivers/gpu/drm/xe/xe_device_types.h
-index 8c82dfc893a3..79a03f968a1f 100644
---- a/drivers/gpu/drm/xe/xe_device_types.h
-+++ b/drivers/gpu/drm/xe/xe_device_types.h
-@@ -336,8 +336,6 @@ struct xe_device {
- 		struct xarray asid_to_vm;
- 		/** @usm.next_asid: next ASID, used to cyclical alloc asids */
- 		u32 next_asid;
--		/** @usm.current_pf_work: current page fault work item */
--		u32 current_pf_work;
- 		/** @usm.lock: protects UM state */
- 		struct rw_semaphore lock;
- 		/** @usm.pagefault_wq: page fault work queue, unbound, high priority */
-diff --git a/drivers/gpu/drm/xe/xe_pagefault.c b/drivers/gpu/drm/xe/xe_pagefault.c
-index 162903db99cd..cb82fbc1633d 100644
---- a/drivers/gpu/drm/xe/xe_pagefault.c
-+++ b/drivers/gpu/drm/xe/xe_pagefault.c
-@@ -505,6 +505,29 @@ static bool xe_pagefault_queue_empty(struct xe_pagefault_queue *pf_queue)
- 	return pf_queue->head == pf_queue->tail;
- }
+Another thread's blocking write could also wake a poller by accident.
+That no longer happens.
+
+virtio_rpmsg_poll() seems to have the same problem, but it needs its
+wakeup, so this fix won't work there. I have no hardware to test it.
+
+I used Claude to help find the bug and write this patch.
+
+[1] https://lore.kernel.org/r/20261218-smem-msgram-device-v1-1-7866eb6a692d@atlr-engineering.com
+[2] https://lore.kernel.org/r/20261222-wwan-fix-remove-abba-v1-1-b46ee0968956@oss.qualcomm.com
+---
+ drivers/rpmsg/qcom_smd.c | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
+
+diff --git a/drivers/rpmsg/qcom_smd.c b/drivers/rpmsg/qcom_smd.c
+index 7dbe1c6efe41..a76102b7a6ed 100644
+--- a/drivers/rpmsg/qcom_smd.c
++++ b/drivers/rpmsg/qcom_smd.c
+@@ -997,8 +997,7 @@ static __poll_t qcom_smd_poll(struct rpmsg_endpoint *ept,
+ 	struct qcom_smd_channel *channel = qsept->qsch;
+ 	__poll_t mask = 0;
  
-+/*
-+ * Workers share the queue, but a wakeup is addressed to a single worker, and
-+ * queueing the work of a worker which is servicing a fault does not run it
-+ * until that fault is done. So wake a worker which is asleep. If there is none,
-+ * every worker is going to look at the queue again and no wakeup is needed.
-+ */
-+static void xe_pagefault_wake_worker(struct xe_device *xe)
-+{
-+	struct xe_pagefault_work *pf_work = xe->usm.pf_workers;
-+	int i;
-+
-+	lockdep_assert_held(&xe->usm.pf_queue.lock);
-+
-+	for (i = 0; i < xe->info.num_pf_work; ++i, ++pf_work) {
-+		if (pf_work->awake)
-+			continue;
-+
-+		pf_work->awake = true;
-+		queue_work(xe->usm.pagefault_wq, &pf_work->work);
-+		break;
-+	}
-+}
-+
- static bool xe_pagefault_queue_pop(struct xe_pagefault_queue *pf_queue,
- 				   struct xe_pagefault **pf, int id)
- {
-@@ -517,9 +540,13 @@ static bool xe_pagefault_queue_pop(struct xe_pagefault_queue *pf_queue,
- 
- 	guard(spinlock_irq)(&pf_queue->lock);
- 
-+	pf_work = xe->usm.pf_workers + id;
-+
- 	for (*pf = NULL; !*pf;) {
--		if (xe_pagefault_queue_empty(pf_queue))
-+		if (xe_pagefault_queue_empty(pf_queue)) {
-+			pf_work->awake = false;
- 			return false;
-+		}
- 
- 		lpf = xe_pagefault_queue_tail_fault(pf_queue);
- 		xe_pagefault_queue_advance(pf_queue);
-@@ -540,7 +567,6 @@ static bool xe_pagefault_queue_pop(struct xe_pagefault_queue *pf_queue,
- 	 * false, the mismatched fault is requeued after the initial fault is
- 	 * acknowledged.
- 	 */
--	pf_work = xe->usm.pf_workers + id;
- 	if (FIELD_GET(XE_PAGEFAULT_REQUEUE_MASK,
- 		      lpf->consumer.fault_type_level))
- 		align = SZ_4K;
-@@ -578,8 +604,11 @@ static bool xe_pagefault_queue_pop(struct xe_pagefault_queue *pf_queue,
- 			continue;
- 		}
- 
--		if (!xe_pagefault_try_chain(pf_queue, lpf))
-+		if (!xe_pagefault_try_chain(pf_queue, lpf)) {
-+			/* More to do than this worker can service at once */
-+			xe_pagefault_wake_worker(xe);
- 			break;
-+		}
- 
- 		xe_pagefault_queue_advance(pf_queue);
- 	}
-@@ -926,23 +955,12 @@ void xe_pagefault_reset(struct xe_device *xe, struct xe_gt *gt)
- 	xe_pagefault_queue_reset(xe, gt, &xe->usm.pf_queue);
- }
- 
--/*
-- * This function can race with multiple page fault producers, but worst case we
-- * stick a page fault on the same queue for consumption.
-- */
--static int xe_pagefault_work_index(struct xe_device *xe)
--{
--	lockdep_assert_held(&xe->usm.pf_queue.lock);
+-	poll_wait(filp, &channel->fblockread_event, wait);
 -
--	return xe->usm.current_pf_work++ % xe->info.num_pf_work;
--}
--
- /**
-  * xe_pagefault_handler() - Page fault handler
-  * @xe: xe device instance
-  * @pf: Page fault
-  *
-- * Sink the page fault to a queue (i.e., a memory buffer) and queue a worker to
-+ * Sink the page fault to a queue (i.e., a memory buffer) and wake a worker to
-  * service it. Safe to be called from IRQ or process context. Reclaim safe.
-  *
-  * Return: 0 on success, errno on failure
-@@ -969,10 +987,7 @@ int xe_pagefault_handler(struct xe_device *xe, struct xe_pagefault *pf)
- 			xe_pagefault_queue_advance(pf_queue);
- 		}
- 	} else {
--		int work_index = xe_pagefault_work_index(xe);
--
--		queue_work(xe->usm.pagefault_wq,
--			   &xe->usm.pf_workers[work_index].work);
-+		xe_pagefault_wake_worker(xe);
- 	}
++	/* No poll_wait(): the polling file can outlive the channel */
+ 	if (qcom_smd_get_tx_avail(channel) > 20)
+ 		mask |= EPOLLOUT | EPOLLWRNORM;
  
- 	return 0;
-diff --git a/drivers/gpu/drm/xe/xe_pagefault_types.h b/drivers/gpu/drm/xe/xe_pagefault_types.h
-index cebc9d8f6c13..c34df7f09c7e 100644
---- a/drivers/gpu/drm/xe/xe_pagefault_types.h
-+++ b/drivers/gpu/drm/xe/xe_pagefault_types.h
-@@ -289,6 +289,13 @@ struct xe_pagefault_work {
- 	struct xe_device *xe;
- 	/** @id: Identifier for this work item */
- 	int id;
-+	/**
-+	 * @awake: Worker has been woken and has not found the queue empty since,
-+	 * so it is going to look at the queue again.
-+	 *
-+	 * Protected by the page fault queue lock.
-+	 */
-+	bool awake;
- 	/**
- 	 * @cache: Page fault cache for the currently processed fault
- 	 *
 
 ---
-base-commit: 98209c0af1b6728dbf0f9092b0c970016ad9faaf
-change-id: 20261223-pagefault-wake-ca5215505e2b
+base-commit: 742bc5bf1c12d4ca86de3d45fc3347781332dd54
+change-id: 20261223-smd-poll-uaf-b0a7c36cd151
 
 Best regards,
 --  
-Rahul Kumar Rai <learn.rahul.rai@gmail.com>
+Alexandre Rapaille <arapaille@atlr-engineering.com>
 
