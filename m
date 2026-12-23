@@ -1,74 +1,226 @@
 From: Igor Velkov <iav@iav.lv>
-Subject: [PATCH 0/2] gpio: mvebu: allow two PWM lines on one GPIO bank
-Date: Wed, 23 Dec 2026 22:21:16 +0000
-Message-Id: <20261223-mvebu-two-pwm-per-bank-v1-0-27da9b9166b0@iav.lv>
+Date: Wed, 23 Dec 2026 22:21:17 +0000
+Subject: [PATCH 1/2] gpio: mvebu: move the blink counter state into its own
+ structure
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
- vPSU3UzU4B8JSMDIzNDIyNj3dyy1KRS3ZLyfN2C8lzdgtQi3aTEvGzd1JQUEwujJHMz07REJaD
- mgqLUtMwKsMHRsbW1AKlz0qxoAAAA
-X-Change-ID: 20261223-mvebu-two-pwm-per-bank-edd482b765fa
+Message-Id: <20261223-mvebu-two-pwm-per-bank-v1-1-27da9b9166b0@iav.lv>
+References: <20261223-mvebu-two-pwm-per-bank-v1-0-27da9b9166b0@iav.lv>
+In-Reply-To: <20261223-mvebu-two-pwm-per-bank-v1-0-27da9b9166b0@iav.lv>
 To: Linus Walleij <linusw@kernel.org>, 
  Bartosz Golaszewski <brgl@kernel.org>, 
  =?utf-8?q?Uwe_Kleine-K=C3=B6nig?= <ukleinek@kernel.org>
 Cc: linux-gpio@vger.kernel.org, linux-pwm@vger.kernel.org, 
  Rosen Penev <rosenp@gmail.com>, Igor Velkov <iav@iav.lv>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1917; i=iav@iav.lv;
- h=from:subject:message-id; bh=1jZmjFQR5WUFFtd+h0f+PB9FRfHkl69gOP90U7QeLPY=;
- b=owGbwMvMwCVmNH1q96v4SmbG02pJDNk6nsujlyziOOKx73KtanNM/JtFqZNTOxlip39xMTR1y
- 2c7FBTXUcrCIMbFICumyDLhkMatjCVX//p7mD+AmcPKBDKEgYtTACZiWcnwv2iPTHzNfhlrq9mT
- Hsxym8T64KtV7akQs9iFwmxV0dkTNjL8r9Q3jtyyTvXs7rh5uYX+W5kWb3tzuKq27/V2lTOZFsq
- tTAA=
+X-Developer-Signature: v=1; a=openpgp-sha256; l=7185; i=iav@iav.lv;
+ h=from:subject:message-id; bh=gxn3Vqjn2+YKZt68nVBYqyx37X7E9G1Ei+Ajr51oYls=;
+ b=owGbwMvMwCVmNH1q96v4SmbG02pJDNk6niukDn6dIT/n4DsWlqv7FrX9/2aldZA9JfX89GubD
+ DkXin+M7ChlYRDjYpAVU2SZcEjjVsaSq3/9PcwfwMxhZQIZwsDFKQATSUxi+GfxgLnES5gn62bW
+ rvYfv+Zxfn67t9DphvN6nxd7BDokL7EwMszVuOFxUnalJg9roVbhbNuNE2WOLXRJDlSzDjljUaQ
+ gxg0A
 X-Developer-Key: i=iav@iav.lv; a=openpgp;
  fpr=90C228DA68A4D5FD4F4837E03297958BEA5F7903
 X-Endpoint-Received: by B4 Relay for iav@iav.lv/default with auth_id=1060
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On Armada 370, XP and 38x two blink counters serve all GPIO lines, but
-the driver ties one counter to each of the first two GPIO banks and
-allows one PWM per bank. The Kobol Helios4 has both fans on gpio1 (lines
-9 and 23), so its second fan does not probe:
+struct mvebu_pwm mixes the state of a bank's PWM chip with the
+description of the blink counter that the bank uses: the counter's
+regmap, its register offset and the durations saved across suspend.
 
-  pwm-fan j17-pwm: error -EBUSY: Could not get PWM
+Move the counter fields into struct mvebu_pwm_counter, embed one in
+struct mvebu_pwm and make the register offset helpers take the counter.
+This prepares for a bank that can use more than one counter.
 
-Patch 1 moves the counter state out of the PWM chip state, with no
-functional change.
+No functional change. Built for arm, the object code matches that of
+the old source with the fields of struct mvebu_pwm put in the new order,
+except for the line number that one WARN_ON_ONCE() passes.
 
-Patch 2 lets each of the two banks use both counters, so one bank can
-drive two PWM lines with independent period and duty cycle. The binding
-does not change: a bank finds the other counter through the "pwm"
-resource of the node behind the other gpio alias.
-
-Armada 7K/8K stays at one PWM per bank. Each CP110 there has its own
-pair of counters in its system controller, so the SoC-wide pool used
-here does not fit, and I have no such board to test on.
-
-The series is based on gpio/for-current. It builds on fixes that
-gpio/for-next does not have yet:
-
-  5576f17a4cca ("gpio: mvebu: don't request the PWM GPIO under a spinlock")
-  7808026a0a3e ("gpio: mvebu: report the PWM line's own enable bit")
-
-Tested on a Helios4 with two fans, on 7.3.11 with these patches:
-independent duty cycles and fan speeds, -EBUSY for a third request, both
-bind orders and s2idle, with no lockdep reports. The check for a missing
-counter in .get_state() was added after that run; Helios4 does not hit
-it. Armada 370, XP and 7K/8K are compile-tested only.
-
+Signed-off-by: Igor Velkov <iav@iav.lv>
 ---
-Igor Velkov (2):
-      gpio: mvebu: move the blink counter state into its own structure
-      gpio: mvebu: allow two PWM lines on one GPIO bank
+ drivers/gpio/gpio-mvebu.c | 72 +++++++++++++++++++++++++++++------------------
+ 1 file changed, 44 insertions(+), 28 deletions(-)
 
- drivers/gpio/gpio-mvebu.c | 294 +++++++++++++++++++++++++++++++++++++---------
- 1 file changed, 241 insertions(+), 53 deletions(-)
----
-base-commit: 27791b886049fc664dc2cb1cd517807f0895450b
-change-id: 20261223-mvebu-two-pwm-per-bank-edd482b765fa
+diff --git a/drivers/gpio/gpio-mvebu.c b/drivers/gpio/gpio-mvebu.c
+index cda84338e1ee..b5eeb362dfe6 100644
+--- a/drivers/gpio/gpio-mvebu.c
++++ b/drivers/gpio/gpio-mvebu.c
+@@ -96,18 +96,24 @@
+ 
+ #define MVEBU_MAX_GPIO_PER_BANK		32
+ 
+-struct mvebu_pwm {
++struct mvebu_pwm_counter {
+ 	struct regmap		*regs;
+ 	u32			 offset;
++
++	/* Used to preserve PWM registers across suspend/resume */
++	u32			 blink_on_duration;
++	u32			 blink_off_duration;
++};
++
++struct mvebu_pwm {
++	struct mvebu_pwm_counter counter;
+ 	unsigned long		 clk_rate;
+ 	struct gpio_desc	*gpiod;
+ 	spinlock_t		 lock;
+ 	struct mvebu_gpio_chip	*mvchip;
+ 
+-	/* Used to preserve GPIO/PWM registers across suspend/resume */
++	/* Used to preserve GPIO registers across suspend/resume */
+ 	u32			 blink_select;
+-	u32			 blink_on_duration;
+-	u32			 blink_off_duration;
+ };
+ 
+ struct mvebu_gpio_chip {
+@@ -284,16 +290,18 @@ mvebu_gpio_write_level_mask(struct mvebu_gpio_chip *mvchip, u32 val)
+ 
+ /*
+  * Functions returning offsets of individual registers for a given
+- * PWM controller.
++ * blink counter.
+  */
+-static unsigned int mvebu_pwmreg_blink_on_duration(struct mvebu_pwm *mvpwm)
++static unsigned int
++mvebu_pwmreg_blink_on_duration(struct mvebu_pwm_counter *counter)
+ {
+-	return mvpwm->offset + PWM_BLINK_ON_DURATION_OFF;
++	return counter->offset + PWM_BLINK_ON_DURATION_OFF;
+ }
+ 
+-static unsigned int mvebu_pwmreg_blink_off_duration(struct mvebu_pwm *mvpwm)
++static unsigned int
++mvebu_pwmreg_blink_off_duration(struct mvebu_pwm_counter *counter)
+ {
+-	return mvpwm->offset + PWM_BLINK_OFF_DURATION_OFF;
++	return counter->offset + PWM_BLINK_OFF_DURATION_OFF;
+ }
+ 
+ /*
+@@ -696,13 +704,14 @@ static int mvebu_pwm_get_state(struct pwm_chip *chip,
+ 
+ 	struct mvebu_pwm *mvpwm = to_mvebu_pwm(chip);
+ 	struct mvebu_gpio_chip *mvchip = mvpwm->mvchip;
++	struct mvebu_pwm_counter *counter = &mvpwm->counter;
+ 	unsigned long long val;
+ 	unsigned long flags;
+ 	u32 u;
+ 
+ 	spin_lock_irqsave(&mvpwm->lock, flags);
+ 
+-	regmap_read(mvpwm->regs, mvebu_pwmreg_blink_on_duration(mvpwm), &u);
++	regmap_read(counter->regs, mvebu_pwmreg_blink_on_duration(counter), &u);
+ 	/* Hardware treats zero as 2^32. See mvebu_pwm_apply(). */
+ 	if (u > 0)
+ 		val = u;
+@@ -711,7 +720,8 @@ static int mvebu_pwm_get_state(struct pwm_chip *chip,
+ 	state->duty_cycle = DIV_ROUND_UP_ULL(val * NSEC_PER_SEC,
+ 			mvpwm->clk_rate);
+ 
+-	regmap_read(mvpwm->regs, mvebu_pwmreg_blink_off_duration(mvpwm), &u);
++	regmap_read(counter->regs, mvebu_pwmreg_blink_off_duration(counter),
++		    &u);
+ 	/* period = on + off duration */
+ 	if (u > 0)
+ 		val += u;
+@@ -733,6 +743,7 @@ static int mvebu_pwm_apply(struct pwm_chip *chip, struct pwm_device *pwm,
+ {
+ 	struct mvebu_pwm *mvpwm = to_mvebu_pwm(chip);
+ 	struct mvebu_gpio_chip *mvchip = mvpwm->mvchip;
++	struct mvebu_pwm_counter *counter = &mvpwm->counter;
+ 	unsigned long long val;
+ 	unsigned long flags;
+ 	unsigned int on, off;
+@@ -769,8 +780,10 @@ static int mvebu_pwm_apply(struct pwm_chip *chip, struct pwm_device *pwm,
+ 
+ 	spin_lock_irqsave(&mvpwm->lock, flags);
+ 
+-	regmap_write(mvpwm->regs, mvebu_pwmreg_blink_on_duration(mvpwm), on);
+-	regmap_write(mvpwm->regs, mvebu_pwmreg_blink_off_duration(mvpwm), off);
++	regmap_write(counter->regs, mvebu_pwmreg_blink_on_duration(counter),
++		     on);
++	regmap_write(counter->regs, mvebu_pwmreg_blink_off_duration(counter),
++		     off);
+ 	if (state->enabled)
+ 		mvebu_gpio_blink(&mvchip->chip, pwm->hwpwm, 1);
+ 	else
+@@ -791,25 +804,27 @@ static const struct pwm_ops mvebu_pwm_ops = {
+ static void __maybe_unused mvebu_pwm_suspend(struct mvebu_gpio_chip *mvchip)
+ {
+ 	struct mvebu_pwm *mvpwm = mvchip->mvpwm;
++	struct mvebu_pwm_counter *counter = &mvpwm->counter;
+ 
+ 	regmap_read(mvchip->regs, GPIO_BLINK_CNT_SELECT_OFF + mvchip->offset,
+ 		    &mvpwm->blink_select);
+-	regmap_read(mvpwm->regs, mvebu_pwmreg_blink_on_duration(mvpwm),
+-		    &mvpwm->blink_on_duration);
+-	regmap_read(mvpwm->regs, mvebu_pwmreg_blink_off_duration(mvpwm),
+-		    &mvpwm->blink_off_duration);
++	regmap_read(counter->regs, mvebu_pwmreg_blink_on_duration(counter),
++		    &counter->blink_on_duration);
++	regmap_read(counter->regs, mvebu_pwmreg_blink_off_duration(counter),
++		    &counter->blink_off_duration);
+ }
+ 
+ static void __maybe_unused mvebu_pwm_resume(struct mvebu_gpio_chip *mvchip)
+ {
+ 	struct mvebu_pwm *mvpwm = mvchip->mvpwm;
++	struct mvebu_pwm_counter *counter = &mvpwm->counter;
+ 
+ 	regmap_write(mvchip->regs, GPIO_BLINK_CNT_SELECT_OFF + mvchip->offset,
+ 		     mvpwm->blink_select);
+-	regmap_write(mvpwm->regs, mvebu_pwmreg_blink_on_duration(mvpwm),
+-		     mvpwm->blink_on_duration);
+-	regmap_write(mvpwm->regs, mvebu_pwmreg_blink_off_duration(mvpwm),
+-		     mvpwm->blink_off_duration);
++	regmap_write(counter->regs, mvebu_pwmreg_blink_on_duration(counter),
++		     counter->blink_on_duration);
++	regmap_write(counter->regs, mvebu_pwmreg_blink_off_duration(counter),
++		     counter->blink_off_duration);
+ }
+ 
+ static int mvebu_pwm_probe(struct platform_device *pdev,
+@@ -850,10 +865,10 @@ static int mvebu_pwm_probe(struct platform_device *pdev,
+ 
+ 	mvchip->mvpwm = mvpwm;
+ 	mvpwm->mvchip = mvchip;
+-	mvpwm->offset = offset;
++	mvpwm->counter.offset = offset;
+ 
+ 	if (mvchip->soc_variant == MVEBU_GPIO_SOC_VARIANT_A8K) {
+-		mvpwm->regs = mvchip->regs;
++		mvpwm->counter.regs = mvchip->regs;
+ 
+ 		switch (mvchip->offset) {
+ 		case AP80X_GPIO0_OFF_A8K:
+@@ -864,7 +879,7 @@ static int mvebu_pwm_probe(struct platform_device *pdev,
+ 		case CP11X_GPIO1_OFF_A8K:
+ 			/* Blink counter B */
+ 			set = U32_MAX;
+-			mvpwm->offset += PWM_BLINK_COUNTER_B_OFF;
++			mvpwm->counter.offset += PWM_BLINK_COUNTER_B_OFF;
+ 			break;
+ 		default:
+ 			return -EINVAL;
+@@ -874,10 +889,11 @@ static int mvebu_pwm_probe(struct platform_device *pdev,
+ 		if (IS_ERR(base))
+ 			return PTR_ERR(base);
+ 
+-		mvpwm->regs = devm_regmap_init_mmio(&pdev->dev, base,
+-						    &mvebu_pwm_regmap_config);
+-		if (IS_ERR(mvpwm->regs))
+-			return PTR_ERR(mvpwm->regs);
++		mvpwm->counter.regs =
++			devm_regmap_init_mmio(&pdev->dev, base,
++					      &mvebu_pwm_regmap_config);
++		if (IS_ERR(mvpwm->counter.regs))
++			return PTR_ERR(mvpwm->counter.regs);
+ 
+ 		/*
+ 		 * Use set A for lines of GPIO chip with id 0, B for GPIO chip
 
-Best regards,
 -- 
-Igor Velkov <iav@iav.lv>
+2.53.0
 
