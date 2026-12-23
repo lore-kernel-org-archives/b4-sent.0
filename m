@@ -1,154 +1,137 @@
-From: Wenjie Qiao <wenjie.qiao@amlogic.com>
-Date: Wed, 23 Dec 2026 07:52:26 +0000
-Subject: [PATCH 3/3] dt-bindings: display: add Amlogic IVCS HDMI TX [3/3]
+From: Ivan Bush <zzallirog@gmail.com>
+Date: Wed, 23 Dec 2026 10:26:40 +0200
+Subject: [PATCH v2] block, bfq: fix null pointer dereference in
+ bfq_end_wr_async()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261223-ivcs-bridge-v1-3-fafd18e39de8@amlogic.com>
-References: <20261223-ivcs-bridge-v1-0-fafd18e39de8@amlogic.com>
-In-Reply-To: <20261223-ivcs-bridge-v1-0-fafd18e39de8@amlogic.com>
-To: Neil Armstrong <neil.armstrong@linaro.org>, 
- Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
- Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
- Kevin Hilman <khilman@baylibre.com>, Jerome Brunet <jbrunet@baylibre.com>, 
- Martin Blumenstingl <martin.blumenstingl@googlemail.com>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>
-Cc: linux-kernel@vger.kernel.org, dri-devel@lists.freedesktop.org, 
- linux-amlogic@lists.infradead.org, linux-arm-kernel@lists.infradead.org, 
- devicetree@vger.kernel.org, Wenjie Qiao <wenjie.qiao@amlogic.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798012348; l=3594;
- i=wenjie.qiao@amlogic.com; s=20261223; h=from:subject:message-id;
- bh=Yv8ppRKXd1VqO8ga5M05gnXwcalLGRUV+rMykl5SUsY=;
- b=/Vn7zyd9azZZg3UHHpOGv7v9SORNN+B5GrDU7wdCt2CsTHQuo4NBdWivVO56xziXyso48ghEf
- TEIJKwM+X7PBhRqAjJrfk2cbPYdPDt8uVZdQaKLqKNfrC4fdMhtBknv
-X-Developer-Key: i=wenjie.qiao@amlogic.com; a=ed25519;
- pk=cuwaEIAXbeUkQh9w+f/oJ9ZCei1JcBeA854qs492Ab0=
-X-Endpoint-Received: by B4 Relay for wenjie.qiao@amlogic.com/20261223 with auth_id=1974
+Message-Id: <20261223-bfq-end-wr-null-v2-1-4f490fb279d6@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAL+FK2sC/3WNyw6CMBBFf4XM2jG2KIgr/8Ow6GMKY6BoC6gh/
+ LuAa5cnOffcCSIFpgiXZIJAI0fu/AJyl4Cpla8I2S4M8iAzIWWK2j2RvMVXQD80DZ4KaZVVxTn
+ VDpbVI5Dj91a8lT+Og76T6dfMatQc+y58tstRrN7/+ihQYJ6ZLDfHQmjlrlWruNmbroVynucvA
+ WDTs8AAAAA=
+X-Change-ID: 20261223-bfq-end-wr-null-592dada983bf
+To: Yu Kuai <yukuai@fygo.io>, Jens Axboe <axboe@kernel.dk>
+Cc: Tejun Heo <tj@kernel.org>, Josef Bacik <josef@bacik.io>, 
+ Zheng Qixing <zhengqixing@huawei.com>, linux-block@vger.kernel.org, 
+ cgroups@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org, Ivan Bush <zzallirog@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798014399; l=4327;
+ i=zzallirog@gmail.com; s=20261223; h=from:subject:message-id;
+ bh=dosoZWpDJiwdkHxY8e7RS7uFDzGLvVPMiPJM4LAs+jM=;
+ b=MYl9jItl5mgwewE6HHrfN8d8iqBnGZePP3AhEamsR2he82HT5/xRSyZ1klt67jolForHvFLXp
+ 2JVtRYTMELAALXRZvXcn7EnIPm1ykLVY/7rWGdTqFnvFkziKnlWa/Q0
+X-Developer-Key: i=zzallirog@gmail.com; a=ed25519;
+ pk=lZz+81R9r898iMEbjgrAixZS1qFnOWjDZHnIMbutqi4=
+X-Endpoint-Received: by B4 Relay for zzallirog@gmail.com/20261223 with auth_id=1972
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the DT binding schema for the Amlogic IVCS HDMI transmitter found on
-the T7C, S7D and A9 SoCs.
+Writing 0 to the low_latency attribute of bfq oopses if the queue was
+switched to bfq while a removed cgroup had bios in flight, and these
+bios are still not done:
 
-The transmitter is composed of a TOP control block that handles interrupts
-and the HPD signal, and a CORE block that generates the TMDS output.
-Pixel data arrives from the VENC block in 4:4:4 format, and the TMDS
-signal is driven by an external HDMI PHY.
+  BUG: kernel NULL pointer dereference, address: 0000000000000160
+  #PF: supervisor read access in kernel mode
+  Oops: Oops: 0000 [#1] SMP
+  CPU: 1 UID: 0 PID: 206 Comm: sh Not tainted 7.3.9 #1 PREEMPT(full)
+  RIP: 0010:bfq_end_wr_async_queues+0x18/0x70
+  Call Trace:
+   <TASK>
+   bfq_end_wr_async+0x6c/0xb0
+   bfq_low_latency_store+0xfa/0x120
+   elv_attr_store+0x5a/0x80
+   kernfs_fop_write_iter+0x108/0x160
+   vfs_write+0x126/0x190
+   ksys_write+0x65/0xa0
+   do_syscall_64+0xbc/0x300
+   entry_SYSCALL_64_after_hwframe+0x4b/0x53
+   </TASK>
 
-The HPD and DDC pins are muxed through a pinctrl state named "default".
+Since commit 5e9220389920 ("blk-cgroup: skip dying blkg in
+blkcg_activate_policy()"), blkcg_activate_policy() skips a blkg that
+blkg_destroy() has already unhashed, so such a blkg gets no bfq policy
+data. It stays on q->blkg_list until blkg_free_workfn() runs, that is,
+until the last bio that refers to it is done. When blk-throttle holds
+these bios back for a limit of the parent cgroup, that takes seconds.
+bfq_end_wr_async() walks q->blkg_list and passes blkg_to_bfqg(blkg),
+which is NULL for this blkg, to bfq_end_wr_async_queues().
 
-Signed-off-by: Wenjie Qiao <wenjie.qiao@amlogic.com>
+A queue that was just switched to bfq has low_latency set, so the first
+0 written to the attribute takes this path.
+
+The task dies with q->blkcg_mutex, q->queue_lock and bfqd->lock held and
+interrupts disabled. Every CPU that submits IO to the disk after that
+spins on bfqd->lock in bfq_bio_merge() with interrupts disabled. If it
+is the system disk, the machine hangs.
+
+Skip the blkgs that have no bfq policy data. They have no async queues
+whose weight raising could be ended.
+
+Fixes: 5e9220389920 ("blk-cgroup: skip dying blkg in blkcg_activate_policy()")
+Cc: stable@vger.kernel.org
+Signed-off-by: Ivan Bush <zzallirog@gmail.com>
 ---
- .../bindings/display/amlogic,ivcs-hdmi-tx.yaml     | 98 ++++++++++++++++++++++
- 1 file changed, 98 insertions(+)
+Reproducer (cgroup v2, as root):
 
-diff --git a/Documentation/devicetree/bindings/display/amlogic,ivcs-hdmi-tx.yaml b/Documentation/devicetree/bindings/display/amlogic,ivcs-hdmi-tx.yaml
-new file mode 100644
-index 000000000000..70b3906f5f86
---- /dev/null
-+++ b/Documentation/devicetree/bindings/display/amlogic,ivcs-hdmi-tx.yaml
-@@ -0,0 +1,98 @@
-+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
-+# Copyright 2026 Amlogic, Inc.
-+%YAML 1.2
-+---
-+$id: http://devicetree.org/schemas/display/amlogic,ivcs-hdmi-tx.yaml#
-+$schema: http://devicetree.org/meta-schemas/core.yaml#
-+
-+title: Amlogic IVCS HDMI TX Controller
-+
-+maintainers:
-+  - Wenjie Qiao <wenjie.qiao@amlogic.com>
-+
-+description: |
-+  The Amlogic IVCS HDMI transmitter is the HDMI 2.x TX encoder embedded in
-+  the Amlogic T7C, S7D and A9 SoCs. It is composed of
-+  - A TOP control block handling the interrupts and the HPD signal
-+  - The HDMI controller CORE block generating the TMDS signal
-+
-+   ___________________________________
-+  |            HDMI TOP               |<= HPD
-+  |___________________________________|
-+  |                  |                |
-+  |    HDMI TX Core  | VPU interface  |<= VENC pixel stream
-+  |                  |________________|
-+  |___________________________________|<=> DDC
-+                    |
-+             External HDMI PHY  => TMDS
-+
-+  Pixel data arrives in "4:4:4" format from the VENC block and the VPU
-+  interface block feeds it to the HDMI TX core. The TMDS output is driven
-+  by the external HDMI PHY connected through the "hdmi" PHY.
-+
-+  The HPD and DDC pins are muxed with a pinctrl state named
-+  "default".
-+
-+  The HDMI audio output is exposed as a sound DAI connected through the
-+  port@2 graph port to the SoC audio controller.
-+
-+properties:
-+  compatible:
-+    enum:
-+      - amlogic,a9-hdmi-tx
-+
-+  reg:
-+    maxItems: 2
-+
-+  reg-names:
-+    items:
-+      - const: top
-+      - const: core
-+
-+  interrupts:
-+    maxItems: 1
-+
-+  pinctrl-names:
-+    const: default
-+
-+  pinctrl-0:
-+    minItems: 1
-+    maxItems: 2
-+    description:
-+      HPD and DDC pin groups for the HDMI transmitter
-+
-+  "#address-cells":
-+    const: 1
-+
-+  "#size-cells":
-+    const: 0
-+
-+required:
-+  - compatible
-+  - reg
-+  - reg-names
-+  - interrupts
-+  - "#address-cells"
-+  - "#size-cells"
-+  - pinctrl-names
-+  - pinctrl-0
-+
-+additionalProperties: false
-+
-+examples:
-+  - |
-+    #include <dt-bindings/interrupt-controller/arm-gic.h>
-+
-+    hdmi_tx: hdmi-tx@fe300000 {
-+        compatible = "amlogic,a9-hdmi-tx";
-+        reg = <0x0 0xfe300000 0x0 0x10000>,
-+              <0x0 0xfe310000 0x0 0x10000>;
-+        reg-names = "top",
-+                    "core";
-+        interrupts = <GIC_SPI 204 IRQ_TYPE_LEVEL_HIGH>;
-+        #address-cells = <1>;
-+        #size-cells = <0>;
-+        pinctrl-names = "default";
-+        pinctrl-0 = <&hdmitx_hpd_pins>, <&hdmitx_ddc_pins>;
-+
-+    };
+ 1. Create a cgroup P with "+io" in cgroup.subtree_control, and a
+    cgroup C in it.
+ 2. Write "none" to queue/scheduler of the disk.
+ 3. Write "MAJ:MIN rbps=4096" to P/io.max.
+ 4. Drop the page cache and let a task in C read a large file from the
+    disk with buffered reads. Its readahead waits in blk-throttle.
+ 5. After 0.7 s kill the task with SIGKILL and remove C. cgroup.stat of
+    the root cgroup shows nr_dying_subsys_io 1.
+ 6. Write "bfq" to queue/scheduler.
+ 7. Write "0" to queue/iosched/low_latency. This write oopses.
 
--- 
-2.53.0
+Tested on v7.3.9 in a QEMU guest with 2 CPUs and an emulated NVMe disk,
+with PROVE_LOCKING, PROVE_RCU and DEBUG_OBJECTS enabled:
+
+ - without the patch: oops at the first attempt in 3 boots out of 3
+ - with the patch: 3 attempts out of 3 pass
+ - stress with the patch: 144 cycles in 6.5 minutes, no warnings. A
+   cycle throttles the writes of a cgroup, kills the writer, removes the
+   cgroup, lifts the limit, switches to bfq and writes 0 to low_latency,
+   while other cgroups do IO and are created and removed.
+
+The CachyOS build of v7.3.9 oopses the same way in 4 boots out of 4.
+
+Affected, by code inspection: master, 7.4.y, 7.3.y, 7.2.y, 6.18.y, 6.12.y
+and 6.6.y. In 6.1.y blkg_destroy() takes the blkg off q->blkg_list, so
+that branch is fine. The patch applies as is down to 7.2.y; 6.18.y,
+6.12.y and 6.6.y need a one-line context change.
+---
+Changes in v2:
+- Sign off with my name.
+- Trim the commit message and the notes.
+- No code changes.
+- Link to v1: https://patch.msgid.link/20261223-bfq-end-wr-null-v1-1-76c67c491baf@gmail.com
+---
+ block/bfq-cgroup.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/block/bfq-cgroup.c b/block/bfq-cgroup.c
+index 6039c63..a9c8eef 100644
+--- a/block/bfq-cgroup.c
++++ b/block/bfq-cgroup.c
+@@ -953,6 +953,10 @@ void bfq_end_wr_async(struct bfq_data *bfqd)
+ 	list_for_each_entry(blkg, &q->blkg_list, q_node) {
+ 		struct bfq_group *bfqg = blkg_to_bfqg(blkg);
+ 
++		/* a blkg that was dying when bfq was activated has no bfq data */
++		if (!bfqg)
++			continue;
++
+ 		bfq_end_wr_async_queues(bfqd, bfqg);
+ 	}
+ 	bfq_end_wr_async_queues(bfqd, bfqd->root_group);
+
+---
+base-commit: 204d9a62039b78714199e4e77b03d07618af1f3e
+change-id: 20261223-bfq-end-wr-null-592dada983bf
+
+Best regards,
+--  
+Ivan Bush <zzallirog@gmail.com>
 
