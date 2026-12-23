@@ -1,87 +1,112 @@
-From: Daejun Park <daejun7.park@samsung.com>
-Date: Wed, 23 Dec 2026 20:31:28 +0900
-Subject: [PATCH] f2fs: cache: rotate busy entries in the shrinker
+From: moongomon <moongomon@proton.me>
+Date: Wed, 23 Dec 2026 03:39:37 -0800
+Subject: [PATCH] tools/accounting/delaytop: keep PSI data when IRQ pressure
+ is absent
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261223-f2fs-shrink-rotate-v1-1-10d349fe96d3@samsung.com>
-X-B4-Tracking: v=1; b=H4sIAA+xK2sC/x3MzQpAUBBA4VfRrE0x/uJVZHExl0ldmpGUvLub5
- bc45wFjFTbokgeULzHZQ0SeJjCtLiyMMkcDZVTnRAV68oa2qoQNdT/dyUjt6OaqyerSVxDDQ9n
- L/U/74X0/8Vnt7WQAAAA=
-To: Jaegeuk Kim <jaegeuk@kernel.org>, Chao Yu <chao@kernel.org>
-Cc: Wenjie Qi <qiwenjie@xiaomi.com>, linux-f2fs-devel@lists.sourceforge.net, 
- linux-kernel@vger.kernel.org, pdaejun@gmail.com, stable@vger.kernel.org, 
- Daejun Park <daejun7.park@samsung.com>
-X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798025487; l=2159;
- i=daejun7.park@samsung.com; s=20261006; h=from:subject:message-id;
- bh=9/ntBytpT7DhMV8tLqEWxWBMg3LCsjXT7GeJcJg0sq0=;
- b=pZ28JCKd7tQZXRNQJX88kEFylan958PSwciLhA37V6sAUaBP8tjKmISo/4xBxqhnDoo9/3rth
- dptE+Jih4wYBAJHLrLOeT6LmGuhX3rCLq+p/0Scuxn/9OxgsdH5ZRQ7
-X-Developer-Key: i=daejun7.park@samsung.com; a=ed25519;
- pk=4yUfDqGRZTIj0Ik43z1GoMZRWCNm/rgX6uJuM9dtNIg=
-X-Endpoint-Received: by B4 Relay for daejun7.park@samsung.com/20261006 with auth_id=1122
+Message-Id: <20261223-delaytop-irq-v1-1-a2f19e6adea6@proton.me>
+X-B4-Tracking: v=1; b=H4sIAPiyK2sC/yWMSw7CMAwFr1J5TaTG4SO4CmKRpC41grS1AwJVv
+ TsJLOfpzSygJEwKp2YBoRcrj6mA3TQQB5+uZLgrDNji3iI609Hdf/I4GZbZ2HbnHB5pe+gdFGU
+ S6vn9y50vf9ZnuFHMtVEfwSuZID7FoU4Pr5kE1vULEvx5vIkAAAA=
+X-Change-ID: 20261223-delaytop-irq-1053329e47f3
+To: Andrew Morton <akpm@linux-foundation.org>, 
+ Wang Yaxin <wang.yaxin@zte.com.cn>, Fan Yu <fan.yu9@zte.com.cn>
+Cc: Xu Xin <xu.xin@linux.dev>, linux-kernel@vger.kernel.org
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798025991; l=2760;
+ i=moongomon@proton.me; s=moongomon; h=from:subject:message-id;
+ bh=5KbpKa72+FmhlbzrojTBYWSGGGmkHsw8mtEQu4FN190=;
+ b=Ngw8I3zJiPVkkRcxpu9H274D/a9EnxfK8Y+pqI4NIsfX8IO0ru9+uL3Y3S1rVH9gPKvCxTbUP
+ GCvJKHI5DneA5XJu+6bZUk3TCFPnbwiTNQzqJtW/VoPywKXU3YN9cU6
+X-Developer-Key: i=moongomon@proton.me; a=ed25519;
+ pk=i7+pRzIcoe7nyAa7gS+ISDSXTIMydkvbEziZ7A9ZhlY=
+X-Endpoint-Received: by B4 Relay for moongomon@proton.me/moongomon with auth_id=1976
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-f2fs_do_shrink_cache() leaves dirty, writeback, locked and in-use entries
-at the head of the LRU list, but counts them as scanned. A call usually
-scans 128 entries. Once 128 busy entries are at the head, every call
-looks at the same ones and frees nothing.
+The kernel only creates /proc/pressure/irq with IRQ time accounting.
+If that file is absent, delaytop counts an error and suggests enabling
+PSI even when CPU, memory and I/O pressure are all available.
 
-Inode blocks of regular files are normally written only by fsync or a
-checkpoint. In a guest with 1.5 GiB of memory and no swap, 1000 new files
-were enough. Repeated reads of a file with 280,000 direct node blocks
-then grew the node cache to 1.1 GiB. A program that needed 700 MiB was
-OOM-killed.
+Treat ENOENT for the optional IRQ file as normal. Show the IRQ row
+only after reading a valid full record in the current refresh. Keep
+reporting other open and parse failures.
 
-Move busy entries to the tail, as is already done for referenced entries.
-The same program then completes.
+Tested in QEMU on Linux 6.12.117 with psi=1 and no IRQ file, and with
+psi=0. Simulated IRQ input also covered valid and malformed records,
+access errors and disappearance between refreshes.
 
-Fixes: fe1c66b4a6e1 ("f2fs: cache: introduce shrinker")
-Cc: stable@vger.kernel.org
-Signed-off-by: Daejun Park <daejun7.park@samsung.com>
+OpenAI Codex helped identify and reproduce the issue, implement the
+fix, run the tests and draft this description.
+
+Fixes: 0c10f9cd812f ("tools/delaytop: improve error handling for missing PSI support")
+Signed-off-by: moongomon <moongomon@proton.me>
 ---
-35 seconds of reads, then the 700 MiB program, on v7.4-rc1 with the f2fs
-files of the dev branch:
+ tools/accounting/delaytop.c | 20 ++++++++++++--------
+ 1 file changed, 12 insertions(+), 8 deletions(-)
 
-  1000 new files, sequential reads: OOM in 3 of 3 runs, 0 of 4 patched
-   200 new files, random reads:     OOM in 3 of 3 runs, 0 of 3 patched
-
-A checkpoint 59 to 81 seconds after the start ended the state in two
-longer runs without the patch.
----
- fs/f2fs/cache.c | 9 +++++----
- 1 file changed, 5 insertions(+), 4 deletions(-)
-
-diff --git a/fs/f2fs/cache.c b/fs/f2fs/cache.c
-index 5804691e3..6c0b52736 100644
---- a/fs/f2fs/cache.c
-+++ b/fs/f2fs/cache.c
-@@ -623,13 +623,14 @@ static unsigned long f2fs_do_shrink_cache(struct f2fs_cached_block_list *cache,
- 			continue;
- 		}
+diff --git a/tools/accounting/delaytop.c b/tools/accounting/delaytop.c
+index c3ef1e30..fac5743b 100644
+--- a/tools/accounting/delaytop.c
++++ b/tools/accounting/delaytop.c
+@@ -109,6 +109,7 @@ struct psi_stats {
+ 	unsigned long long io_full_total;
+ 	double irq_full_avg10, irq_full_avg60, irq_full_avg300;
+ 	unsigned long long irq_full_total;
++	bool have_irq;
+ };
  
-+		/* Rotate busy entries too, to reach clean ones behind them */
- 		if (f2fs_cache_test_dirty(entry) ||
- 		    f2fs_cache_test_writeback(entry) ||
--		    f2fs_cache_test_locked(entry))
--			continue;
--
--		if (f2fs_cache_refcount(entry) != 1)
-+		    f2fs_cache_test_locked(entry) ||
-+		    f2fs_cache_refcount(entry) != 1) {
-+			list_move_tail(&entry->list, &cache->lru_list);
- 			continue;
-+		}
- 
- 		list_move_tail(&entry->list, &dispose_list);
+ /* Task delay information structure */
+@@ -654,7 +655,7 @@ static int read_psi_stats(void)
+ 		error_count++;
  	}
+ 
+-	/* IRQ pressure (only full) */
++	/* The IRQ pressure file requires CONFIG_IRQ_TIME_ACCOUNTING. */
+ 	fp = fopen(PSI_IRQ_PATH, "r");
+ 	if (fp) {
+ 		while (fgets(line, sizeof(line), fp)) {
+@@ -665,11 +666,13 @@ static int read_psi_stats(void)
+ 				if (ret != 4) {
+ 					fprintf(stderr, "Failed to parse IRQ full PSI data\n");
+ 					error_count++;
++				} else {
++					psi.have_irq = true;
+ 				}
+ 			}
+ 		}
+ 		fclose(fp);
+-	} else {
++	} else if (errno != ENOENT) {
+ 		fprintf(stderr, "Warning: Failed to open %s\n", PSI_IRQ_PATH);
+ 		error_count++;
+ 	}
+@@ -1101,12 +1104,13 @@ static void display_results(int psi_ret)
+ 			psi.io_some_avg60,
+ 			psi.io_some_avg300,
+ 			psi.io_some_total / 1000);
+-		suc &= BOOL_FPRINT(out, PSI_LINE_FORMAT,
+-			"IRQ full:",
+-			psi.irq_full_avg10,
+-			psi.irq_full_avg60,
+-			psi.irq_full_avg300,
+-			psi.irq_full_total / 1000);
++		if (psi.have_irq)
++			suc &= BOOL_FPRINT(out, PSI_LINE_FORMAT,
++					   "IRQ full:",
++					   psi.irq_full_avg10,
++					   psi.irq_full_avg60,
++					   psi.irq_full_avg300,
++					   psi.irq_full_total / 1000);
+ 	}
+ 
+ 	if (cfg.container_path) {
 
 ---
-base-commit: 7b9e3243d8c3b553e14c283d111f274308f8975a
-change-id: 20261223-f2fs-shrink-rotate-29bad57064f5
+base-commit: 204d9a62039b78714199e4e77b03d07618af1f3e
+change-id: 20261223-delaytop-irq-1053329e47f3
 
 Best regards,
--- 
-Daejun Park <daejun7.park@samsung.com>
+--  
+moongomon <moongomon@proton.me>
 
