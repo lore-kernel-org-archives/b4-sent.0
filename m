@@ -1,15 +1,13 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Subject: [PATCH 00/14] cpufreq: qcom-cpufreq-hw: fix frequency readout and
- boost handling
-Date: Wed, 23 Dec 2026 02:18:54 +0200
-Message-Id: <20261223-qcom-cpufreq-hw-fixes-v1-0-5ac11efbcc23@oss.qualcomm.com>
+Date: Wed, 23 Dec 2026 02:18:55 +0200
+Subject: [PATCH 01/14] cpufreq: qcom-cpufreq-hw: clear hw pressure when
+ throttling ends
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAG4TK2sC/yXM3QqCQBDF8VeRuW7A3SihV4kudDqTI+THTlYgv
- ntrXv44/M9CjmRwuhQLJbzNbegzwqEgaev+AbZ7NsUynkOMgScZnizjrAkTtx9W+8L52FRaBzk
- ptKLcjgn/IafX226fmw7y2s5oXX92TkuZeQAAAA==
-X-Change-ID: 20261221-qcom-cpufreq-hw-fixes-3b7fa1c5fef7
+Message-Id: <20261223-qcom-cpufreq-hw-fixes-v1-1-5ac11efbcc23@oss.qualcomm.com>
+References: <20261223-qcom-cpufreq-hw-fixes-v1-0-5ac11efbcc23@oss.qualcomm.com>
+In-Reply-To: <20261223-qcom-cpufreq-hw-fixes-v1-0-5ac11efbcc23@oss.qualcomm.com>
 To: "Rafael J. Wysocki" <rafael@kernel.org>, 
  Viresh Kumar <viresh.kumar@linaro.org>, 
  Zhongqiu Han <zhongqiu.han@oss.qualcomm.com>, 
@@ -20,87 +18,75 @@ To: "Rafael J. Wysocki" <rafael@kernel.org>,
  Conor Dooley <conor+dt@kernel.org>
 Cc: linux-arm-msm@vger.kernel.org, linux-pm@vger.kernel.org, 
  devicetree@vger.kernel.org, 
- Vivek Aknurwar <vivek.aknurwar@oss.qualcomm.com>, 
- Mike Tipton <mike.tipton@oss.qualcomm.com>, 
- Jagadeesh Kona <jagadeesh.kona@oss.qualcomm.com>
+ Vivek Aknurwar <vivek.aknurwar@oss.qualcomm.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=3147;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2145;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=FBBsyG61I4AeSuR1bY7XWFy2MyswDAGJLURFOHAcMM4=;
- b=owGbwMvMwMXYbdNlx6SpcZXxtFoSQ7a2cEHWrY47cxjVygL2bTp0753asqDPyp5WmwzFIr1lr
- qSf7jHvZDRmYWDkYpAVU2TxKWiZGrMpOezDjqn1MINYmUCmMHBxCsBEok+z/+H8f1A8JJU5/NmE
- rg/d01/r1q02vtP+r3F60L/w8HlaZZEaa603d9glG8cz93xKtem2FcvaO8XXq8hYj12o39FMufR
- bZUxKsO/br+ZWa3pY9h/0MWT7PmsJy7ScpJmT3ITSTkuWZjQ3VrxrnXLXWfakUUJOh8+qP11aEq
- nmhvKnPfTqdgc9nfwq5ZzRtSOOZ5gcC4/r3NzRdnNb9TrFu/ObmJ7PyRVnvnt8y49vR74nnvE5P
- k1Vl2VG+TLDhhr3ZLkSppar/+OnFZpqPfwRcnxPWfWEmkkdXSeFi0pYiqfdzfsj2d/apzotedtF
- +6X3hdazLPj8Mdt1cW9fj55NbAH3l4k1H+SLJJ9LbV0CAA==
+ bh=RMEuYoud/aFgz0FlbsjsL265Cx9miC1XqzF4Tgb+kQ4=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrKxNxwXfklsnl0hcAOz+thPJ2ZWPmSpUyyejJ4
+ EBkGASOhViJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCaysTcQAKCRCLPIo+Aiko
+ 1RTICACJSNuhySxtefKhvgk4uQq2iV0EPNxss55GZfx171RoWbX/4iHwjcXVfjxbe3BdMbzE9w6
+ H447y8HVok2lFIqthpRx7/tENVu5drdB4SFDGdh87CiVcME2onfmPhTn530b0fGn/PsObjtKMm6
+ FbocW9sKb+cKI2AE80UjvuC/JkLLj89Cdr4oR0R2gcCnN8bJQ/4T1DFv8xmyb9ljbzh1++boLh3
+ In+hWo6AUU3OxG+3hmVdbIFFxuxIBuOWxg56XZgwVuPpVTwP9zu/Ur13RUBsLtkr2KVNOou6a3B
+ Jm3LuFC4INDODThTDuQbHpx4iWUxFXlOEGBL0fWI9oQdjMLB
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Measurements on the Qualcomm boards in my lab show several mismatches
-between what qcom-cpufreq-hw reports and what the hardware does:
+From: Vivek Aknurwar <vivek.aknurwar@oss.qualcomm.com>
 
-- On OSM platforms with LMh, such as Qualcomm SDM845 and QCM2290,
-  cpuinfo_cur_freq reports the LMh limit register, so it reads
-  2995.2 MHz whenever the CPU is not throttled.
-- Clusters running their GPLL0-sourced lowest row report 288 MHz
-  instead of 300 MHz.
-- On EPSS platforms rows with a reduced core count (2803.2 MHz on SM8550
-  CPUs 3-6, granted only while CPU7 is idle, and 2496.0 MHz on SM8450
-  CPUs 4-6) are offered as normal frequencies, while on OSM platforms
-  only the last turbo row is offered, so SDM845 loses its 2764.8 and
-  2784.0 MHz steps.
-- The LMh polling loop can leave stale HW pressure behind, and with
-  boost enabled it reports core-count fallbacks as HW pressure.
+The LMh polling loop updates the HW pressure with the throttled frequency
+before deciding whether throttling is over. On the last iteration the
+throttled frequency is only known to be at least the requested one, which
+may still be below the maximum, so the loop exits leaving stale, non-zero
+pressure behind until the next throttling event.
 
-Several of the fixes come from Qualcomm's downstream kernel, where they
-have been in use for a while. Boost is enabled by default before more
-rows are classified as boost frequencies, so that the default top
-frequency of the affected clusters doesn't drop.
+Report the maximum frequency once polling stops, clearing the pressure,
+and update it after that decision.
 
-The DT part wires the SM8150 LMh interrupts into cpufreq, without which
-the driver doesn't see the throttling there, and drops the CPU cooling
-maps on the platforms where LMh already handles CPU thermal mitigation,
-as was done earlier for SDM845. Finally it adds the missing SDM845 turbo
-OPPs.
-
+Fixes: 275157b367f4 ("cpufreq: qcom-cpufreq-hw: Add dcvs interrupt support")
+Signed-off-by: Vivek Aknurwar <vivek.aknurwar@oss.qualcomm.com>
+Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
-Dmitry Baryshkov (10):
-      cpufreq: qcom-cpufreq-hw: report the applied frequency on OSM platforms
-      cpufreq: qcom-cpufreq-hw: report the GPLL0 row at its real frequency
-      cpufreq: qcom-cpufreq-hw: skip LUT rows without an OPP quietly
-      arm64: dts: qcom: sm8150: wire LMh interrupts to cpufreq
-      arm64: dts: qcom: sm8150: drop CPU cooling maps
-      arm64: dts: qcom: sm8250: drop CPU cooling maps
-      arm64: dts: qcom: sm8350: drop CPU cooling maps
-      arm64: dts: qcom: kodiak: drop CPU cooling maps
-      arm64: dts: qcom: sar2130p: drop CPU cooling maps
-      arm64: dts: qcom: sdm845: add the 2764.8 and 2784.0 MHz big-cluster OPPs
+ drivers/cpufreq/qcom-cpufreq-hw.c | 12 +++++++-----
+ 1 file changed, 7 insertions(+), 5 deletions(-)
 
-Jagadeesh Kona (1):
-      cpufreq: qcom-cpufreq-hw: offer all reduced core-count rows as boost frequencies
+diff --git a/drivers/cpufreq/qcom-cpufreq-hw.c b/drivers/cpufreq/qcom-cpufreq-hw.c
+index 2f731ec31774..8c9e5017278d 100644
+--- a/drivers/cpufreq/qcom-cpufreq-hw.c
++++ b/drivers/cpufreq/qcom-cpufreq-hw.c
+@@ -353,9 +353,6 @@ static void qcom_lmh_dcvs_notify(struct qcom_cpufreq_data *data)
+ 
+ 	throttled_freq = freq_hz / HZ_PER_KHZ;
+ 
+-	/* Update HW pressure (the boost frequencies are accepted) */
+-	arch_update_hw_pressure(policy->related_cpus, throttled_freq);
+-
+ 	/*
+ 	 * In the unlikely case policy is unregistered do not enable
+ 	 * polling or h/w interrupt
+@@ -368,11 +365,16 @@ static void qcom_lmh_dcvs_notify(struct qcom_cpufreq_data *data)
+ 	 * If h/w throttled frequency is higher than what cpufreq has requested
+ 	 * for, then stop polling and switch back to interrupt mechanism.
+ 	 */
+-	if (throttled_freq >= qcom_cpufreq_get_freq(cpufreq_cpu_get_raw(cpu)))
++	if (throttled_freq >= qcom_cpufreq_get_freq(cpufreq_cpu_get_raw(cpu))) {
++		throttled_freq = policy->cpuinfo.max_freq;
+ 		enable_irq(data->throttle_irq);
+-	else
++	} else {
+ 		mod_delayed_work(system_highpri_wq, &data->throttle_work,
+ 				 msecs_to_jiffies(10));
++	}
++
++	/* Update HW pressure (the boost frequencies are accepted) */
++	arch_update_hw_pressure(policy->related_cpus, throttled_freq);
+ 
+ out:
+ 	mutex_unlock(&data->throttle_lock);
 
-Vivek Aknurwar (3):
-      cpufreq: qcom-cpufreq-hw: clear hw pressure when throttling ends
-      cpufreq: qcom-cpufreq-hw: don't report boost fallbacks as HW pressure
-      cpufreq: qcom-cpufreq-hw: enable boost by default
-
- arch/arm64/boot/dts/qcom/kodiak.dtsi   | 204 --------------------------------
- arch/arm64/boot/dts/qcom/sar2130p.dtsi |  72 ------------
- arch/arm64/boot/dts/qcom/sdm845.dtsi   |  10 ++
- arch/arm64/boot/dts/qcom/sm8150.dtsi   | 206 +--------------------------------
- arch/arm64/boot/dts/qcom/sm8250.dtsi   | 204 --------------------------------
- arch/arm64/boot/dts/qcom/sm8350.dtsi   | 204 --------------------------------
- drivers/cpufreq/qcom-cpufreq-hw.c      | 104 ++++++++++-------
- 7 files changed, 77 insertions(+), 927 deletions(-)
----
-base-commit: 1c7085b7b1c1af7a491a7c8275f02acb853e4045
-change-id: 20261221-qcom-cpufreq-hw-fixes-3b7fa1c5fef7
-
-Best regards,
---  
-With best wishes
-Dmitry
+-- 
+2.47.3
 
