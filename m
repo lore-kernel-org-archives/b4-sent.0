@@ -1,133 +1,252 @@
-From: Christopher Griffin <christophergriffin05@gmail.com>
-Date: Wed, 23 Dec 2026 10:11:10 -0600
-Subject: [PATCH ath-next 2/2] wifi: ath12k: count frames that were given up
- as TX failed
+From: Muness Castle <muness@gmail.com>
+Date: Wed, 23 Dec 2026 11:16:59 -0500
+Subject: [PATCH v3] blk-mq-sched: preserve nr_requests and async_depth
+ across nr_hw_queues updates
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261223-b4-ath12k-tx-retry-failed-counters-v1-2-62da6b1a6dfe@gmail.com>
-References: <20261223-b4-ath12k-tx-retry-failed-counters-v1-0-62da6b1a6dfe@gmail.com>
-In-Reply-To: <20261223-b4-ath12k-tx-retry-failed-counters-v1-0-62da6b1a6dfe@gmail.com>
-To: Jeff Johnson <jjohnson@kernel.org>
-Cc: Sarika Sharma <sarika.sharma@oss.qualcomm.com>, 
- Baochen Qiang <baochen.qiang@oss.qualcomm.com>, 
- Vasanthakumar Thiagarajan <vasanthakumar.thiagarajan@oss.qualcomm.com>, 
- Jeff Johnson <jeff.johnson@oss.qualcomm.com>, 
- linux-wireless@vger.kernel.org, ath12k@lists.infradead.org, 
- linux-kernel@vger.kernel.org, 
- Christopher Griffin <christophergriffin05@gmail.com>
+Message-Id: <20261223-preserve-nr-requests-v3-1-86881bbcd926@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAPrzK2sC/4WNQQ6CMBREr0K6tob+AhVW3sO4KOUXagS0hUZDu
+ LstbtgYM6uXzLxZiENr0JEqWYhFb5wZhwD8kBDVyaFFaprABFIoGADQh8Uw8UgHSy0+Z3STo7V
+ QaQ5MZhwFCdNQ0ua1aS/XL7u5vqGaois2OuOm0b63X89i78+FZzQEUJQZV6Lg+bntpbkf1diTe
+ OFhL+E/JBAkuS5PjdRCZELvJeu6fgCPoxf5DwEAAA==
+X-Change-ID: 20261222-preserve-nr-requests-b7c0521a43e7
+To: Jens Axboe <axboe@kernel.dk>
+Cc: linux-block@vger.kernel.org, Nilay Shroff <nilay@linux.ibm.com>, 
+ Yu Kuai <yukuai3@huawei.com>, Ming Lei <ming.lei@redhat.com>, 
+ Muness Castle <muness@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798042268; l=4267;
- i=christophergriffin05@gmail.com; s=20261024; h=from:subject:message-id;
- bh=+yEcinPz0bWKMFQgTEtOHhHmCYiweuZY8p0ndVqHM1I=;
- b=6rTsbvbLVPJHvt7W5nKLYGvlhhnFTglzL9SHi+3fkt1Yjhu1rbCxvEi3q/yNxgAE5cDwmlAww
- bQsh+bPU0fvBSiELERnL7mkCAlw8AfsuDv/VQMghUwKAjgjoSks4Mhv
-X-Developer-Key: i=christophergriffin05@gmail.com; a=ed25519;
- pk=oa9tkTNpiGoFWdGvpDHXLSobApmsh9BfrJRJrRJAvWA=
-X-Endpoint-Received: by B4 Relay for christophergriffin05@gmail.com/20261024 with auth_id=1309
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798042623; l=9081;
+ i=muness@gmail.com; s=default; h=from:subject:message-id;
+ bh=gd+cdQK73E1ZgubhJJZuXwPbXwvJJ++ZZzGoH+88xi0=;
+ b=7YNxU1xubGIDksAbI2U8xycXV+YUh/183da/kZ279gppANMMyRWLq57GKYRRBeDPfy/7PqzDR
+ XrfbOw0oi0iCDL0ckHb5eiFW/0A6TQQkG5ZOLHVIeu+1iRe1I6GsOF4
+X-Developer-Key: i=muness@gmail.com; a=ed25519;
+ pk=CeuHI1uwRcea/uWSYKXSFiSA5Em8VgDH2xNX6HpjDpo=
+X-Endpoint-Received: by B4 Relay for muness@gmail.com/default with auth_id=1970
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-mac80211 counts a frame as failed when the driver reports its TX status
-without an ACK. ath12k does not report the status of frames that the
-hardware or firmware removed from the queue, it only frees them. When a
-station has left, those are nearly all of its frames, so its "tx failed"
-stays near zero.
+When __blk_mq_update_nr_hw_queues() reallocates scheduler resources for
+queues that already have an I/O scheduler attached,
+blk_mq_alloc_sched_res_batch() calls blk_mq_alloc_sched_res(), which
+always sizes scheduler tags using blk_mq_default_nr_requests(set). On
+reattach, blk_mq_init_sched() overwrites q->nr_requests with
+et->nr_requests, and each scheduler's ->init_sched() resets
+q->async_depth back to the default derived from q->nr_requests. This
+silently reverts userspace queue/nr_requests and queue/async_depth
+tuning after events such as controller resets, queue-count changes, or
+resume.
 
-Count the frames that were released without an ACK in the driver, for
-each link peer, and report that as TX failed. Frames sent with the no
-ACK policy are left out.
+Pass nr_requests into blk_mq_alloc_sched_res(). Keep
+blk_mq_default_nr_requests(set) for explicit scheduler switches in
+elevator_change(), and pass q->nr_requests from
+blk_mq_alloc_sched_res_batch() so the existing queue depth is preserved
+across nr_hw_queues updates.
 
-A station left a QCN9274 AP without a deauthentication, and the AP kept
-sending it pings. Before this series "tx failed" rose by 8 while about
-130 frames were queued to it. Now it rose by 149 while about 120 were
-queued, the rest being queued already. In downloads to a station in
-range it stayed at zero.
+To also preserve a user-configured queue/async_depth without adding
+tagset-wide locking to queue_async_depth_store(), capture q->async_depth
+under q->elevator_lock inside elevator_switch() just before
+elevator_exit() tears down the scheduler tags, and return it from
+elevator_set_none() into elv_change_ctx in blk_mq_elv_switch_none().
+After reattaching the elevator in elv_update_nr_hw_queues(), restore
+min(ctx->async_depth, q->nr_requests) followed by ->depth_updated().
+This serializes the snapshot against concurrent queue_async_depth_store()
+writes via q->elevator_lock while avoiding spurious -EBUSY collisions on
+shared tag sets.
 
-The change and this message were written with Claude, an AI coding
-assistant.
+Tested with null_blk (hw_queue_depth=64) in QEMU arm64 with
+CONFIG_PROVE_LOCKING=y across submit_queues 1 -> 2 -> 1 for both
+non-shared and shared_tags=1 tagsets with mq-deadline (1024/64), kyber
+(512/100), and bfq (512/64); an explicit mq-deadline -> kyber switch
+still resets to defaults (128/96), and concurrent nr_requests and
+async_depth updates across two shared-tagset devices complete with zero
+-EBUSY errors and no lockdep warnings.
 
-Tested-on: QCN9274 hw2.0 PCI WLAN.WBE.1.6-01243-QCAHKSWPL_SILICONZ-1
-
-Fixes: a0b963e1da5b ("wifi: ath12k: fetch tx_retry and tx_failed from htt_ppdu_stats_user_cmpltn_common_tlv")
-Signed-off-by: Christopher Griffin <christophergriffin05@gmail.com>
+Signed-off-by: Muness Castle <muness@gmail.com>
 ---
- drivers/net/wireless/ath/ath12k/dp_peer.h     |  1 +
- drivers/net/wireless/ath/ath12k/mac.c         |  4 ++++
- drivers/net/wireless/ath/ath12k/wifi7/dp_tx.c | 17 +++++++++++++++++
- 3 files changed, 22 insertions(+)
+Thanks Jens and Nilay for the v2 reviews. Reproduced the spurious -EBUSY
+and addressed in v3:
+- Drop the down_read_trylock(&set->update_nr_hwq_lock) addition in
+  queue_async_depth_store() to avoid spurious -EBUSY collisions across
+  devices sharing a tag set (per Jens Axboe's review). Reproduced in
+  QEMU with two shared_tags=1 null_blk devices updating nr_requests on
+  one while writing async_depth 1,000 times on the other: v2 hit
+  18,911/999 spurious -EBUSY errors vs. 0/0 on v3 (505/1,000 ok).
+- Capture q->async_depth under q->elevator_lock inside elevator_switch()
+  just before elevator_exit() tears down the scheduler tags, and return
+  it from elevator_set_none() into elv_change_ctx (addressing Nilay
+  Shroff's concern about reading q->async_depth outside elevator_lock).
+- Re-tested in QEMU arm64 with CONFIG_PROVE_LOCKING=y across
+  submit_queues 1 -> 2 -> 1 (non-shared and shared_tags=1) and
+  concurrent shared-tagset sysfs updates with no lockdep warnings.
+- Link to v2: https://patch.msgid.link/20261223-preserve-nr-requests-v2-1-5f98daf7747f@gmail.com
 
-diff --git a/drivers/net/wireless/ath/ath12k/dp_peer.h b/drivers/net/wireless/ath/ath12k/dp_peer.h
-index 68648304b5dae..09115734996f7 100644
---- a/drivers/net/wireless/ath/ath12k/dp_peer.h
-+++ b/drivers/net/wireless/ath/ath12k/dp_peer.h
-@@ -115,6 +115,7 @@ struct ath12k_dp_link_peer {
- 	struct ewma_avg_rssi avg_rssi;
- 	struct ath12k_dp_peer_stats peer_stats;
- 	u32 tx_retries;
-+	u32 tx_failed;
- };
+Changes in v2:
+- Preserve user-configured queue/async_depth across nr_hw_queues updates
+  by saving q->async_depth in elv_change_ctx before elevator_set_none()
+  and restoring it via ->depth_updated() after reattach (per Jens Axboe's
+  review).
+- Serialize queue_async_depth_store() with down_read_trylock() on
+  set->update_nr_hwq_lock so saving q->async_depth in
+  blk_mq_elv_switch_none() cannot race with concurrent sysfs writes.
+- Re-tested in QEMU arm64 with CONFIG_PROVE_LOCKING=y across custom
+  nr_requests/async_depth combinations and concurrent sysfs race stress.
+- Link to v1: https://patch.msgid.link/20261222-preserve-nr-requests-v1-1-12e7943c7635@gmail.com
+---
+ block/blk-mq-sched.c |  9 +++++----
+ block/blk-mq-sched.h |  3 ++-
+ block/blk-mq.c       |  2 +-
+ block/blk.h          |  2 +-
+ block/elevator.c     | 18 ++++++++++++++++--
+ block/elevator.h     |  2 ++
+ 6 files changed, 27 insertions(+), 9 deletions(-)
+
+diff --git a/block/blk-mq-sched.c b/block/blk-mq-sched.c
+index d7b45778732b..2ef2f2fca7ea 100644
+--- a/block/blk-mq-sched.c
++++ b/block/blk-mq-sched.c
+@@ -552,12 +552,12 @@ struct elevator_tags *blk_mq_alloc_sched_tags(struct blk_mq_tag_set *set,
+ int blk_mq_alloc_sched_res(struct request_queue *q,
+ 		struct elevator_type *type,
+ 		struct elevator_resources *res,
+-		unsigned int nr_hw_queues)
++		unsigned int nr_hw_queues,
++		unsigned int nr_requests)
+ {
+ 	struct blk_mq_tag_set *set = q->tag_set;
  
- void ath12k_dp_link_peer_unmap_event(struct ath12k_base *ab, u16 peer_id);
-diff --git a/drivers/net/wireless/ath/ath12k/mac.c b/drivers/net/wireless/ath/ath12k/mac.c
-index c8936507193da..f754dc9232e46 100644
---- a/drivers/net/wireless/ath/ath12k/mac.c
-+++ b/drivers/net/wireless/ath/ath12k/mac.c
-@@ -14059,7 +14059,9 @@ void ath12k_mac_op_sta_statistics(struct ieee80211_hw *hw,
+-	res->et = blk_mq_alloc_sched_tags(set, nr_hw_queues,
+-			blk_mq_default_nr_requests(set));
++	res->et = blk_mq_alloc_sched_tags(set, nr_hw_queues, nr_requests);
+ 	if (!res->et)
+ 		return -ENOMEM;
+ 
+@@ -595,7 +595,8 @@ int blk_mq_alloc_sched_res_batch(struct xarray *elv_tbl,
+ 			}
+ 
+ 			ret = blk_mq_alloc_sched_res(q, q->elevator->type,
+-					&ctx->res, nr_hw_queues);
++					&ctx->res, nr_hw_queues,
++					q->nr_requests);
+ 			if (ret)
+ 				goto out_unwind;
+ 		}
+diff --git a/block/blk-mq-sched.h b/block/blk-mq-sched.h
+index 5678e15bd33c..c085b49cb590 100644
+--- a/block/blk-mq-sched.h
++++ b/block/blk-mq-sched.h
+@@ -28,7 +28,8 @@ struct elevator_tags *blk_mq_alloc_sched_tags(struct blk_mq_tag_set *set,
+ int blk_mq_alloc_sched_res(struct request_queue *q,
+ 		struct elevator_type *type,
+ 		struct elevator_resources *res,
+-		unsigned int nr_hw_queues);
++		unsigned int nr_hw_queues,
++		unsigned int nr_requests);
+ int blk_mq_alloc_sched_res_batch(struct xarray *elv_tbl,
+ 		struct blk_mq_tag_set *set, unsigned int nr_hw_queues);
+ int blk_mq_alloc_sched_ctx_batch(struct xarray *elv_tbl,
+diff --git a/block/blk-mq.c b/block/blk-mq.c
+index b33d9ddae4b9..b9223bea8fbb 100644
+--- a/block/blk-mq.c
++++ b/block/blk-mq.c
+@@ -5227,7 +5227,7 @@ static int blk_mq_elv_switch_none(struct request_queue *q,
+ 		 * taken above later.
+ 		 */
+ 		ctx->type = q->elevator->type;
+-		elevator_set_none(q);
++		ctx->async_depth = elevator_set_none(q);
+ 	}
+ 	return 0;
+ }
+diff --git a/block/blk.h b/block/blk.h
+index 6e4fa080e345..e86b172b74f5 100644
+--- a/block/blk.h
++++ b/block/blk.h
+@@ -355,7 +355,7 @@ bool blk_insert_flush(struct request *rq);
+ void elv_update_nr_hw_queues(struct request_queue *q,
+ 		struct elv_change_ctx *ctx);
+ void elevator_set_default(struct request_queue *q);
+-void elevator_set_none(struct request_queue *q);
++unsigned int elevator_set_none(struct request_queue *q);
+ 
+ ssize_t part_size_show(struct device *dev, struct device_attribute *attr,
+ 		char *buf);
+diff --git a/block/elevator.c b/block/elevator.c
+index 502858417175..9f3e5d277657 100644
+--- a/block/elevator.c
++++ b/block/elevator.c
+@@ -578,6 +578,8 @@ static int elevator_switch(struct request_queue *q, struct elv_change_ctx *ctx)
+ 
+ 	if (q->elevator) {
+ 		ctx->old = q->elevator;
++		if (!new_e)
++			ctx->async_depth = q->async_depth;
+ 		elevator_exit(q);
  	}
  
- 	sinfo->tx_retries = peer->tx_retries;
-+	sinfo->tx_failed = peer->tx_failed;
- 	sinfo->filled |= BIT_ULL(NL80211_STA_INFO_TX_RETRIES);
-+	sinfo->filled |= BIT_ULL(NL80211_STA_INFO_TX_FAILED);
+@@ -676,7 +678,8 @@ static int elevator_change(struct request_queue *q, struct elv_change_ctx *ctx)
  
- 	spin_unlock_bh(&dp->dp_lock);
+ 	if (strncmp(ctx->name, "none", 4)) {
+ 		ret = blk_mq_alloc_sched_res(q, ctx->type, &ctx->res,
+-				set->nr_hw_queues);
++				set->nr_hw_queues,
++				blk_mq_default_nr_requests(set));
+ 		if (ret)
+ 			return ret;
+ 	}
+@@ -725,6 +728,15 @@ void elv_update_nr_hw_queues(struct request_queue *q,
+ 		mutex_lock(&q->elevator_lock);
+ 		/* force to reattach elevator after nr_hw_queue is updated */
+ 		ret = elevator_switch(q, ctx);
++		if (!ret && ctx->async_depth) {
++			/*
++			 * ->init_sched() set the default async_depth for
++			 * q->nr_requests, put back what the queue had.
++			 */
++			q->async_depth = min(ctx->async_depth, q->nr_requests);
++			if (ctx->type->ops.depth_updated)
++				ctx->type->ops.depth_updated(q);
++		}
+ 		mutex_unlock(&q->elevator_lock);
+ 	}
+ 	blk_mq_unfreeze_queue_nomemrestore(q);
+@@ -776,7 +788,7 @@ void elevator_set_default(struct request_queue *q)
+ 	elevator_put(ctx.type);
  }
-@@ -14132,7 +14134,9 @@ void ath12k_mac_op_link_sta_statistics(struct ieee80211_hw *hw,
- 	link_sinfo->filled |= BIT_ULL(NL80211_STA_INFO_SIGNAL_AVG);
  
- 	link_sinfo->tx_retries = peer->tx_retries;
-+	link_sinfo->tx_failed = peer->tx_failed;
- 	link_sinfo->filled |= BIT_ULL(NL80211_STA_INFO_TX_RETRIES);
-+	link_sinfo->filled |= BIT_ULL(NL80211_STA_INFO_TX_FAILED);
- 
- 	/* TODO: Use real NF instead of default one. */
- 	signal = peer->rssi_comb;
-diff --git a/drivers/net/wireless/ath/ath12k/wifi7/dp_tx.c b/drivers/net/wireless/ath/ath12k/wifi7/dp_tx.c
-index 26435d7afd397..32c65997381b8 100644
---- a/drivers/net/wireless/ath/ath12k/wifi7/dp_tx.c
-+++ b/drivers/net/wireless/ath/ath12k/wifi7/dp_tx.c
-@@ -743,6 +743,19 @@ static void ath12k_wifi7_dp_tx_update_txcompl(struct ath12k_pdev_dp *dp_pdev,
- 	spin_unlock_bh(&dp->dp_lock);
+-void elevator_set_none(struct request_queue *q)
++unsigned int elevator_set_none(struct request_queue *q)
+ {
+ 	struct elv_change_ctx ctx = {
+ 		.name	= "none",
+@@ -786,6 +798,8 @@ void elevator_set_none(struct request_queue *q)
+ 	err = elevator_change(q, &ctx);
+ 	if (err < 0)
+ 		pr_warn("%s: set none elevator failed %d\n", __func__, err);
++
++	return ctx.async_depth;
  }
  
-+static void ath12k_wifi7_dp_tx_count_failed(struct ath12k_pdev_dp *dp_pdev,
-+					    u16 peer_id)
-+{
-+	struct ath12k_dp *dp = dp_pdev->dp;
-+	struct ath12k_dp_link_peer *peer;
-+
-+	spin_lock_bh(&dp->dp_lock);
-+	peer = ath12k_dp_link_peer_find_by_peerid(dp_pdev, peer_id);
-+	if (peer)
-+		peer->tx_failed++;
-+	spin_unlock_bh(&dp->dp_lock);
-+}
-+
- static void ath12k_wifi7_dp_tx_complete_msdu(struct ath12k_pdev_dp *dp_pdev,
- 					     struct ath12k_tx_desc_params *desc_params,
- 					     struct hal_tx_status *ts,
-@@ -807,6 +820,10 @@ static void ath12k_wifi7_dp_tx_complete_msdu(struct ath12k_pdev_dp *dp_pdev,
- 	/* skip tx rate update from ieee80211_status*/
- 	info->status.rates[0].idx = -1;
+ static void elv_iosched_load_module(const char *elevator_name)
+diff --git a/block/elevator.h b/block/elevator.h
+index b55b7e7ec977..1b26710d2954 100644
+--- a/block/elevator.h
++++ b/block/elevator.h
+@@ -54,6 +54,8 @@ struct elv_change_ctx {
+ 	struct elevator_type *type;
+ 	/* store elevator resources */
+ 	struct elevator_resources res;
++	/* async_depth to restore after an nr_hw_queues update */
++	unsigned int async_depth;
+ };
  
-+	if (ts->status != HAL_WBM_TQM_REL_REASON_FRAME_ACKED &&
-+	    !(info->flags & IEEE80211_TX_CTL_NO_ACK))
-+		ath12k_wifi7_dp_tx_count_failed(dp_pdev, ts->peer_id);
-+
- 	switch (ts->status) {
- 	case HAL_WBM_TQM_REL_REASON_FRAME_ACKED:
- 		if (!(info->flags & IEEE80211_TX_CTL_NO_ACK)) {
+ struct elevator_mq_ops {
 
--- 
-2.43.0
+---
+base-commit: e46edab31f2e4aed7a7b44218c351b8e986f92f4
+change-id: 20261222-preserve-nr-requests-b7c0521a43e7
+
+Best regards,
+--  
+Muness Castle <muness@gmail.com>
 
