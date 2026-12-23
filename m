@@ -1,119 +1,93 @@
-From: Gleb Pesin <dormancygrace@gmail.com>
-Date: Wed, 23 Dec 2026 08:51:52 +0000
-Subject: [PATCH net 3/3] net: ethernet: mtk_eth_soc: release PPE tables and
- debugfs on removal
+From: Xiubo Li <xiubo.li@clyso.com>
+Subject: [PATCH v3 0/2] ceph: handle a NULL oldest snap context in
+ writeback
+Date: Wed, 23 Dec 2026 09:55:39 +0100
+Message-Id: <20261223-b4-ceph-fix-null-oldest-snapc-new-v3-0-40b4e2512a43@clyso.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261223-mtk-ppe-fixes-v1-3-a77496249fd8@gmail.com>
-References: <20261223-mtk-ppe-fixes-v1-0-a77496249fd8@gmail.com>
-In-Reply-To: <20261223-mtk-ppe-fixes-v1-0-a77496249fd8@gmail.com>
-To: Felix Fietkau <nbd@nbd.name>, Lorenzo Bianconi <lorenzo@kernel.org>, 
- Andrew Lunn <andrew+netdev@lunn.ch>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Matthias Brugger <matthias.bgg@gmail.com>, 
- AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
- Pablo Neira Ayuso <pablo@netfilter.org>, Elad Yifee <eladwf@gmail.com>
-Cc: netdev@vger.kernel.org, linux-mediatek@lists.infradead.org, 
- linux-kernel@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- Gleb Pesin <dormancygrace@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798015914; l=3437;
- i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
- bh=Lx8NER4TW20DOWem9790buzZTjDJ8q6FCUI2w5wtjNE=;
- b=anFq4Rqdtms8irl9RgOLkJC5L53L4whTxx85T7e1PB5arDwXeKZYIxrhahm6wcF4EsaeJO8nA
- GKxgUWOROF6Ci8g390DMQ4tX32eHNrjEnAS7zn1rs4ILi0dd0CGglYm
-X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
- pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
-X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42OQQ6CMBQFr0K69pu2Vtq68h7GBZSP1GBLKKCEc
+ HcLxoQly0leZt5EArYWA7kkE2lxsMF6F+F0SIipMvdAsEVkwilPqeIScgEGmwpK+wHX1zX4usD
+ QQXBZY8DhG1KpFOZSoKCMRE/TYhyvjdv9x6HPn2i6RbwsKhs6347riYEtu39P7egNDBgUBcWzZ
+ FKXGq+mHoM/Gv8iS2/gW6PeY+RAQbIyF1kmtE7V1jjP8xeUCl4sNgEAAA==
+X-Change-ID: 20260827-b4-ceph-fix-null-oldest-snapc-new-6788eb74e401
+To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
+ Viacheslav Dubeyko <slava@dubeyko.com>, Sage Weil <sage@newdream.net>
+Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org, Xiubo Li <xiubo.li@clyso.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798016148; l=2961;
+ i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
+ bh=e9y+h/Vh+U51NZmFRbYIlak4I9f5E6zfwbjmxZ2gwmA=;
+ b=onO5K/f1lkEnBWp3Ozw6xfkEILOSvD+rE9PGHdO6s/iZVVQoe3Jvo3qLeEQUPX61jxfObUh26
+ 28ZRw4uGctTCduYLIn3Ad5lZmSuJrDPDk7yZ/krVw/iMD2Q/NVrJ9ZH
+X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
+ pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
+X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Normal removal skips the PPE cleanup used by probe failure. The
-debugfs directories survive both paths and can prevent a new PPE
-instance from registering its files on rebind.
+A session loss makes ceph_purge_inode_cap() remove all cap_snaps of an
+inode, while the dirty folios referencing their snap contexts stay in
+the page cache and their refs stay in i_wrbuffer_ref.  Two places
+cannot cope with such orphaned folios:
 
-Keep the directory dentry in the PPE, remove the directory before
-destroying the L2 table and invoke the same cleanup after netdev
-and NAPI teardown on removal.
+1/2: get_oldest_context() returns NULL once no cap_snap and no head
+     ref is left, and ceph_find_incompatible() and
+     write_folio_nounlock() dereference it.  A write into an orphaned
+     folio oopses in ceph_find_incompatible().
 
-OpenAI Codex (GPT-6) assisted with the change and testing.
+2/2: the flush loop in __ceph_do_pending_vmtruncate() waits for refs
+     that no flush can drain and spins forever holding
+     i_truncate_mutex.
 
-Fixes: ba37b7caf1ed ("net: ethernet: mtk_eth_soc: add support for initializing the PPE")
-Fixes: 33fc42de3327 ("net: ethernet: mtk_eth_soc: support creating mac address based offload entries")
-Signed-off-by: Gleb Pesin <dormancygrace@gmail.com>
+Not addressed here (pre-existing, unchanged by this series): orphaned
+folios below the new size of a truncate stay dirty and keep Fb/Fc in
+use until they are written over or the inode is evicted, since
+ceph_writepages_start() never writes them back.
+
 ---
- drivers/net/ethernet/mediatek/mtk_eth_soc.c     | 1 +
- drivers/net/ethernet/mediatek/mtk_ppe.c         | 2 ++
- drivers/net/ethernet/mediatek/mtk_ppe.h         | 2 +-
- drivers/net/ethernet/mediatek/mtk_ppe_debugfs.c | 6 ++++--
- 4 files changed, 8 insertions(+), 3 deletions(-)
+Changes in v3:
+- [2/2] Keep flushing and retrying while any cap_snap still has dirty
+  pages, and skip the flush only when none has (Alex).  v2 skipped as
+  soon as the refs exceeded the cap_snaps' dirty pages, which drops the
+  unwritten folios of a live cap_snap when orphaned refs are present:
+  with test injection, v2 lost all 4 pages of the snapshot (0/16384
+  bytes), v3 keeps them (16384/16384).
+- [2/2] Fixes: a6d37ccdd240 ("ceph: remove the capsnaps when removing
+  caps"), which made orphaned refs possible (was 355da1eb7a1f).
+- [1/2] Fixes: a6d37ccdd240 as well (was 80e755fedebc): a NULL oldest
+  context for a folio with a non-head snap context needs orphaned refs.
+- [1/2] Read the truncate state under i_ceph_lock when filling the ctl
+  for a NULL oldest context.
+- Both: commit messages describe the removed WARN, the residual
+  orphaned folios and the test results.
+- Rebased onto the current testing branch.
+- Link to v2: https://patch.msgid.link/20260829-b4-ceph-fix-null-oldest-snapc-new-v2-0-71fb4aa49968@clyso.com
 
-diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.c b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-index 191791221789..2a53c63fad8e 100644
---- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-+++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-@@ -5476,6 +5476,7 @@ static void mtk_remove(struct platform_device *pdev)
- 	mtk_free_dev(eth);
- 	mtk_sgmii_destroy(eth);
- 	free_netdev(eth->dummy_dev);
-+	mtk_ppe_deinit(eth);
- 	mtk_mdio_cleanup(eth);
- 	mtk_hw_deinit(eth);
- }
-diff --git a/drivers/net/ethernet/mediatek/mtk_ppe.c b/drivers/net/ethernet/mediatek/mtk_ppe.c
-index 5f9021c3adea..5e1cada8ceaf 100644
---- a/drivers/net/ethernet/mediatek/mtk_ppe.c
-+++ b/drivers/net/ethernet/mediatek/mtk_ppe.c
-@@ -1,6 +1,7 @@
- // SPDX-License-Identifier: GPL-2.0-only
- /* Copyright (C) 2020 Felix Fietkau <nbd@nbd.name> */
- 
-+#include <linux/debugfs.h>
- #include <linux/kernel.h>
- #include <linux/io.h>
- #include <linux/iopoll.h>
-@@ -948,6 +949,7 @@ void mtk_ppe_deinit(struct mtk_eth *eth)
- 	for (i = 0; i < ARRAY_SIZE(eth->ppe); i++) {
- 		if (!eth->ppe[i])
- 			return;
-+		debugfs_remove(eth->ppe[i]->debugfs_dir);
- 		rhashtable_destroy(&eth->ppe[i]->l2_flows);
- 	}
- }
-diff --git a/drivers/net/ethernet/mediatek/mtk_ppe.h b/drivers/net/ethernet/mediatek/mtk_ppe.h
-index ba85e39a155b..f3eb9632e17a 100644
---- a/drivers/net/ethernet/mediatek/mtk_ppe.h
-+++ b/drivers/net/ethernet/mediatek/mtk_ppe.h
-@@ -326,7 +326,7 @@ struct mtk_ppe {
- 	struct device *dev;
- 	void __iomem *base;
- 	int version;
--	char dirname[5];
-+	struct dentry *debugfs_dir;
- 	bool accounting;
- 
- 	void *foe_table;
-diff --git a/drivers/net/ethernet/mediatek/mtk_ppe_debugfs.c b/drivers/net/ethernet/mediatek/mtk_ppe_debugfs.c
-index 570ebf91f693..88be8145ca48 100644
---- a/drivers/net/ethernet/mediatek/mtk_ppe_debugfs.c
-+++ b/drivers/net/ethernet/mediatek/mtk_ppe_debugfs.c
-@@ -184,10 +184,12 @@ DEFINE_SHOW_ATTRIBUTE(mtk_ppe_debugfs_foe_bind);
- int mtk_ppe_debugfs_init(struct mtk_ppe *ppe, int index)
- {
- 	struct dentry *root;
-+	char dirname[5];
- 
--	snprintf(ppe->dirname, sizeof(ppe->dirname), "ppe%d", index);
-+	snprintf(dirname, sizeof(dirname), "ppe%d", index);
- 
--	root = debugfs_create_dir(ppe->dirname, NULL);
-+	root = debugfs_create_dir(dirname, NULL);
-+	ppe->debugfs_dir = root;
- 	debugfs_create_file("entries", S_IRUGO, root, ppe, &mtk_ppe_debugfs_foe_all_fops);
- 	debugfs_create_file("bind", S_IRUGO, root, ppe, &mtk_ppe_debugfs_foe_bind_fops);
- 
+Changes in v2:
+- [1/2] Folded the missing-cap_snap tolerance in
+  ceph_put_wrbuffer_cap_refs() into this patch.  The addr.c part is
+  unchanged.
+- [2/2] New patch: skip the vmtruncate flush when the dirty refs
+  cannot be drained (reproduced under double-MDS-fail stress: a
+  kworker looped for ~10 hours).
+- Both patches carry Cc: stable.
+- Link to v1: https://patch.msgid.link/20260828-b4-ceph-fix-null-oldest-snapc-new-v1-1-dd0e57179f9e@clyso.com
 
--- 
-2.53.0
+---
+Xiubo Li (2):
+      ceph: handle a NULL oldest snap context in writeback
+      ceph: don't wait forever for undrainable dirty refs in vmtruncate
+
+ fs/ceph/addr.c  | 21 +++++++++++++++++++--
+ fs/ceph/caps.c  | 13 ++++++++++---
+ fs/ceph/inode.c | 41 +++++++++++++++++++++++++++++++++++------
+ 3 files changed, 64 insertions(+), 11 deletions(-)
+---
+base-commit: 52117d176e394dade7c2ef9d39db3d623f0d92cc
+change-id: 20260827-b4-ceph-fix-null-oldest-snapc-new-6788eb74e401
+
+Best regards,
+--  
+Xiubo Li <xiubo.li@clyso.com>
 
