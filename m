@@ -1,14 +1,12 @@
 From: Igor Velkov <iav@iav.lv>
-Subject: [PATCH 0/8] scsi: fix access above 2^32 blocks
-Date: Wed, 23 Dec 2026 23:48:04 +0000
-Message-Id: <20261223-scsi-above-2tib-v1-0-9d4eb81deb03@iav.lv>
+Date: Wed, 23 Dec 2026 23:48:05 +0000
+Subject: [PATCH 1/8] scsi: fix the READ(16) command
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x3MMQqAMAxA0atIZgOaSkWvIg61ppqlSiMiSO9uc
- XzD/y8oJ2GFsXoh8S0qRyxo6wr87uLGKGsxUEO2JTKoXgXdctyMdMmCzvQudL4JdrBQqjNxkOc
- /TnPOH27qadhhAAAA
-X-Change-ID: 20261223-scsi-above-2tib-a37af4c0f696
+Message-Id: <20261223-scsi-above-2tib-v1-1-9d4eb81deb03@iav.lv>
+References: <20261223-scsi-above-2tib-v1-0-9d4eb81deb03@iav.lv>
+In-Reply-To: <20261223-scsi-above-2tib-v1-0-9d4eb81deb03@iav.lv>
 To: Tom Rini <trini@konsulko.com>, 
  Mark Langsdorf <mark.langsdorf@gmail.com>, Andre Przywara <osp@andrep.de>, 
  u-boot@lists.u-boot-project.org, Gabe Black <gabeblack@chromium.org>, 
@@ -26,62 +24,92 @@ Cc: Aswin Murugan <aswin.murugan@oss.qualcomm.com>,
  Ricardo Pardini <ricardo@pardini.net>, Shi Liang <dolphine1209@gmail.com>, 
  Urvashi Sharma <urvashi.sharma@oss.qualcomm.com>, Igor Velkov <iav@iav.lv>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2061; i=iav@iav.lv;
- h=from:subject:message-id; bh=brgYXOnYm7T7v6Pif5WLVFANrONoJB05sNre7oSJxUc=;
- b=owGbwMvMwCVmNH1q96v4SmbG02pJDNk6sft4Pk5l/dsetYFfza5AdkaHxX3hS3q7u4vU+fyEk
- q8ftXnaUcrCIMbFICumyDLhkMatjCVX//p7mD+AmcPKBDKEgYtTACaysIaRYVrrxIqyd4x38o7d
- 4o7887BaJrjgVpPl9TUpTDxPF0lwxzD8d18zY9eK6sd27mdWLdb20uW8wFAdEfY06ZFI6fIVAZV
- 3OQA=
+X-Developer-Signature: v=1; a=openpgp-sha256; l=3206; i=iav@iav.lv;
+ h=from:subject:message-id; bh=Hu2aONL2jn62cPywxGYVou2ACfAIncV/2YZXsRG8Zv8=;
+ b=owGbwMvMwCVmNH1q96v4SmbG02pJDNk6sftW7zsSvr4t9+ymNwmG1cV/ZukW8MqInOAp/rZjw
+ fWV3fN+dJSyMIhxMciKKbJMOKRxK2PJ1b/+HuYPYOawMoEMYeDiFICJdC9k+Cv2+HR702+v3+c6
+ qp31WSUuqdbdYO76fcjVPspbaO92hiRGhg+NE+5Hti4vNVCdnVx8KOSCRdWqJ4yL3rB5lU+rUtR
+ XYQIA
 X-Developer-Key: i=iav@iav.lv; a=openpgp;
  fpr=90C228DA68A4D5FD4F4837E03297958BEA5F7903
 X-Endpoint-Received: by B4 Relay for iav@iav.lv/default with auth_id=1060
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-scsi_write(), and scsi_read() without CONFIG_SYS_64BIT_LBA, truncate the
-block number to 32 bits. A request above 2^32 blocks (2 TiB with 512-byte
-sectors) hits a wrong block and is reported as OK. On a 6 TB SATA disk
-"scsi write" to sector 0x100200000 overwrites sector 0x200000.
+SCSI_READ16 is 0x48, but the READ(16) operation code is 0x88. The
+transfer length is stored in bytes 11 to 14 of the CDB instead of 10 to
+13.
 
-Patches 1-3 fix READ(16) and READ CAPACITY(16) and add WRITE(16) to the
-AHCI emulation, patch 4 uses them. Patches 5 and 6 fix the same truncation
-in UNMAP and in the protective MBR. Patches 7 and 8 add a sandbox test.
+AHCI disks are not affected, because the SCSI emulation in ahci.c decodes
+the same layout. On a UFS disk, with CONFIG_SYS_64BIT_LBA, reads that
+start above block 0xfffffff fail.
 
-Tested in QEMU with a 3 TiB AHCI disk on arm and arm64 and with a 17 TiB
-UFS disk on arm64. Patches 1-4 are also tested on ODROID-HC4 with a 6 TB
-SATA disk, on top of [1].
+Tested in QEMU with a 2 TiB UFS disk and a 3 TiB AHCI disk.
 
-"gpt write" to an AHCI disk of any size needs patch 3 of [1] too. Without
-it the disk is reported one sector too large, and the backup header is
-written past the end.
-
-[1] https://lore.kernel.org/r/20261127-rk3588-sata-fixes-v2027-01-v2-0-dbdf7770972a@pardini.net
-
+Fixes: 2b42c9317db7 ("ahci: support LBA48 data reads for 2+TB drives")
+Signed-off-by: Igor Velkov <iav@iav.lv>
 ---
-Igor Velkov (8):
-      scsi: fix the READ(16) command
-      scsi: fix READ CAPACITY(16)
-      ata: ahci: support WRITE(16)
-      scsi: use READ(16) and WRITE(16) above 2^32 blocks
-      scsi: pass a 64-bit block number to UNMAP
-      disk: efi: fix the protective MBR above 2^32 blocks
-      scsi: sandbox: support writes and 16-byte commands
-      test: dm: scsi: access a disk with more than 2^32 blocks
+ drivers/ata/ahci.c  |  2 +-
+ drivers/scsi/scsi.c | 12 ++++++------
+ include/scsi.h      |  2 +-
+ 3 files changed, 8 insertions(+), 8 deletions(-)
 
- arch/sandbox/dts/test.dts   |  7 ++++
- disk/part_efi.c             |  3 +-
- drivers/ata/ahci.c          | 38 ++++++++++-----------
- drivers/scsi/sandbox_scsi.c | 18 ++++++++--
- drivers/scsi/scsi.c         | 81 +++++++++++++++++----------------------------
- drivers/scsi/scsi_emul.c    | 35 +++++++++++++++++---
- include/scsi.h              |  3 +-
- include/scsi_emul.h         |  2 +-
- test/dm/scsi.c              | 69 ++++++++++++++++++++++++++++++++++++++
- 9 files changed, 177 insertions(+), 79 deletions(-)
----
-base-commit: 84728e79de21fa84e80edb8c3242d63919c136c1
-change-id: 20261223-scsi-above-2tib-a37af4c0f696
+diff --git a/drivers/ata/ahci.c b/drivers/ata/ahci.c
+index 4de13fd7a47..fd32b04db6c 100644
+--- a/drivers/ata/ahci.c
++++ b/drivers/ata/ahci.c
+@@ -683,7 +683,7 @@ static int ata_scsiop_read_write(struct ahci_uc_priv *uc_priv,
+ 	 * WARNING: one or two older ATA drives treat 0 as 0...
+ 	 */
+ 	if (pccb->cmd[0] == SCSI_READ16)
+-		blocks = (((u16)pccb->cmd[13]) << 8) | ((u16) pccb->cmd[14]);
++		blocks = (((u16)pccb->cmd[12]) << 8) | ((u16) pccb->cmd[13]);
+ 	else
+ 		blocks = (((u16)pccb->cmd[7]) << 8) | ((u16) pccb->cmd[8]);
+ 
+diff --git a/drivers/scsi/scsi.c b/drivers/scsi/scsi.c
+index 736dccfcbff..9b22eb6968e 100644
+--- a/drivers/scsi/scsi.c
++++ b/drivers/scsi/scsi.c
+@@ -51,11 +51,11 @@ void scsi_setup_read16(struct scsi_cmd *pccb, lbaint_t start,
+ 	pccb->cmd[7] = (unsigned char)(start >> 16) & 0xff;
+ 	pccb->cmd[8] = (unsigned char)(start >> 8) & 0xff;
+ 	pccb->cmd[9] = (unsigned char)start & 0xff;
+-	pccb->cmd[10] = 0;
+-	pccb->cmd[11] = (unsigned char)(blocks >> 24) & 0xff;
+-	pccb->cmd[12] = (unsigned char)(blocks >> 16) & 0xff;
+-	pccb->cmd[13] = (unsigned char)(blocks >> 8) & 0xff;
+-	pccb->cmd[14] = (unsigned char)blocks & 0xff;
++	pccb->cmd[10] = (unsigned char)(blocks >> 24) & 0xff;
++	pccb->cmd[11] = (unsigned char)(blocks >> 16) & 0xff;
++	pccb->cmd[12] = (unsigned char)(blocks >> 8) & 0xff;
++	pccb->cmd[13] = (unsigned char)blocks & 0xff;
++	pccb->cmd[14] = 0;
+ 	pccb->cmd[15] = 0;
+ 	pccb->cmdlen = 16;
+ 	pccb->msgout[0] = SCSI_IDENTIFY; /* NOT USED */
+@@ -63,7 +63,7 @@ void scsi_setup_read16(struct scsi_cmd *pccb, lbaint_t start,
+ 	      pccb->cmd[0], pccb->cmd[1],
+ 	      pccb->cmd[2], pccb->cmd[3], pccb->cmd[4], pccb->cmd[5],
+ 	      pccb->cmd[6], pccb->cmd[7], pccb->cmd[8], pccb->cmd[9],
+-	      pccb->cmd[11], pccb->cmd[12], pccb->cmd[13], pccb->cmd[14]);
++	      pccb->cmd[10], pccb->cmd[11], pccb->cmd[12], pccb->cmd[13]);
+ }
+ #endif
+ 
+diff --git a/include/scsi.h b/include/scsi.h
+index 17db9707f4a..b88720ce3c9 100644
+--- a/include/scsi.h
++++ b/include/scsi.h
+@@ -156,7 +156,7 @@ struct scsi_cmd {
+ #define SCSI_MED_REMOVL	0x1E		/* Prevent/Allow medium Removal (O) */
+ #define SCSI_READ6		0x08		/* Read 6-byte (MANDATORY) */
+ #define SCSI_READ10		0x28		/* Read 10-byte (MANDATORY) */
+-#define SCSI_READ16	0x48
++#define SCSI_READ16		0x88		/* Read 16-byte (O) */
+ #define SCSI_RD_CAPAC	0x25		/* Read Capacity (MANDATORY) */
+ #define SCSI_RD_CAPAC10	SCSI_RD_CAPAC	/* Read Capacity (10) */
+ #define SCSI_RD_CAPAC16	0x9e		/* Read Capacity (16) */
 
-Best regards,
 -- 
-Igor Velkov <iav@iav.lv>
+2.53.0
 
