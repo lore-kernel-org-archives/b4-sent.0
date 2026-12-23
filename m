@@ -1,11 +1,11 @@
 From: Gleb Pesin <dormancygrace@gmail.com>
-Date: Wed, 23 Dec 2026 00:34:16 +0000
-Subject: [PATCH net v3 7/8] net: ethernet: mtk_eth_soc: keep XDP programs
- per MAC
+Date: Wed, 23 Dec 2026 00:34:17 +0000
+Subject: [PATCH net v3 8/8] net: ethernet: mtk_eth_soc: gate TX on per-MAC
+ DMA ownership
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261223-mtk-eth-resource-fixes-v3-7-1d01af3e6104@gmail.com>
+Message-Id: <20261223-mtk-eth-resource-fixes-v3-8-1d01af3e6104@gmail.com>
 References: <20261223-mtk-eth-resource-fixes-v3-0-1d01af3e6104@gmail.com>
 In-Reply-To: <20261223-mtk-eth-resource-fixes-v3-0-1d01af3e6104@gmail.com>
 To: Felix Fietkau <nbd@nbd.name>, Lorenzo Bianconi <lorenzo@kernel.org>, 
@@ -27,121 +27,188 @@ Cc: Frank Wunderlich <frank-w@public-files.de>,
  Stefan Roese <sr@denx.de>, bpf@vger.kernel.org, 
  Piotr Kubik <piotr@kubik.pl>, Gleb Pesin <dormancygrace@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1797986055; l=4007;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1797986055; l=6030;
  i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
- bh=PB8B2wKYYa6wyrfomE8tI1s5MpV7v9SSXlvS9qwM+SI=;
- b=1oYAjlYO4Eql3kKuyHL1kn523zGLwQmU+WkofEEmO3a9MLBSXRYm2KizJcqqWuy51XXLG//nE
- rVMtSIvlaTfDghd95/bM5GlBdUJLVLHfMyuL6nyv6n5e+zY0+dCztUW
+ bh=WUFugzGSU5BafqyLvZrGLhmHzi4gtPvTskE9TtrvzHg=;
+ b=c8YYZuG8zrUu9Wer2HeVZxIP+LRbT62sLfOfjoRsCmQt3z+N6/0KwJGTRXUK0m1RtIpz4oZsJ
+ /+O3ZOC4Nl0AbReW7RZEaMhrn/mdIRkm3gRAJ+ghvbPAq0D7W+CKU/u
 X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
  pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
 X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Native XDP is attached to each net_device, but mtk_eth_soc
-stores one program pointer on the shared frame engine.
-Attaching to one MAC changes what runs on the other. The
-netdev core tracks a separate program and BPF link for each
-device, so the pointer also needs per-MAC ownership.
+A reset can stop one MAC while another still owns the shared DMA
+rings. If the stopped MAC fails to reopen, mtk_poll_tx() can wake
+its queue from a completion on the other MAC. The core closes the
+failed MAC shortly afterwards, but TX and XDP redirect can run
+before that close. The failed MAC must not submit through its
+former ring ownership.
 
-Move the RCU program pointer into struct mtk_mac and use the
-RX source MAC to select it. NETSYS v1 has no page pool and
-cannot attach native XDP; remove the unrelated program
-check from its DSA setup.
+Set and clear dma_user under the page lock used by both TX paths.
+Check ownership after taking that lock, before touching TX ring
+descriptors. Wake only queues belonging to MACs that still own
+DMA, under the same lock. This also keeps a stopped sibling from
+making mtk_queue_stopped() report a full active ring.
 
-An AI code review agent flagged the XDP reopen path. OpenAI
-Codex (GPT-6) found this shared-program error while testing
-the fix. In QEMU, real BPF links on two synthetic MACs showed
-the same program ID on both with the old driver. With the
-change, replacing and detaching one program left the other
-port's ID unchanged. The test used fake hardware, and kernel
-selftests did not cover this driver. No NETSYS v2/v3 hardware
-was available.
+An AI code review agent identified the half-open TX risk.
+OpenAI Codex (GPT-6) assisted with the implementation and tests.
 
-Fixes: 7c26c20da5d4 ("net: ethernet: mtk_eth_soc: add basic XDP support")
+Reject a busy XDP ring before taking the lock, then check again
+under the lock. Avoid taking the lock on completions unless an
+active queue is stopped. Pair the stop and completion barriers so
+a concurrent completion cannot strand a queue.
+
+Fixes: 656e705243fd ("net-next: mediatek: add support for MT7623 ethernet")
 Signed-off-by: Gleb Pesin <dormancygrace@gmail.com>
 ---
- drivers/net/ethernet/mediatek/mtk_eth_soc.c | 10 +++++-----
- drivers/net/ethernet/mediatek/mtk_eth_soc.h |  4 ++--
- 2 files changed, 7 insertions(+), 7 deletions(-)
+ drivers/net/ethernet/mediatek/mtk_eth_soc.c | 64 +++++++++++++++++++++--------
+ 1 file changed, 48 insertions(+), 16 deletions(-)
 
 diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.c b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-index f8d36e0271d3..503651209071 100644
+index 503651209071..191791221789 100644
 --- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
 +++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-@@ -2164,7 +2164,7 @@ static u32 mtk_xdp_run(struct mtk_eth *eth, struct mtk_rx_ring *ring,
+@@ -1773,7 +1773,7 @@ static int mtk_queue_stopped(struct mtk_eth *eth)
+ 	int i;
  
- 	rcu_read_lock();
+ 	for (i = 0; i < MTK_MAX_DEVS; i++) {
+-		if (!eth->netdev[i])
++		if (!eth->netdev[i] || !READ_ONCE(eth->mac[i]->dma_user))
+ 			continue;
+ 		if (netif_queue_stopped(eth->netdev[i]))
+ 			return 1;
+@@ -1787,12 +1787,23 @@ static void mtk_wake_queue(struct mtk_eth *eth)
+ 	int i;
  
--	prog = rcu_dereference(eth->prog);
-+	prog = rcu_dereference(mac->prog);
- 	if (!prog)
- 		goto out;
+ 	for (i = 0; i < MTK_MAX_DEVS; i++) {
+-		if (!eth->netdev[i])
++		if (!eth->netdev[i] || !READ_ONCE(eth->mac[i]->dma_user))
+ 			continue;
+ 		netif_tx_wake_all_queues(eth->netdev[i]);
+ 	}
+ }
  
-@@ -3656,7 +3656,7 @@ static int mtk_open(struct net_device *dev)
- 	ppe_num = eth->soc->ppe_num;
++static void mtk_tx_stop(struct net_device *dev, struct mtk_tx_ring *ring)
++{
++	netif_tx_stop_all_queues(dev);
++	/* Pair with mtk_poll_tx() so a concurrent completion cannot
++	 * miss the stop while we miss the newly freed descriptors.
++	 */
++	smp_mb();
++	if (atomic_read(&ring->free_count) > ring->thresh)
++		netif_tx_wake_all_queues(dev);
++}
++
+ static netdev_tx_t mtk_start_xmit(struct sk_buff *skb, struct net_device *dev)
+ {
+ 	struct mtk_mac *mac = netdev_priv(dev);
+@@ -1815,12 +1826,13 @@ static netdev_tx_t mtk_start_xmit(struct sk_buff *skb, struct net_device *dev)
+ 	 */
+ 	spin_lock(&eth->page_lock);
  
- 	if (!mtk_is_netsys_v2_or_greater(eth) &&
--	    mtk_uses_dsa(dev) && !eth->prog) {
-+	    mtk_uses_dsa(dev)) {
- 		err = mtk_dsa_metadata_init(eth);
- 		if (err)
- 			return err;
-@@ -3725,7 +3725,7 @@ static int mtk_open(struct net_device *dev)
- 	if (mtk_is_netsys_v2_or_greater(eth))
- 		return 0;
+-	if (unlikely(test_bit(MTK_RESETTING, &eth->state)))
++	if (unlikely(!mac->dma_user ||
++		     test_bit(MTK_RESETTING, &eth->state)))
+ 		goto drop;
  
--	if (!mtk_uses_dsa(dev) || eth->prog) {
-+	if (!mtk_uses_dsa(dev)) {
- 		/* Hardware DSA untagging and VLAN RX offloading need to be
- 		 * disabled if at least one MAC does not use DSA.
- 		 */
-@@ -3826,7 +3826,7 @@ static int mtk_xdp_setup(struct net_device *dev, struct bpf_prog *prog,
- 		return -EOPNOTSUPP;
+ 	tx_num = mtk_cal_txd_req(eth, skb);
+ 	if (unlikely(atomic_read(&ring->free_count) <= tx_num)) {
+-		netif_tx_stop_all_queues(dev);
++		mtk_tx_stop(dev, ring);
+ 		netif_err(eth, tx_queued, dev,
+ 			  "Tx Ring full when queue awake!\n");
+ 		spin_unlock(&eth->page_lock);
+@@ -1846,7 +1858,7 @@ static netdev_tx_t mtk_start_xmit(struct sk_buff *skb, struct net_device *dev)
+ 		goto drop;
+ 
+ 	if (unlikely(atomic_read(&ring->free_count) <= ring->thresh))
+-		netif_tx_stop_all_queues(dev);
++		mtk_tx_stop(dev, ring);
+ 
+ 	spin_unlock(&eth->page_lock);
+ 
+@@ -2008,6 +2020,14 @@ static int mtk_xdp_frame_map(struct mtk_eth *eth, struct net_device *dev,
+ 	return 0;
+ }
+ 
++static bool mtk_xdp_tx_busy(struct mtk_mac *mac, struct mtk_tx_ring *ring,
++			    unsigned int nr_frags)
++{
++	return !READ_ONCE(mac->dma_user) ||
++	       test_bit(MTK_RESETTING, &mac->hw->state) ||
++	       atomic_read(&ring->free_count) <= 1 + nr_frags;
++}
++
+ static int mtk_xdp_submit_frame(struct mtk_eth *eth, struct xdp_frame *xdpf,
+ 				struct net_device *dev, bool dma_map)
+ {
+@@ -2026,14 +2046,16 @@ static int mtk_xdp_submit_frame(struct mtk_eth *eth, struct xdp_frame *xdpf,
+ 	struct mtk_tx_dma *htxd, *txd;
+ 	void *data = xdpf->data;
+ 
+-	if (unlikely(test_bit(MTK_RESETTING, &eth->state)))
+-		return -EBUSY;
+-
+ 	nr_frags = unlikely(xdp_frame_has_frags(xdpf)) ? sinfo->nr_frags : 0;
+-	if (unlikely(atomic_read(&ring->free_count) <= 1 + nr_frags))
++
++	if (unlikely(mtk_xdp_tx_busy(mac, ring, nr_frags)))
+ 		return -EBUSY;
+ 
+ 	spin_lock(&eth->page_lock);
++	if (unlikely(mtk_xdp_tx_busy(mac, ring, nr_frags))) {
++		spin_unlock(&eth->page_lock);
++		return -EBUSY;
++	}
+ 
+ 	txd = ring->next_free;
+ 	if (txd == ring->last_free) {
+@@ -2597,9 +2619,14 @@ static int mtk_poll_tx(struct mtk_eth *eth, int budget)
+ 			  &dim_sample);
+ 	net_dim(&eth->tx_dim, &dim_sample);
+ 
+-	if (mtk_queue_stopped(eth) &&
+-	    (atomic_read(&ring->free_count) > ring->thresh))
+-		mtk_wake_queue(eth);
++	/* Pair with mtk_tx_stop() after returning descriptors. */
++	smp_mb();
++	if (mtk_queue_stopped(eth)) {
++		spin_lock(&eth->page_lock);
++		if (atomic_read(&ring->free_count) > ring->thresh)
++			mtk_wake_queue(eth);
++		spin_unlock(&eth->page_lock);
++	}
+ 
+ 	return state.total;
+ }
+@@ -3718,7 +3745,9 @@ static int mtk_open(struct net_device *dev)
+ 		refcount_inc(&eth->dma_refcnt);
  	}
  
--	old_prog = rcu_replace_pointer(eth->prog, prog, lockdep_rtnl_is_held());
-+	old_prog = rcu_replace_pointer(mac->prog, prog, lockdep_rtnl_is_held());
- 	if (old_prog)
- 		bpf_prog_put(old_prog);
+-	mac->dma_user = true;
++	spin_lock_bh(&eth->page_lock);
++	WRITE_ONCE(mac->dma_user, true);
++	spin_unlock_bh(&eth->page_lock);
+ 	phylink_start(mac->phylink);
+ 	netif_tx_start_all_queues(dev);
  
-@@ -4384,7 +4384,7 @@ static int mtk_change_mtu(struct net_device *dev, int new_mtu)
- 	struct mtk_eth *eth = mac->hw;
- 	int max_mtu, i;
- 
--	if (rcu_access_pointer(eth->prog) &&
-+	if (rcu_access_pointer(mac->prog) &&
- 	    length > MTK_PP_MAX_BUF_SIZE) {
- 		netdev_err(dev, "Invalid MTU for XDP mode\n");
- 		return -EINVAL;
-diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.h b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
-index 2778bceeb577..db6fb55bf8cc 100644
---- a/drivers/net/ethernet/mediatek/mtk_eth_soc.h
-+++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.h
-@@ -1347,8 +1347,6 @@ struct mtk_eth {
- 	struct mtk_ppe			*ppe[3];
- 	struct rhashtable		flow_table;
- 
--	struct bpf_prog			__rcu *prog;
+@@ -3772,10 +3801,13 @@ static int mtk_stop(struct net_device *dev)
+ 	/* Recovery can close a MAC after a failed reopen. Removal
+ 	 * can also stop a MAC that is already down.
+ 	 */
+-	if (!mac->dma_user)
++	spin_lock_bh(&eth->page_lock);
++	if (!mac->dma_user) {
++		spin_unlock_bh(&eth->page_lock);
+ 		return 0;
 -
- 	struct {
- 		struct delayed_work monitor_work;
- 		u32 wdidx;
-@@ -1365,6 +1363,7 @@ struct mtk_eth {
-  * @dma_user:		This MAC holds a reference to the shared DMA engine
-  * @of_node:		Our devicetree node
-  * @hw:			Backpointer to our main datastruture
-+ * @prog:		XDP program attached to this MAC
-  * @hw_stats:		Packet statistics counter
-  */
- struct mtk_mac {
-@@ -1374,6 +1373,7 @@ struct mtk_mac {
- 	bool				dma_user;
- 	int				speed;
- 	struct device_node		*of_node;
-+	struct bpf_prog			__rcu *prog;
- 	struct phylink			*phylink;
- 	struct phylink_config		phylink_config;
- 	struct mtk_eth			*hw;
+-	mac->dma_user = false;
++	}
++	WRITE_ONCE(mac->dma_user, false);
++	spin_unlock_bh(&eth->page_lock);
+ 	phylink_stop(mac->phylink);
+ 
+ 	netif_tx_disable(dev);
 
 -- 
 2.53.0
