@@ -1,210 +1,112 @@
-From: Daejun Park <daejun7.park@samsung.com>
-Date: Wed, 23 Dec 2026 23:36:55 +0900
-Subject: [PATCH 2/2] selftests/cgroup: test memory.zswap.max with THP
- swapout
+From: Veltos-Core <veltoscore@proton.me>
+Subject: [PATCH wireless-next v3 0/2] wifi: mt7601u: add Access Point (AP)
+ mode support
+Date: Thu, 24 Dec 2026 00:02:55 +0800
+Message-Id: <20261224-mt7601u-ap-mode-v3-0-85e71a813470@proton.me>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261223-zswap-max-recheck-v1-2-4303ee403756@samsung.com>
-References: <20261223-zswap-max-recheck-v1-0-4303ee403756@samsung.com>
-In-Reply-To: <20261223-zswap-max-recheck-v1-0-4303ee403756@samsung.com>
-To: Johannes Weiner <hannes@cmpxchg.org>, Yosry Ahmed <yosry@kernel.org>, 
- Nhat Pham <nphamcs@gmail.com>, Andrew Morton <akpm@linux-foundation.org>, 
- Tejun Heo <tj@kernel.org>, 
- =?utf-8?q?Michal_Koutn=C3=BD?= <mkoutny@suse.com>, 
- Shuah Khan <shuah@kernel.org>
-Cc: linux-mm@kvack.org, cgroups@vger.kernel.org, 
- linux-kselftest@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Shakeel Butt <shakeel.butt@linux.dev>, 
- Joanne Koong <joannelkoong@gmail.com>, 
- =?utf-8?q?Tom=C3=A1s_Senart?= <ts@perfloop.ai>, 
- Hao Jia <jiahao.kernel@gmail.com>, 
- "Kanchana P. Sridhar" <kanchanapsridhar2026@gmail.com>, pdaejun@gmail.com, 
- Daejun Park <daejun7.park@samsung.com>
-X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798036613; l=5776;
- i=daejun7.park@samsung.com; s=20261006; h=from:subject:message-id;
- bh=UV7MpowtjapVhuQRMSYQuvBXVOCiUtFcTVHdAasJ+Ms=;
- b=ptrxGQ1oyaTXUn1YCcwpLW5gZ2RtM+c/dZ26pRMVVtFOqmZ9QSknm95K0NNPI+pP9PMavSZTk
- qbFHyyzq0piDjuZfdM8/gd3YVpNVl5dAdXqx8apnBhXBGRICfGB42XZ
-X-Developer-Key: i=daejun7.park@samsung.com; a=ed25519;
- pk=4yUfDqGRZTIj0Ik43z1GoMZRWCNm/rgX6uJuM9dtNIg=
-X-Endpoint-Received: by B4 Relay for daejun7.park@samsung.com/20261006 with auth_id=1122
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3XOQQ6CMBAF0KuYrq1ppwjoynsYF7QdpEZa0paKI
+ dxdwA2Jcfkzef/PSAJ6g4GcdyPxmEwwzs5B7HdENZW9IzV6zgQY5BxYSdtY5Iz3tOpo6zRSxUV
+ V1adaKq3JrDqPtRnWxit5GY9PDIFaHCK5fc+hlw9UcWldQGNCdP69fpD4yv6OJU4ZLY4yYzLXL
+ FPi0nkXnT20uLYn2HgOvx5mLwAzDVCXAuTWT9P0AY/Q2pkPAQAA
+X-Change-ID: 20261208-mt7601u-ap-mode-c13aaf9fbcdd
+To: Jakub Kicinski <kuba@kernel.org>
+Cc: Felix Fietkau <nbd@nbd.name>, Johannes Berg <johannes@sipsolutions.net>, 
+ Kalle Valo <kvalo@kernel.org>, Matthias Brugger <matthias.bgg@gmail.com>, 
+ AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
+ linux-wireless@vger.kernel.org, linux-mediatek@lists.infradead.org, 
+ linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org, 
+ Veltos-Core <veltoscore@proton.me>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798041777; l=4078;
+ i=veltoscore@proton.me; s=20261208; h=from:subject:message-id;
+ bh=ikYSSfOLuVZPabVISlqG0Je7JCd/TJKUOWzAbQPq+Cc=;
+ b=pMqH/ZkXs4mYhANDXhJ30s+WVnqIbX67Gd3fKRJ0L7548o1ttDr6KHRg1zdRyh6CThsfdS12m
+ qq6jNx2Yy1RABwB6+NPm/ZRvMA3VOVrFpFzryCMinaT8rINC1Az2IJk
+X-Developer-Key: i=veltoscore@proton.me; a=ed25519;
+ pk=eVwJgZqZkdElt45bqpJ//w9AtRhTrkiLwaeIzeV08QM=
+X-Endpoint-Received: by B4 Relay for veltoscore@proton.me/20261208 with auth_id=1796
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Swap out 64 THPs from a cgroup with memory.zswap.max set to 1M. Fail if
-memory.zswap.current ends more than four THPs above the limit. One is
-for a store that starts below the limit, the others are for concurrent
-reclaimers such as kswapd.
+This series enables native single-interface mac80211 Access Point (AP)
+mode support for MediaTek/Ralink MT7601U USB Wi-Fi adapters.
 
-Without "mm: zswap: check memory.zswap.max again after writeback", usage
-reaches 17.3M with 2M THPs.
+Patch 1/2 fixes a long-standing bug in mt7601u_mac_config_tsf(), where
+the computed MT_BEACON_TIME_CFG register value was never written back
+to hardware when enabling the TSF timer, selects STA sync mode
+(SYNC_MODE = 1), clamps the beacon interval to the 16-bit 1/16 TU
+register limit (4095 TU), and prevents BSS_CHANGED_BEACON_INT from
+re-enabling TSF on unassociated STA interfaces.
 
-Signed-off-by: Daejun Park <daejun7.park@samsung.com>
+Patch 2/2 implements single-VIF AP mode:
+- Exposes BIT(NL80211_IFTYPE_AP) in wiphy->interface_modes.
+- Programs MT_MAC_BSSID_DW0/DW1 for AP interfaces and configures
+  free-running AP TSF sync mode (SYNC_MODE = 3) and hardware beacon TX
+  in MT_BEACON_TIME_CFG.
+- Builds struct mt76_txwi and uploads 4-byte-aligned beacon templates
+  to MT_BEACON_BASE SRAM using a raw endian-safe MCU burst write while
+  suppressing redundant USB writes when beacon content is unchanged.
+- Updates TIM beacons on demand via .set_tim using
+  ieee80211_beacon_get_template() instead of periodic USB polling, with
+  race-free work teardown and SRAM TXWI cleanup on disable.
+- Sets MT_TXWI_FLAGS_TS on outgoing Probe Response and Beacon frames
+  and routes software-encrypted frames (such as AP_VLAN group traffic)
+  through the keyless monitor WCID to avoid hardware double encryption.
+
+Tested on:
+- Hardware: 148f:7601 (ASIC 76010001, MAC 76010500, firmware mt7601u.bin)
+- Kernel: Linux 7.2 / 7.3 (x86_64), compiled cleanly with W=1
+- Userspace: hostapd (WPA2-PSK AES-CCMP) + dnsmasq
+- Clients: up to 4 simultaneous clients (Android, iOS, Windows) under
+  sustained multi-GB traffic
+
+Signed-off-by: Veltos-Core <veltoscore@proton.me>
 ---
- tools/testing/selftests/cgroup/test_zswap.c | 134 ++++++++++++++++++++++++++++
- 1 file changed, 134 insertions(+)
+Changes in v3:
+- Patch 1/2: guard BSS_CHANGED_BEACON_INT on non-zero BSSID and positive
+  beacon_int so unassociated STA interfaces do not re-enable TSF after
+  suspend/resume; reject interval <= 0, clamp interval to 4095 TU
+  (MT_BEACON_TIME_CFG_INTVAL limit), and skip writes on ~0U USB read
+  errors.
+- Patch 2/2: replace periodic 100 ms ap_beacon_work polling and dead
+  ieee80211_get_buffered_bc() loop with event-driven .set_tim using
+  ieee80211_beacon_get_template() (keeping dtim_count stable and
+  avoiding TBTT drift, USB contention, and direct mt7601u_tx() calls).
+- Patch 2/2: add endian-safe mt7601u_burst_write_raw() returning USB/MCU
+  errors, check ~0U register reads, update last_beacon_len only after
+  successful SRAM writes, and abort beacon TX enable if initial beacon
+  upload fails.
+- Patch 2/2: program MT_MAC_BSSID_DW0/DW1 for AP interfaces, set
+  MT_TXWI_FLAGS_TS on Probe Response frames, zero-allocate mon_wcid, and
+  route software-encrypted protected frames (including AP_VLAN group
+  traffic) through mon_wcid to prevent hardware double encryption.
+- Link to v2: https://patch.msgid.link/20261212-mt7601u-ap-mode-v2-0-32e4d22f832b@proton.me
 
-diff --git a/tools/testing/selftests/cgroup/test_zswap.c b/tools/testing/selftests/cgroup/test_zswap.c
-index 751cb2286610..b123928ae0a7 100644
---- a/tools/testing/selftests/cgroup/test_zswap.c
-+++ b/tools/testing/selftests/cgroup/test_zswap.c
-@@ -22,6 +22,7 @@ static int page_size;
- #define PATH_ZSWAP_ENABLED "/sys/module/zswap/parameters/enabled"
- #define PATH_ZSWAP_SHRINKER_ENABLED "/sys/module/zswap/parameters/shrinker_enabled"
- #define PATH_ZSWAP_STORED_PAGES "/sys/kernel/debug/zswap/stored_pages"
-+#define PATH_THP_PMD_SIZE "/sys/kernel/mm/transparent_hugepage/hpage_pmd_size"
- 
- static int read_int(const char *path, size_t *value)
- {
-@@ -559,6 +560,138 @@ static int test_no_invasive_cgroup_shrink(const char *root)
- 	return ret;
- }
- 
-+#define ZSWAP_MAX_NR_THPS 64
-+#define ZSWAP_MAX_LIMIT MB(1)
-+
-+static int zswap_max_thp_child(const char *cgroup, void *arg)
-+{
-+	size_t pmd_size = *(size_t *)arg;
-+	size_t size = pmd_size * ZSWAP_MAX_NR_THPS;
-+	s64 usage, zswpout, swapped, split, limit = ZSWAP_MAX_LIMIT;
-+	char buf[BUF_SIZE], *map, *mem, *p;
-+	size_t thp = 0;
-+
-+	map = mmap(NULL, size + pmd_size, PROT_READ | PROT_WRITE,
-+		   MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-+	if (map == MAP_FAILED)
-+		return KSFT_FAIL;
-+	mem = (char *)(((uintptr_t)map + pmd_size - 1) & ~(pmd_size - 1));
-+	if (madvise(mem, size, MADV_HUGEPAGE)) {
-+		ksft_print_msg("MADV_HUGEPAGE failed\n");
-+		return KSFT_SKIP;
-+	}
-+
-+	/* Half of each page is random, so that it takes space in zswap */
-+	for (size_t off = 0; off < size; off += page_size)
-+		for (int i = 0; i < page_size / 2; i += 256)
-+			if (getrandom(&mem[off + i], 256, 0) != 256)
-+				return KSFT_FAIL;
-+
-+	/*
-+	 * Small pages can write back the whole excess, so all of the memory has
-+	 * to be THPs. Read smaps_rollup, because memory.stat can lag behind.
-+	 */
-+	if (proc_read_text(0, false, "smaps_rollup", buf, sizeof(buf)) < 0) {
-+		ksft_print_msg("cannot read smaps_rollup\n");
-+		return KSFT_SKIP;
-+	}
-+	p = strstr(buf, "AnonHugePages:");
-+	if (p)
-+		thp = strtoul(p + strlen("AnonHugePages:"), NULL, 10) * 1024;
-+	if (thp < size) {
-+		ksft_print_msg("not all of the memory is in THPs\n");
-+		return KSFT_SKIP;
-+	}
-+
-+	/* Reclaim may stop early while writeback is in flight, so try again */
-+	for (int i = 0; i < 10; i++)
-+		if (cg_write_numeric(cgroup, "memory.reclaim", size) != -EAGAIN)
-+			break;
-+
-+	zswpout = get_zswpout(cgroup);
-+	if (zswpout < 0)
-+		return KSFT_FAIL;
-+	if (!zswpout) {
-+		ksft_print_msg("nothing was stored in zswap, is there free swap?\n");
-+		return KSFT_SKIP;
-+	}
-+
-+	/*
-+	 * A store that starts below the limit can exceed it by one THP. Allow
-+	 * three more for concurrent reclaimers such as kswapd.
-+	 */
-+	usage = cg_read_s64(cgroup, "memory.zswap.current");
-+	if (usage < 0 || usage > limit + 4 * (s64)pmd_size) {
-+		ksft_print_msg("zswap usage is %" PRId64 " with a limit of %" PRId64 "\n",
-+			       usage, limit);
-+		return KSFT_FAIL;
-+	}
-+
-+	/* The excess adds up over many THPs, so a few of them prove nothing */
-+	swapped = cg_read_s64(cgroup, "memory.swap.current");
-+	if (swapped < 0)
-+		return KSFT_FAIL;
-+	if (swapped < (s64)size / 2) {
-+		ksft_print_msg("not enough memory was swapped out\n");
-+		return KSFT_SKIP;
-+	}
-+
-+	/*
-+	 * The pages of even one split THP can write back the whole excess,
-+	 * so a pass proves nothing.
-+	 */
-+	split = cg_read_key_s64(cgroup, "memory.stat", "thp_swpout_fallback");
-+	if (split < 0)
-+		return KSFT_FAIL;
-+	if (split) {
-+		ksft_print_msg("THPs were split on swapout\n");
-+		return KSFT_SKIP;
-+	}
-+	if (zswap_shrinker_enabled()) {
-+		ksft_print_msg("the zswap shrinker can hide a limit overrun\n");
-+		return KSFT_SKIP;
-+	}
-+	return KSFT_PASS;
-+}
-+
-+/*
-+ * Check that zswap usage stays near memory.zswap.max when THPs are swapped out.
-+ * Each THP adds more entries than one round of writeback can remove, which is
-+ * SWAP_CLUSTER_MAX (32) per node.
-+ */
-+static int test_zswap_max_thp(const char *root)
-+{
-+	int ret = KSFT_FAIL;
-+	char *test_group;
-+	size_t pmd_size;
-+
-+	/* Larger THPs would need gigabytes of memory and swap */
-+	if (read_int(PATH_THP_PMD_SIZE, &pmd_size) || pmd_size > MB(2) ||
-+	    pmd_size / page_size <= 32) {
-+		ksft_print_msg("no THPs of a suitable size\n");
-+		return KSFT_SKIP;
-+	}
-+	if (cg_read_strcmp(root, "memory.zswap.writeback", "1")) {
-+		ksft_print_msg("zswap writeback is disabled\n");
-+		return KSFT_SKIP;
-+	}
-+
-+	test_group = cg_name(root, "zswap_max_thp_test");
-+	if (!test_group)
-+		return KSFT_FAIL;
-+	if (cg_create(test_group))
-+		goto out;
-+	/* Reclaim can start while the child fills its memory */
-+	if (cg_write_numeric(test_group, "memory.zswap.max", ZSWAP_MAX_LIMIT))
-+		goto out;
-+
-+	ret = cg_run(test_group, zswap_max_thp_child, &pmd_size);
-+out:
-+	cg_destroy(test_group);
-+	free(test_group);
-+	return ret;
-+}
-+
- struct no_kmem_bypass_child_args {
- 	size_t target_alloc_bytes;
- 	size_t child_allocated;
-@@ -837,6 +970,7 @@ struct zswap_test {
- 	T(test_no_kmem_bypass),
- 	T(test_no_invasive_cgroup_shrink),
- 	T(test_zswap_incompressible),
-+	T(test_zswap_max_thp),
- };
- #undef T
- 
+Changes in v2:
+- Document new struct mt7601u_dev fields in kernel-doc (mt7601u.h) to
+  resolve kdoc CI warnings.
+- Wrap two 81-column lines in mac.c and main.c to stay within 80 columns.
+- Include all get_maintainer.pl and blamed_fixes recipients in Cc.
+- Link to v1: https://patch.msgid.link/20261208-mt7601u-ap-mode-v1-0-75b40b6d04c3@proton.me
 
--- 
-2.43.0
+---
+Veltos-Core (2):
+      wifi: mt7601u: write MT_BEACON_TIME_CFG on TSF enable
+      wifi: mt7601u: add Access Point (AP) mode support
+
+ drivers/net/wireless/mediatek/mt7601u/init.c    |  12 +-
+ drivers/net/wireless/mediatek/mt7601u/mac.c     | 176 +++++++++++++++++++++++-
+ drivers/net/wireless/mediatek/mt7601u/main.c    |  78 ++++++++++-
+ drivers/net/wireless/mediatek/mt7601u/mcu.c     |  38 +++++
+ drivers/net/wireless/mediatek/mt7601u/mt7601u.h |  23 +++-
+ drivers/net/wireless/mediatek/mt7601u/tx.c      |  19 ++-
+ 6 files changed, 330 insertions(+), 16 deletions(-)
+---
+base-commit: 59b2054f5e1d7f845a07df1504977a05a0c34e8a
+change-id: 20261208-mt7601u-ap-mode-c13aaf9fbcdd
+
+Best regards,
+--  
+Veltos-Core <veltoscore@proton.me>
 
