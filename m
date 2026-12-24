@@ -1,11 +1,10 @@
 From: Nizat Mikayilli <nacht@dxdmail.cc>
-Date: Thu, 24 Dec 2026 18:16:18 +0100
-Subject: [PATCH v2 4/5] Input: s6sy761 - move chip differences into
- per-chip data
+Date: Thu, 24 Dec 2026 18:16:19 +0100
+Subject: [PATCH v2 5/5] Input: s6sy761 - add support for ST FTS1BA90A
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261224-b4-s6sy761-fts1ba90a-v2-4-f6aa24a08f4d@dxdmail.cc>
+Message-Id: <20261224-b4-s6sy761-fts1ba90a-v2-5-f6aa24a08f4d@dxdmail.cc>
 References: <20261224-b4-s6sy761-fts1ba90a-v2-0-f6aa24a08f4d@dxdmail.cc>
 In-Reply-To: <20261224-b4-s6sy761-fts1ba90a-v2-0-f6aa24a08f4d@dxdmail.cc>
 To: Dmitry Torokhov <dmitry.torokhov@gmail.com>, 
@@ -19,314 +18,191 @@ Cc: linux-input@vger.kernel.org, linux-kernel@vger.kernel.org,
  Lukas Timmermann <foss@timmermann.space>, 
  Nizat Mikayilli <nacht@dxdmail.cc>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798132576; l=9015;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798132576; l=6045;
  i=nacht@dxdmail.cc; s=20261004; h=from:subject:message-id;
- bh=0e046gGGDL5aQEm0O3rB1e2MMlGZgXcGj15kfH7FV0k=;
- b=6iSF16TSPJ4NYff/ILRH5numKRh3hmwN0kFn0Z6tE+CpS+64EbxTdt9Mb/o1AWR4wTybOb8jd
- 6C0fS82E0GUD8xbicBP4C0Wv+CQ+8AgX20pBIXPunxhEGXVYnkT790Y
+ bh=9F8ltJU4k8IdZlqOlnv6h9rw06InGEdDCYa8IQ0MHmo=;
+ b=CkID1Ffmkf4xpZGoKJHJnbpzlknskNvkFI8ZrKB+vAP/sR9VWUI9vqyl6AV/m3lyxPeBwv8os
+ s1zzb3884kuCk5Dk/hR5SjxP3RwARVpm5+HAsIzKayRIV4nxWN7kl/P
 X-Developer-Key: i=nacht@dxdmail.cc; a=ed25519;
  pk=Kay3P3pOJq5klUD+0/I8QX8JGOh0CeQXEwRVv7CMm4k=
 X-Endpoint-Received: by B4 Relay for nacht@dxdmail.cc/20261004 with auth_id=1111
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Put what differs between controllers speaking this protocol into
-per-chip data, to prepare for adding the ST FTS1BA90A.
+The ST FTS1BA90A in the Samsung Galaxy Tab S9 Wi-Fi (SM-X710) uses the
+S6SY761 protocol, but its firmware has 16-byte events, touch IDs starting
+at 0 and different device ID and scan commands.
 
-No functional change intended.
+Like the vendor driver, reset the chip at power-on, enable palm and wet
+detection, and do not use the firmware integrity and application mode
+commands. The touch type is not evaluated, so palms are still reported
+as fingers.
+
+Right after a cold power-on the chip is still booting and the reset
+fails. Wait up to 100 ms for its boot complete event first. On a Galaxy
+Tab A 10.1 (SM-T510) with the same chip the event comes after 10 to
+20 ms. On the Tab S9 VDD stays on and there is no event after a resume,
+so send the reset even if the wait times out.
+
+Tested on the Tab S9 Wi-Fi.
 
 Signed-off-by: Nizat Mikayilli <nacht@dxdmail.cc>
 ---
- drivers/input/touchscreen/s6sy761.c | 133 +++++++++++++++++++++++++++---------
- 1 file changed, 99 insertions(+), 34 deletions(-)
+ drivers/input/touchscreen/Kconfig   |  3 +-
+ drivers/input/touchscreen/s6sy761.c | 64 +++++++++++++++++++++++++++++++++++--
+ 2 files changed, 63 insertions(+), 4 deletions(-)
 
+diff --git a/drivers/input/touchscreen/Kconfig b/drivers/input/touchscreen/Kconfig
+index 9b9ae8ac3f7f..c24a8b13a4a4 100644
+--- a/drivers/input/touchscreen/Kconfig
++++ b/drivers/input/touchscreen/Kconfig
+@@ -531,7 +531,8 @@ config TOUCHSCREEN_S6SY761
+ 	tristate "Samsung S6SY761 Touchscreen driver"
+ 	depends on I2C
+ 	help
+-	  Say Y if you have the Samsung S6SY761 driver
++	  Say Y if you have a Samsung S6SY761 or ST FTS1BA90A touchscreen
++	  controller.
+ 
+ 	  If unsure, say N
+ 
 diff --git a/drivers/input/touchscreen/s6sy761.c b/drivers/input/touchscreen/s6sy761.c
-index 3c9f877d94ff..57573560103f 100644
+index 57573560103f..8e9257530414 100644
 --- a/drivers/input/touchscreen/s6sy761.c
 +++ b/drivers/input/touchscreen/s6sy761.c
-@@ -99,6 +99,7 @@ enum s6sy761_regulators {
- };
- 
- struct s6sy761_data {
-+	const struct s6sy761_chip_data *chip;
- 	struct i2c_client *client;
- 	struct regulator_bulk_data regulators[2];
- 	struct input_dev *input;
-@@ -112,6 +113,19 @@ struct s6sy761_data {
- 	bool powered_up;
- };
- 
-+struct s6sy761_chip_data {
-+	int (*boot)(struct s6sy761_data *sdata);
-+	int (*set_sense)(struct s6sy761_data *sdata, bool enable);
-+	u16 touch_function;
-+	u8 event_size;
-+	u8 first_tid;
-+	u8 devid_cmd;
-+	u8 devid_size;
-+	u8 devid_offset;
-+	bool has_fw_integrity;
-+	bool has_app_mode;
-+};
+@@ -10,6 +10,7 @@
+ #include <linux/input/mt.h>
+ #include <linux/input/touchscreen.h>
+ #include <linux/interrupt.h>
++#include <linux/iopoll.h>
+ #include <linux/irq.h>
+ #include <linux/module.h>
+ #include <linux/pm_runtime.h>
+@@ -27,6 +28,12 @@
+ #define S6SY761_READ_ALL_EVENT		0x61
+ #define S6SY761_CLEAR_EVENT_STACK	0x62
+ #define S6SY761_APPLICATION_MODE	0xe4
++#define FTS1BA90A_DEVICE_ID		0x22
++#define FTS1BA90A_SET_SCAN_MODE		0xa0
 +
++/* FTS1BA90A scan modes */
++#define FTS1BA90A_SCAN_MODE_ACTIVE	0x00
++#define FTS1BA90A_SCAN_MULTI_TOUCH	BIT(0)
+ 
+ /* events */
+ #define S6SY761_EVENT_INFO		0x02
+@@ -41,7 +48,7 @@
  /*
-  * We can't simply use i2c_smbus_read_i2c_block_data because we
-  * need to read more than 255 bytes
-@@ -128,8 +142,8 @@ static int s6sy761_read_events(struct s6sy761_data *sdata, u16 n_events)
- 		{
- 			.addr	= sdata->client->addr,
- 			.flags	= I2C_M_RD,
--			.len	= (n_events * S6SY761_EVENT_SIZE),
--			.buf	= sdata->data + S6SY761_EVENT_SIZE,
-+			.len	= (n_events * sdata->chip->event_size),
-+			.buf	= sdata->data + sdata->chip->event_size,
- 		},
- 	};
- 	int ret;
-@@ -175,10 +189,11 @@ static void s6sy761_handle_coordinates(struct s6sy761_data *sdata, u8 *event)
- 	u8 tid;
- 	u8 touch_state;
+  * the functionalities are put as a reference
+  * as in the device I am using none of them
+- * works therefore not used in this driver yet.
++ * works therefore not used for the S6SY761 yet.
+  */
+ /* touchscreen functionalities */
+ #define S6SY761_MASK_TOUCH		BIT(0)
+@@ -90,6 +97,9 @@
+ #define S6SY761_PANEL_ID_SIZE		11
+ #define S6SY761_TS_STATUS_SIZE		5
+ #define S6SY761_MAX_FINGERS		10
++#define FTS1BA90A_EVENT_SIZE		16
++#define FTS1BA90A_DEVID_SIZE		5
++#define S6SY761_MAX_EVENT_SIZE		FTS1BA90A_EVENT_SIZE
  
--	if (unlikely(!(event[0] & S6SY761_MASK_TID)))
-+	tid = (event[0] & S6SY761_MASK_TID) >> 2;
-+	if (unlikely(tid < sdata->chip->first_tid))
- 		return;
+ #define S6SY761_DEV_NAME	"s6sy761"
  
--	tid = ((event[0] & S6SY761_MASK_TID) >> 2) - 1;
-+	tid -= sdata->chip->first_tid;
- 	touch_state = (event[0] & S6SY761_MASK_TOUCH_STATE) >> 6;
+@@ -105,7 +115,7 @@ struct s6sy761_data {
+ 	struct input_dev *input;
+ 	struct touchscreen_properties prop;
  
- 	switch (touch_state) {
-@@ -200,7 +215,7 @@ static void s6sy761_handle_events(struct s6sy761_data *sdata, u8 n_events)
- 	int i;
+-	u8 data[S6SY761_EVENT_SIZE * S6SY761_EVENT_COUNT];
++	u8 data[S6SY761_MAX_EVENT_SIZE * S6SY761_EVENT_COUNT];
  
- 	for (i = 0; i < n_events; i++) {
--		u8 *event = &sdata->data[i * S6SY761_EVENT_SIZE];
-+		u8 *event = &sdata->data[i * sdata->chip->event_size];
- 		u8 event_id = event[0] & S6SY761_MASK_EID;
- 
- 		if (!event[0])
-@@ -229,7 +244,7 @@ static irqreturn_t s6sy761_irq_handler(int irq, void *dev)
- 
- 	ret = i2c_smbus_read_i2c_block_data(sdata->client,
- 					    S6SY761_READ_ONE_EVENT,
--					    S6SY761_EVENT_SIZE,
-+					    sdata->chip->event_size,
- 					    sdata->data);
- 	if (ret < 0) {
- 		dev_err(&sdata->client->dev, "failed to read events\n");
-@@ -256,11 +271,18 @@ static irqreturn_t s6sy761_irq_handler(int irq, void *dev)
- 	return IRQ_HANDLED;
+ 	u16 devid;
+ 	u8 tx_channel;
+@@ -278,6 +288,16 @@ static int s6sy761_set_sense(struct s6sy761_data *sdata, bool enable)
+ 	return i2c_smbus_write_byte(sdata->client, cmd);
  }
  
-+static int s6sy761_set_sense(struct s6sy761_data *sdata, bool enable)
++static int fts1ba90a_set_sense(struct s6sy761_data *sdata, bool enable)
 +{
-+	u8 cmd = enable ? S6SY761_SENSE_ON : S6SY761_SENSE_OFF;
++	u8 scan_mode[] = { FTS1BA90A_SCAN_MODE_ACTIVE,
++			   enable ? FTS1BA90A_SCAN_MULTI_TOUCH : 0 };
 +
-+	return i2c_smbus_write_byte(sdata->client, cmd);
++	return i2c_smbus_write_i2c_block_data(sdata->client,
++					      FTS1BA90A_SET_SCAN_MODE,
++					      sizeof(scan_mode), scan_mode);
 +}
 +
  static int s6sy761_input_open(struct input_dev *dev)
  {
  	struct s6sy761_data *sdata = input_get_drvdata(dev);
+@@ -313,7 +333,7 @@ ATTRIBUTE_GROUPS(s6sy761_sysfs);
  
--	return i2c_smbus_write_byte(sdata->client, S6SY761_SENSE_ON);
-+	return sdata->chip->set_sense(sdata, true);
- }
- 
- static void s6sy761_input_close(struct input_dev *dev)
-@@ -268,7 +290,7 @@ static void s6sy761_input_close(struct input_dev *dev)
- 	struct s6sy761_data *sdata = input_get_drvdata(dev);
- 	int ret;
- 
--	ret = i2c_smbus_write_byte(sdata->client, S6SY761_SENSE_OFF);
-+	ret = sdata->chip->set_sense(sdata, false);
- 	if (ret)
- 		dev_err(&sdata->client->dev, "failed to turn off sensing\n");
- }
-@@ -289,50 +311,68 @@ static struct attribute *s6sy761_sysfs_attrs[] = {
- };
- ATTRIBUTE_GROUPS(s6sy761_sysfs);
- 
--static int s6sy761_power_on(struct s6sy761_data *sdata)
-+static int s6sy761_boot_complete(struct s6sy761_data *sdata)
+ static int s6sy761_boot_complete(struct s6sy761_data *sdata)
  {
- 	u8 buffer[S6SY761_EVENT_SIZE];
+-	u8 buffer[S6SY761_EVENT_SIZE];
++	u8 buffer[S6SY761_MAX_EVENT_SIZE];
  	u8 event;
  	int ret;
  
--	ret = regulator_bulk_enable(ARRAY_SIZE(sdata->regulators),
--				    sdata->regulators);
--	if (ret)
--		return ret;
--
--	msleep(140);
--
--	/* double check whether the touch is functional */
- 	ret = i2c_smbus_read_i2c_block_data(sdata->client,
- 					    S6SY761_READ_ONE_EVENT,
--					    S6SY761_EVENT_SIZE,
-+					    sdata->chip->event_size,
- 					    buffer);
- 	if (ret < 0)
--		goto err_disable_regulators;
-+		return ret;
+@@ -356,6 +376,31 @@ static int s6sy761_boot(struct s6sy761_data *sdata)
+ 	return 0;
+ }
  
- 	event = (buffer[0] >> 2) & 0xf;
- 
- 	if ((event != S6SY761_EVENT_INFO &&
- 	     event != S6SY761_EVENT_VENDOR_INFO) ||
--	    buffer[1] != S6SY761_INFO_BOOT_COMPLETE) {
--		ret = -ENODEV;
--		goto err_disable_regulators;
--	}
-+	    buffer[1] != S6SY761_INFO_BOOT_COMPLETE)
-+		return -ENODEV;
-+
-+	return 0;
-+}
-+
-+static int s6sy761_boot(struct s6sy761_data *sdata)
++static int fts1ba90a_boot(struct s6sy761_data *sdata)
 +{
++	static const u8 system_reset[] = { 0xfa, 0x20, 0x00, 0x00, 0x24, 0x81 };
 +	int ret;
 +
-+	msleep(140);
++	/*
++	 * Right after a cold power-on the chip does not accept the reset, so
++	 * wait for its boot complete event. If VDD stayed on, there may be
++	 * none, so ignore a timeout.
++	 */
++	read_poll_timeout(s6sy761_boot_complete, ret, !ret,
++			  5 * USEC_PER_MSEC, 100 * USEC_PER_MSEC, false, sdata);
 +
-+	/* double check whether the touch is functional */
-+	ret = s6sy761_boot_complete(sdata);
-+	if (ret)
-+		return ret;
- 
- 	ret = i2c_smbus_read_byte_data(sdata->client, S6SY761_BOOT_STATUS);
- 	if (ret < 0)
--		goto err_disable_regulators;
-+		return ret;
- 
- 	/* for some reasons the device might be stuck in the bootloader */
--	if (ret != S6SY761_BS_APPLICATION) {
--		ret = -ENODEV;
-+	if (ret != S6SY761_BS_APPLICATION)
-+		return -ENODEV;
++	ret = i2c_master_send(sdata->client, system_reset,
++			      sizeof(system_reset));
++	if (ret != sizeof(system_reset))
++		return ret < 0 ? ret : -EIO;
 +
-+	return 0;
++	usleep_range(10000, 11000);
++
++	return read_poll_timeout(s6sy761_boot_complete, ret, !ret,
++				 20 * USEC_PER_MSEC, 3 * USEC_PER_SEC, false,
++				 sdata);
 +}
 +
-+static int s6sy761_power_on(struct s6sy761_data *sdata)
-+{
-+	int ret;
-+
-+	ret = regulator_bulk_enable(ARRAY_SIZE(sdata->regulators),
-+				    sdata->regulators);
-+	if (ret)
-+		return ret;
-+
-+	ret = sdata->chip->boot(sdata);
-+	if (ret)
- 		goto err_disable_regulators;
--	}
- 
- 	/* enable touch functionality */
- 	ret = i2c_smbus_write_word_data(sdata->client,
- 					S6SY761_TOUCH_FUNCTION,
--					S6SY761_MASK_TOUCH);
-+					sdata->chip->touch_function);
- 	if (ret)
- 		goto err_disable_regulators;
- 
-@@ -356,13 +396,13 @@ static int s6sy761_hw_init(struct s6sy761_data *sdata,
- 		return ret;
- 
- 	ret = i2c_smbus_read_i2c_block_data(sdata->client,
--					    S6SY761_DEVICE_ID,
--					    S6SY761_DEVID_SIZE,
-+					    sdata->chip->devid_cmd,
-+					    sdata->chip->devid_size,
- 					    buffer);
- 	if (ret < 0)
- 		return ret;
- 
--	sdata->devid = get_unaligned_be16(buffer + 1);
-+	sdata->devid = get_unaligned_be16(buffer + sdata->chip->devid_offset);
- 
- 	ret = i2c_smbus_read_i2c_block_data(sdata->client,
- 					    S6SY761_PANEL_INFO,
-@@ -377,6 +417,9 @@ static int s6sy761_hw_init(struct s6sy761_data *sdata,
- 	/* if no tx channels defined, at least keep one */
- 	sdata->tx_channel = max_t(u8, buffer[8], 1);
- 
-+	if (!sdata->chip->has_fw_integrity)
-+		return 0;
-+
- 	ret = i2c_smbus_read_byte_data(sdata->client,
- 				       S6SY761_FIRMWARE_INTEGRITY);
- 	if (ret < 0)
-@@ -415,6 +458,9 @@ static int s6sy761_probe(struct i2c_client *client)
- 
- 	i2c_set_clientdata(client, sdata);
- 	sdata->client = client;
-+	sdata->chip = i2c_get_match_data(client);
-+	if (!sdata->chip)
-+		return -EINVAL;
- 
- 	sdata->regulators[S6SY761_REGULATOR_VDD].supply = "vdd";
- 	sdata->regulators[S6SY761_REGULATOR_AVDD].supply = "avdd";
-@@ -486,6 +532,9 @@ static int s6sy761_runtime_suspend(struct device *dev)
+ static int s6sy761_power_on(struct s6sy761_data *sdata)
  {
- 	struct s6sy761_data *sdata = dev_get_drvdata(dev);
- 
-+	if (!sdata->chip->has_app_mode)
-+		return 0;
-+
- 	return i2c_smbus_write_byte_data(sdata->client,
- 				S6SY761_APPLICATION_MODE, S6SY761_APP_SLEEP);
- }
-@@ -494,6 +543,9 @@ static int s6sy761_runtime_resume(struct device *dev)
- {
- 	struct s6sy761_data *sdata = dev_get_drvdata(dev);
- 
-+	if (!sdata->chip->has_app_mode)
-+		return 0;
-+
- 	return i2c_smbus_write_byte_data(sdata->client,
- 				S6SY761_APPLICATION_MODE, S6SY761_APP_NORMAL);
- }
-@@ -517,7 +569,7 @@ static int s6sy761_restore_sense(struct s6sy761_data *sdata)
- 	if (!input_device_enabled(sdata->input))
- 		return 0;
- 
--	return i2c_smbus_write_byte(sdata->client, S6SY761_SENSE_ON);
-+	return sdata->chip->set_sense(sdata, true);
- }
- 
- static int s6sy761_resume(struct device *dev)
-@@ -547,16 +599,29 @@ static const struct dev_pm_ops s6sy761_pm_ops = {
- 	RUNTIME_PM_OPS(s6sy761_runtime_suspend, s6sy761_runtime_resume, NULL)
+ 	int ret;
+@@ -612,9 +657,21 @@ static const struct s6sy761_chip_data s6sy761_chip = {
+ 	.has_app_mode	= true,
  };
  
-+static const struct s6sy761_chip_data s6sy761_chip = {
-+	.boot		= s6sy761_boot,
-+	.set_sense	= s6sy761_set_sense,
-+	.touch_function	= S6SY761_MASK_TOUCH,
-+	.event_size	= S6SY761_EVENT_SIZE,
-+	.first_tid	= 1,
-+	.devid_cmd	= S6SY761_DEVICE_ID,
-+	.devid_size	= S6SY761_DEVID_SIZE,
-+	.devid_offset	= 1,
-+	.has_fw_integrity = true,
-+	.has_app_mode	= true,
++static const struct s6sy761_chip_data fts1ba90a_chip = {
++	.boot		= fts1ba90a_boot,
++	.set_sense	= fts1ba90a_set_sense,
++	.touch_function	= S6SY761_MASK_TOUCH | S6SY761_MASK_PALM |
++			  S6SY761_MASK_WET,
++	.event_size	= FTS1BA90A_EVENT_SIZE,
++	.devid_cmd	= FTS1BA90A_DEVICE_ID,
++	.devid_size	= FTS1BA90A_DEVID_SIZE,
++	.devid_offset	= 2,
 +};
 +
  #ifdef CONFIG_OF
  static const struct of_device_id s6sy761_of_match[] = {
--	{ .compatible = "samsung,s6sy761", },
-+	{ .compatible = "samsung,s6sy761", .data = &s6sy761_chip },
+ 	{ .compatible = "samsung,s6sy761", .data = &s6sy761_chip },
++	{ .compatible = "st,fts1ba90a", .data = &fts1ba90a_chip },
  	{ },
  };
  MODULE_DEVICE_TABLE(of, s6sy761_of_match);
- #endif
+@@ -622,6 +679,7 @@ MODULE_DEVICE_TABLE(of, s6sy761_of_match);
  
  static const struct i2c_device_id s6sy761_id[] = {
--	{ .name = "s6sy761" },
-+	{ .name = "s6sy761", .driver_data = (kernel_ulong_t)&s6sy761_chip },
+ 	{ .name = "s6sy761", .driver_data = (kernel_ulong_t)&s6sy761_chip },
++	{ .name = "fts1ba90a", .driver_data = (kernel_ulong_t)&fts1ba90a_chip },
  	{ }
  };
  MODULE_DEVICE_TABLE(i2c, s6sy761_id);
