@@ -1,80 +1,84 @@
-From: Will Martindale <wmartindale@gmail.com>
-Date: Wed, 23 Dec 2026 15:49:07 -0800
-Subject: [PATCH v2 2/2] arm64: dts: broadcom: bcm2712: rpi-5: Make
- Bluetooth address unique
+From: Daejun Park <daejun7.park@samsung.com>
+Subject: [PATCH 0/7] ext4: fix block handling in fast commit replay
+Date: Thu, 24 Dec 2026 10:03:51 +0900
+Message-Id: <20261224-ext4-fc-replay-blocks-v1-0-d7d9c0b6c54f@samsung.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261223-rpi5-wifi-bt-address-v2-2-59039f70c480@gmail.com>
-References: <20261223-rpi5-wifi-bt-address-v2-0-59039f70c480@gmail.com>
-In-Reply-To: <20261223-rpi5-wifi-bt-address-v2-0-59039f70c480@gmail.com>
-To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, 
- Florian Fainelli <florian.fainelli@broadcom.com>, 
- Broadcom internal kernel review list <bcm-kernel-feedback-list@broadcom.com>
-Cc: devicetree@vger.kernel.org, linux-rpi-kernel@lists.infradead.org, 
- linux-arm-kernel@lists.infradead.org, Stefan Wahren <wahrenst@gmx.net>, 
- "Ivan T. Ivanov" <iivanov@suse.de>, 
- Andrea della Porta <andrea.porta@suse.com>, 
- Stanimir Varbanov <svarbanov@suse.de>, 
- Peter Robinson <pbrobinson@gmail.com>, Phil Elwell <phil@raspberrypi.com>, 
- Dave Stevenson <dave.stevenson@raspberrypi.com>, 
- linux-kernel@vger.kernel.org, Luciano Nery <luciano@lucianonery.dev>, 
- Simon Mikuda <simon.mikuda@streamunlimited.com>, 
- Luiz Augusto von Dentz <luiz.von.dentz@intel.com>, 
- linux-bluetooth@vger.kernel.org, Will Martindale <wmartindale@gmail.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798069753; l=1670;
- i=wmartindale@gmail.com; s=20261211; h=from:subject:message-id;
- bh=YhEVSRxSnv93Y2Y/Fiio6XdS78X0PCEGvPYm/x+hvjo=;
- b=97szJvg7lGijPJlypLYLbhad/r1fYM1uTANilZrVPs65RC7w7Ou6HleEOXEBCsO2F/UX/BzIW
- 4eoKydAO3FxA1YJv/huGwweMKFF49FaoV02QOwrJZk2juljHXXI3M1B
-X-Developer-Key: i=wmartindale@gmail.com; a=ed25519;
- pk=9AYVTFwIAYubaIQFzHClG/JF10FmJwR8KY7CJ9qkaFs=
-X-Endpoint-Received: by B4 Relay for wmartindale@gmail.com/20261211 with auth_id=1846
+X-B4-Tracking: v=1; b=H4sIAHdvLGsC/x3MQQqAIBBA0avErBtIsaSuEi3MxhqSCo0opLsnL
+ d/i/wSRAlOErkgQ6OLI+5YhygLsYraZkKdskJVshJQK6T4VOouBDm8eHP1u14hWaBLOGO3aGnJ
+ 7BHJ8/99+eN8P/lJPf2cAAAA=
+To: Theodore Ts'o <tytso@mit.edu>, linux-ext4@vger.kernel.org
+Cc: Andreas Dilger <adilger.kernel@dilger.ca>, 
+ Baokun Li <libaokun@linux.alibaba.com>, Jan Kara <jack@suse.cz>, 
+ Ojaswin Mujoo <ojaswin@linux.ibm.com>, 
+ "Ritesh Harjani (IBM)" <ritesh.list@gmail.com>, 
+ Zhang Yi <yi.zhang@huawei.com>, 
+ Harshad Shirwadkar <harshadshirwadkar@gmail.com>, 
+ Daejun Park <pdaejun@gmail.com>, stable@vger.kernel.org, 
+ Daejun Park <daejun7.park@samsung.com>
+X-Mailer: b4 0.13.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798074231; l=2481;
+ i=daejun7.park@samsung.com; s=20261006; h=from:subject:message-id;
+ bh=nwgCB+s3GUfoNKU5Qhf5cxjJfFY2THx8SswqWMcn8c8=;
+ b=WyRjwX6YW2UGXsiKCek4uP4Hzb9RAGYMU2DlrbFiFmH6ezAQ8TdobYU/xVNlRLCWd03wRtJQF
+ aH+0C3SeninAfJZki/8QB+6jXdGMk8eYH1kI/me67SVe9hEWglDKyT8
+X-Developer-Key: i=daejun7.park@samsung.com; a=ed25519;
+ pk=4yUfDqGRZTIj0Ik43z1GoMZRWCNm/rgX6uJuM9dtNIg=
+X-Endpoint-Received: by B4 Relay for daejun7.park@samsung.com/20261006 with auth_id=1122
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Since commit e0658261d1d2 ("Bluetooth: btbcm: Add default address for
-BCM4345C0") the kernel no longer uses the controller's default address,
-which is the same on every board, and without an address from the
-device tree BlueZ lists no controller on the Raspberry Pi 5.
+With bigalloc, fast commit replay mixes up blocks and clusters. After a
+crash, a used cluster can be free in the block bitmap, or an extent tree
+block can share a cluster with file data. Patches 1, 4 and 6 also fix
+bugs without bigalloc. Patch 6 lets more replays succeed, so it comes
+after the patches that keep such a replay from overwriting data.
 
-The bootloader passes the board's own address in local-bd-address, but
-only fills in a property that is already there, in the node that the
-unnumbered bluetooth alias points to (it does not follow bluetooth0).
-The property was in the first posting of this node [1] and was dropped
-in review.
+With bigalloc on an almost full file system, the replay can now fail
+with ENOSPC where it worked before, and then the mount fails. In my test
+of this case, e2fsck -fy replayed the fast commit and repaired the file
+system.
 
-Link: https://lore.kernel.org/all/20240731062814.215833-8-iivanov@suse.de/ [1]
-Fixes: e0658261d1d2 ("Bluetooth: btbcm: Add default address for BCM4345C0")
-Tested-by: Luciano Nery <luciano@lucianonery.dev>
-Signed-off-by: Will Martindale <wmartindale@gmail.com>
+I ran 660 rounds of random file operations with clusters of 2 KiB to
+1 MiB. Each round ended in fsync, a shutdown and a mount, and then other
+files were written. Rounds with an error:
+
+                                      before   after
+  e2fsck: block bitmap differences       331       0
+  e2fsck: multiply-claimed blocks         73       0
+  fsynced data overwritten               203       0
+  e2fsck: wrong i_blocks                 492     483
+
+fstests generic/468 with -O bigalloc,fast_commit also shows the bitmap
+errors. e2fsck found them in 5 of 5 runs before, and in none after. The
+test still fails, because the wrong i_blocks changes the stat output.
+
+The i_blocks errors need a separate fix. ext4_ext_replay_set_iblocks()
+counts blocks, not clusters.
+
 ---
- arch/arm64/boot/dts/broadcom/bcm2712-rpi-5-b-base.dtsi | 3 +++
- 1 file changed, 3 insertions(+)
+Daejun Park (7):
+      ext4: respect cluster and group boundaries when freeing in replay
+      ext4: exclude whole clusters from allocation in fast commit replay
+      ext4: free only whole clusters early in fast commit replay
+      ext4: don't allocate a block twice in fast commit replay
+      ext4: fix lost cluster in fast commit replay with bigalloc
+      ext4: search before the goal when allocating in fast commit replay
+      ext4: test the fixes for block handling in fast commit replay
 
-diff --git a/arch/arm64/boot/dts/broadcom/bcm2712-rpi-5-b-base.dtsi b/arch/arm64/boot/dts/broadcom/bcm2712-rpi-5-b-base.dtsi
-index 6c5bd1016..aab52d53d 100644
---- a/arch/arm64/boot/dts/broadcom/bcm2712-rpi-5-b-base.dtsi
-+++ b/arch/arm64/boot/dts/broadcom/bcm2712-rpi-5-b-base.dtsi
-@@ -11,6 +11,7 @@ / {
- 	model = "Raspberry Pi 5";
- 
- 	aliases {
-+		bluetooth = &bluetooth;
- 		serial10 = &uart10;
- 		wifi0 = &wifi;
- 	};
-@@ -240,6 +241,8 @@ &uarta {
- 
- 	bluetooth: bluetooth {
- 		compatible = "brcm,bcm43438-bt";
-+		/* BD address will be overwritten by the bootloader */
-+		local-bd-address = [00 00 00 00 00 00];
- 		max-speed = <3000000>;
- 		shutdown-gpios = <&gio 29 GPIO_ACTIVE_HIGH>;
- 	};
+ fs/ext4/ext4.h             |   2 +
+ fs/ext4/fast_commit-test.c |  74 +++++++++++++++++++++++++++
+ fs/ext4/fast_commit.c      |  60 ++++++++++++++++++----
+ fs/ext4/fast_commit.h      |  10 ++--
+ fs/ext4/mballoc-test.c     | 122 +++++++++++++++++++++++++++++++++++++++++----
+ fs/ext4/mballoc.c          |  48 ++++++++----------
+ fs/ext4/mballoc.h          |   2 -
+ 7 files changed, 263 insertions(+), 55 deletions(-)
+---
+base-commit: aceadbccd428fb8e6593b27a3091d961f80225d1
+change-id: 20261224-ext4-fc-replay-blocks-c17e1faa7f95
 
+Best regards,
 -- 
-2.56.1
+Daejun Park <daejun7.park@samsung.com>
 
