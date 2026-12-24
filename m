@@ -1,155 +1,116 @@
 From: James Sawyer <james@jamessawyer.co.uk>
-Date: Thu, 24 Dec 2026 14:10:53 +0000
-Subject: [PATCH v3] vdpa/mlx5: do not use a fixed Toeplitz key for the RX
- TIR
+Date: Thu, 24 Dec 2026 14:11:03 +0000
+Subject: [PATCH v2] SUNRPC: hash auth.unix.ip entries with a keyed hash of
+ the whole address
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261224-b4-vdpa-rss-key-v3-1-b7066af56459@jamessawyer.co.uk>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4XNQQ6CMBQE0KuYri2hv4DgynsYFy39SCEC6YcqI
- dzdgluNy0lm3iyM0Fkkdj4szKG3ZPsuBHk8sLJW3R25NSEziCETAJLrhHszKO6IeIszN0UudQZ
- xAaliYTU4rOxrF6+3T6ZJN1iOG7M1aktj7+b90out91v3gguOiZG6FEpmaC6NeiCRes7oorKPp
- pZtLx7+OBCc5FSlujKQ5RK+Oeu6vgExk28YEAEAAA==
-X-Change-ID: 20261223-b4-vdpa-rss-key-d983b620925a
-To: Dragos Tatulea <dtatulea@nvidia.com>, 
- "Michael S. Tsirkin" <mst@redhat.com>, Jason Wang <jasowangio@gmail.com>, 
- =?utf-8?q?Eugenio_P=C3=A9rez?= <eperezma@redhat.com>, 
- Xuan Zhuo <xuanzhuo@linux.alibaba.com>
-Cc: virtualization@lists.linux.dev, James Sawyer <james@jamessawyer.co.uk>
+Message-Id: <20261224-sunrpc-ipmap-siphash-v2-1-90ff74b5e154@jamessawyer.co.uk>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4WNQQ6CMBBFr2K6dggtsSauvIdhMZSpHQzQdAAlh
+ LsLeACXL3n//UUJJSZRt9OiEk0s3HcbmPNJuYDdk4DrjZXJjdXGFCBjl6IDji1GEI4BJQDqS0G
+ 5rXOrUW3TmMjz58g+yh/LWDXkhr21G4Fl6NN8/E569/5cTBo0eLKVcdeiRu/vDbYkgu+ZUub6b
+ Hypcl3XL6EhC/nSAAAA
+X-Change-ID: 20261223-sunrpc-ipmap-siphash-a153e06d061a
+To: Trond Myklebust <trondmy@kernel.org>, Anna Schumaker <anna@kernel.org>, 
+ Chuck Lever <cel@kernel.org>, Jeff Layton <jlayton@kernel.org>, 
+ NeilBrown <neil@brown.name>, Olga Kornievskaia <okorniev@redhat.com>, 
+ Dai Ngo <Dai.Ngo@oracle.com>, Tom Talpey <tom@talpey.com>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
+ Simon Horman <horms@kernel.org>
+Cc: linux-nfs@vger.kernel.org, netdev@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, Eric Biggers <ebiggers@kernel.org>, 
+ James Sawyer <james@jamessawyer.co.uk>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798121454; l=5904;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798121464; l=3337;
  i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
- bh=bzihVQJFjdjFYIv54Xm9OgCgVNbbu8VYufUeGRFa+Wo=;
- b=+lGy2N6UeSA8pCc1AYdPQe5ljmasoehho/HhCVKXRRQabRUOl2sc8VcgjzG8qylaXKI//0kav
- 5lXHzHnEUTwCpum0S6A5INO+XXhCq9XfeSX9B2gPJ4YvOzMExu65+Dl
+ bh=p4SeQG9bmowxMvB8OKOagJnV4t6u898Nw1i+qfzzqM8=;
+ b=aKBnXbs1g1mHZrSJoncyUE8f+QIPjRAr5XnLL+wFv1QEEzkpTYj9qZUnvmRLAUlgdpm27fQD0
+ Wnp0CY2/pHIAyzXZpAqX0OpL8PFMoxneAI/sFja3yxs8mcgUoYUPaf0
 X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
  pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
 X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-create_tir() programs a fixed, built-in Toeplitz key, so which receive
-virtqueue a guest flow lands on depends only on its 4-tuple, and anyone
-with the driver source can compute it. A remote sender can therefore
-pick flows that share a chosen flow's virtqueue (and vCPU), defeating
-the spreading the TIR exists to provide.
+hash_ip6() is hash_32(ipv6_addr_hash(ip), IP_HASHBITS). ipv6_addr_hash()
+XOR-folds the four words of the address and hash_32() has no key, so a
+client that owns a /64 can pick source addresses with the same fold and
+put every one of them in the same one of the 256 buckets.
 
-Give each device its own random key, generated when the device is added
-and again on every reset that tears down the virtqueues, so the next
-user of a /dev/vhost-vdpa-N device does not inherit a key the previous
-one could have learned. The key is kept across mlx5_vdpa_change_map().
+Entries are created for any client address that sends an RPC with a
+non-zero procedure, before export permission is known: rpc.mountd
+answers "no domain" and the negative entry stays for its ttl, 30
+minutes by default. Every lookup of a new address walks the bucket,
+and insertion walks it again under the cache-wide hash_lock.
 
-netdev_rss_key_fill() is not used, for two reasons. The guest can see
-which virtqueue each of its flows arrives on, and Toeplitz is linear in
-the key, so a guest could solve for the host-wide key that the host's
-own NICs use. And the TIR hashes symmetrically
-(rx_hash_symmetric, i.e. RXH_XFRM_SYM_OR_XOR), so each port enters the
-hash twice, as sport | dport and sport ^ dport. The fixup in
-netdev_rss_key_fill() sets the key bit that maps a field's lowest bit
-to hash bit 0 at every 16-bit offset. With the two port fields on
-16-bit boundaries, flipping bit 0 of sport for an even dport flips both
-inputs and the two contributions cancel, so with two virtqueues sport 2k
-and 2k + 1 always share a queue (Sashiko pointed this out on v1; a
-simulation of the fixup agrees).
+On a 2 vCPU VM running Ubuntu's 7.0 kernel with nfs-kernel-server, after
+20,000 NFSv3 GETATTR calls from different addresses of one /64, a lookup
+for a new address took on average 14 us when the addresses were random
+and 689 us when they shared a fold.
+
+Hash the whole address with siphash and a random key.
 
 The problem was found with an AI coding assistant (Claude, Anthropic)
 while auditing unkeyed hash tables in the kernel. The assistant also
-wrote the patch and this changelog. I have reviewed all of it.
+wrote the patch and this changelog and ran the measurements above. I
+have reviewed all of it.
 
-Fixes: 1a86b377aa21 ("vdpa/mlx5: Add VDPA driver for supported mlx5 devices")
+Fixes: 1da177e4c3f4 ("Linux-2.6.12-rc2")
 Signed-off-by: James Sawyer <james@jamessawyer.co.uk>
 ---
-See the patch description.
+Found by reading the source with LLM assistance. The timings above are
+from a stock Ubuntu 7.0 kernel; the patched kernel was built from
+v7.4-rc1 and booted in a VM serving NFSv3, but I have no in-kernel
+timing comparison between patched and unpatched kernels.
 ---
-Changes in v3:
-- Disclose AI assistance in the changelog.
-- Regenerate the key in mlx5_vdpa_compat_reset() when the virtqueues are
-  torn down, so the next user of the device does not inherit a key the
-  previous one could have learned (Sashiko).
-- Add Fixes: tag (Sashiko).
-- Link to v2: https://patch.msgid.link/20261223-b4-vdpa-rss-key-v2-1-47f5bfd26832@jamessawyer.co.uk
-
 Changes in v2:
-- Use a per-device get_random_bytes() key instead of the shared key from
-  netdev_rss_key_fill(), which would expose the host-wide key to guests;
-  also, its fixup cancels under the symmetric (OR/XOR) hash
-  this TIR uses (both points from Sashiko's review of v1).
-- Drop RFC: v1 asked which key to use; the second point settles it.
-- Link to v1: https://patch.msgid.link/20261223-b4-vdpa-rss-key-v1-1-e4d3bc1a36ed@jamessawyer.co.uk
+- Disclose AI assistance in the changelog.
+- Reword the comment to describe the current behaviour (Eric Biggers).
+- Hash with siphash_4u32() over the four address words (Eric Biggers).
+- Link to v1: https://patch.msgid.link/20261223-sunrpc-ipmap-siphash-v1-1-fe6b2c73daff@jamessawyer.co.uk
 ---
- drivers/vdpa/mlx5/net/mlx5_vnet.c | 14 ++++++++------
- drivers/vdpa/mlx5/net/mlx5_vnet.h |  2 ++
- 2 files changed, 10 insertions(+), 6 deletions(-)
+ net/sunrpc/svcauth_unix.c | 15 ++++++++++++++-
+ 1 file changed, 14 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/vdpa/mlx5/net/mlx5_vnet.c b/drivers/vdpa/mlx5/net/mlx5_vnet.c
-index a175f734517d..89bf2a9a5d21 100644
---- a/drivers/vdpa/mlx5/net/mlx5_vnet.c
-+++ b/drivers/vdpa/mlx5/net/mlx5_vnet.c
-@@ -2,6 +2,7 @@
- /* Copyright (c) 2020 Mellanox Technologies Ltd. */
+diff --git a/net/sunrpc/svcauth_unix.c b/net/sunrpc/svcauth_unix.c
+index a68fe44d1f62..dd259da7dcdf 100644
+--- a/net/sunrpc/svcauth_unix.c
++++ b/net/sunrpc/svcauth_unix.c
+@@ -11,6 +11,8 @@
+ #include <linux/err.h>
+ #include <linux/seq_file.h>
+ #include <linux/hash.h>
++#include <linux/net.h>
++#include <linux/siphash.h>
+ #include <linux/string.h>
+ #include <linux/slab.h>
+ #include <net/sock.h>
+@@ -117,9 +119,20 @@ static void ip_map_put(struct kref *kref)
+ 	kfree_rcu(im, m_rcu);
+ }
  
- #include <linux/module.h>
-+#include <linux/random.h>
- #include <linux/vdpa.h>
- #include <linux/vringh.h>
- #include <uapi/linux/virtio_net.h>
-@@ -1822,11 +1823,6 @@ static int create_tir(struct mlx5_vdpa_net *ndev)
- #define HASH_IP_L4PORTS                                                                            \
- 	(MLX5_HASH_FIELD_SEL_SRC_IP | MLX5_HASH_FIELD_SEL_DST_IP | MLX5_HASH_FIELD_SEL_L4_SPORT |  \
- 	 MLX5_HASH_FIELD_SEL_L4_DPORT)
--	static const u8 rx_hash_toeplitz_key[] = { 0x2c, 0xc6, 0x81, 0xd1, 0x5b, 0xdb, 0xf4, 0xf7,
--						   0xfc, 0xa2, 0x83, 0x19, 0xdb, 0x1a, 0x3e, 0x94,
--						   0x6b, 0x9e, 0x38, 0xd9, 0x2c, 0x9c, 0x03, 0xd1,
--						   0xad, 0x99, 0x44, 0xa7, 0xd9, 0x56, 0x3d, 0x59,
--						   0x06, 0x3c, 0x25, 0xf3, 0xfc, 0x1f, 0xdc, 0x2a };
- 	void *rss_key;
- 	void *outer;
- 	void *tirc;
-@@ -1844,7 +1840,8 @@ static int create_tir(struct mlx5_vdpa_net *ndev)
- 	MLX5_SET(tirc, tirc, rx_hash_symmetric, 1);
- 	MLX5_SET(tirc, tirc, rx_hash_fn, MLX5_RX_HASH_FN_TOEPLITZ);
- 	rss_key = MLX5_ADDR_OF(tirc, tirc, rx_hash_toeplitz_key);
--	memcpy(rss_key, rx_hash_toeplitz_key, sizeof(rx_hash_toeplitz_key));
-+	BUILD_BUG_ON(sizeof(ndev->rss_key) != MLX5_FLD_SZ_BYTES(tirc, rx_hash_toeplitz_key));
-+	memcpy(rss_key, ndev->rss_key, sizeof(ndev->rss_key));
- 
- 	outer = MLX5_ADDR_OF(tirc, tirc, rx_hash_field_selector_outer);
- 	MLX5_SET(rx_hash_field_select, outer, l3_prot_type, MLX5_L3_PROT_TYPE_IPV4);
-@@ -3313,6 +3310,10 @@ static int mlx5_vdpa_compat_reset(struct vdpa_device *vdev, u32 flags)
- 	if (vq_reset) {
- 		teardown_vq_resources(ndev);
- 		mvqs_set_defaults(ndev);
-+		/* The next user of the device must not inherit a key the
-+		 * previous one could have learned from its RX virtqueues.
-+		 */
-+		get_random_bytes(ndev->rss_key, sizeof(ndev->rss_key));
- 	}
- 
- 	if (flags & VDPA_RESET_F_CLEAN_MAP)
-@@ -3922,6 +3923,7 @@ static int mlx5_vdpa_dev_add(struct vdpa_mgmt_dev *v_mdev, const char *name,
- 		return PTR_ERR(ndev);
- 
- 	ndev->mvdev.max_vqs = max_vqs;
-+	get_random_bytes(ndev->rss_key, sizeof(ndev->rss_key));
- 	mvdev = &ndev->mvdev;
- 	mvdev->mdev = mdev;
- 	/* cpu_to_mlx5vdpa16() below depends on this flag */
-diff --git a/drivers/vdpa/mlx5/net/mlx5_vnet.h b/drivers/vdpa/mlx5/net/mlx5_vnet.h
-index 00e79a7d0be8..d88e6b9056c1 100644
---- a/drivers/vdpa/mlx5/net/mlx5_vnet.h
-+++ b/drivers/vdpa/mlx5/net/mlx5_vnet.h
-@@ -59,6 +59,8 @@ struct mlx5_vdpa_net {
- 	bool needs_teardown;
- 	u32 cur_num_vqs;
- 	u32 rqt_size;
-+	/* Toeplitz key of the RX TIR, private to this device */
-+	u8 rss_key[40];
- 	bool nb_registered;
- 	struct notifier_block nb;
- 	struct vdpa_callback config_cb;
++static siphash_key_t ip_map_hash_key __read_mostly;
++
++/*
++ * Hash the full address with a secret key so that a client controlling
++ * a /64 cannot choose addresses that all land in the same bucket.
++ */
+ static inline int hash_ip6(const struct in6_addr *ip)
+ {
+-	return hash_32(ipv6_addr_hash(ip), IP_HASHBITS);
++	net_get_random_once(&ip_map_hash_key, sizeof(ip_map_hash_key));
++	return siphash_4u32((__force u32)ip->s6_addr32[0],
++			    (__force u32)ip->s6_addr32[1],
++			    (__force u32)ip->s6_addr32[2],
++			    (__force u32)ip->s6_addr32[3],
++			    &ip_map_hash_key) & (IP_HASHMAX - 1);
+ }
+ static int ip_map_match(struct cache_head *corig, struct cache_head *cnew)
+ {
 
 ---
-base-commit: 52ea7895c537e60cb3b6e15831ab729d3f9fac2e
-change-id: 20261223-b4-vdpa-rss-key-d983b620925a
+base-commit: 6628e7d4c6b25c8d18f1345e3a20d21829aae7e4
+change-id: 20261223-sunrpc-ipmap-siphash-a153e06d061a
 
 Best regards,
 --  
