@@ -1,86 +1,99 @@
 From: Weidong Wang <weidongw@illinois.edu>
-Date: Wed, 23 Dec 2026 23:45:40 -0600
-Subject: [PATCH v3] ipmi: ipmb: Stop the transmit thread before clearing
- client and slave
+Date: Wed, 23 Dec 2026 23:46:38 -0600
+Subject: [PATCH v3] efi: pstore: Skip variable names that do not fit the
+ read buffer
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261223-kbug-l2310-v3-1-00b4d006371f@illinois.edu>
-X-B4-Tracking: v=1; b=H4sIAISxLGsC/22NwQ6CMBAFf8X0bE27lQKe/A/jwbZbWCVgKDQaw
- r9L8aLG4yRv5k0sYE8Y2GEzsR4jBeraBdR2w2x9aSvk5BZmIEBLAOA3M1a8ASUFz63dl6JA5bV
- gi3Dv0dNjjZ3Obw6juaIdUiEtagpD1z/XtyjT7m84Si65N2UuvbMmR3+kpqG2o7BDN7LUjvBpq
- y8bFlvp0pZZkTmQ+see5/kF5jIM6/cAAAA=
-X-Change-ID: 20261222-kbug-l2310-7cc4908e3f60
-To: Corey Minyard <corey@minyard.net>
-Cc: Andrew Manley <andrew.manley@sealingtech.com>, 
- openipmi-developer@lists.sourceforge.net, linux-kernel@vger.kernel.org, 
- Weidong Wang <weidongw@illinois.edu>
+Message-Id: <20261223-kbug-l2405-v3-1-5c3d9dfe56dc@illinois.edu>
+X-B4-Tracking: v=1; b=H4sIAL2xLGsC/22NywrCMBBFf6VkbSSTPgiu/A9xkcekjpZWkrYop
+ f9uUjcqLg/cc+7CIgbCyA7FwgLOFGnoE5S7gtmL7lvk5BIzKWQDEkp+M1PLO1mJmntVo1C2scZ
+ YloR7QE+PLXY6vzlO5op2zIW8uFAch/Dc3mbIu7/hGThwbyWA905ri0fqOuoHint0E8vtWX7YE
+ r5smWyrXVUp5WvtxY+9rusLR4Mo5PcAAAA=
+X-Change-ID: 20261213-kbug-l2405-f85e08c6cbbc
+To: Ard Biesheuvel <ardb@kernel.org>
+Cc: Kees Cook <kees@kernel.org>, Tony Luck <tony.luck@intel.com>, 
+ "Guilherme G. Piccoli" <gpiccoli@igalia.com>, 
+ Ilias Apalodimas <ilias.apalodimas@linaro.org>, linux-efi@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, Weidong Wang <weidongw@illinois.edu>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798091142; l=2189;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798091200; l=2590;
  i=weidongw@illinois.edu; s=20261108; h=from:subject:message-id;
- bh=1RoIfCaNQK1l6ti33nGLaDpvoK8Pjwmp9zaHUHLR7gI=;
- b=lbkhjCA1jTSSij44AdKFCNWtRdLOTycgz++cFRTiGL9yS8z3Dv4mNbaN9jU4ckplOwKTH6ZHf
- kWN2x2q1+hZDPH01ndGg/BJB04MXiVf5Mxuq50xCJc/Kr9mKKSZdRqr
+ bh=33SF0/veD90uDe4YETP299mHx8kb4x8jcs6CllDeQpI=;
+ b=Gi3E/SQJoeOrkVrCQ5d+YL7wt8Ek1ijy9pl1BnmSNFEoIm16PC64orBExCx9fMcUmmWdk2jT2
+ ggJyStq+lOfBXrHmqBoprworSR7Yq4pXqM/mpAQMTcgeY6bgNUPaRlx
 X-Developer-Key: i=weidongw@illinois.edu; a=ed25519;
  pk=DR2S1xPEa5sELrWPfOpvUphJQ2VHC+MDc/wJavE/ifg=
 X-Endpoint-Received: by B4 Relay for weidongw@illinois.edu/20261108 with auth_id=1449
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ipmi_ipmb_cleanup() clears iidev->client before stopping the thread, so
-a thread waiting for a response retries and dereferences the NULL
-client. Stop the thread once the slave is unregistered, but before the
-slave device is freed, because the thread reads its address.
+efi_pstore_read_func() parses the name from a 66 byte stack buffer. For
+a name that fills the buffer, ucs2_as_utf8() writes no NUL, so sscanf()
+can read past the buffer. Return -ENAMETOOLONG for such names and skip
+them in efi_pstore_read(), so the enumeration continues.
 
 Found by a static analysis tool.
 
-Fixes: 63c4eb347164 ("ipmi:ipmb: Add initial support for IPMI over IPMB")
+Fixes: 5ee9c198a420 ("efi: Add support for using efivars as a pstore backend")
+Fixes: 859748255b43 ("efi: pstore: Omit efivars caching EFI varstore access layer")
 Signed-off-by: Weidong Wang <weidongw@illinois.edu>
 ---
 Changes in v3:
-- Stop the thread unconditionally (Corey Minyard). It stays before
-  i2c_unregister_device(): that frees the slave, and the thread reads
-  iidev->slave->addr in ipmi_ipmb_format_for_xmit().
-- v1: https://lore.kernel.org/all/20261222-kbug-l2310-v1-1-fb971fdcb7ef@illinois.edu/
-- v2: https://lore.kernel.org/all/20261223-kbug-l2310-v2-1-369c9585d216@illinois.edu/
+- Return -ENAMETOOLONG and skip the name in efi_pstore_read(), so the
+  enumeration continues (Sashiko, Priyank Rathod).
+- v1: https://lore.kernel.org/all/20261213-kbug-l2405-v1-1-fc211ffdaace@illinois.edu/
+- v2: https://lore.kernel.org/all/20261221-kbug-l2405-v2-1-cad4488f5af0@illinois.edu/
 
 The fix and the changelog were drafted with AI assistance (Claude Code,
 with a second review by OpenAI Codex), then reviewed by the submitter.
 
 Testing:
 - Compile-tested on x86_64 (allmodconfig, W=1):
-  drivers/char/ipmi/ipmi_ipmb.o; no new warnings.
+  drivers/firmware/efi/efi-pstore.o; no new warnings.
 - checkpatch.pl --strict: no errors or warnings.
 ---
- drivers/char/ipmi/ipmi_ipmb.c | 9 ++++-----
- 1 file changed, 4 insertions(+), 5 deletions(-)
+ drivers/firmware/efi/efi-pstore.c | 10 +++++++++-
+ 1 file changed, 9 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/char/ipmi/ipmi_ipmb.c b/drivers/char/ipmi/ipmi_ipmb.c
-index 0396e024c1b0..6e796165351d 100644
---- a/drivers/char/ipmi/ipmi_ipmb.c
-+++ b/drivers/char/ipmi/ipmi_ipmb.c
-@@ -443,14 +443,13 @@ static void ipmi_ipmb_request_events(void *send_info)
+diff --git a/drivers/firmware/efi/efi-pstore.c b/drivers/firmware/efi/efi-pstore.c
+index a5db3534f0a6..69c3a7341991 100644
+--- a/drivers/firmware/efi/efi-pstore.c
++++ b/drivers/firmware/efi/efi-pstore.c
+@@ -90,6 +90,11 @@ static int efi_pstore_read_func(struct pstore_record *record,
+ 	unsigned int part;
+ 	u64 time;
  
- static void ipmi_ipmb_cleanup(struct ipmi_ipmb_dev *iidev)
- {
--	if (iidev->slave) {
-+	if (iidev->slave)
- 		i2c_slave_unregister(iidev->slave);
--		if (iidev->slave != iidev->client)
--			i2c_unregister_device(iidev->slave);
--	}
-+	ipmi_ipmb_stop_thread(iidev);
-+	if (iidev->slave && iidev->slave != iidev->client)
-+		i2c_unregister_device(iidev->slave);
- 	iidev->slave = NULL;
- 	iidev->client = NULL;
--	ipmi_ipmb_stop_thread(iidev);
++	/* Skip names that do not fit in name[] with their NUL */
++	if (ucs2_strnlen(varname, DUMP_NAME_LEN) == DUMP_NAME_LEN ||
++	    ucs2_utf8size(varname) >= DUMP_NAME_LEN)
++		return -ENAMETOOLONG;
++
+ 	ucs2_as_utf8(name, varname, DUMP_NAME_LEN);
+ 
+ 	if (sscanf(name, "dump-type%u-%u-%d-%llu-%c",
+@@ -162,6 +167,7 @@ static ssize_t efi_pstore_read(struct pstore_record *record)
+ 	efi_guid_t guid = LINUX_EFI_CRASH_GUID;
+ 	unsigned long varname_size;
+ 	efi_status_t status;
++	int ret;
+ 
+ 	for (;;) {
+ 		/*
+@@ -197,7 +203,9 @@ static ssize_t efi_pstore_read(struct pstore_record *record)
+ 		if (efi_guidcmp(guid, LINUX_EFI_CRASH_GUID))
+ 			continue;
+ 
+-		return efi_pstore_read_func(record, varname);
++		ret = efi_pstore_read_func(record, varname);
++		if (ret != -ENAMETOOLONG)
++			return ret;
+ 	}
  }
  
- static void ipmi_ipmb_remove(struct i2c_client *client)
 
 ---
-base-commit: fa24f871aa15441dc509b2642318b82d7f5bbf0d
-change-id: 20261222-kbug-l2310-7cc4908e3f60
+base-commit: 7c756181175d50200be487affa905e973f6cbaf5
+change-id: 20261213-kbug-l2405-f85e08c6cbbc
 
 Best regards,
 --  
