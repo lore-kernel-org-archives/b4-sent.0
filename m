@@ -1,98 +1,95 @@
-From: James Sawyer <james@jamessawyer.co.uk>
-Date: Thu, 24 Dec 2026 22:58:10 +0000
-Subject: [PATCH net] gre: set SKB_GSO_GRE_CSUM when completing GRO
+From: Daejun Park <daejun7.park@samsung.com>
+Date: Fri, 25 Dec 2026 08:26:46 +0900
+Subject: [PATCH] xfs: fix extent size hint checks for freed realtime inodes
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261224-gre-gro-csum-v1-1-5c829728dafb@jamessawyer.co.uk>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQqDMBREryKzNtCE6qJXERcaJ/YLRslXKYh3b
- 2oXs3gD751QJqHiVZxIPERliRlsWcC/uzjSyJAZ7uFq69zTjIl5i/G6zyaEUNGSHTkgK2tikM+
- daxC5of2fuvcT/fYL4bq+mo3JAHUAAAA=
-X-Change-ID: 20261224-gre-gro-csum-fff5e1eeaeed
-To: "David S. Miller" <davem@davemloft.net>, 
- Eric Dumazet <edumazet@kernel.org>, Jakub Kicinski <kuba@kernel.org>, 
- Paolo Abeni <pabeni@redhat.com>, Willem de Bruijn <willemb@google.com>, 
- Simon Horman <horms@kernel.org>
-Cc: Alexander Duyck <alexanderduyck@fb.com>, 
- Brad Fitzpatrick <bradfitz@tailscale.com>, netdev@vger.kernel.org, 
- stable@vger.kernel.org, James Sawyer <james@jamessawyer.co.uk>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798153092; l=2815;
- i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
- bh=0ILCRN5DA/29yAoueGGzT8wAGTu7L2JSuftOE9HNU3s=;
- b=b6czimRuLpIrTZCFR7DzIekIvK8lDlLeHktPfhFIn0gfOuUEeTrPRtV0IYkpwymxihI8vFqep
- AkI7DT8ZYVfBL0VajfRQ9Pd0SZwboBevtEDii0hmr6lY4dl/UXPLDL2
-X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
- pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
-X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
+Message-Id: <20261225-xfs-free-inode-hint-v1-1-c9c815d65256@samsung.com>
+X-B4-Tracking: v=1; b=H4sIADWqLWsC/x2MywqAIBAAfyX23EJrD6lfiQ5Wa+5FQyOC8N+Tj
+ jMw80LiKJxgql6IfEuS4AtQXcHmjD8YZS8MqlEDKdXjYxPayMX7sDM68Rf2oyYmMrpbWyjlGdn
+ K81/nJecPPYbD2GUAAAA=
+To: Carlos Maiolino <cem@kernel.org>
+Cc: linux-xfs@vger.kernel.org, Dave Chinner <dgc@kernel.org>, 
+ "Darrick J. Wong" <djwong@kernel.org>, pdaejun@gmail.com, 
+ stable@vger.kernel.org, Daejun Park <daejun7.park@samsung.com>
+X-Mailer: b4 0.13.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798154805; l=2539;
+ i=daejun7.park@samsung.com; s=20261006; h=from:subject:message-id;
+ bh=RaXMnxj7RueAp1wwTgjM4ifU48eOtive9TtjoAMJZ/g=;
+ b=xTlQcA1umY7e2C7VocjtrVdi1YWS+7XmJtxTv5BieL+cCs0ww/el11tabCYNhAo5q6zdKPkKP
+ mxsaaib5WvuD0V15Nizw/c0p0cGJXl/QFDfl29QLSDLLNodI3k/tRpv
+X-Developer-Key: i=daejun7.park@samsung.com; a=ed25519;
+ pk=4yUfDqGRZTIj0Ik43z1GoMZRWCNm/rgX6uJuM9dtNIg=
+X-Endpoint-Received: by B4 Relay for daejun7.park@samsung.com/20261006 with auth_id=1122
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-GRO merges GRE packets that carry a checksum, but gre_gro_complete()
-marks the result as SKB_GSO_GRE even then. If the packet is forwarded
-and segmented again, gre_gso_segment() takes need_csum from
-SKB_GSO_GRE_CSUM and leaves the GRE checksum of the first packet on
-every segment.
+Freeing a realtime inode clears the realtime flag but keeps the data and
+CoW extent size hints. If a hint is larger than half an AG, the inode
+verifier then rejects the free inode. Log recovery fails with "Bad
+dinode after recovery" and the filesystem can't be mounted. A V4
+filesystem shuts down when the inode is reused after a remount.
 
-That value stays correct for segments of the same length. The inner IP
-and TCP or UDP checksums cancel out their own data, so what is left
-depends on the length. A shorter segment, normally the last one of a
-train, gets a wrong checksum, and a receiver that checks it drops the
-packet.
+Nothing uses the hints of a free inode, so stop checking them.
 
-Before commit 2e598af7135d ("gre: Use GSO flags to determine csum need
-instead of GRE flags") the segmentation code looked at the flag in the
-GRE header, so it did not depend on GRO setting the GSO type.
-
-Set SKB_GSO_GRE_CSUM if the GRE header has a checksum, as
-gre_handle_offloads() does for locally built packets.
-
-Tested in a VM that routes trains of 15 full packets and a short one.
-In every test where GRO merged them, 38 to 40 of the 40 short packets
-left with a wrong GRE checksum, and a GRE device with icsum dropped
-them. With this patch all 640 packets of each test are correct. This
-was the same for inner TCP and UDP, for GRE over IPv4 and IPv6, and
-with rx-gro-list. A TCP transfer of 3 MB through such a tunnel had 22
-to 47 retransmits before and none after.
-
-This issue was found and the fix written with AI assistance (Claude).
-
-Fixes: 2e598af7135d ("gre: Use GSO flags to determine csum need instead of GRE flags")
-Cc: stable@vger.kernel.org
-Signed-off-by: James Sawyer <james@jamessawyer.co.uk>
+Fixes: 7d71a671a2d9 ("xfs: verify extent size hint is valid in inode verifier")
+Fixes: 4de1a7ba4171 ("xfs: apply rt extent alignment constraints to CoW extsize hint")
+Cc: stable@vger.kernel.org # v4.18
+Signed-off-by: Daejun Park <daejun7.park@samsung.com>
 ---
-Note for stable: with rx-gro-list, this needs commit ab5b219a7340
-("net: gso: fall back to skb_segment when fraglist cannot satisfy
-checksum"), which 6.1 and later already have. Without it, all segments
-of a fraglist packet get a wrong GRE checksum.
+Reproducer, on a 1 GiB data device with 4 AGs and a realtime device:
 
-Not tested on a NIC that segments GRE with checksum in hardware.
+  xfs_io -R -f -c "extsize 256m" $mnt/f
+  rm $mnt/f
+  xfs_spaceman -c "prealloc -s" $mnt	# waits for inode inactivation
+  xfs_io -x -c "shutdown -f" $mnt
+  umount $mnt; mount -o rtdev=$rtdev $dev $mnt
+
+xfs_repair has the same check through libxfs. After a clean unmount it
+reports "free inode N contains errors" for such an inode. A new xfs test
+follows separately.
+
+Without the patch the mount fails for extsize on V4 and V5, and for
+cowextsize on V5 with realtime reflink. With it all of them mount, and V4
+reuses the freed inode. No new failures in fstests -g auto, with and
+without a realtime device.
 ---
- net/ipv4/gre_offload.c | 6 +++++-
- 1 file changed, 5 insertions(+), 1 deletion(-)
+ fs/xfs/libxfs/xfs_inode_buf.c | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
 
-diff --git a/net/ipv4/gre_offload.c b/net/ipv4/gre_offload.c
-index c8129782d39d..98200c4dbc13 100644
---- a/net/ipv4/gre_offload.c
-+++ b/net/ipv4/gre_offload.c
-@@ -242,7 +242,11 @@ static int gre_gro_complete(struct sk_buff *skb, int nhoff)
- 	__be16 type;
+diff --git a/fs/xfs/libxfs/xfs_inode_buf.c b/fs/xfs/libxfs/xfs_inode_buf.c
+index 8c9d296ebf..a981695fff 100644
+--- a/fs/xfs/libxfs/xfs_inode_buf.c
++++ b/fs/xfs/libxfs/xfs_inode_buf.c
+@@ -884,7 +884,10 @@ xfs_inode_validate_extsize(
+ 		return __this_address;
  
- 	skb->encapsulation = 1;
--	skb_shinfo(skb)->gso_type |= SKB_GSO_GRE;
-+	/* gre_gso_segment() only updates the GRE checksum of the segments
-+	 * if SKB_GSO_GRE_CSUM is set.
-+	 */
-+	skb_shinfo(skb)->gso_type |= (greh->flags & GRE_CSUM) ?
-+				     SKB_GSO_GRE_CSUM : SKB_GSO_GRE;
+ 	/* free inodes get flags set to zero but extsize remains */
+-	if (mode && !(hint_flag || inherit_flag) && extsize != 0)
++	if (!mode)
++		return NULL;
++
++	if (!(hint_flag || inherit_flag) && extsize != 0)
+ 		return __this_address;
  
- 	type = greh->protocol;
- 	if (greh->flags & GRE_KEY)
+ 	if (extsize_bytes % blocksize_bytes)
+@@ -956,7 +959,10 @@ xfs_inode_validate_cowextsize(
+ 		return __this_address;
+ 
+ 	/* free inodes get flags set to zero but cowextsize remains */
+-	if (mode && !hint_flag && cowextsize != 0)
++	if (!mode)
++		return NULL;
++
++	if (!hint_flag && cowextsize != 0)
+ 		return __this_address;
+ 
+ 	if (cowextsize_bytes % blocksize_bytes)
 
 ---
-base-commit: 4fce10a18a46651e1994b112e8fb44038d1c02b3
-change-id: 20261224-gre-gro-csum-fff5e1eeaeed
+base-commit: 22d6f14a698a1c2d5cc96be523c466e928016272
+change-id: 20261225-xfs-free-inode-hint-5971e11a74b3
 
 Best regards,
---  
-James Sawyer <james@jamessawyer.co.uk>
+-- 
+Daejun Park <daejun7.park@samsung.com>
 
