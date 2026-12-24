@@ -1,69 +1,67 @@
-From: James Sawyer <james@jamessawyer.co.uk>
-Date: Thu, 24 Dec 2026 13:32:11 +0000
-Subject: [PATCH rdma-next 2/2] RDMA/siw: Flush outstanding work when
- closing the connection
+From: Devon Openheim <devopenm@proton.me>
+Date: Thu, 24 Dec 2026 15:09:50 +0100
+Subject: [PATCH] i2c: qup: skip qup_i2c_resume if device is runtime
+ suspended
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261224-siw-flush-reads-v1-2-b850c41c4194@jamessawyer.co.uk>
-References: <20261224-siw-flush-reads-v1-0-b850c41c4194@jamessawyer.co.uk>
-In-Reply-To: <20261224-siw-flush-reads-v1-0-b850c41c4194@jamessawyer.co.uk>
-To: Bernard Metzler <bernard.metzler@linux.dev>, 
- Jason Gunthorpe <jgg@ziepe.ca>, Leon Romanovsky <leon@kernel.org>
-Cc: linux-rdma@vger.kernel.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org, James Sawyer <james@jamessawyer.co.uk>
+Message-Id: <20261224-b4-i2c-qup-resume-clk-leak-v1-1-2fe332e4c0fb@proton.me>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQ6CQAyF4auQrm2UQkjwKsZFZ6xQgUFbMCaEu
+ wu6/F9evgVcTMXhnC1g8lbXMW2RHzKILadGUG9bA52oyolKDCUqRXzNTzTxeRCMfYe9cIcFcZ0
+ XXElNBWzA0+Sunx9+uf7b5/CQOO3i/gjsgsE4xXafRtNG03Fgn8RgXb+zd2bdngAAAA==
+X-Change-ID: 20261224-b4-i2c-qup-resume-clk-leak-32a913a6e923
+To: Andi Shyti <andi.shyti@kernel.org>
+Cc: linux-arm-msm@vger.kernel.org, linux-i2c@vger.kernel.org, 
+ stable@vger.kernel.org, Devon Openheim <devopenm@proton.me>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798119132; l=1702;
- i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
- bh=lvRw0m2U5wGyde/yK3KFQb21Yp7NvpRf2R52U5ntR6U=;
- b=1FO7XeBlA6HX3yHEKfGv6EsA5wZ8JUvWurNn1EAuQ/k5lm3oUNpm52iigt9hpzjXeh8KsyLE5
- 9vZQQ92eGQ8DRIYj3BqnGsqfY+8TbBg4MATH9Dvgj5+bLmXUi+ptjgZ
-X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
- pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
-X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798121390; l=1398;
+ i=devopenm@proton.me; s=20261208; h=from:subject:message-id;
+ bh=Et5W6Lnfw5bDSWeJ/mE4G1VA71T9u+9OWsgjY5gDp3c=;
+ b=ZAE+/enP4IR43Dgtb3e4AINWSqUMBA0pavE0Gn02MiB00nsG+hg0Ru8REe0Bpx0d9q/3aymLq
+ Ju+kWlcwuYhBPnNTEWggG2MFmcCcQR8h3RwoYTtrLrXAcv6iW4zdoQR
+X-Developer-Key: i=devopenm@proton.me; a=ed25519;
+ pk=5QN9wX/PLHcvwrRZJtOUPxIcu+sgtgwwMGDIbYnlbeM=
+X-Endpoint-Received: by B4 Relay for devopenm@proton.me/20261208 with auth_id=1792
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On the move from RTS to CLOSING, siw_qp_nextstate_from_rts() should go
-to ERROR and flush if the SQ or the ORQ is not empty, as its comment
-says. It only checks the current TX WQE. That is idle again once a READ
-Request is sent, so READs waiting for a response are not completed until
-the consumer moves the QP to ERROR.
+qup_i2c_suspend() skips qup_i2c_pm_suspend_runtime() when the device is
+already runtime suspended, whereas qup_i2c_resume() unconditionally calls
+qup_i2c_pm_resume_runtime() (enabling core and iface clocks) followed by
+pm_request_autosuspend() (a no-op on an already RPM_SUSPENDED device),
+leaking +1 enable/prepare refcount per suspend/resume cycle and keeping
+parent XO/bus clocks pinned on.
 
-nvmet-rdma waits for its READs in nvmet_sq_destroy() before it calls
-ib_drain_qp(), so its release worker waits forever if it disconnects
-with a READ outstanding.
+Skip qup_i2c_pm_resume_runtime() and pm_request_autosuspend() when
+pm_runtime_suspended(device) is true so qup_i2c_resume() mirrors
+qup_i2c_suspend().
 
-Check the SQ and the ORQ too.
-
-With a peer that fails one READ while a second one is outstanding, 8 of
-20 connections left a stuck worker with only the previous patch, and
-none of 20 with both.
-
-This issue was found and the fix written with AI assistance (Claude).
-
-Fixes: f29dd55b0236 ("rdma/siw: queue pair methods")
+Fixes: 331dcf421c34 ("i2c: qup: skip qup_i2c_suspend if the device is already runtime suspended")
 Cc: stable@vger.kernel.org
-Signed-off-by: James Sawyer <james@jamessawyer.co.uk>
+Signed-off-by: Devon Openheim <devopenm@proton.me>
 ---
- drivers/infiniband/sw/siw/siw_qp.c | 4 +++-
- 1 file changed, 3 insertions(+), 1 deletion(-)
+ drivers/i2c/busses/i2c-qup.c | 3 +++
+ 1 file changed, 3 insertions(+)
 
-diff --git a/drivers/infiniband/sw/siw/siw_qp.c b/drivers/infiniband/sw/siw/siw_qp.c
-index 31e7a6b4dd03..65815f8d2942 100644
---- a/drivers/infiniband/sw/siw/siw_qp.c
-+++ b/drivers/infiniband/sw/siw/siw_qp.c
-@@ -686,7 +686,9 @@ static int siw_qp_nextstate_from_rts(struct siw_qp *qp,
- 		 * and wait for the socket state change upcall to
- 		 * come back closed.
- 		 */
--		if (tx_wqe(qp)->wr_status == SIW_WR_IDLE) {
-+		if (tx_wqe(qp)->wr_status == SIW_WR_IDLE &&
-+		    (!qp->attrs.sq_size || siw_sq_empty(qp)) &&
-+		    (!qp->attrs.orq_size || siw_orq_empty(qp))) {
- 			qp->attrs.state = SIW_QP_STATE_CLOSING;
- 		} else {
- 			qp->attrs.state = SIW_QP_STATE_ERROR;
+diff --git a/drivers/i2c/busses/i2c-qup.c b/drivers/i2c/busses/i2c-qup.c
+index 731bce9f9..998a0580c 100644
+--- a/drivers/i2c/busses/i2c-qup.c
++++ b/drivers/i2c/busses/i2c-qup.c
+@@ -2000,6 +2000,9 @@ static int qup_i2c_resume(struct device *device)
+ {
+ 	int ret;
+ 
++	if (pm_runtime_suspended(device))
++		return 0;
++
+ 	ret = qup_i2c_pm_resume_runtime(device);
+ 	if (ret)
+ 		return ret;
 
--- 
-2.98.0
+---
+base-commit: 36727e33dc6a7655d52370afb22696a0b418d70c
+change-id: 20261224-b4-i2c-qup-resume-clk-leak-32a913a6e923
+
+Best regards,
+--  
+Devon Openheim <devopenm@proton.me>
 
