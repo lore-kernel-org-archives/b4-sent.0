@@ -1,11 +1,11 @@
 From: Athira Palliprath <palliprath@chromium.org>
-Date: Thu, 24 Dec 2026 04:38:01 +0000
-Subject: [PATCH v5 1/4] mmc: cqhci: Log error IRQ details and card R1
- status on recovery
+Date: Thu, 24 Dec 2026 04:38:02 +0000
+Subject: [PATCH v5 2/4] mmc: queue: Wait for in-flight queue_rq before CQE
+ recovery
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261224-cqe-recovery-fix-v5-1-ff13d46fb4b3@chromium.org>
+Message-Id: <20261224-cqe-recovery-fix-v5-2-ff13d46fb4b3@chromium.org>
 References: <20261224-cqe-recovery-fix-v5-0-ff13d46fb4b3@chromium.org>
 In-Reply-To: <20261224-cqe-recovery-fix-v5-0-ff13d46fb4b3@chromium.org>
 To: Adrian Hunter <adrian.hunter@intel.com>, 
@@ -13,67 +13,83 @@ To: Adrian Hunter <adrian.hunter@intel.com>,
 Cc: linux-mmc@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Athira Palliprath <palliprath@chromium.org>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798087094; l=2405;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798087094; l=2801;
  i=palliprath@chromium.org; h=from:subject:message-id;
- bh=cguF4IvRyP1rD+JFlakFJg4dH/THAVBJKTTdoJD/enI=;
- b=N/YlVmbPdzL7Cmro20bkFnW4FWME6wAaQJdvsSDzucZ5/7uqbDSLSDBMM22rVPpBRbVnouABp
- CQQ+mV9naT9B2VM6QG1pfAAzXNzRtkzqqdkL+xGrAVAaZH5FMJwFr49
+ bh=/+OkIsk56CsGiFhVyBPvY3JSODXZElttIA1pPwIYq2o=;
+ b=Ia8/pJBlFyWCsuQf/VdpwKTBR63bArjKJf6+c1hasw3vn/P5NZQLjImskBdh/yQl60bacFTMa
+ /SKPnS8ZqlWCbouA0FE+PEfs9FzFDHnpsaXDNVwrBPzyhez8NhOANQh
 X-Developer-Key: i=palliprath@chromium.org; a=ed25519;
  pk=tumKET4w5oWCmHTf0TugEzwRThbeZ+jP/wMfBOM/w9U=
 X-Endpoint-Received: by B4 Relay for palliprath@chromium.org/default with auth_id=1651
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Currently cqhci_error_irq() only logs the error IRQ status, cmd_error,
-data_error, and TERRI at pr_debug() level and never reads CQHCI_CRI or
-CQHCI_CRA (the eMMC R1 card response status on Response Error Detected).
-As a result, production kernel logs on CQE-enabled devices only record
-"running CQE recovery" without indicating whether recovery was triggered
-by an uncorrectable NAND ECC error (R1_CARD_ECC_FAILED), a bus CRC error
-(-EILSEQ), or a host timeout (-ETIMEDOUT).
+Because mmc_mq_queue_rq() runs in preemptible context (BLK_MQ_F_BLOCKING)
+after releasing mq->lock with mq->busy set, and mmc_mq_recovery_handler()
+claims the card with the shared &mq->ctx without waiting for mq->busy to
+clear, an already-in-progress mmc_mq_queue_rq() can run concurrently with
+mmc_blk_cqe_recovery().
 
-While cqhci_irq() already increments debugfs err_stats counters,
-in-memory debugfs counters do not survive a rootfs panic/reboot (such as
-a dm-verity panic where only pstore/console-ramoops kernel logs are
-preserved), and debugfs is typically not enabled or collected on
-production systems.
+In that window, a preempted cqhci_request() can re-enable CQHCI, unhalt
+CQHCI_CTL, or even ring CQHCI_TDBR once cqhci_recovery_finish() clears
+recovery_halt while mmc_cqe_recovery() or mmc_blk_reset() is still using
+the bus.
 
-Replace the pr_debug() with a pr_err_ratelimited() emitted once per
-recovery trigger (after the recovery_halt guard and idle check so normal
-I/O and in-progress recoveries emit zero extra messages), including
-CQHCI_CRI and CQHCI_CRA.
+Wait for mq->busy to clear in mmc_mq_recovery_handler() on the CQE path
+before claiming the card and starting recovery, and wake mq->wait when
+mmc_mq_queue_rq() clears mq->busy while recovery_needed is set. Any CQE
+request or cqhci_wait_for_idle() already in flight is guaranteed to
+return -EBUSY promptly because recovery_halt is set and wait_queue is
+woken before recovery_work is scheduled, and mq->recovery_needed blocks
+any new mmc_mq_queue_rq() from setting mq->busy until recovery finishes.
 
-Acked-by: Adrian Hunter <adrian.hunter@intel.com>
+Fixes: 1e8e55b67030 ("mmc: block: Add CQE support")
 Signed-off-by: Athira Palliprath <palliprath@chromium.org>
 ---
- drivers/mmc/host/cqhci-core.c | 8 +++++---
- 1 file changed, 5 insertions(+), 3 deletions(-)
+ drivers/mmc/core/queue.c | 20 ++++++++++++++++++--
+ 1 file changed, 18 insertions(+), 2 deletions(-)
 
-diff --git a/drivers/mmc/host/cqhci-core.c b/drivers/mmc/host/cqhci-core.c
-index a466cd88b..a5baee900 100644
---- a/drivers/mmc/host/cqhci-core.c
-+++ b/drivers/mmc/host/cqhci-core.c
-@@ -710,9 +710,6 @@ static void cqhci_error_irq(struct mmc_host *mmc, u32 status, int cmd_error,
+diff --git a/drivers/mmc/core/queue.c b/drivers/mmc/core/queue.c
+index 5d187e063..6391af145 100644
+--- a/drivers/mmc/core/queue.c
++++ b/drivers/mmc/core/queue.c
+@@ -140,6 +140,12 @@ static void mmc_mq_recovery_handler(struct work_struct *work)
+ 	struct request_queue *q = mq->queue;
+ 	struct mmc_host *host = mq->card->host;
  
- 	terri = cqhci_readl(cq_host, CQHCI_TERRI);
++	/* Let an in-progress mmc_mq_queue_rq() finish */
++	if (host->cqe_enabled && !host->hsq_enabled) {
++		/* Pairs with smp_store_release() in mmc_mq_queue_rq() */
++		wait_event(mq->wait, !smp_load_acquire(&mq->busy));
++	}
++
+ 	mmc_get_card(mq->card, &mq->ctx);
  
--	pr_debug("%s: cqhci: error IRQ status: 0x%08x cmd error %d data error %d TERRI: 0x%08x\n",
--		 mmc_hostname(mmc), status, cmd_error, data_error, terri);
--
- 	/* Forget about errors when recovery has already been triggered */
- 	if (cq_host->recovery_halt)
- 		goto out_unlock;
-@@ -724,6 +721,11 @@ static void cqhci_error_irq(struct mmc_host *mmc, u32 status, int cmd_error,
- 		goto out_unlock;
+ 	mq->in_recovery = true;
+@@ -335,12 +341,22 @@ static blk_status_t mmc_mq_queue_rq(struct blk_mq_hw_ctx *hctx,
+ 		mq->in_flight[issue_type] -= 1;
+ 		if (mmc_tot_in_flight(mq) == 0)
+ 			put_card = true;
+-		mq->busy = false;
++		/* Pairs with smp_load_acquire() in mmc_mq_recovery_handler() */
++		smp_store_release(&mq->busy, false);
+ 		spin_unlock_irq(&mq->lock);
+ 		if (put_card)
+ 			mmc_put_card(card, &mq->ctx);
+ 	} else {
+-		WRITE_ONCE(mq->busy, false);
++		/* Pairs with smp_load_acquire() in mmc_mq_recovery_handler() */
++		smp_store_release(&mq->busy, false);
++	}
++
++	if (host->cqe_enabled && !host->hsq_enabled) {
++		/* Pairs with wait_event() in mmc_mq_recovery_handler() */
++		smp_mb();
++		/* Recovery may be waiting for mq->busy to clear */
++		if (unlikely(READ_ONCE(mq->recovery_needed)))
++			wake_up(&mq->wait);
  	}
  
-+	pr_err_ratelimited("%s: cqhci: error IRQ status: 0x%08x cmd error %d data error %d TERRI: 0x%08x CRI: 0x%08x CRA: 0x%08x\n",
-+			   mmc_hostname(mmc), status, cmd_error, data_error,
-+			   terri, cqhci_readl(cq_host, CQHCI_CRI),
-+			   cqhci_readl(cq_host, CQHCI_CRA));
-+
- 	if (CQHCI_TERRI_C_VALID(terri)) {
- 		tag = CQHCI_TERRI_C_TASK(terri);
- 		slot = &cq_host->slot[tag];
+ 	return ret;
 
 -- 
 2.98.0.rc2.307.g244b56dba8-goog
