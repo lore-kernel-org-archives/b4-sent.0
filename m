@@ -1,11 +1,10 @@
 From: Ruiqi Liu <Pnut@vip.qq.com>
-Date: Fri, 25 Dec 2026 00:19:41 +0800
-Subject: [PATCH v2 4/5] arm64: dts: rockchip: Enable USB-C sink role on
- Cool Pi CM5 GenBook
+Date: Fri, 25 Dec 2026 00:19:42 +0800
+Subject: [PATCH v2 5/5] arm64: dts: rockchip: Enable the NPU on Cool Pi CM5
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261225-b4-coolpi-genbook-dts-v2-4-ecb1fac4b5aa@vip.qq.com>
+Message-Id: <20261225-b4-coolpi-genbook-dts-v2-5-ecb1fac4b5aa@vip.qq.com>
 References: <20261225-b4-coolpi-genbook-dts-v2-0-ecb1fac4b5aa@vip.qq.com>
 In-Reply-To: <20261225-b4-coolpi-genbook-dts-v2-0-ecb1fac4b5aa@vip.qq.com>
 To: Heiko Stuebner <heiko@sntech.de>, Rob Herring <robh@kernel.org>, 
@@ -15,174 +14,84 @@ Cc: Andy Yan <andyshrk@163.com>, devicetree@vger.kernel.org,
  linux-arm-kernel@lists.infradead.org, linux-rockchip@lists.infradead.org, 
  Ruiqi Liu <Pnut@vip.qq.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798129179; l=3883;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798129179; l=1775;
  i=Pnut@vip.qq.com; s=20261224; h=from:subject:message-id;
- bh=o9wITy62dY/JWSONc02XjbQfPyh7ZjX6ZBm1KeVp5UI=;
- b=2Z7jBgAPkX5reMziJV7CuvVMXQ3tKxsuR+Iyrtt3opCBkCFTPGBwz11P8a4vixmUIQ6iASoh0
- fksB3hIFyugDPy5VeKx6q/MTBtDYAstWNp5T3Ohi53t2WvD4gKo+JB4
+ bh=+KOr3xyCiYnk5BliDOTPJCAfyBSjjP6XWmF/yoBLgRw=;
+ b=auqYFnrlvPzMFU/xqm6ILIazYSRvkUy4/AEuZx1wOq4CL5sMTMXeGAM2qGgF45kR+/DMt9+2S
+ NK3O8dAMJGWB0CfSHKhH8PfEIbRbhRFur81nUlkpF7WRV176Pr9YbYF
 X-Developer-Key: i=Pnut@vip.qq.com; a=ed25519;
  pk=CdIoF9l3A1vHgPJXQ58zcWntxB44bGqWSczMOfSm8Xk=
 X-Endpoint-Received: by B4 Relay for Pnut@vip.qq.com/20261224 with auth_id=1990
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Describe the HUSB311 (RT1711H-compatible) USB Type-C controller on
-i2c4@4e (interrupt on GPIO0_PD5) on Cool Pi CM5 GenBook in a sink-only
-5 V / 1 A power role with dual-role USB data (device and host via
-DR_Swap), wiring the connector OF graph to usb_host0_xhci
-(usb-role-switch) and usbdp_phy0 (orientation-switch).  Configure
-usb_otg_pwren (GPIO0_PA0) with pull-down bias so VBUS sourcing remains
-disabled in sink-only mode.
+Enable the three RK3588 RKNN NPU cores and their corresponding IOMMUs
+on the Cool Pi CM5 SoM, and wire the existing vdd_npu_s0 regulator
+(RK8602 at i2c2 0x42) as domain-supply on pd_npu and as both npu-supply
+and sram-supply on rknn_core_0/1/2.
 
-Dual-role power (VBUS sourcing via GPIO0_PA0), higher-voltage PD sink
-PDOs (>5 V), and DisplayPort Alt-Mode (dp0) are kept out of scope until
-carrier-board power schematics and upstream dw-dp/tcpci OOB HPD bridge
-support are complete.
+The vendor devicetree shows that the single RK8602 buck regulator on
+i2c2 feeds both NPU logic and NPU SRAM on the CM5 SoM shared by Cool Pi
+CM5 GenBook and CM5 EVB.  Leave regulator-always-on unchanged on
+vdd_npu_s0 for now since dropping it has not been verified with a full
+rebuilt DTB yet.
 
 Signed-off-by: Ruiqi Liu <Pnut@vip.qq.com>
 ---
- .../dts/rockchip/rk3588-coolpi-cm5-genbook.dts     | 94 +++++++++++++++++++++-
- 1 file changed, 91 insertions(+), 3 deletions(-)
+ .../arm64/boot/dts/rockchip/rk3588-coolpi-cm5.dtsi | 34 ++++++++++++++++++++++
+ 1 file changed, 34 insertions(+)
 
-diff --git a/arch/arm64/boot/dts/rockchip/rk3588-coolpi-cm5-genbook.dts b/arch/arm64/boot/dts/rockchip/rk3588-coolpi-cm5-genbook.dts
-index dfb53b360..ba0eadc93 100644
---- a/arch/arm64/boot/dts/rockchip/rk3588-coolpi-cm5-genbook.dts
-+++ b/arch/arm64/boot/dts/rockchip/rk3588-coolpi-cm5-genbook.dts
-@@ -10,6 +10,7 @@
- #include <dt-bindings/input/input.h>
- #include <dt-bindings/leds/common.h>
- #include <dt-bindings/soc/rockchip,vop2.h>
-+#include <dt-bindings/usb/pd.h>
- #include "rk3588-coolpi-cm5.dtsi"
+diff --git a/arch/arm64/boot/dts/rockchip/rk3588-coolpi-cm5.dtsi b/arch/arm64/boot/dts/rockchip/rk3588-coolpi-cm5.dtsi
+index 1791de390..3c7aaddb7 100644
+--- a/arch/arm64/boot/dts/rockchip/rk3588-coolpi-cm5.dtsi
++++ b/arch/arm64/boot/dts/rockchip/rk3588-coolpi-cm5.dtsi
+@@ -284,6 +284,10 @@ &pd_gpu {
+ 	domain-supply = <&vdd_gpu_s0>;
+ };
  
- / {
-@@ -278,6 +279,47 @@ &i2c4 {
- 	pinctrl-names = "default";
- 	pinctrl-0 = <&i2c4m3_xfer>;
- 
-+	usbc0: typec-port@4e {
-+		compatible = "hynetek,husb311", "richtek,rt1711h";
-+		reg = <0x4e>;
-+		interrupt-parent = <&gpio0>;
-+		interrupts = <RK_PD5 IRQ_TYPE_LEVEL_LOW>;
-+		pinctrl-names = "default";
-+		pinctrl-0 = <&usbc0_int>;
++&pd_npu {
++	domain-supply = <&vdd_npu_s0>;
++};
 +
-+		connector {
-+			compatible = "usb-c-connector";
-+			label = "USB-C";
-+			data-role = "dual";
-+			power-role = "sink";
-+			op-sink-microwatt = <1000000>;
-+			sink-pdos = <PDO_FIXED(5000, 1000,
-+					       PDO_FIXED_USB_COMM |
-+					       PDO_FIXED_DATA_SWAP)>;
-+
-+			ports {
-+				#address-cells = <1>;
-+				#size-cells = <0>;
-+
-+				port@0 {
-+					reg = <0>;
-+
-+					usbc0_hs: endpoint {
-+						remote-endpoint = <&usb_host0_xhci_hs>;
-+					};
-+				};
-+
-+				port@1 {
-+					reg = <1>;
-+
-+					usbc0_ss: endpoint {
-+						remote-endpoint = <&usbdp_phy0_ss_out>;
-+					};
-+				};
-+			};
-+		};
-+	};
-+
- 	cw2015@62 {
- 		compatible = "cellwise,cw2015";
- 		reg = <0x62>;
-@@ -380,12 +422,16 @@ usb_pwren: usb-pwren {
- 		};
- 
- 		usb_otg_pwren: usb-otg-pwren {
--			rockchip,pins = <0 RK_PA0 RK_FUNC_GPIO &pcfg_pull_up>;
-+			rockchip,pins = <0 RK_PA0 RK_FUNC_GPIO &pcfg_pull_down>;
- 		};
- 
- 		usb_host_pwren: usb-host-pwren {
- 			rockchip,pins = <1 RK_PA7 RK_FUNC_GPIO &pcfg_pull_up>;
- 		};
-+
-+		usbc0_int: usbc0-int {
-+			rockchip,pins = <0 RK_PD5 RK_FUNC_GPIO &pcfg_pull_up>;
-+		};
+ &pinctrl {
+ 	hym8563 {
+ 		hym8563_int: hym8563-int {
+@@ -304,6 +308,36 @@ yt8531_rst: yt8531-rst {
  	};
- 
- 	wifi {
-@@ -444,7 +490,29 @@ &u2phy0_otg {
  };
  
- &usbdp_phy0 {
-+	orientation-switch;
++&rknn_core_0 {
++	npu-supply = <&vdd_npu_s0>;
++	sram-supply = <&vdd_npu_s0>;
++	status = "okay";
++};
++
++&rknn_core_1 {
++	npu-supply = <&vdd_npu_s0>;
++	sram-supply = <&vdd_npu_s0>;
++	status = "okay";
++};
++
++&rknn_core_2 {
++	npu-supply = <&vdd_npu_s0>;
++	sram-supply = <&vdd_npu_s0>;
++	status = "okay";
++};
++
++&rknn_mmu_0 {
++	status = "okay";
++};
++
++&rknn_mmu_1 {
++	status = "okay";
++};
++
++&rknn_mmu_2 {
++	status = "okay";
++};
++
+ &saradc {
+ 	vref-supply = <&vcc_1v8_s0>;
  	status = "okay";
-+
-+	ports {
-+		#address-cells = <1>;
-+		#size-cells = <0>;
-+
-+		port@0 {
-+			reg = <0>;
-+
-+			usbdp_phy0_ss_out: endpoint {
-+				remote-endpoint = <&usbc0_ss>;
-+			};
-+		};
-+
-+		port@1 {
-+			reg = <1>;
-+
-+			usbdp_phy0_ss_in: endpoint {
-+				remote-endpoint = <&usb_host0_xhci_ss>;
-+			};
-+		};
-+	};
- };
- 
- &u2phy1 {
-@@ -488,9 +556,29 @@ &usb_host0_ohci {
- 
- /* Type C port */
- &usb_host0_xhci {
--	dr_mode = "peripheral";
--	maximum-speed = "high-speed";
-+	usb-role-switch;
- 	status = "okay";
-+
-+	ports {
-+		#address-cells = <1>;
-+		#size-cells = <0>;
-+
-+		port@0 {
-+			reg = <0>;
-+
-+			usb_host0_xhci_hs: endpoint {
-+				remote-endpoint = <&usbc0_hs>;
-+			};
-+		};
-+
-+		port@1 {
-+			reg = <1>;
-+
-+			usb_host0_xhci_ss: endpoint {
-+				remote-endpoint = <&usbdp_phy0_ss_in>;
-+			};
-+		};
-+	};
- };
- 
- /* connected to a HUB for camera and BT */
 
 -- 
 Git-157)
