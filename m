@@ -1,136 +1,130 @@
-From: Aaron Kling <webgeek1234@gmail.com>
-Date: Thu, 24 Dec 2026 02:07:23 -0600
-Subject: [PATCH] arm64: dts: qcom: qcs8550-ayntec-common: Enable macro keys
+From: Veltos-Core <veltoscore@proton.me>
+Subject: [PATCH wireless-next v4 0/2] wifi: mt7601u: add Access Point (AP)
+ mode support
+Date: Thu, 24 Dec 2026 16:12:04 +0800
+Message-Id: <20261224-mt7601u-ap-mode-v4-0-737ce73381dd@proton.me>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261224-qcs8550-ayn-macro-keys-v1-1-675775c75940@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/x3MUQqDMAwA0KuEfBuowTrXqww/si7OMFa3BkQR7
- z7YO8A70LWaOiY4sOpqbkvBBG0DmGcpTyV7YALkwH3L3NE3+xBjINkLvSXXhV66O+U4XTq5h/4
- qjA3gp+pk2z++jef5A2L2pqJoAAAA
-X-Change-ID: 20261224-qcs8550-ayn-macro-keys-c5f74ab069a2
-To: Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>
-Cc: linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org, 
- Aaron Kling <webgeek1234@gmail.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798099648; l=3287;
- i=webgeek1234@gmail.com; s=20250217; h=from:subject:message-id;
- bh=ivJjk2vKyU4UGxt9crN4Li4/j04Ieqzbhs8KGq+heB4=;
- b=tNtG4O2RJzo0t8LSxcU7mfesxmaIwhO+TxrR50xtnQF4H/E1Oc8PUhwdBTRa7pujAEMaCoWZl
- YBFm/l/b40mA70ygu4GjP7pxPZeMTdgj70UVJH9qxCwFK/EqoYTwZDm
-X-Developer-Key: i=webgeek1234@gmail.com; a=ed25519;
- pk=TQwd6q26txw7bkK7B8qtI/kcAohZc7bHHGSD7domdrU=
-X-Endpoint-Received: by B4 Relay for webgeek1234@gmail.com/20250217 with auth_id=342
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3XOyw7CIBAF0F8xrMXAQB+68j+MCx5TxdjSAFZN0
+ 38X66bRuLyZnHtnJBGDw0h2q5EEHFx0vstBrlfEnFV3QupszgQYlBxYTdtUlYzfqOpp6y1Sw4V
+ SzbbRxlqSVR+wcY+58UDuLuAVY6QdPhI5fs7xpi9o0rv1Dc4uJh+e8wcDn9nfsYFTRqtCS6ZLy
+ 6QR+z745LtNi3P7AAvP4ddD9gJQWoCmFqC/vVh4kL9eZF8XWHFVcyErtvTTNL0AG6U3ZE8BAAA
+ =
+X-Change-ID: 20261208-mt7601u-ap-mode-c13aaf9fbcdd
+To: Jakub Kicinski <kuba@kernel.org>
+Cc: Felix Fietkau <nbd@nbd.name>, Johannes Berg <johannes@sipsolutions.net>, 
+ Kalle Valo <kvalo@kernel.org>, Matthias Brugger <matthias.bgg@gmail.com>, 
+ AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
+ linux-wireless@vger.kernel.org, linux-mediatek@lists.infradead.org, 
+ linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org, 
+ Veltos-Core <veltoscore@proton.me>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798099925; l=5128;
+ i=veltoscore@proton.me; s=20261208; h=from:subject:message-id;
+ bh=HDbdInjHtHYrxmHl5hXztB2Yey8mItDDhuuitEjou3A=;
+ b=1qsb3epWi+nqs7qKEEaaTn0XjV+eDqy8OEPPKdNyEVhPdNWXh3ItsKeB5DOcKfWSOyOo0wIV+
+ 0aEZx7K6mtWA6RLgiMQg8eMho4VaioH944IC2b3YWyweITD/jEd1mSz
+X-Developer-Key: i=veltoscore@proton.me; a=ed25519;
+ pk=eVwJgZqZkdElt45bqpJ//w9AtRhTrkiLwaeIzeV08QM=
+X-Endpoint-Received: by B4 Relay for veltoscore@proton.me/20261208 with auth_id=1796
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-There are two macro keys, M1 and M2, on all known variants except the
-Odin 2 Mini and Thor. On the official os, these are intended to be
-remapped in userspace to gamepad buttons. As these are gpio-keys at the
-hardware level, assign them to normally unused function keys, similar
-to what the Thor AYN key does.
+This series enables native single-interface mac80211 Access Point (AP)
+mode support for MediaTek/Ralink MT7601U USB Wi-Fi adapters.
 
-Signed-off-by: Aaron Kling <webgeek1234@gmail.com>
+Patch 1/2 fixes a long-standing bug in mt7601u_mac_config_tsf(), where
+the computed MT_BEACON_TIME_CFG register value was never written back
+to hardware when enabling the TSF timer, selects STA sync mode
+(SYNC_MODE = 1), clamps the beacon interval to the 16-bit 1/16 TU
+register limit (4095 TU), and prevents BSS_CHANGED_BEACON_INT from
+re-enabling TSF on unassociated STA interfaces.
+
+Patch 2/2 implements single-VIF AP mode:
+- Exposes BIT(NL80211_IFTYPE_AP) in wiphy->interface_modes.
+- Programs MT_MAC_BSSID_DW0/DW1 for AP interfaces and configures
+  free-running AP TSF sync mode (SYNC_MODE = 3) and hardware beacon TX
+  in MT_BEACON_TIME_CFG.
+- Builds struct mt76_txwi and uploads 4-byte-aligned beacon templates
+  to MT_BEACON_BASE SRAM using a raw endian-safe MCU burst write while
+  suppressing redundant USB writes when beacon content is unchanged.
+- Updates TIM beacons on demand via .set_tim using
+  ieee80211_beacon_get_template() instead of periodic USB polling, with
+  race-free work teardown and SRAM TXWI cleanup on disable.
+- Sets MT_TXWI_FLAGS_TS on outgoing Probe Response and Beacon frames
+  and routes software-encrypted frames (such as AP_VLAN group traffic)
+  through the keyless monitor WCID to avoid hardware double encryption.
+
+Tested on:
+- Hardware: 148f:7601 (ASIC 76010001, MAC 76010500, firmware mt7601u.bin)
+- Kernel: Linux 7.2 / 7.3 (x86_64), compiled cleanly with W=1
+- Userspace: hostapd (WPA2-PSK AES-CCMP) + dnsmasq
+- Clients: up to 4 simultaneous clients (Android, iOS, Windows) under
+  sustained multi-GB traffic
+
+Signed-off-by: Veltos-Core <veltoscore@proton.me>
 ---
- .../arm64/boot/dts/qcom/qcs8550-ayntec-common.dtsi | 32 +++++++++++++++++++++-
- .../boot/dts/qcom/qcs8550-ayntec-odin2mini.dts     |  8 ++++++
- arch/arm64/boot/dts/qcom/qcs8550-ayntec-thor.dts   |  4 +++
- 3 files changed, 43 insertions(+), 1 deletion(-)
+Changes in v4:
+- Patch 2/2: capture info->control.hw_key before writing
+  info->status.status_driver_data[0] (they alias in the tx_info union on
+  64-bit) and unconditionally route protected frames without hw_key to
+  dev->mon_wcid to eliminate the unlocked wcid->hw_key_idx TOCTOU race.
+- Patch 2/2: restore MT_BEACON_TIME_CFG_BEACON_TX after transient
+  mt7601u_burst_write_raw() errors during live beacon/TIM updates while
+  leaving last_beacon_len cleared for retry.
+- Patch 2/2: set dev->ap_vif and dev->ap_beacon_enabled before uploading
+  the beacon in mt7601u_mac_set_beacon_enable() (restoring previous state
+  on failure) so concurrent mt7601u_set_tim() updates are not dropped.
+- Patch 2/2: track AP mode via dev->ap_mode, skip STA-only
+  mt7601u_agc_tune() and RX avg_rssi updates in AP mode, and reset BBP
+  R66 to the sensitive AP baseline via mt7601u_agc_reset_ap().
+- Link to v3: https://patch.msgid.link/20261224-mt7601u-ap-mode-v3-0-85e71a813470@proton.me
 
-diff --git a/arch/arm64/boot/dts/qcom/qcs8550-ayntec-common.dtsi b/arch/arm64/boot/dts/qcom/qcs8550-ayntec-common.dtsi
-index e84a7154c688c..b1978f84d9ead 100644
---- a/arch/arm64/boot/dts/qcom/qcs8550-ayntec-common.dtsi
-+++ b/arch/arm64/boot/dts/qcom/qcs8550-ayntec-common.dtsi
-@@ -40,9 +40,25 @@ qcom_tzlog: chosen {
- 	gpio_keys: gpio-keys {
- 		compatible = "gpio-keys";
- 
--		pinctrl-0 = <&volume_up_n>;
-+		pinctrl-0 = <&volume_up_n>, <&key_m1_n>, <&key_m2_n>;
- 		pinctrl-names = "default";
- 
-+		key-m1 {
-+			label = "M1 Key";
-+			debounce-interval = <15>;
-+			gpios = <&tlmm 57 GPIO_ACTIVE_LOW>;
-+			linux,code = <KEY_F22>;
-+			linux,can-disable;
-+		};
-+
-+		key-m2 {
-+			label = "M2 Key";
-+			debounce-interval = <15>;
-+			gpios = <&tlmm 58 GPIO_ACTIVE_LOW>;
-+			linux,code = <KEY_F23>;
-+			linux,can-disable;
-+		};
-+
- 		key-volume-up {
- 			label = "Volume Up";
- 			debounce-interval = <15>;
-@@ -1596,6 +1612,20 @@ ts_p_int_sleep: ts-p-int-sleep-state {
- 		drive-strength = <2>;
- 	};
- 
-+	key_m1_n: key-m1-n-state {
-+		pins = "gpio57";
-+		function = "gpio";
-+		bias-pull-up;
-+		output-disable;
-+	};
-+
-+	key_m2_n: key-m2-n-state {
-+		pins = "gpio58";
-+		function = "gpio";
-+		bias-pull-up;
-+		output-disable;
-+	};
-+
- 	wlan_en: wlan-en-state {
- 		pins = "gpio80";
- 		function = "gpio";
-diff --git a/arch/arm64/boot/dts/qcom/qcs8550-ayntec-odin2mini.dts b/arch/arm64/boot/dts/qcom/qcs8550-ayntec-odin2mini.dts
-index cc894bdd0c902..a9a94e372b2dd 100644
---- a/arch/arm64/boot/dts/qcom/qcs8550-ayntec-odin2mini.dts
-+++ b/arch/arm64/boot/dts/qcom/qcs8550-ayntec-odin2mini.dts
-@@ -25,6 +25,14 @@ vdd_disp_2v8: vdd-disp-2v8-regulator {
- 	};
- };
- 
-+/* No macro keys on this device */
-+&gpio_keys {
-+	pinctrl-0 = <&volume_up_n>;
-+
-+	/delete-node/ key-m1;
-+	/delete-node/ key-m2;
-+};
-+
- /* There is an hdmi bridge on i2c_hub_0@48, but it is not currently supported */
- 
- &remoteproc_adsp {
-diff --git a/arch/arm64/boot/dts/qcom/qcs8550-ayntec-thor.dts b/arch/arm64/boot/dts/qcom/qcs8550-ayntec-thor.dts
-index 7683911914be3..07aa7d5e46219 100644
---- a/arch/arm64/boot/dts/qcom/qcs8550-ayntec-thor.dts
-+++ b/arch/arm64/boot/dts/qcom/qcs8550-ayntec-thor.dts
-@@ -102,6 +102,10 @@ &display_panel {
- &gpio_keys {
- 	pinctrl-0 = <&volume_up_n &key_ayn_n>;
- 
-+	/* No macro keys on this device */
-+	/delete-node/ key-m1;
-+	/delete-node/ key-m2;
-+
- 	key-ayn {
- 		label = "AYN Key";
- 		debounce-interval = <15>;
+Changes in v3:
+- Patch 1/2: guard BSS_CHANGED_BEACON_INT on non-zero BSSID and positive
+  beacon_int so unassociated STA interfaces do not re-enable TSF after
+  suspend/resume; reject interval <= 0, clamp interval to 4095 TU
+  (MT_BEACON_TIME_CFG_INTVAL limit), and skip writes on ~0U USB read
+  errors.
+- Patch 2/2: replace periodic 100 ms ap_beacon_work polling and dead
+  ieee80211_get_buffered_bc() loop with event-driven .set_tim using
+  ieee80211_beacon_get_template() (keeping dtim_count stable and
+  avoiding TBTT drift, USB contention, and direct mt7601u_tx() calls).
+- Patch 2/2: add endian-safe mt7601u_burst_write_raw() returning USB/MCU
+  errors, check ~0U register reads, update last_beacon_len only after
+  successful SRAM writes, and abort beacon TX enable if initial beacon
+  upload fails.
+- Patch 2/2: program MT_MAC_BSSID_DW0/DW1 for AP interfaces, set
+  MT_TXWI_FLAGS_TS on Probe Response frames, zero-allocate mon_wcid, and
+  route software-encrypted protected frames (including AP_VLAN group
+  traffic) through mon_wcid to prevent hardware double encryption.
+- Link to v2: https://patch.msgid.link/20261212-mt7601u-ap-mode-v2-0-32e4d22f832b@proton.me
+
+Changes in v2:
+- Document new struct mt7601u_dev fields in kernel-doc (mt7601u.h) to
+  resolve kdoc CI warnings.
+- Wrap two 81-column lines in mac.c and main.c to stay within 80 columns.
+- Include all get_maintainer.pl and blamed_fixes recipients in Cc.
+- Link to v1: https://patch.msgid.link/20261208-mt7601u-ap-mode-v1-0-75b40b6d04c3@proton.me
 
 ---
-base-commit: 742bc5bf1c12d4ca86de3d45fc3347781332dd54
-change-id: 20261224-qcs8550-ayn-macro-keys-c5f74ab069a2
+Veltos-Core (2):
+      wifi: mt7601u: write MT_BEACON_TIME_CFG on TSF enable
+      wifi: mt7601u: add Access Point (AP) mode support
+
+ drivers/net/wireless/mediatek/mt7601u/init.c    |  12 +-
+ drivers/net/wireless/mediatek/mt7601u/mac.c     | 190 +++++++++++++++++++++++-
+ drivers/net/wireless/mediatek/mt7601u/main.c    |  83 ++++++++++-
+ drivers/net/wireless/mediatek/mt7601u/mcu.c     |  38 +++++
+ drivers/net/wireless/mediatek/mt7601u/mt7601u.h |  26 +++-
+ drivers/net/wireless/mediatek/mt7601u/phy.c     |  10 +-
+ drivers/net/wireless/mediatek/mt7601u/tx.c      |  24 ++-
+ 7 files changed, 362 insertions(+), 21 deletions(-)
+---
+base-commit: 59b2054f5e1d7f845a07df1504977a05a0c34e8a
+change-id: 20261208-mt7601u-ap-mode-c13aaf9fbcdd
 
 Best regards,
--- 
-Aaron Kling <webgeek1234@gmail.com>
+--  
+Veltos-Core <veltoscore@proton.me>
 
