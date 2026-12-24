@@ -1,255 +1,178 @@
 From: Thomas Roos <thomas@roosesweb.de>
-Date: Thu, 24 Dec 2026 13:53:33 +0100
-Subject: [meta-virtualization][PATCH v2 1/4] linux-yocto-krun: add recipe
+Date: Thu, 24 Dec 2026 13:53:34 +0100
+Subject: [meta-virtualization][PATCH v2 2/4] libkrunfw: add recipe
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261224-libkrun-v2-1-011e012753cb@roosesweb.de>
+Message-Id: <20261224-libkrun-v2-2-011e012753cb@roosesweb.de>
 References: <20261224-libkrun-v2-0-011e012753cb@roosesweb.de>
 In-Reply-To: <20261224-libkrun-v2-0-011e012753cb@roosesweb.de>
 To: meta-virtualization@lists.yoctoproject.org
 Cc: bruce.ashfield@gmail.com
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798116812; l=7170;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798116812; l=5774;
  i=thomas@roosesweb.de; s=20261222; h=from:subject:message-id;
- bh=Up/f1/KAJ066q1IJLCl8FAhUJeGkbI9+9W86ufwwbYU=;
- b=6i6O8VxxQRkv+iVmGqKo6uC4K6yNrMsxAWoF4BDFn9veBzdhuCqNEHk04W88Y1JbDWDE3UMsw
- fuHIyBtqiQSAYZaeNYS/HXffvyQ6JOx0++RjasuzRG3BHmgEvb/BNZV
+ bh=lla2cx9rZcASV5UqGJMJ1v6sCLk6YUt5/0WwZWq6hE4=;
+ b=RIk/IguzsrP6/ybtLQwNxsHD7f1nEIASCkO/fj+j0aeUH8Byvfk7o4UnXfGNSxb8kwfq+05Li
+ DRZh4FN0VavAPKUnUswXFUKxY5GcVz734paWJpGeH+gbtcZ/9GYe/RK
 X-Developer-Key: i=thomas@roosesweb.de; a=ed25519;
  pk=GZwKL/Qvq2KBmk/P/CZ47Z5bSM9Exb7p633PoRhVb8E=
 X-Endpoint-Received: by B4 Relay for thomas@roosesweb.de/20261222 with auth_id=1967
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add a guest kernel for the virtual machines of libkrun. It is linux-yocto-tiny
-with its own kernel metadata, so it follows the updates of linux-yocto, takes
-fragments and is a kernel for the CVE check.
+Add libkrunfw 5.6.5, a Linux kernel as a shared library. libkrun loads it if
+it does not get a kernel file. The recipe builds no kernel, it only puts the one
+of linux-yocto-krun into the library.
 
-It is built next to the kernel of the machine, with KERNEL_PACKAGE_NAME. The
-hardware is always the one of libkrun, so the configuration does not include
-the drivers of the machine. It has no modules, as the kernel is one file.
+LIBKRUNFW_KERNEL and LIBKRUNFW_KERNEL_DIR select another kernel. The default
+network of crun (TSI) needs one with the patches of libkrun. With the annotation
+krun.use_passt=1 the kernel needs no patches.
 
-The recipe requires linux-yocto-tiny_7.2.bb, so the stable updates of oe-core
-arrive without a change here. When oe-core removes 7.2, it has to move to the
-next version.
+crun can also start a kernel file without libkrunfw. But it reads
+/.krun_vm.json and the kernel from inside the container, so every container
+image would have to contain the kernel. With the library, any image works.
+
+Use version 5.x, as libkrun 1.x loads libkrunfw.so.5. This line still gets
+releases, the last one in December 2026.
+
+Upstream has no tests. The ptest loads the library like libkrun does and
+checks the ABI version and the kernel in it.
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 Signed-off-by: Thomas Roos <thomas@roosesweb.de>
 ---
- .../krun-kmeta/bsp/krun/krun-arm64-tiny.scc        |   8 ++
- .../krun-kmeta/bsp/krun/krun-x86-tiny.scc          |   9 ++
- .../krun-kmeta/bsp/krun/krun-x86.cfg               |  12 +++
- .../linux-yocto-krun/krun-kmeta/bsp/krun/krun.cfg  | 120 +++++++++++++++++++++
- recipes-kernel/linux/linux-yocto-krun_7.2.bb       |  29 +++++
- 5 files changed, 178 insertions(+)
+ recipes-containers/libkrunfw/files/run-ptest       |  3 ++
+ .../libkrunfw/files/test-libkrunfw.c               | 45 ++++++++++++++++
+ recipes-containers/libkrunfw/libkrunfw_5.6.5.bb    | 61 ++++++++++++++++++++++
+ 3 files changed, 109 insertions(+)
 
-diff --git a/recipes-kernel/linux/linux-yocto-krun/krun-kmeta/bsp/krun/krun-arm64-tiny.scc b/recipes-kernel/linux/linux-yocto-krun/krun-kmeta/bsp/krun/krun-arm64-tiny.scc
-new file mode 100644
-index 00000000..94fe7381
+diff --git a/recipes-containers/libkrunfw/files/run-ptest b/recipes-containers/libkrunfw/files/run-ptest
+new file mode 100755
+index 00000000..cb01ff63
 --- /dev/null
-+++ b/recipes-kernel/linux/linux-yocto-krun/krun-kmeta/bsp/krun/krun-arm64-tiny.scc
-@@ -0,0 +1,8 @@
-+# SPDX-License-Identifier: MIT
-+define KMACHINE krun-arm64
-+define KTYPE tiny
-+define KARCH arm64
-+
-+include ktypes/tiny/tiny.scc
-+
-+kconf non-hardware krun.cfg
-diff --git a/recipes-kernel/linux/linux-yocto-krun/krun-kmeta/bsp/krun/krun-x86-tiny.scc b/recipes-kernel/linux/linux-yocto-krun/krun-kmeta/bsp/krun/krun-x86-tiny.scc
++++ b/recipes-containers/libkrunfw/files/run-ptest
+@@ -0,0 +1,3 @@
++#!/bin/sh
++# Upstream has no tests
++exec ./test-libkrunfw
+diff --git a/recipes-containers/libkrunfw/files/test-libkrunfw.c b/recipes-containers/libkrunfw/files/test-libkrunfw.c
 new file mode 100644
-index 00000000..84edc23b
+index 00000000..d7c5269d
 --- /dev/null
-+++ b/recipes-kernel/linux/linux-yocto-krun/krun-kmeta/bsp/krun/krun-x86-tiny.scc
-@@ -0,0 +1,9 @@
-+# SPDX-License-Identifier: MIT
-+define KMACHINE krun-x86
-+define KTYPE tiny
-+define KARCH x86_64
++++ b/recipes-containers/libkrunfw/files/test-libkrunfw.c
+@@ -0,0 +1,45 @@
++/* SPDX-License-Identifier: LGPL-2.1-only */
++/* Load the library like libkrun does and look at the kernel in it. */
++#define _GNU_SOURCE
++#include <dlfcn.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <string.h>
++#include <unistd.h>
 +
-+include ktypes/tiny/tiny.scc
++static int failed;
 +
-+kconf non-hardware krun.cfg
-+kconf hardware krun-x86.cfg
-diff --git a/recipes-kernel/linux/linux-yocto-krun/krun-kmeta/bsp/krun/krun-x86.cfg b/recipes-kernel/linux/linux-yocto-krun/krun-kmeta/bsp/krun/krun-x86.cfg
++static void result(int ok, const char *name)
++{
++	printf("%s: %s\n", ok ? "PASS" : "FAIL", name);
++	failed |= !ok;
++}
++
++int main(void)
++{
++	static const char version[] = "Linux version ";
++	size_t load = 0, entry = 0, size = 0;
++	size_t page = sysconf(_SC_PAGESIZE);
++	char *(*get_kernel)(size_t *, size_t *, size_t *);
++	int (*get_version)(void);
++	char *kernel;
++	void *lib = dlopen("libkrunfw.so.5", RTLD_NOW);
++
++	result(lib != NULL, "load");
++	if (!lib) {
++		puts(dlerror());
++		return 1;
++	}
++	get_version = (int (*)(void))dlsym(lib, "krunfw_get_version");
++	get_kernel = (char *(*)(size_t *, size_t *, size_t *))dlsym(lib, "krunfw_get_kernel");
++	result(get_version && get_kernel, "symbols");
++	if (!get_version || !get_kernel)
++		return 1;
++
++	result(get_version() == 5, "abi-version");
++	kernel = get_kernel(&load, &entry, &size);
++	result(kernel && size > 1024 * 1024, "kernel-size");
++	result((uintptr_t)kernel % page == 0 && size % page == 0, "kernel-page-aligned");
++	result(kernel && memmem(kernel, size, version, strlen(version)), "kernel-version");
++	return failed;
++}
+diff --git a/recipes-containers/libkrunfw/libkrunfw_5.6.5.bb b/recipes-containers/libkrunfw/libkrunfw_5.6.5.bb
 new file mode 100644
-index 00000000..f0aa9753
+index 00000000..069f4810
 --- /dev/null
-+++ b/recipes-kernel/linux/linux-yocto-krun/krun-kmeta/bsp/krun/krun-x86.cfg
-@@ -0,0 +1,12 @@
-+# SPDX-License-Identifier: MIT
-+CONFIG_HYPERVISOR_GUEST=y
-+CONFIG_PARAVIRT=y
-+CONFIG_KVM_GUEST=y
-+CONFIG_PVH=y
-+# libkrun describes the processors in an MP table
-+CONFIG_X86_MPPARSE=y
-+CONFIG_CPU_MITIGATIONS=y
-+CONFIG_MITIGATION_RETPOLINE=y
-+CONFIG_IA32_EMULATION=y
-+CONFIG_SERIAL_8250=y
-+CONFIG_SERIAL_8250_CONSOLE=y
-diff --git a/recipes-kernel/linux/linux-yocto-krun/krun-kmeta/bsp/krun/krun.cfg b/recipes-kernel/linux/linux-yocto-krun/krun-kmeta/bsp/krun/krun.cfg
-new file mode 100644
-index 00000000..df21dd5f
---- /dev/null
-+++ b/recipes-kernel/linux/linux-yocto-krun/krun-kmeta/bsp/krun/krun.cfg
-@@ -0,0 +1,120 @@
-+# SPDX-License-Identifier: MIT
-+# The kernel is a single file, there are no modules in the guest
-+# CONFIG_MODULES is not set
-+CONFIG_64BIT=y
-+CONFIG_SMP=y
-+CONFIG_PRINTK=y
-+CONFIG_TTY=y
-+CONFIG_UNIX98_PTYS=y
-+CONFIG_HIGH_RES_TIMERS=y
-+CONFIG_NO_HZ_IDLE=y
-+CONFIG_PREEMPT_LAZY=y
-+CONFIG_CC_OPTIMIZE_FOR_PERFORMANCE=y
-+
-+# libkrun lists its devices on the command line. It has no PCI.
-+# CONFIG_PCI is not set
-+CONFIG_VIRTIO_MENU=y
-+CONFIG_VIRTIO_MMIO=y
-+CONFIG_VIRTIO_MMIO_CMDLINE_DEVICES=y
-+CONFIG_VIRTIO_BALLOON=y
-+CONFIG_VIRTIO_CONSOLE=y
-+CONFIG_HVC_DRIVER=y
-+CONFIG_NETDEVICES=y
-+CONFIG_NET_CORE=y
-+CONFIG_VIRTIO_NET=y
-+CONFIG_BLK_DEV=y
-+CONFIG_VIRTIO_BLK=y
-+CONFIG_HW_RANDOM=y
-+CONFIG_HW_RANDOM_VIRTIO=y
-+CONFIG_VSOCKETS=y
-+CONFIG_VIRTIO_VSOCKETS=y
-+
-+# The root file system comes from the host
-+CONFIG_FUSE_FS=y
-+CONFIG_VIRTIO_FS=y
-+CONFIG_DEVTMPFS=y
-+CONFIG_DEVTMPFS_MOUNT=y
-+CONFIG_TMPFS=y
-+CONFIG_TMPFS_POSIX_ACL=y
-+CONFIG_TMPFS_XATTR=y
-+CONFIG_PROC_FS=y
-+CONFIG_SYSFS=y
-+CONFIG_EXT4_FS=y
-+CONFIG_OVERLAY_FS=y
-+CONFIG_INOTIFY_USER=y
-+CONFIG_FANOTIFY=y
-+
-+# System calls that programs in containers expect
-+CONFIG_BINFMT_ELF=y
-+CONFIG_BINFMT_SCRIPT=y
-+CONFIG_BINFMT_MISC=y
-+CONFIG_MULTIUSER=y
-+CONFIG_SHMEM=y
-+CONFIG_AIO=y
-+CONFIG_IO_URING=y
-+CONFIG_ADVISE_SYSCALLS=y
-+CONFIG_MEMBARRIER=y
-+CONFIG_RSEQ=y
-+CONFIG_EPOLL=y
-+CONFIG_SIGNALFD=y
-+CONFIG_TIMERFD=y
-+CONFIG_EVENTFD=y
-+CONFIG_FUTEX=y
-+CONFIG_POSIX_TIMERS=y
-+CONFIG_SYSVIPC=y
-+CONFIG_POSIX_MQUEUE=y
-+CONFIG_FILE_LOCKING=y
-+CONFIG_FHANDLE=y
-+CONFIG_MEMFD_CREATE=y
-+CONFIG_USERFAULTFD=y
-+CONFIG_TRANSPARENT_HUGEPAGE=y
-+CONFIG_KCMP=y
-+CONFIG_SECCOMP=y
-+CONFIG_SECCOMP_FILTER=y
-+CONFIG_SECURITY=y
-+CONFIG_SECURITY_LANDLOCK=y
-+CONFIG_BPF_SYSCALL=y
-+CONFIG_LSM="landlock"
-+
-+# Containers in the guest
-+CONFIG_NAMESPACES=y
-+CONFIG_UTS_NS=y
-+CONFIG_IPC_NS=y
-+CONFIG_USER_NS=y
-+CONFIG_PID_NS=y
-+CONFIG_NET_NS=y
-+CONFIG_CGROUPS=y
-+CONFIG_MEMCG=y
-+CONFIG_BLK_CGROUP=y
-+CONFIG_CGROUP_SCHED=y
-+CONFIG_FAIR_GROUP_SCHED=y
-+CONFIG_CFS_BANDWIDTH=y
-+CONFIG_CGROUP_PIDS=y
-+CONFIG_CGROUP_FREEZER=y
-+CONFIG_CPUSETS=y
-+CONFIG_CGROUP_CPUACCT=y
-+CONFIG_CGROUP_BPF=y
-+
-+# Network
-+CONFIG_NET=y
-+CONFIG_PACKET=y
-+CONFIG_UNIX=y
-+CONFIG_INET=y
-+CONFIG_IPV6=y
-+CONFIG_TUN=y
-+CONFIG_VETH=y
-+CONFIG_BRIDGE=y
-+CONFIG_NETFILTER=y
-+CONFIG_NETFILTER_ADVANCED=y
-+CONFIG_NF_CONNTRACK=y
-+CONFIG_NF_TABLES=y
-+CONFIG_NF_TABLES_INET=y
-+CONFIG_NF_TABLES_IPV4=y
-+CONFIG_NF_TABLES_IPV6=y
-+CONFIG_NFT_CT=y
-+CONFIG_NFT_MASQ=y
-+CONFIG_NFT_NAT=y
-+CONFIG_NFT_REJECT=y
-+CONFIG_NFT_FIB_INET=y
-+CONFIG_NFT_FIB_IPV4=y
-+CONFIG_NFT_FIB_IPV6=y
-diff --git a/recipes-kernel/linux/linux-yocto-krun_7.2.bb b/recipes-kernel/linux/linux-yocto-krun_7.2.bb
-new file mode 100644
-index 00000000..b1c2d4dd
---- /dev/null
-+++ b/recipes-kernel/linux/linux-yocto-krun_7.2.bb
-@@ -0,0 +1,29 @@
++++ b/recipes-containers/libkrunfw/libkrunfw_5.6.5.bb
+@@ -0,0 +1,61 @@
 +SUMMARY = "Linux kernel for the virtual machines of libkrun"
-+DESCRIPTION = "Small kernel without modules. libkrun starts it in the virtual machine of a container."
-+HOMEPAGE = "https://www.yoctoproject.org/"
-+LICENSE = "GPL-2.0-only"
++DESCRIPTION = "A Linux kernel as a shared library. libkrun loads it and starts it in the virtual machine."
++HOMEPAGE = "https://github.com/libkrun/libkrunfw"
++BUGTRACKER = "https://github.com/libkrun/libkrunfw/issues"
++SECTION = "libs"
++# The kernel, and the code that puts it into the library
++LICENSE = "GPL-2.0-only AND LGPL-2.1-only"
++LIC_FILES_CHKSUM = "\
++    file://LICENSE-GPL-2.0-only;md5=e6a75371ba4d16749254a51215d13f97 \
++    file://LICENSE-LGPL-2.1-only;md5=4fbd65380cdd255951079008b364516c \
++"
 +
-+require recipes-kernel/linux/linux-yocto-tiny_7.2.bb
++DEPENDS = "python3-pyelftools-native"
 +
-+# Next to the kernel of the machine, not instead of it
-+PROVIDES:remove = "virtual/kernel"
-+KERNEL_PACKAGE_NAME = "kernel-krun"
++# libkrun 1.x loads libkrunfw.so.5, so stay with version 5.x.
++SRC_URI = "\
++    git://github.com/libkrun/libkrunfw.git;protocol=https;branch=stable-5.6.x;tag=v${PV} \
++    file://run-ptest \
++    file://test-libkrunfw.c \
++"
++SRCREV = "b244d6177037fabd75518f1a95cc2d7fcedd258a"
++UPSTREAM_CHECK_GITTAGREGEX = "v(?P<pver>5(\.\d+)+)"
 +
-+SRC_URI += "file://krun-kmeta;type=kmeta;name=krun-kmeta;destsuffix=krun-kmeta"
++inherit ptest python3native
 +
-+# The hardware is always the one of libkrun, whatever machine it runs on
-+KMACHINE:x86-64 = "krun-x86"
-+KMACHINE:aarch64 = "krun-arm64"
-+COMPATIBLE_MACHINE = "(.*)"
++# The recipe that builds the kernel, and where it deploys it. The default network of
++# crun (TSI) needs a kernel with the patches of libkrun, passt and TAP do not.
++LIBKRUNFW_KERNEL ?= "linux-yocto-krun"
++LIBKRUNFW_KERNEL_DIR ?= "${DEPLOY_DIR_IMAGE}/kernel-krun"
++KERNEL_BUNDLE = "Image"
++KERNEL_BUNDLE:x86-64 = "vmlinux"
++
++# The kernel is built for the machine
++PACKAGE_ARCH = "${MACHINE_ARCH}"
++
++B = "${WORKDIR}/build"
++
++do_compile[depends] += "${LIBKRUNFW_KERNEL}:do_deploy"
++do_compile() {
++    ${PYTHON} ${S}/bin2cbundle.py --os Linux -t ${KERNEL_BUNDLE} ${LIBKRUNFW_KERNEL_DIR}/${KERNEL_BUNDLE} kernel.c
++    ${CC} ${LDFLAGS} -fPIC -DABI_VERSION=5 -shared -Wl,-soname,libkrunfw.so.5 -o libkrunfw.so.${PV} kernel.c
++}
++
++do_compile_ptest() {
++    ${CC} ${CFLAGS} ${LDFLAGS} -o test-libkrunfw ${UNPACKDIR}/test-libkrunfw.c
++}
++
++do_install() {
++    install -D -m 0755 ${B}/libkrunfw.so.${PV} ${D}${libdir}/libkrunfw.so.${PV}
++    ln -s libkrunfw.so.${PV} ${D}${libdir}/libkrunfw.so.5
++    ln -s libkrunfw.so.5 ${D}${libdir}/libkrunfw.so
++}
++
++do_install_ptest() {
++    install -m 0755 ${B}/test-libkrunfw ${D}${PTEST_PATH}/
++}
++
++# The library contains a whole kernel as data
++INHIBIT_PACKAGE_DEBUG_SPLIT = True
++
 +COMPATIBLE_HOST = "(x86_64|aarch64).*-linux"
-+KERNEL_FEATURES = ""
-+KERNEL_FEATURES:remove = "cfg/virtio.scc cfg/efi.scc cfg/fs/vfat.scc"
-+
-+# libkrun starts the uncompressed kernel
-+KERNEL_IMAGETYPE = "Image"
-+KERNEL_IMAGETYPE:x86-64 = "vmlinux"
-+
-+# The guest runs one container, krun.cfg has all it needs. The features for a container
-+# host are mostly modules.
-+SKIP_META_VIRT_KERNEL_INCLUDE = "1"
-+META_VIRT_KERNEL_CHECK_WARNING_INHIBIT = "1"
 
 -- 
 2.56.1
