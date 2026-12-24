@@ -1,10 +1,11 @@
 From: Devon Openheim <devopenm@proton.me>
-Date: Thu, 24 Dec 2026 08:50:18 +0100
-Subject: [PATCH v3 1/6] dt-bindings: media: qcom: Document MSM8937 Venus
+Date: Thu, 24 Dec 2026 08:50:19 +0100
+Subject: [PATCH v3 2/6] media: venus: pm_helpers: guard v3 vcodec power
+ control when clocks are absent
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261224-b4-msm8937-venus-v3-1-9e01cb0176b4@proton.me>
+Message-Id: <20261224-b4-msm8937-venus-v3-2-9e01cb0176b4@proton.me>
 References: <20261224-b4-msm8937-venus-v3-0-9e01cb0176b4@proton.me>
 In-Reply-To: <20261224-b4-msm8937-venus-v3-0-9e01cb0176b4@proton.me>
 To: Bryan O'Donoghue <bod@kernel.org>, 
@@ -19,139 +20,52 @@ Cc: linux-media@vger.kernel.org, linux-arm-msm@vger.kernel.org,
  =?utf-8?q?Barnab=C3=A1s_Cz=C3=A9m=C3=A1n?= <barnabas.czeman@mainlining.org>, 
  Devon Openheim <devopenm@proton.me>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798098618; l=3510;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798098618; l=1411;
  i=devopenm@proton.me; s=20261208; h=from:subject:message-id;
- bh=5jy+EIpeSSCsfquWSavAdIDY44Xj+gEZQrftxP9CIwk=;
- b=+OKuIdf3uMHRTmplNG4Qxydg/9y7rZ5x93o3KDl3l+G9V8SRFzLVlWIf5kUZUvgLVe5UfF6Br
- MmofE0PkEzVC48nDH/B13rsNAqPQdOWgNMufGL99eFOKTkk4ndzyMT4
+ bh=TZNru8KATeEmZtgVzJs6OZ++TQUftkfnF9q9gk6Qsfk=;
+ b=JiBwLDaPvIdmp3g3w1dtygG8WyoEjkaasHI/0y9CS3tyF6GOq6nd9Z8fFvGID7tgF9Wkw+a9A
+ gsTb/UvTrArDNCJdxlgGJanau/HcS0MraID2qdJaaEmVxf+fHfPpPzb
 X-Developer-Key: i=devopenm@proton.me; a=ed25519;
  pk=5QN9wX/PLHcvwrRZJtOUPxIcu+sgtgwwMGDIbYnlbeM=
 X-Endpoint-Received: by B4 Relay for devopenm@proton.me/20261208 with auth_id=1792
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add a device tree binding schema for the Venus video encode and decode
-accelerator on Qualcomm MSM8937, modeled on qcom,qcm2290-venus.yaml with
-4 clocks (core, iface, bus, vcodec0_core), 3 power domains (venus,
-vcodec0, cx), iommus, memory-region, operating-points-v2, and optional
-interconnects.
+Guard vdec_power_v3() and venc_power_v3() to return 0 without pulsing
+WRAPPER_VDEC_VCODEC_POWER_CONTROL or WRAPPER_VENC_VCODEC_POWER_CONTROL
+when vcodec_clks_num is 0 or vcodec0_clks[0] / vcodec1_clks[0] is NULL.
+This prepares for single-core HFI v3 SoCs (such as MSM8937) that
+declare their core clock in vcodec_clks rather than vcodec0_clks or
+vcodec1_clks.
 
 Signed-off-by: Devon Openheim <devopenm@proton.me>
 ---
- .../bindings/media/qcom,msm8937-venus.yaml         | 106 +++++++++++++++++++++
- 1 file changed, 106 insertions(+)
+ drivers/media/platform/qcom/venus/pm_helpers.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
 
-diff --git a/Documentation/devicetree/bindings/media/qcom,msm8937-venus.yaml b/Documentation/devicetree/bindings/media/qcom,msm8937-venus.yaml
-new file mode 100644
-index 000000000..49f1ae0b5
---- /dev/null
-+++ b/Documentation/devicetree/bindings/media/qcom,msm8937-venus.yaml
-@@ -0,0 +1,106 @@
-+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
-+%YAML 1.2
-+---
-+$id: http://devicetree.org/schemas/media/qcom,msm8937-venus.yaml#
-+$schema: http://devicetree.org/meta-schemas/core.yaml#
+diff --git a/drivers/media/platform/qcom/venus/pm_helpers.c b/drivers/media/platform/qcom/venus/pm_helpers.c
+index e88e66be4..6031c3670 100644
+--- a/drivers/media/platform/qcom/venus/pm_helpers.c
++++ b/drivers/media/platform/qcom/venus/pm_helpers.c
+@@ -500,6 +500,9 @@ static int vdec_power_v3(struct device *dev, int on)
+ 	struct venus_core *core = dev_get_drvdata(dev);
+ 	int ret = 0;
+ 
++	if (!core->res->vcodec_clks_num || !core->res->vcodec0_clks[0])
++		return 0;
 +
-+title: Qualcomm MSM8937 Venus video encode and decode accelerators
+ 	vcodec_control_v3(core, VIDC_SESSION_TYPE_DEC, true);
+ 
+ 	if (on == POWER_ON)
+@@ -525,6 +528,9 @@ static int venc_power_v3(struct device *dev, int on)
+ 	struct venus_core *core = dev_get_drvdata(dev);
+ 	int ret = 0;
+ 
++	if (!core->res->vcodec_clks_num || !core->res->vcodec1_clks[0])
++		return 0;
 +
-+maintainers:
-+  - Devon Openheim <devopenm@proton.me>
-+
-+description:
-+  The Venus IP is a video encode and decode accelerator present
-+  on Qualcomm platforms.
-+
-+allOf:
-+  - $ref: qcom,venus-common.yaml#
-+
-+properties:
-+  compatible:
-+    const: qcom,msm8937-venus
-+
-+  clocks:
-+    maxItems: 4
-+
-+  clock-names:
-+    items:
-+      - const: core
-+      - const: iface
-+      - const: bus
-+      - const: vcodec0_core
-+
-+  power-domains:
-+    maxItems: 3
-+
-+  power-domain-names:
-+    items:
-+      - const: venus
-+      - const: vcodec0
-+      - const: cx
-+
-+  iommus:
-+    maxItems: 1
-+
-+  interconnects:
-+    maxItems: 2
-+
-+  interconnect-names:
-+    items:
-+      - const: video-mem
-+      - const: cpu-cfg
-+
-+  operating-points-v2: true
-+
-+  opp-table:
-+    type: object
-+
-+required:
-+  - compatible
-+  - power-domain-names
-+  - iommus
-+
-+unevaluatedProperties: false
-+
-+examples:
-+  - |
-+    #include <dt-bindings/clock/qcom,gcc-msm8917.h>
-+    #include <dt-bindings/interrupt-controller/arm-gic.h>
-+    #include <dt-bindings/power/qcom-rpmpd.h>
-+
-+    video-codec@1d00000 {
-+        compatible = "qcom,msm8937-venus";
-+        reg = <0x01d00000 0xff000>;
-+        clocks = <&gcc GCC_VENUS0_VCODEC0_CLK>,
-+                 <&gcc GCC_VENUS0_AHB_CLK>,
-+                 <&gcc GCC_VENUS0_AXI_CLK>,
-+                 <&gcc GCC_VENUS0_CORE0_VCODEC0_CLK>;
-+        clock-names = "core",
-+                      "iface",
-+                      "bus",
-+                      "vcodec0_core";
-+        interrupts = <GIC_SPI 44 IRQ_TYPE_LEVEL_HIGH>;
-+        power-domains = <&gcc VENUS_GDSC>,
-+                        <&gcc VENUS_CORE0_GDSC>,
-+                        <&rpmpd RPMPD_VDDCX>;
-+        power-domain-names = "venus",
-+                             "vcodec0",
-+                             "cx";
-+        iommus = <&apps_iommu 0x16>;
-+        memory-region = <&venus_mem>;
-+        operating-points-v2 = <&venus_opp_table>;
-+
-+        venus_opp_table: opp-table {
-+            compatible = "operating-points-v2";
-+
-+            opp-166150000 {
-+                opp-hz = /bits/ 64 <166150000>;
-+                required-opps = <&rpmpd_opp_min_svs>;
-+            };
-+
-+            opp-360000000 {
-+                opp-hz = /bits/ 64 <360000000>;
-+                required-opps = <&rpmpd_opp_turbo>;
-+            };
-+        };
-+    };
+ 	vcodec_control_v3(core, VIDC_SESSION_TYPE_ENC, true);
+ 
+ 	if (on == POWER_ON)
 
 -- 
 2.56.1
