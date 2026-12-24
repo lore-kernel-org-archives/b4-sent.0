@@ -1,68 +1,76 @@
 From: James Sawyer <james@jamessawyer.co.uk>
-Subject: [PATCH rdma-next 0/2] RDMA/siw: flush all outstanding READs on
- error and close
-Date: Thu, 24 Dec 2026 13:32:09 +0000
-Message-Id: <20261224-siw-flush-reads-v1-0-b850c41c4194@jamessawyer.co.uk>
+Date: Thu, 24 Dec 2026 13:32:10 +0000
+Subject: [PATCH rdma-next 1/2] RDMA/siw: Advance the ORQ when a READ
+ completes in error
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWM0QrCMAwAf2Xk2cBayhR/RXzo2mSLaJVk08HYv
- 1vd43HcrWCkQgbnZgWlt5g8SwV3aCCNsQyEkiuDb33nvA9o8kG+zzaiUsyGoeNwbGNiPjmo1Uu
- JZfkfL6D5EbHQMsF1Vzb3N0rT7wjb9gVh7KjdfgAAAA==
-X-Change-ID: 20261224-siw-flush-reads-46f470acff81
+Message-Id: <20261224-siw-flush-reads-v1-1-b850c41c4194@jamessawyer.co.uk>
+References: <20261224-siw-flush-reads-v1-0-b850c41c4194@jamessawyer.co.uk>
+In-Reply-To: <20261224-siw-flush-reads-v1-0-b850c41c4194@jamessawyer.co.uk>
 To: Bernard Metzler <bernard.metzler@linux.dev>, 
  Jason Gunthorpe <jgg@ziepe.ca>, Leon Romanovsky <leon@kernel.org>
 Cc: linux-rdma@vger.kernel.org, linux-kernel@vger.kernel.org, 
  stable@vger.kernel.org, James Sawyer <james@jamessawyer.co.uk>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798119132; l=1497;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798119132; l=1794;
  i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
- bh=odh+fhlG0dDoy4d+hBm3QVXPGVd+KblXoUui9i9SrPM=;
- b=pE6WO/vN8y0XTnaqhppHRzkC3LETA4BuD32iJdwN72BIcHu0m0QXzEj59P5YJm8qtzL0KBg+k
- ROuIBFBe3skCQzoC/MDDudbMqPypsO60lRsbPY+HsKTztrlztG7C9/u
+ bh=hS7K51uhXHkRyOxx8fCCCTTSgB2SoWFypE/EiLi0UAk=;
+ b=Ocogx73GANQsTWz0DeS3V6EPdHim/da0ZeSxgESQSNfTNrVae/ACLnPfp+667twBo1+7i0Gw6
+ juvXCwVdNWrCtwhN+wOEZRbxSafo3tKoTDpvndp99F6yhnvQj+J/yWS
 X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
  pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
 X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-An RDMA READ that waits for its response can be left without a completion
-when an earlier READ fails, or when the connection is closed. nvmet-rdma
-then waits forever in nvmet_sq_destroy(). A peer can cause this before it is
-accepted as a host, and one worker is lost per connection.
+When an RDMA READ fails after its first response segment,
+siw_rdmap_complete() completes it and clears the flags of its ORQ entry,
+but does not advance qp->orq_get. siw_sq_flush() stops at the first ORQ
+entry without flags, so the READs queued behind the failed one are never
+completed.
 
-There are two causes, one per patch. Both patches are needed.
+With nvmet-rdma, a peer can cause this before it is accepted as a host:
+send two Connect commands, answer the first READ with two response
+segments, then send a header that siw rejects. The second READ keeps a
+reference on the queue, and the release worker stays in D state:
 
-Tested with a raw iWARP peer and nvmet-rdma on siw. The peer fails one READ
-while a second one is outstanding. All kernels except the Ubuntu one had
-KASAN enabled. Connections that left a stuck worker:
+  nvmet_sq_destroy_killed+0x24/0xb0
+  nvmet_rdma_free_queue+0x77/0x330
+  nvmet_rdma_release_queue_work+0x2c/0x40
 
-  mainline 82b2a2eebc     3 of 3
-  Ubuntu 7.0.0-56         5 of 5
-  patch 1 only            8 of 20
-  both patches            0 of 20
+Advance qp->orq_get as siw_check_tx_fence() does for a READ that
+completes without error.
 
-Complete READs still work.
+This issue was found and the fix written with AI assistance (Claude).
 
-I found this while testing the series below. The two series are independent
-and apply in either order.
-
-Link: https://lore.kernel.org/r/20261224-siw-reject-hdr-v1-0-98df58bda6af@jamessawyer.co.uk
-
-The reproducer is not posted here. I can send it privately to a maintainer.
-
+Fixes: 8b6a361b8c48 ("rdma/siw: receive path")
+Cc: stable@vger.kernel.org
+Signed-off-by: James Sawyer <james@jamessawyer.co.uk>
 ---
-James Sawyer (2):
-      RDMA/siw: Advance the ORQ when a READ completes in error
-      RDMA/siw: Flush outstanding work when closing the connection
-
- drivers/infiniband/sw/siw/siw_qp.c    | 4 +++-
  drivers/infiniband/sw/siw/siw_qp_rx.c | 8 +++++++-
- 2 files changed, 10 insertions(+), 2 deletions(-)
----
-base-commit: 3e89eb91d933d52e6d160df46d26516103537b7d
-change-id: 20261224-siw-flush-reads-46f470acff81
+ 1 file changed, 7 insertions(+), 1 deletion(-)
 
-Best regards,
---  
-James Sawyer <james@jamessawyer.co.uk>
+diff --git a/drivers/infiniband/sw/siw/siw_qp_rx.c b/drivers/infiniband/sw/siw/siw_qp_rx.c
+index 92110132ee56..2df74be69ddd 100644
+--- a/drivers/infiniband/sw/siw/siw_qp_rx.c
++++ b/drivers/infiniband/sw/siw/siw_qp_rx.c
+@@ -1319,8 +1319,14 @@ static int siw_rdmap_complete(struct siw_qp *qp, int error)
+ 			rv = siw_check_tx_fence(qp);
+ 		} else {
+ 			/* Disable current ORQ element */
+-			if (qp->attrs.orq_size)
++			if (qp->attrs.orq_size) {
++				unsigned long flags;
++
++				spin_lock_irqsave(&qp->orq_lock, flags);
+ 				WRITE_ONCE(orq_get_current(qp)->flags, 0);
++				qp->orq_get++;
++				spin_unlock_irqrestore(&qp->orq_lock, flags);
++			}
+ 		}
+ 		break;
+ 
+
+-- 
+2.98.0
 
