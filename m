@@ -1,90 +1,121 @@
-From: Erik Peterson <emcp@enser.io>
-Date: Thu, 24 Dec 2026 03:29:15 +0000
-Subject: [PATCH v2] drm/tegra: dc: Drop the bandwidth of planes detached
- along with the CRTC
+From: Daejun Park <daejun7.park@samsung.com>
+Date: Thu, 24 Dec 2026 12:41:33 +0900
+Subject: [PATCH] generic: test fsync after a freeze and thaw
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261224-b4-tegra-dc-bw-detached-planes-v2-1-5696cf072d10@enser.io>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42PQQ6CMBBFr0K6dpRpUYkr72FYtNMRakwhbUUM4
- e5SvIDLN/l5/88sIgfHUVyKWQQeXXS9X0HuCkGd9i2DsysLWcoTopRgKkjcBg2WwLzBctLUsYX
- hqT1HOJ6VrrWqbClJrJIh8N1NW8Gt+XF8mQdTytacMDoymKA9dfmU8eB5SrBVSok51LmY+vDZZ
- o6YZX8vGhEQuEYmUkilwiv79em960WzLMsXNjg9SwIBAAA=
-X-Change-ID: 20261122-b4-tegra-dc-bw-detached-planes-573a8a34d02c
-To: Thierry Reding <thierry.reding@kernel.org>, 
- Mikko Perttunen <mperttunen@nvidia.com>
-Cc: David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
- Jonathan Hunter <jonathanh@nvidia.com>, Dmitry Osipenko <digetx@gmail.com>, 
- dri-devel@lists.freedesktop.org, linux-tegra@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Erik Peterson <emcp@enser.io>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798082968; l=2595;
- i=emcp@enser.io; s=ultron; h=from:subject:message-id;
- bh=uhfiSJJkXw9rJ5r4ifX9JkNjafiU7BcijiCKvV+1jVg=;
- b=oX9QRxiIpAsM+eHVpyC6CJlIvtEoYZVrhZY37c2ZOnTchMW2KphRIKexp+qYEkeab5XgqnRf5
- MHb2wTqfmRSBd+BIrwJTb24xcLbnFAYzwgiriwHzI5X8b9be/5wutAQ
-X-Developer-Key: i=emcp@enser.io; a=ed25519;
- pk=5sG48Lul+Vn7OzXu3VZrCWk5uvEFPYMXYnAV0TZR/tY=
-X-Endpoint-Received: by B4 Relay for emcp@enser.io/ultron with auth_id=1598
+Message-Id: <20261224-fsync-after-thaw-v1-1-9453be44347b@samsung.com>
+X-B4-Tracking: v=1; b=H4sIAG2ULGsC/x3MTQqAIBBA4avIrBtIy4iuEi3ExpqNhUo/iHdPW
+ n6L9zJECkwRJpEh0MWRD18hGwF2N34j5LUaVKsGqVSPLr7eonGJAqbd3Gi17Vs3at2NEmp2BnL
+ 8/Mt5KeUDkOUJFWIAAAA=
+To: Zorro Lang <zlang@kernel.org>, fstests@vger.kernel.org
+Cc: linux-ext4@vger.kernel.org, Jan Kara <jack@suse.cz>, 
+ Zhang Yi <yi.zhang@huawei.com>, pdaejun@gmail.com, 
+ Daejun Park <daejun7.park@samsung.com>
+X-Mailer: b4 0.13.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798083693; l=3040;
+ i=daejun7.park@samsung.com; s=20261006; h=from:subject:message-id;
+ bh=XRBxI440urbL92kQ2EB6U2805WjseaLT6lh9THtn8Lw=;
+ b=imC6qLTZe5ToPCZn61H1/F2OriDeMgAMPsrLp5rVkOFGm+KsiJu1Y1VrufFni+7WBiCyTTnJr
+ rBC0VAHt4e5Dg3kIoAOG/13vGWHBGuo1UNJGSUSKCHemc1uJ6cIKMro
+X-Developer-Key: i=daejun7.park@samsung.com; a=ed25519;
+ pk=4yUfDqGRZTIj0Ik43z1GoMZRWCNm/rgX6uJuM9dtNIg=
+X-Endpoint-Received: by B4 Relay for daejun7.park@samsung.com/20261006 with auth_id=1122
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When a CRTC is disabled, tegra_crtc_update_memory_bandwidth() removes
-the bandwidth requests of the planes in the new CRTC state's plane_mask
-and returns early. That covers DPMS off, which leaves the planes
-attached. Userspace may instead disable the CRTC and detach its planes
-in the same commit, as wlroots-based compositors do when they turn an
-output off. The new plane_mask is then empty, nothing is removed, and
-the planes keep their requests while nothing is scanned out.
+Freezing ext4 empties the journal. With -O fast_commit, data fsynced
+right after the thaw was then lost in a crash, because recovery ignored
+the fast commit. Commit 543341eba8f4 ("jbd2: don't start a fast commit
+while the journal is marked empty") fixed it.
 
-On a Tegra Note 7 (Tegra114) under sway with the output off, dc0 still
-requests 245760 kB/s average and 1098832 kB/s peak from the memory
-controller, and the EMC does not go below 102 MHz.
+Check that data fsynced right after a thaw survives a shutdown.
 
-Walk the planes in the old CRTC state's plane_mask instead. For DPMS
-off the old and new masks are the same.
-
-Fixes: 04d5d5df9df7 ("drm/tegra: dc: Support memory bandwidth management")
-Signed-off-by: Erik Peterson <emcp@enser.io>
+Signed-off-by: Daejun Park <daejun7.park@samsung.com>
 ---
-Tested on a Tegra Note 7 (Tegra114) under sway with next-20261218 plus
-pending Tegra114 patches and other Tegra Note 7 fixes, with and without
-this patch. With it, the request is 0 while the output is off and
-returns when the output is turned on, and the EMC goes down to 12 MHz.
-Other Tegra generations were not tested.
+The test fails on ext4 with -O fast_commit without the fix and passes
+with it. It also passes on ext4 without fast_commit, xfs, btrfs and
+f2fs.
 ---
-Changes in v2:
-- Code comment no longer names a compositor
-- Changelog: figures measured on linux-next
-- Tested on linux-next; the test notes are below the --- line
-- Link to v1: https://lore.kernel.org/r/20261122-b4-tegra-dc-bw-detached-planes-v1-1-e81ecc31c031@enser.io
----
- drivers/gpu/drm/tegra/dc.c | 6 ++++--
- 1 file changed, 4 insertions(+), 2 deletions(-)
+ tests/generic/821     | 54 +++++++++++++++++++++++++++++++++++++++++++++++++++
+ tests/generic/821.out |  4 ++++
+ 2 files changed, 58 insertions(+)
 
-diff --git a/drivers/gpu/drm/tegra/dc.c b/drivers/gpu/drm/tegra/dc.c
-index c9df14544ced..80e04c51f478 100644
---- a/drivers/gpu/drm/tegra/dc.c
-+++ b/drivers/gpu/drm/tegra/dc.c
-@@ -2127,9 +2127,11 @@ tegra_crtc_update_memory_bandwidth(struct drm_crtc *crtc,
- 		/*
- 		 * When CRTC is disabled on DPMS, the state of attached planes
- 		 * is kept unchanged. Hence we need to enforce removal of the
--		 * bandwidths from the ICC paths.
-+		 * bandwidths from the ICC paths. Planes may also be detached
-+		 * in the same commit, so walk the old state's plane mask.
- 		 */
--		drm_atomic_crtc_for_each_plane(plane, crtc) {
-+		drm_for_each_plane_mask(plane, crtc->dev,
-+					old_crtc_state->plane_mask) {
- 			tegra = to_tegra_plane(plane);
- 
- 			icc_set_bw(tegra->icc_mem, 0, 0);
+diff --git a/tests/generic/821 b/tests/generic/821
+new file mode 100755
+index 0000000..e110780
+--- /dev/null
++++ b/tests/generic/821
+@@ -0,0 +1,54 @@
++#! /bin/bash
++# SPDX-License-Identifier: GPL-2.0
++# Copyright (c) 2026 Samsung Electronics Co., Ltd. All Rights Reserved.
++#
++# FS QA Test No. 821
++#
++# Freezing a file system writes everything back, and the journal may be
++# emptied on the way. Check that data written and fsynced right after the
++# thaw is still there after a shutdown. ext4 with fast commits lost it, as a
++# fast commit right after a journal flush was not replayed. The ext4 bug needs
++# -O fast_commit in MKFS_OPTIONS.
++#
++. ./common/preamble
++_begin_fstest auto quick freeze shutdown log
++
++# Override the default cleanup function.
++_cleanup()
++{
++	cd /
++	xfs_freeze -u $SCRATCH_MNT 2>/dev/null
++	rm -r -f $tmp.*
++}
++
++. ./common/filter
++
++_fixed_by_fs_commit ext4 543341eba8f4 \
++	"jbd2: don't start a fast commit while the journal is marked empty"
++
++_require_scratch
++_require_freeze
++_require_xfs_io_shutdown
++
++_scratch_mkfs >> $seqres.full 2>&1
++_require_metadata_journaling $SCRATCH_DEV
++_scratch_mount
++
++# Create the file before the freeze. ext4 refuses fast commits until a full
++# journal commit has been done since the mount, and this gives the freeze
++# something to commit.
++echo old > $SCRATCH_MNT/a
++
++xfs_freeze -f $SCRATCH_MNT || _fail "failed to freeze"
++xfs_freeze -u $SCRATCH_MNT || _fail "failed to thaw"
++
++# Shut down in the same process, to leave little time for a full journal commit,
++# which would hide the loss.
++$XFS_IO_PROG -x -c "pwrite -S 0xab 0 64k" -c "fsync" -c "shutdown" \
++	$SCRATCH_MNT/a | _filter_xfs_io
++_scratch_cycle_mount
++
++md5sum $SCRATCH_MNT/a | _filter_scratch
++
++# success, all done
++_exit 0
+diff --git a/tests/generic/821.out b/tests/generic/821.out
+new file mode 100644
+index 0000000..49e9dbc
+--- /dev/null
++++ b/tests/generic/821.out
+@@ -0,0 +1,4 @@
++QA output created by 821
++wrote 65536/65536 bytes at offset 0
++XXX Bytes, X ops; XX:XX:XX.X (XXX YYY/sec and XXX ops/sec)
++b6936734ef093dabc4e17f0c29fa4718  SCRATCH_MNT/a
 
 ---
-base-commit: 742bc5bf1c12d4ca86de3d45fc3347781332dd54
-change-id: 20261122-b4-tegra-dc-bw-detached-planes-573a8a34d02c
+base-commit: 51346b3cce8c5a8b60b1ad890fa8773b558d0369
+change-id: 20261224-fsync-after-thaw-c5c40f855381
 
 Best regards,
---  
-Erik Peterson <emcp@enser.io>
+-- 
+Daejun Park <daejun7.park@samsung.com>
 
