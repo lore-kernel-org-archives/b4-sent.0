@@ -1,220 +1,61 @@
-From: Xianwei Zhao <xianwei.zhao@amlogic.com>
-Date: Thu, 24 Dec 2026 06:53:27 +0000
-Subject: [PATCH v9 2/2] thermal: amlogic: Add support for A9 thermal
- controller
+From: Aaron Kling <webgeek1234@gmail.com>
+Subject: [PATCH v2 0/2] drm/panel: chipwealth-ch13726a: Drop 120hz mode
+Date: Thu, 24 Dec 2026 01:36:16 -0600
+Message-Id: <20261224-ch13726a-drop-120-v2-0-1dc3e4863b8f@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261224-a9-thermal-v9-2-6b13e99ebd10@amlogic.com>
-References: <20261224-a9-thermal-v9-0-6b13e99ebd10@amlogic.com>
-In-Reply-To: <20261224-a9-thermal-v9-0-6b13e99ebd10@amlogic.com>
-To: Guillaume La Roque <glaroque@baylibre.com>, 
- "Rafael J. Wysocki" <rafael@kernel.org>, 
- Daniel Lezcano <daniel.lezcano@kernel.org>, Zhang Rui <rui.zhang@intel.com>, 
- Lukasz Luba <lukasz.luba@arm.com>, Rob Herring <robh@kernel.org>, 
- Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>
-Cc: linux-pm@vger.kernel.org, linux-amlogic@lists.infradead.org, 
- devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Xianwei Zhao <xianwei.zhao@amlogic.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/33NTQ6CMBBA4as0s2ZMO1gUVt7DsKj9oZMIJa1pN
+ IS7GzmA27f43gbFZ/YFBrFB9pULpwUGQY0AG80yeWQHgwCS1CmSPdqo2gt1Bl1OKyqSGLRq5fX
+ 8sOQ0NALW7AO/D/M+NgIil1fKn2NR1a/+06pCib3Wxsjggg/6Ns2GnyebZhj3ff8C1KSpm7IAA
+ AA=
+X-Change-ID: 20261209-ch13726a-drop-120-f513084bc2d5
+To: Neil Armstrong <neil.armstrong@linaro.org>, 
+ Jessica Zhang <jesszhan0024@gmail.com>, 
+ Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
+ Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
+ Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>, 
+ Teguh Sobirin <teguh@sobir.in>
+Cc: dri-devel@lists.freedesktop.org, Aaron Kling <webgeek1234@gmail.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798095208; l=6523;
- i=xianwei.zhao@amlogic.com; s=20251216; h=from:subject:message-id;
- bh=ybtE6I4VbGJiTJL5xydXbVegJvvQ7s9IAML+EvGrn/c=;
- b=MOzaA+XBWLeN0wH/hM//dJ1U+jZ2ikyM96XmmgVPPxPOM9aMr4wqT7/vR5QK6rnEjP1KLI9ZD
- SBAneNLSw1JAGp21JWCNCHU0oTeQG3eeoPaxKXO6u1LUUdEai60PLtv
-X-Developer-Key: i=xianwei.zhao@amlogic.com; a=ed25519;
- pk=dWwxtWCxC6FHRurOmxEtr34SuBYU+WJowV/ZmRJ7H+k=
-X-Endpoint-Received: by B4 Relay for xianwei.zhao@amlogic.com/20251216 with auth_id=578
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798097784; l=1133;
+ i=webgeek1234@gmail.com; s=20250217; h=from:subject:message-id;
+ bh=ZVYZE1cUF33nquppCti+VQXIpB+y4yavXeMtHVcw5yM=;
+ b=RcuJpskCuqL7syBXo0o3yICPEKVPpra8uYdL2Sj1p3q2rtp/G9KfdixKs8mobk7MoK8pllBdm
+ Lr5yNbD/HvyD2N74jsbC8IY4a4XPGCMoa/KnktAloBZH4NVFlbPtJBb
+X-Developer-Key: i=webgeek1234@gmail.com; a=ed25519;
+ pk=TQwd6q26txw7bkK7B8qtI/kcAohZc7bHHGSD7domdrU=
+X-Endpoint-Received: by B4 Relay for webgeek1234@gmail.com/20250217 with auth_id=342
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add support for the Amlogic A9 thermal controller.
+The initial submission of the driver included a 120 hz mode as the mode
+worked enough to push pixels at 120 frames per second. However, the
+colors were off. The expectation was that color correction would be
+needed in userspace to offset this. However over time, no solution has
+been found to make this work. Hence, drop the mode. At the same time,
+switch to the preferred cmd mode as video mode was only used to support
+120 hz.
 
-The A9 thermal controller uses different calibration parameters, requires
-separate core and bus clocks, and supports a hardware over-temperature
-reset mechanism, and restore the hardware reset configuration after resume.
-
-Signed-off-by: Xianwei Zhao <xianwei.zhao@amlogic.com>
+Signed-off-by: Aaron Kling <webgeek1234@gmail.com>
 ---
- drivers/thermal/amlogic_thermal.c | 94 +++++++++++++++++++++++++++++++++++++++
- 1 file changed, 94 insertions(+)
+Changes in v2:
+- Add fixes tag to patch 1
+- Enable TE signal in patch 2 as suggested by sashiko
+- Link to v1: https://lore.kernel.org/r/20261209-ch13726a-drop-120-v1-0-955aa0fdfef5@gmail.com
 
-diff --git a/drivers/thermal/amlogic_thermal.c b/drivers/thermal/amlogic_thermal.c
-index 8971c5304e5d..052802d940d9 100644
---- a/drivers/thermal/amlogic_thermal.c
-+++ b/drivers/thermal/amlogic_thermal.c
-@@ -45,6 +45,17 @@
- 		 TSENSOR_CFG_REG1_DEM_EN |	\
- 		 TSENSOR_CFG_REG1_CH_SEL)
- 
-+#define TSENSOR_CFG_REG2			0x8
-+	#define TSENSOR_CFG_REG2_HITEMP_EN	BIT(31)
-+	#define TSENSOR_CFG_REG2_REBOOT_EN	BIT(30)
-+	#define TSENSOR_CFG_REG2_REBOOT_CODE	GENMASK(15, 4)
-+	#define TSENSOR_CFG_REG2_REBOOT_TIME	GENMASK(23, 16)
-+	#define TSENSOR_CFG_REG2_ENABLE		\
-+		(TSENSOR_CFG_REG2_HITEMP_EN |	\
-+		 TSENSOR_CFG_REG2_REBOOT_EN)
-+
-+#define TSENSOR_REBOOT_TIME_MAX		FIELD_PREP(TSENSOR_CFG_REG2_REBOOT_TIME, 0xff)
-+
- #define TSENSOR_STAT0			0x40
- 
- #define TSENSOR_STAT9			0x64
-@@ -85,6 +96,7 @@ struct amlogic_thermal_soc_calib_data {
-  * @u_efuse_off: register offset to read fused calibration value
-  * @calibration_parameters: calibration parameters structure pointer
-  * @regmap_config: regmap config for the device
-+ * @reset_temp: the hardware-controlled reset temperature value
-  * @use_sm: read data from secure monitor instead of efuse
-  * This structure is required for configuration of amlogic thermal driver.
-  */
-@@ -92,6 +104,7 @@ struct amlogic_thermal_data {
- 	int u_efuse_off;
- 	const struct amlogic_thermal_soc_calib_data *calibration_parameters;
- 	const struct regmap_config *regmap_config;
-+	u32 reset_temp;
- 	bool use_sm;
- };
- 
-@@ -104,6 +117,7 @@ struct amlogic_thermal {
- 	int num_clks;
- 	struct thermal_zone_device *tzd;
- 	u32 trim_info;
-+	u32 reset_temp_code;
- 	struct meson_sm_firmware *sm_fw;
- 	u32 tsensor_id;
- };
-@@ -139,6 +153,60 @@ static int amlogic_thermal_code_to_millicelsius(struct amlogic_thermal *pdata,
- 	return temp;
- }
- 
-+/*
-+ * Calculate a temperature code from a temperature value .
-+ * The unit of the temperature is degree milliCelsius.
-+ */
-+static u32 amlogic_thermal_millicelsius_to_code(struct amlogic_thermal *pdata)
-+{
-+	const struct amlogic_thermal_soc_calib_data *param =
-+					pdata->data->calibration_parameters;
-+	int millicelsius = pdata->data->reset_temp;
-+
-+	s64 factor, uptat, uefuse, temp_code;
-+
-+	uefuse = pdata->trim_info & TSENSOR_TRIM_SIGN_MASK ?
-+			~(pdata->trim_info & TSENSOR_TRIM_TEMP_MASK) + 1 :
-+			(pdata->trim_info & TSENSOR_TRIM_TEMP_MASK);
-+
-+	factor = param->B + div_s64(millicelsius, 100);
-+	factor = BIT(16) * factor;
-+	factor = div_s64(factor, param->A);
-+	factor = factor - uefuse;
-+
-+	uptat = param->n * factor;
-+	uptat = div_s64(uptat, BIT(16));
-+	uptat = param->m - uptat;
-+
-+	factor = factor * 100;
-+	if (uptat <= 0)
-+		return TSENSOR_TEMP_MASK;
-+
-+	factor = div_s64(factor, uptat);
-+
-+	/* Clamp negative values before extracting the temperature code. */
-+	factor = max_t(s64, factor, 0);
-+
-+	temp_code = (factor >> TSENSOR_CALIB_SHIFT) + TSENSOR_CALIB_OFFSET;
-+
-+	if (temp_code > TSENSOR_TEMP_MASK)
-+		return TSENSOR_TEMP_MASK;
-+
-+	return temp_code;
-+}
-+
-+static void amlogic_tsensor_setup_hw_reset(struct amlogic_thermal *data)
-+{
-+	regmap_update_bits(data->regmap, TSENSOR_CFG_REG2,
-+			   TSENSOR_CFG_REG2_ENABLE, 0);
-+	regmap_update_bits(data->regmap, TSENSOR_CFG_REG2, TSENSOR_CFG_REG2_REBOOT_CODE,
-+			   data->reset_temp_code << TSENSOR_CALIB_SHIFT);
-+	regmap_update_bits(data->regmap, TSENSOR_CFG_REG2, TSENSOR_CFG_REG2_REBOOT_TIME,
-+			   TSENSOR_REBOOT_TIME_MAX);
-+	regmap_update_bits(data->regmap, TSENSOR_CFG_REG2,
-+			   TSENSOR_CFG_REG2_ENABLE, TSENSOR_CFG_REG2_ENABLE);
-+}
-+
- static int amlogic_thermal_enable(struct amlogic_thermal *data)
- {
- 	int ret;
-@@ -146,6 +214,8 @@ static int amlogic_thermal_enable(struct amlogic_thermal *data)
- 	ret = clk_bulk_prepare_enable(data->num_clks, data->clks);
- 	if (ret)
- 		return ret;
-+	if (data->data->reset_temp)
-+		amlogic_tsensor_setup_hw_reset(data);
- 
- 	regmap_update_bits(data->regmap, TSENSOR_CFG_REG1,
- 			   TSENSOR_CFG_REG1_ENABLE, TSENSOR_CFG_REG1_ENABLE);
-@@ -155,6 +225,9 @@ static int amlogic_thermal_enable(struct amlogic_thermal *data)
- 
- static void amlogic_thermal_disable(struct amlogic_thermal *data)
- {
-+	if (data->data->reset_temp)
-+		regmap_update_bits(data->regmap, TSENSOR_CFG_REG2,
-+				   TSENSOR_CFG_REG2_ENABLE, 0);
- 	regmap_update_bits(data->regmap, TSENSOR_CFG_REG1,
- 			   TSENSOR_CFG_REG1_ENABLE, 0);
- 	clk_bulk_disable_unprepare(data->num_clks, data->clks);
-@@ -260,6 +333,13 @@ static const struct amlogic_thermal_soc_calib_data amlogic_thermal_g12a = {
- 	.n = 324,
- };
- 
-+static const struct amlogic_thermal_soc_calib_data amlogic_thermal_a9 = {
-+	.A = 9164,
-+	.B = 2747,
-+	.m = 370,
-+	.n = 270,
-+};
-+
- static const struct amlogic_thermal_data amlogic_thermal_g12a_cpu_param = {
- 	.u_efuse_off = 0x128,
- 	.calibration_parameters = &amlogic_thermal_g12a,
-@@ -278,6 +358,13 @@ static const struct amlogic_thermal_data amlogic_thermal_a1_cpu_param = {
- 	.regmap_config = &amlogic_thermal_regmap_config_g12a,
- };
- 
-+static const struct amlogic_thermal_data amlogic_thermal_a9_param = {
-+	.use_sm			= true,
-+	.calibration_parameters	= &amlogic_thermal_a9,
-+	.regmap_config		= &amlogic_thermal_regmap_config_g12a,
-+	.reset_temp		= 110000,
-+};
-+
- static const struct amlogic_thermal_data amlogic_thermal_t7_param = {
- 	.use_sm			= true,
- 	.calibration_parameters	= &amlogic_thermal_g12a,
-@@ -297,6 +384,10 @@ static const struct of_device_id of_amlogic_thermal_match[] = {
- 		.compatible = "amlogic,a1-cpu-thermal",
- 		.data = &amlogic_thermal_a1_cpu_param,
- 	},
-+	{
-+		.compatible = "amlogic,a9-thermal",
-+		.data = &amlogic_thermal_a9_param,
-+	},
- 	{
- 		.compatible = "amlogic,t7-thermal",
- 		.data = &amlogic_thermal_t7_param,
-@@ -341,6 +432,9 @@ static int amlogic_thermal_probe(struct platform_device *pdev)
- 	if (ret)
- 		return ret;
- 
-+	if (pdata->data->reset_temp)
-+		pdata->reset_temp_code = amlogic_thermal_millicelsius_to_code(pdata);
-+
- 	ret = amlogic_thermal_enable(pdata);
- 	if (ret)
- 		return ret;
+---
+Aaron Kling (2):
+      drm/panel: chipwealth-ch13726a: Drop 120hz mode
+      drm/panel: chipwealth-ch13726a: Switch to command mode
 
+ drivers/gpu/drm/panel/panel-chipwealth-ch13726a.c | 19 ++++---------------
+ 1 file changed, 4 insertions(+), 15 deletions(-)
+---
+base-commit: 742bc5bf1c12d4ca86de3d45fc3347781332dd54
+change-id: 20261209-ch13726a-drop-120-f513084bc2d5
+
+Best regards,
 -- 
-2.52.0
+Aaron Kling <webgeek1234@gmail.com>
 
