@@ -1,108 +1,81 @@
 From: Erik Peterson <emcp@enser.io>
-Date: Thu, 24 Dec 2026 03:21:37 +0000
-Subject: [PATCH v2] drm/msm/mdp5: Assign new pipes to planes restored on
- resume
+Date: Thu, 24 Dec 2026 03:21:47 +0000
+Subject: [PATCH v3] arm64: dts: qcom: sdm845-oneplus-fajita: Add the
+ battery's design energy
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261224-b4-drm-msm-mdp5-resume-pipes-v2-1-90b1f682e7ca@enser.io>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/32PQQ6CMBBFr2K6drQtFoIr72FY0HaQmlBIBwiGc
- HdbDFsXs3iTnzd/VkYYHBK7n1YWcHbkeh9Bnk/MtLV/ITgbmUkucyGlAH0DGzroKI4dFASkqUM
- Y3IAEJdZK5UrajHMWFUPAxi27/ln9mCb9RjMmZ0romhB0qL1p0yrh1eMywnEwhVpHYx8+e8lZJ
- NnRR/7vMwsQYJqyKHiGQhT6gT4+fHE9q7Zt+wLhYTbY/gAAAA==
-X-Change-ID: 20261221-b4-drm-msm-mdp5-resume-pipes-9ea55652d300
-To: Rob Clark <robin.clark@oss.qualcomm.com>, 
- Dmitry Baryshkov <lumag@kernel.org>
-Cc: Abhinav Kumar <abhinav.kumar@linux.dev>, 
- Jessica Zhang <jesszhan0024@gmail.com>, Sean Paul <sean@poorly.run>, 
- Marijn Suijten <marijn.suijten@somainline.org>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
- Daniel Mack <daniel@zonque.org>, linux-arm-msm@vger.kernel.org, 
- dri-devel@lists.freedesktop.org, freedreno@lists.freedesktop.org, 
- linux-kernel@vger.kernel.org, Erik Peterson <emcp@enser.io>
+Message-Id: <20261224-b4-fajita-battery-energy-v3-1-a08052d5ecfd@enser.io>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42PQW6DMBBFrxJ53WnxxIDoqveIsrDNJzgLE9kOA
+ kXcPTZdtKsoyzeaef/PQ0QEhyi+Dw8RMLvoJp/h+HEQdtT+AnJ9ZsEVN1Iyk1E06KtLmoxOCWE
+ leITLSspyg75GV1e1yOe3gMEtu/p0/uV4N1fYVHxlw+gIMkF7O5ZRwS+PJdEexizL0uhimsK6F
+ 5xlkb3RZZYkyaIZqr7pOtXiBz4/+ukmUarM/OfJMS88nD3S2CNXrUJbq3+ebdueWkhY3D4BAAA
+ =
+X-Change-ID: 20261122-b4-fajita-battery-energy-4c26ed5e9505
+To: Bjorn Andersson <andersson@kernel.org>, 
+ Konrad Dybcio <konradybcio@kernel.org>
+Cc: Abel Vesa <abelvesa@kernel.org>, Rob Herring <robh@kernel.org>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, 
+ Casey Connolly <casey.connolly@linaro.org>, 
+ Rinat Muhamedgaliev <rinat.muhamedgaliev@gmail.com>, 
+ Hex Lindqvist <hex@freenixos.com>, linux-arm-msm@vger.kernel.org, 
+ devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Erik Peterson <emcp@enser.io>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798082500; l=3303;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798082516; l=1938;
  i=emcp@enser.io; s=ultron; h=from:subject:message-id;
- bh=CKBeRdhDAAAudv29VNdQoN8uzaNhtI0hIghtxVSzc/o=;
- b=Y7Nfbo7bJArFiSosg9ZooRQVuU23uPZQjEYm06l3UOZBRXz4iVVWNQbxrQxlEeVDxwFe4rIoJ
- HffrSnEXOZ9Ccd1AgGhGObGMomvHIxc8redWERIyGgyEFskHtVVhgyO
+ bh=n6vb6djWGDFqlTOz3Py/VPtnqCxwhdGH9c3rRZK6rC4=;
+ b=lu2UjtuVYOhasKEjLQR8EEa7OGp69yGcQAbN+0gX/MCKgbGJOg6+RodLMCJ6E+ypSRYQbbiAC
+ 3JpuUEfVaqtDR93ywkpZBNM7GFcHRXVHBoeDDTWLDD6CFjiMPLxJXmH
 X-Developer-Key: i=emcp@enser.io; a=ed25519;
  pk=5sG48Lul+Vn7OzXu3VZrCWk5uvEFPYMXYnAV0TZR/tY=
 X-Endpoint-Received: by B4 Relay for emcp@enser.io/ultron with auth_id=1598
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-drm_atomic_helper_suspend() commits a state with all planes disabled,
-which releases their hardware pipes in the MDP5 global state.
-drm_atomic_helper_resume() then commits the plane states saved before
-that, and these still point at the released pipes. The plane check
-keeps a pipe the plane state already has, so after resume the planes
-scan out from pipes that the global state records as free. Another
-plane can then be given the same pipe, and the next suspend releases
-a pipe that no plane owns:
+The fajita battery node has charge-full-design-microamp-hours but no
+energy-full-design-microwatt-hours. bq27xxx programs the design
+capacity and design energy into the bq27411 data memory only when both
+are given, so it programs neither and warns at every probe:
 
-  WARNING: drivers/gpu/drm/msm/disp/mdp5/mdp5_pipe.c:138 at mdp5_pipe_release+0xf8/0x104
-  msm_mdp fd900100.display-controller: PM: device_prepare(): msm_kms_pm_prepare returns -22
+  bq27xxx-battery 10-0055: missing battery:energy-full-design-microwatt-hours
 
-On an LG Nexus 5 (MDP5 v1.2) every system suspend after the first one
-fails this way.
+Add the design energy: the node's 3700 mAh at the BLP685 pack's rated
+3.85 V is 14245 mWh (the pack label gives 14.24 Wh typical).
 
-When checking a duplicated state, take the pipes from the current plane
-state instead of the saved one. After a suspend it has none, so the
-check assigns new pipes.
-
-Fixes: ec446d09366c ("drm/msm: call drm_atomic_helper_suspend() and drm_atomic_helper_resume()")
+Fixes: 12dfb002ca01 ("arm64: dts: qcom: sdm845-oneplus-*: add fuel gauge")
 Signed-off-by: Erik Peterson <emcp@enser.io>
 ---
-Tested on an LG Nexus 5 (MDP5 v1.2, video-mode DSI panel) with
-next-20261221 plus the pending MSM8974 IOMMU series v3 [1], which the
-display needs, and other Nexus 5 fixes. 10 of 10 s2idle cycles with the
-screen on and 3 of 3 with it off succeeded without the warning, and the
-plane had a pipe again each time the screen was on. Without a fix, tested
-with v2 of that series, the first of three cycles succeeded and the other
-two failed as above.
-
-[1] https://lore.kernel.org/r/20261223-msm8974-iommu-upstream-v3-0-4a3c5e71e61f@oss.qualcomm.com
+Tested on a OnePlus 6T with a bq27411 gauge (DeviceType 0x0421): the
+first boot with this change, on a 6.18-based kernel, logs "update
+design-energy to 14245" and no warning; later boots, including
+v7.4-rc3, log "design-energy has 14245", and energy_full_design reads
+14245000.
 ---
-Changes in v2:
-- When checking a duplicated state, take the pipes from the current plane
-  state instead of looking them up in the global state. That lookup did
-  not hold the global state's lock and could use it after free (Sashiko)
-- Both pipes now always come from the same state, so neither can be
-  leaked (Sashiko)
-- Link to v1: https://lore.kernel.org/r/20261222-b4-drm-msm-mdp5-resume-pipes-v1-1-cf97703e117b@enser.io
+Changes in v3:
+- Move the test results out of the commit message (Konrad)
+- Add the Fixes tag (sashiko-bot)
+- Link to v2: https://lore.kernel.org/r/20261221-b4-fajita-battery-energy-v2-1-1bc32074e754@enser.io
 ---
- drivers/gpu/drm/msm/disp/mdp5/mdp5_plane.c | 14 ++++++++++++++
- 1 file changed, 14 insertions(+)
+ arch/arm64/boot/dts/qcom/sdm845-oneplus-fajita.dts | 1 +
+ 1 file changed, 1 insertion(+)
 
-diff --git a/drivers/gpu/drm/msm/disp/mdp5/mdp5_plane.c b/drivers/gpu/drm/msm/disp/mdp5/mdp5_plane.c
-index 7e878c698247..3ee19561e0cc 100644
---- a/drivers/gpu/drm/msm/disp/mdp5/mdp5_plane.c
-+++ b/drivers/gpu/drm/msm/disp/mdp5/mdp5_plane.c
-@@ -336,6 +336,20 @@ static int mdp5_plane_atomic_check(struct drm_plane *plane,
- 	if (WARN_ON(!crtc_state))
- 		return -EINVAL;
+diff --git a/arch/arm64/boot/dts/qcom/sdm845-oneplus-fajita.dts b/arch/arm64/boot/dts/qcom/sdm845-oneplus-fajita.dts
+index e9d1a1c6ac59..dc3a7a8f97ba 100644
+--- a/arch/arm64/boot/dts/qcom/sdm845-oneplus-fajita.dts
++++ b/arch/arm64/boot/dts/qcom/sdm845-oneplus-fajita.dts
+@@ -16,6 +16,7 @@ battery: battery {
+ 		compatible = "simple-battery";
  
-+	/*
-+	 * A duplicated state holds the pipes the plane had when it was saved.
-+	 * Suspend has released those since, so go by the current plane state.
-+	 */
-+	if (state->duplicated) {
-+		struct mdp5_plane_state *old_state =
-+					to_mdp5_plane_state(old_plane_state);
-+		struct mdp5_plane_state *new_state =
-+					to_mdp5_plane_state(new_plane_state);
-+
-+		new_state->hwpipe = old_state->hwpipe;
-+		new_state->r_hwpipe = old_state->r_hwpipe;
-+	}
-+
- 	return mdp5_plane_atomic_check_with_state(crtc_state, new_plane_state);
- }
+ 		charge-full-design-microamp-hours = <3700000>;
++		energy-full-design-microwatt-hours = <14245000>;
+ 		voltage-min-design-microvolt = <3400000>;
+ 		voltage-max-design-microvolt = <4400000>;
  
 
 ---
 base-commit: 742bc5bf1c12d4ca86de3d45fc3347781332dd54
-change-id: 20261221-b4-drm-msm-mdp5-resume-pipes-9ea55652d300
+change-id: 20261122-b4-fajita-battery-energy-4c26ed5e9505
 
 Best regards,
 --  
