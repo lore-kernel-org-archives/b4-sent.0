@@ -1,11 +1,11 @@
 From: Ahmed Abdelfattah <me@ahmedabdelfattah.dev>
-Date: Thu, 24 Dec 2026 19:50:54 +0200
-Subject: [PATCH 2/3] KVM: selftests: Test restoring nested VMX state in SMM
- without a vmcs12
+Date: Thu, 24 Dec 2026 19:50:55 +0200
+Subject: [PATCH 3/3] KVM: selftests: Test SMM in VMX operation without a
+ current VMCS
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261224-kvm-nvmx-smm-vmxon-v1-2-4be7f5c5a435@ahmedabdelfattah.dev>
+Message-Id: <20261224-kvm-nvmx-smm-vmxon-v1-3-4be7f5c5a435@ahmedabdelfattah.dev>
 References: <20261224-kvm-nvmx-smm-vmxon-v1-0-4be7f5c5a435@ahmedabdelfattah.dev>
 In-Reply-To: <20261224-kvm-nvmx-smm-vmxon-v1-0-4be7f5c5a435@ahmedabdelfattah.dev>
 To: Sean Christopherson <seanjc@google.com>, 
@@ -14,88 +14,125 @@ Cc: Vitaly Kuznetsov <vkuznets@redhat.com>,
  Jim Mattson <jmattson@google.com>, kvm@vger.kernel.org, 
  linux-kernel@vger.kernel.org, Ahmed Abdelfattah <me@ahmedabdelfattah.dev>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798134655; l=2676;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798134655; l=3506;
  i=me@ahmedabdelfattah.dev; s=20261106; h=from:subject:message-id;
- bh=bKxj5NMqf1SuTOj3swK52dWgpCD5zFVATeWgJrVUMRE=;
- b=QTRE+IEiAP5VF21h1MBuNpMs1t9GxKvuNEBqgw1APqwxNoF3K9B+WFfLEnMwY2/4/hq1OjNL5
- b7bCI2b22lyDBi9du7lGCVFyuT/qKdvTreBx6owGlrdvV4oH7Hpn5Aq
+ bh=XElG5j51i/F/0MbFUeP0cbRrP+AMKt8u7BGV0ObslYs=;
+ b=LFPkgM2pmzdv8XHEZqk6x4I85vf2hSuap5yFc/Ftpt+BcwcvGe5PWv4Qsn5o79ptJU+iEVlQQ
+ U5elm3Iam80D9s4k3Sj99+VNfmqQ72KtS5AMSQSkRulD4Bka3Y8OdXQ
 X-Developer-Key: i=me@ahmedabdelfattah.dev; a=ed25519;
  pk=DHEHKU4PddrkJ/iYMZpwyyXsFyIQ6ySjTttKLrt9YqI=
 X-Endpoint-Received: by B4 Relay for me@ahmedabdelfattah.dev/20261106 with auth_id=1438
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Put the vCPU in SMM, restore a nested VMX state with
-KVM_STATE_NESTED_SMM_VMXON but without a vmcs12, and verify that
-KVM_GET_NESTED_STATE reports the same SMM flags.  Also verify that
-KVM_STATE_NESTED_SMM_GUEST_MODE is rejected in such a state.
+Add a stage to smm_test that enters SMM after VMXON but before a VMCS is
+loaded, and make the SMI handler write CR4 after the host has saved and
+restored the vCPU in SMM.  If KVM restores the vCPU in VMX operation while
+in SMM, the CR4 write gets #GP, and the vCPU shuts down, as KVM enters SMM
+with an empty IDT.
+
+On SVM, the new stage enters SMM after enabling SVM but before VMRUN.
 
 Signed-off-by: Ahmed Abdelfattah <me@ahmedabdelfattah.dev>
 ---
- .../selftests/kvm/x86/nested_set_state_test.c      | 44 ++++++++++++++++++++++
- 1 file changed, 44 insertions(+)
+ tools/testing/selftests/kvm/x86/smm_test.c | 36 +++++++++++++++++++++---------
+ 1 file changed, 25 insertions(+), 11 deletions(-)
 
-diff --git a/tools/testing/selftests/kvm/x86/nested_set_state_test.c b/tools/testing/selftests/kvm/x86/nested_set_state_test.c
-index 831380732671..269e6072b7cf 100644
---- a/tools/testing/selftests/kvm/x86/nested_set_state_test.c
-+++ b/tools/testing/selftests/kvm/x86/nested_set_state_test.c
-@@ -84,6 +84,45 @@ void set_default_vmx_state(struct kvm_nested_state *state, int size)
- 	set_revision_id_for_vmcs12(state, VMCS12_REVISION);
- }
+diff --git a/tools/testing/selftests/kvm/x86/smm_test.c b/tools/testing/selftests/kvm/x86/smm_test.c
+index 377df09e582a..bd3f012f621a 100644
+--- a/tools/testing/selftests/kvm/x86/smm_test.c
++++ b/tools/testing/selftests/kvm/x86/smm_test.c
+@@ -29,11 +29,16 @@
+  * This is compiled as normal 64-bit code, however, SMI handler is executed
+  * in real-address mode. To stay simple we're limiting ourselves to a mode
+  * independent subset of asm here.
+- * SMI handler always report back fixed stage SMRAM_STAGE.
++ * SMI handler always report back fixed stage SMRAM_STAGE.  The host saves
++ * and restores the vCPU at that point, i.e. while it is in SMM.  The handler
++ * then writes CR4, which KVM intercepts and which faults if KVM wrongly put
++ * the vCPU in VMX operation, as CR4.VMXE is clear in SMM.
+  */
+ u8 smi_handler[] = {
+ 	0xb0, SMRAM_STAGE,    /* mov $SMRAM_STAGE, %al */
+ 	0xe4, SYNC_PORT,      /* in $SYNC_PORT, %al */
++	0x66, 0xb8, 0x20, 0x00, 0x00, 0x00, /* mov $X86_CR4_PAE, %eax */
++	0x0f, 0x22, 0xe0,     /* mov %eax, %cr4 */
+ 	0x0f, 0xaa,           /* rsm */
+ };
  
-+/*
-+ * Verify that KVM restores VMX operation in SMM, i.e. the SMM flags, when the
-+ * state has no vmcs12 because no VMCS is loaded.
-+ */
-+static void test_vmx_nested_state_smm(struct kvm_vcpu *vcpu,
-+				      struct kvm_nested_state *state,
-+				      int state_sz)
-+{
-+	struct kvm_vcpu_events events;
-+
-+	vcpu_events_get(vcpu, &events);
-+	events.flags |= KVM_VCPUEVENT_VALID_SMM;
-+	events.smi.smm = 1;
-+	vcpu_events_set(vcpu, &events);
-+
-+	set_default_vmx_state(state, state_sz);
-+	state->size = sizeof(*state);
-+	state->flags = 0;
-+	state->hdr.vmx.vmcs12_pa = -1ull;
-+	state->hdr.vmx.smm.flags = KVM_STATE_NESTED_SMM_VMXON;
-+	test_nested_state(vcpu, state);
-+
-+	vcpu_nested_state_get(vcpu, state);
-+	TEST_ASSERT_EQ(state->size, sizeof(*state));
-+	TEST_ASSERT_EQ(state->flags, 0);
-+	TEST_ASSERT_EQ(state->hdr.vmx.vmxon_pa, 0x1000);
-+	TEST_ASSERT_EQ(state->hdr.vmx.vmcs12_pa, -1ull);
-+	TEST_ASSERT_EQ(state->hdr.vmx.smm.flags, KVM_STATE_NESTED_SMM_VMXON);
-+
-+	/* SMM guest mode is invalid without a vmcs12. */
-+	set_default_vmx_state(state, state_sz);
-+	state->size = sizeof(*state);
-+	state->flags = 0;
-+	state->hdr.vmx.vmcs12_pa = -1ull;
-+	state->hdr.vmx.smm.flags = KVM_STATE_NESTED_SMM_VMXON |
-+				   KVM_STATE_NESTED_SMM_GUEST_MODE;
-+	test_nested_state_expect_einval(vcpu, state);
-+}
-+
- void test_vmx_nested_state(struct kvm_vcpu *vcpu)
+@@ -51,9 +56,9 @@ static void self_smi(void)
+ 
+ static void l2_guest_code(void)
  {
- 	/* Add a page for VMCS12. */
-@@ -245,6 +284,11 @@ void test_vmx_nested_state(struct kvm_vcpu *vcpu)
- 	TEST_ASSERT_EQ(state->hdr.vmx.vmcs12_pa, -1ull);
- 	TEST_ASSERT_EQ(state->flags, 0);
+-	sync_with_host(8);
++	sync_with_host(11);
  
-+	if (kvm_has_cap(KVM_CAP_X86_SMM))
-+		test_vmx_nested_state_smm(vcpu, state, state_sz);
-+	else
-+		pr_info("SMM not supported, skipping SMM nested state tests\n");
-+
- 	free(state);
+-	sync_with_host(10);
++	sync_with_host(13);
+ 
+ 	vmcall();
  }
+@@ -75,19 +80,28 @@ static void guest_code(void *arg)
+ 	sync_with_host(4);
  
+ 	if (arg) {
+-		if (this_cpu_has(X86_FEATURE_SVM)) {
++		if (this_cpu_has(X86_FEATURE_SVM))
+ 			generic_svm_setup(svm, l2_guest_code);
+-		} else {
++		else
+ 			prepare_for_vmx_operation(vmx_pages);
++
++		/* On VMX, enter SMM in VMX operation, with no current VMCS. */
++		sync_with_host(5);
++
++		self_smi();
++
++		sync_with_host(7);
++
++		if (!this_cpu_has(X86_FEATURE_SVM)) {
+ 			load_vmcs(vmx_pages);
+ 			prepare_vmcs(vmx_pages, l2_guest_code);
+ 		}
+ 
+-		sync_with_host(5);
++		sync_with_host(8);
+ 
+ 		self_smi();
+ 
+-		sync_with_host(7);
++		sync_with_host(10);
+ 
+ 		if (this_cpu_has(X86_FEATURE_SVM)) {
+ 			run_guest(svm->vmcb, svm->vmcb_gpa);
+@@ -97,8 +111,8 @@ static void guest_code(void *arg)
+ 			vmresume();
+ 		}
+ 
+-		/* Stages 8-11 are eaten by SMM (SMRAM_STAGE reported instead) */
+-		sync_with_host(12);
++		/* Stages 11-14 are eaten by SMM (SMRAM_STAGE reported instead) */
++		sync_with_host(15);
+ 	}
+ 
+ 	sync_with_host(DONE);
+@@ -154,7 +168,7 @@ int main(int argc, char *argv[])
+ 		 * Enter SMM during L2 execution and check that we correctly
+ 		 * return from it. Do not perform save/restore while in SMM yet.
+ 		 */
+-		if (stage == 8) {
++		if (stage == 11) {
+ 			inject_smi(vcpu);
+ 			continue;
+ 		}
+@@ -163,7 +177,7 @@ int main(int argc, char *argv[])
+ 		 * Perform save/restore while the guest is in SMM triggered
+ 		 * during L2 execution.
+ 		 */
+-		if (stage == 10)
++		if (stage == 13)
+ 			inject_smi(vcpu);
+ 
+ 		state = vcpu_save_state(vcpu);
 
 -- 
 2.55.0
