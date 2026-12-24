@@ -1,98 +1,80 @@
-From: Ruiqi Liu <Pnut@vip.qq.com>
-Date: Fri, 25 Dec 2026 00:19:42 +0800
-Subject: [PATCH v2 5/5] arm64: dts: rockchip: Enable the NPU on Cool Pi CM5
+From: Nizat Mikayilli <nacht@dxdmail.cc>
+Subject: [PATCH v2 0/5] Input: s6sy761 - add support for ST FTS1BA90A
+Date: Thu, 24 Dec 2026 18:16:14 +0100
+Message-Id: <20261224-b4-s6sy761-fts1ba90a-v2-0-f6aa24a08f4d@dxdmail.cc>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261225-b4-coolpi-genbook-dts-v2-5-ecb1fac4b5aa@vip.qq.com>
-References: <20261225-b4-coolpi-genbook-dts-v2-0-ecb1fac4b5aa@vip.qq.com>
-In-Reply-To: <20261225-b4-coolpi-genbook-dts-v2-0-ecb1fac4b5aa@vip.qq.com>
-To: Heiko Stuebner <heiko@sntech.de>, Rob Herring <robh@kernel.org>, 
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4WNTQ6CMBBGr0Jm7Zi2IlBX3sOwGPojkyiYDiEQw
+ t2tXMDle8n3vg0kJA4Ct2KDFGYWHocM5lSA62l4BmSfGYwyldaqwa5EqWStK41xEt2RVYSGnC2
+ pbnwwV8jTTwqRlyP7aDP3LNOY1uNl1j/7JzhrVGit7S4uUmyMv/vFv4lfZ+eg3ff9C7RicpC5A
+ AAA
+X-Change-ID: 20261108-b4-s6sy761-fts1ba90a-2ac94a78de25
+To: Dmitry Torokhov <dmitry.torokhov@gmail.com>, 
+ Henrik Rydberg <rydberg@bitmath.org>, Rob Herring <robh@kernel.org>, 
  Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>
-Cc: Andy Yan <andyshrk@163.com>, devicetree@vger.kernel.org, 
- linux-arm-kernel@lists.infradead.org, linux-rockchip@lists.infradead.org, 
- Ruiqi Liu <Pnut@vip.qq.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798129179; l=1775;
- i=Pnut@vip.qq.com; s=20261224; h=from:subject:message-id;
- bh=+KOr3xyCiYnk5BliDOTPJCAfyBSjjP6XWmF/yoBLgRw=;
- b=auqYFnrlvPzMFU/xqm6ILIazYSRvkUy4/AEuZx1wOq4CL5sMTMXeGAM2qGgF45kR+/DMt9+2S
- NK3O8dAMJGWB0CfSHKhH8PfEIbRbhRFur81nUlkpF7WRV176Pr9YbYF
-X-Developer-Key: i=Pnut@vip.qq.com; a=ed25519;
- pk=CdIoF9l3A1vHgPJXQ58zcWntxB44bGqWSczMOfSm8Xk=
-X-Endpoint-Received: by B4 Relay for Pnut@vip.qq.com/20261224 with auth_id=1990
+ Conor Dooley <conor+dt@kernel.org>, Andi Shyti <andi.shyti@kernel.org>, 
+ Andi Shyti <andi@etezian.org>
+Cc: linux-input@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ devicetree@vger.kernel.org, David Heidelberg <david@ixit.cz>, 
+ Paul Menzel <pmenzel@molgen.mpg.de>, 
+ Lukas Timmermann <foss@timmermann.space>, 
+ Nizat Mikayilli <nacht@dxdmail.cc>, 
+ Krzysztof Kozlowski <krzysztof.kozlowski@oss.qualcomm.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798132576; l=1858;
+ i=nacht@dxdmail.cc; s=20261004; h=from:subject:message-id;
+ bh=NKMHT64cHxTzHnJgIp8fFWqqtQA9doSBDd65S/DK4Fg=;
+ b=fUXUMEImFIr3bcw69eACD+WYE2zda4e282xK55GOVOax0l+jGMR6qPwsqlC7MlX2TP1+t2ACu
+ SGxAkBWi1XrBtj4O5jUAbBKVR1pbdvh4Qa7kaooYRrOoepNQmPE5QSS
+X-Developer-Key: i=nacht@dxdmail.cc; a=ed25519;
+ pk=Kay3P3pOJq5klUD+0/I8QX8JGOh0CeQXEwRVv7CMm4k=
+X-Endpoint-Received: by B4 Relay for nacht@dxdmail.cc/20261004 with auth_id=1111
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Enable the three RK3588 RKNN NPU cores and their corresponding IOMMUs
-on the Cool Pi CM5 SoM, and wire the existing vdd_npu_s0 regulator
-(RK8602 at i2c2 0x42) as domain-supply on pd_npu and as both npu-supply
-and sram-supply on rknn_core_0/1/2.
+The ST FTS1BA90A in the Samsung Galaxy Tab S9 Wi-Fi speaks the S6SY761
+protocol, so this series adds it to s6sy761. Patches 1 and 2 are
+standalone fixes. The touchscreen node for the tablet will be sent
+separately.
 
-The vendor devicetree shows that the single RK8602 buck regulator on
-i2c2 feeds both NPU logic and NPU SRAM on the CM5 SoM shared by Cool Pi
-CM5 GenBook and CM5 EVB.  Leave regulator-always-on unchanged on
-vdd_npu_s0 for now since dropping it has not been verified with a full
-rebuilt DTB yet.
+I tested it on the tablet, including unbind/bind, and suspend and resume
+with pm_test. VDD never goes off there, so a cold power-on is untested. I
+don't have a device with an S6SY761, so for that chip it is only
+compile-tested.
 
-Signed-off-by: Ruiqi Liu <Pnut@vip.qq.com>
+The firmware in the Galaxy Tab A 10.1 (SM-T510) uses 8-byte events and is
+not supported yet.
+
+This conflicts with "Input: s6sy761 - add SPI support for the S6SY791" by
+Lukas Timmermann, which splits the driver and changes the same binding. I
+can rebase if that goes in first.
+
+Signed-off-by: Nizat Mikayilli <nacht@dxdmail.cc>
 ---
- .../arm64/boot/dts/rockchip/rk3588-coolpi-cm5.dtsi | 34 ++++++++++++++++++++++
- 1 file changed, 34 insertions(+)
+Changes in v2:
+- Wait for the boot complete event before the reset (Paul Menzel)
+- Patch 5: name the scan mode bytes, reword the message
+- Pick up Acked-by tag
+- Rebase on input/next
+- Link to v1: https://lore.kernel.org/r/20261108-b4-s6sy761-fts1ba90a-v1-0-999b3cfaf82d@dxdmail.cc
 
-diff --git a/arch/arm64/boot/dts/rockchip/rk3588-coolpi-cm5.dtsi b/arch/arm64/boot/dts/rockchip/rk3588-coolpi-cm5.dtsi
-index 1791de390..3c7aaddb7 100644
---- a/arch/arm64/boot/dts/rockchip/rk3588-coolpi-cm5.dtsi
-+++ b/arch/arm64/boot/dts/rockchip/rk3588-coolpi-cm5.dtsi
-@@ -284,6 +284,10 @@ &pd_gpu {
- 	domain-supply = <&vdd_gpu_s0>;
- };
- 
-+&pd_npu {
-+	domain-supply = <&vdd_npu_s0>;
-+};
-+
- &pinctrl {
- 	hym8563 {
- 		hym8563_int: hym8563-int {
-@@ -304,6 +308,36 @@ yt8531_rst: yt8531-rst {
- 	};
- };
- 
-+&rknn_core_0 {
-+	npu-supply = <&vdd_npu_s0>;
-+	sram-supply = <&vdd_npu_s0>;
-+	status = "okay";
-+};
-+
-+&rknn_core_1 {
-+	npu-supply = <&vdd_npu_s0>;
-+	sram-supply = <&vdd_npu_s0>;
-+	status = "okay";
-+};
-+
-+&rknn_core_2 {
-+	npu-supply = <&vdd_npu_s0>;
-+	sram-supply = <&vdd_npu_s0>;
-+	status = "okay";
-+};
-+
-+&rknn_mmu_0 {
-+	status = "okay";
-+};
-+
-+&rknn_mmu_1 {
-+	status = "okay";
-+};
-+
-+&rknn_mmu_2 {
-+	status = "okay";
-+};
-+
- &saradc {
- 	vref-supply = <&vcc_1v8_s0>;
- 	status = "okay";
+---
+Nizat Mikayilli (5):
+      Input: s6sy761 - apply the touchscreen inversion and swap properties
+      Input: s6sy761 - check the multitouch axis ranges
+      dt-bindings: input: samsung,s6sy761: Add ST FTS1BA90A
+      Input: s6sy761 - move chip differences into per-chip data
+      Input: s6sy761 - add support for ST FTS1BA90A
 
+ .../input/touchscreen/samsung,s6sy761.yaml         |   6 +-
+ drivers/input/touchscreen/Kconfig                  |   3 +-
+ drivers/input/touchscreen/s6sy761.c                | 204 ++++++++++++++++-----
+ 3 files changed, 169 insertions(+), 44 deletions(-)
+---
+base-commit: a64dae82a55e429f1d6ffa57bd15aefab98f7ff4
+change-id: 20261108-b4-s6sy761-fts1ba90a-2ac94a78de25
+
+Best regards,
 -- 
-Git-157)
+Nizat Mikayilli <nacht@dxdmail.cc>
 
