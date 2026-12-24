@@ -1,68 +1,74 @@
 From: Aaron Kling <webgeek1234@gmail.com>
-Date: Thu, 24 Dec 2026 01:36:18 -0600
-Subject: [PATCH v2 2/2] drm/panel: chipwealth-ch13726a: Switch to command
- mode
+Date: Thu, 24 Dec 2026 01:49:54 -0600
+Subject: [PATCH] arm64: dts: qcom: qcs8550-ayntec-thor: Swap speaker
+ channels
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261224-ch13726a-drop-120-v2-2-1dc3e4863b8f@gmail.com>
-References: <20261224-ch13726a-drop-120-v2-0-1dc3e4863b8f@gmail.com>
-In-Reply-To: <20261224-ch13726a-drop-120-v2-0-1dc3e4863b8f@gmail.com>
-To: Neil Armstrong <neil.armstrong@linaro.org>, 
- Jessica Zhang <jesszhan0024@gmail.com>, 
- Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
- Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
- Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>, 
- Teguh Sobirin <teguh@sobir.in>
-Cc: dri-devel@lists.freedesktop.org, Aaron Kling <webgeek1234@gmail.com>
+Message-Id: <20261224-thor-swap-speakers-v1-1-5c452a028868@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/x3MQQrCQAwF0KuEv26gM40W5yriYqipDUI7JKJC6
+ d0F3wHejlA3DRTa4fq2sG1FodQRpqWuD2W7oxByn88pZ+HXsjnHpzaOpvWpHiyDzCJjP15OCR2
+ huc72/afX23H8ADy9m1tkAAAA
+X-Change-ID: 20261224-thor-swap-speakers-434f44707951
+To: Bjorn Andersson <andersson@kernel.org>, 
+ Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Teguh Sobirin <teguh@sobir.in>, 
+ Aaron Kling <webgeek1234@gmail.com>
+Cc: Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>, 
+ linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798097784; l=1470;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798098601; l=1380;
  i=webgeek1234@gmail.com; s=20250217; h=from:subject:message-id;
- bh=W5EG7jdabTtMnvPKw/UNYjO7g6RSq/GoLbnoEmBZYPo=;
- b=vzlFA2Zx7c3lI0skldkNqcoqo+U2PiVtEUrNGbCXP0Hd248fb+tL2axZYMqi2KmOKJALmnuAd
- w9iaBSxesrHD8tGwaGg8H5BwzEXsTjEq/98KWDUDt3O3hmmRWehK5EL
+ bh=/iipPZFl95QmCDCLJXt42ONCM3WXlnsytMIZuQvJowc=;
+ b=ygoNYZ/e8ZxbjlqF07UUtA2hwrI4uU1PsgKuMx6FYhzIDu7nIbihNkCMXeja8LiTizv6m/C9O
+ nGu8XuPHaaWByivRBTF/tB7QKLWqjSIYBAaPfbuHq1dm7HfwIZvPgbH
 X-Developer-Key: i=webgeek1234@gmail.com; a=ed25519;
  pk=TQwd6q26txw7bkK7B8qtI/kcAohZc7bHHGSD7domdrU=
 X-Endpoint-Received: by B4 Relay for webgeek1234@gmail.com/20250217 with auth_id=342
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Video mode was used to support the 120 hz mode. Since that doesn't work
-properly and has been dropped, switch to command mode which works as
-expected on the 60 hz mode. Also enable gram and set tear on in the init
-sequence, which is necessary for cmd mode.
+The Thor has speakers wired backwards compared to the other related
+devices.
 
+Fixes: ac99695769ba ("arm64: dts: qcom: Add AYN Thor")
 Signed-off-by: Aaron Kling <webgeek1234@gmail.com>
 ---
- drivers/gpu/drm/panel/panel-chipwealth-ch13726a.c | 7 ++++---
- 1 file changed, 4 insertions(+), 3 deletions(-)
+This was not noticed during testing for the initial submission. But once
+speaker tests were done, it was observed that the speakers were mapped
+backwards. This is the case only on the AYN Thor. The other relevant AYN
+and Retroid Pocket devices are all correct as-is.
+---
+ arch/arm64/boot/dts/qcom/qcs8550-ayntec-thor.dts | 6 ++++++
+ 1 file changed, 6 insertions(+)
 
-diff --git a/drivers/gpu/drm/panel/panel-chipwealth-ch13726a.c b/drivers/gpu/drm/panel/panel-chipwealth-ch13726a.c
-index 3d13f257c4456..24c67aaa9471b 100644
---- a/drivers/gpu/drm/panel/panel-chipwealth-ch13726a.c
-+++ b/drivers/gpu/drm/panel/panel-chipwealth-ch13726a.c
-@@ -65,7 +65,9 @@ static int ch13726a_on(struct ch13726a_panel *ctx)
- 	ctx->dsi->mode_flags |= MIPI_DSI_MODE_LPM;
+diff --git a/arch/arm64/boot/dts/qcom/qcs8550-ayntec-thor.dts b/arch/arm64/boot/dts/qcom/qcs8550-ayntec-thor.dts
+index 7683911914be3..facced565e48d 100644
+--- a/arch/arm64/boot/dts/qcom/qcs8550-ayntec-thor.dts
++++ b/arch/arm64/boot/dts/qcom/qcs8550-ayntec-thor.dts
+@@ -234,10 +234,16 @@ &remoteproc_adsp {
  
- 	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xf0, 0x50);
--	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xb9, 0x00);
-+	mipi_dsi_generic_write_seq_multi(&dsi_ctx, 0xb9, 0x11);
+ &spk_amp_l {
+ 	firmware-name = "qcom/sm8550/ayntec/thor/aw883xx_acf.bin";
++	sound-name-prefix = "Amplifier R";
 +
-+	mipi_dsi_dcs_set_tear_on_multi(&dsi_ctx, MIPI_DSI_DCS_TEAR_MODE_VBLANK);
++	awinic,audio-channel = <1>;
+ };
  
- 	mipi_dsi_dcs_exit_sleep_mode_multi(&dsi_ctx);
+ &spk_amp_r {
+ 	firmware-name = "qcom/sm8550/ayntec/thor/aw883xx_acf.bin";
++	sound-name-prefix = "Amplifier L";
++
++	awinic,audio-channel = <0>;
+ };
  
-@@ -268,8 +270,7 @@ static int ch13726a_probe(struct mipi_dsi_device *dsi)
- 
- 	dsi->lanes = 4;
- 	dsi->format = MIPI_DSI_FMT_RGB888;
--	dsi->mode_flags = MIPI_DSI_MODE_VIDEO |
--			  MIPI_DSI_CLOCK_NON_CONTINUOUS;
-+	dsi->mode_flags = MIPI_DSI_CLOCK_NON_CONTINUOUS;
- 
- 	ctx->panel.prepare_prev_first = true;
- 
+ &tlmm {
 
+---
+base-commit: 742bc5bf1c12d4ca86de3d45fc3347781332dd54
+change-id: 20261224-thor-swap-speakers-434f44707951
+
+Best regards,
 -- 
-2.56.1
+Aaron Kling <webgeek1234@gmail.com>
 
