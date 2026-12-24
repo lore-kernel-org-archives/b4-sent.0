@@ -1,77 +1,97 @@
-From: Daejun Park <daejun7.park@samsung.com>
-Date: Thu, 24 Dec 2026 19:48:45 +0900
-Subject: [PATCH] f2fs: mark the device of blocks moved by move_data_block()
+From: Alexandre Rapaille <alexandre@rapaille.org>
+Subject: [PATCH v2 0/4] media: iris: fix Gen1 decoder drains and unneeded
+ restarts
+Date: Thu, 24 Dec 2026 11:52:09 +0100
+Message-Id: <20261224-iris-gen1-seq-unchanged-v2-0-82cafe095ddd@rapaille.org>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261224-f2fs-gc-mark-device-v1-1-468f612d80dd@samsung.com>
-X-B4-Tracking: v=1; b=H4sIAIz4LGsC/x3MSwqAMAwA0atI1gZqlApeRVyUNqlB/NCCCNK7W
- 1zO4s0LmZNyhql5IfGtWc+jRtc24Fd3REYNtYEM2Y5oQCHJGD3uLm0YqvCMI4+mN16cpQBVXol
- Fn/86L6V8cdSU6GUAAAA=
-To: Jaegeuk Kim <jaegeuk@kernel.org>, Chao Yu <chao@kernel.org>
-Cc: linux-f2fs-devel@lists.sourceforge.net, linux-kernel@vger.kernel.org, 
- pdaejun@gmail.com, stable@vger.kernel.org, 
- Daejun Park <daejun7.park@samsung.com>
-X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798109324; l=2028;
- i=daejun7.park@samsung.com; s=20261006; h=from:subject:message-id;
- bh=RjOCCW/B2l1wCIJ/i/aK4MW6g30XWx+gLwr27CeHF8Q=;
- b=2U8uz+cgYRLzTn9MVUJzz9pASCXIfCLZJb3E1mDtJTXguULWRfRiAUo80ffjBDfyHfbesM6gv
- IxIbNNODbEbAdm41le//wIgGR8Nwo8qHzuA2PTnyD/KvgyFaklhZpsA
-X-Developer-Key: i=daejun7.park@samsung.com; a=ed25519;
- pk=4yUfDqGRZTIj0Ik43z1GoMZRWCNm/rgX6uJuM9dtNIg=
-X-Endpoint-Received: by B4 Relay for daejun7.park@samsung.com/20261006 with auth_id=1122
+X-B4-Tracking: v=1; b=H4sIAFn5LGsC/4WOQQ6CMBBFr0K6doxtBRJX3sOwKGWAMaSFDhAN4
+ e62cACX7+fPm78JxkDI4pFtIuBKTN5FUJdM2N64DoGayELdVCGV0kCBGDp0EhgnWNzZasCgLXN
+ l77kulIjXY8CWPof5VZ3MS/1GOyddatSGEepgoiJFi/MTHFn8I1OhJ559+B7bVplE/2esEiTox
+ hgt27bMJT6DGQ0NA1596ES17/sPCtNnbfQAAAA=
+X-Change-ID: 20261223-iris-gen1-seq-unchanged-aec752c45362
+To: Vikash Garodia <vikash.garodia@oss.qualcomm.com>, 
+ Dikshita Agarwal <dikshita.agarwal@oss.qualcomm.com>, 
+ Abhinav Kumar <abhinav.kumar@linux.dev>, Bryan O'Donoghue <bod@kernel.org>, 
+ Mauro Carvalho Chehab <mchehab@kernel.org>, 
+ Hans Verkuil <hverkuil@kernel.org>, 
+ Stefan Schmidt <stefan.schmidt@linaro.org>
+Cc: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>, 
+ Neil Armstrong <neil.armstrong@linaro.org>, linux-media@vger.kernel.org, 
+ linux-arm-msm@vger.kernel.org, Alexandre Rapaille <alexandre@rapaille.org>, 
+ stable@vger.kernel.org
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798109530; l=2832;
+ i=alexandre@rapaille.org; s=20261217; h=from:subject:message-id;
+ bh=frhUZpx1K/A2Pzo77rKWxjMdXomMG78mHzmxpbrJNzM=;
+ b=TJKwjAcxoWrroDOh8mHcY8WaJHlOQVez4q1DVn6UCdH4NJAH3OzwpogPvK7cwSl0SMaLnknMK
+ 5S1VZOBErvlA5e3e5YbXiQLtcUs3Kbf2//8wM/yJLgGP4BLS2Ciel7W
+X-Developer-Key: i=alexandre@rapaille.org; a=ed25519;
+ pk=SaLC/j5p+yNXMkrUy/JE8hQ/gRhbC7dbu+v3DWxafn8=
+X-Endpoint-Received: by B4 Relay for alexandre@rapaille.org/20261217 with auth_id=1906
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On a volume with several devices, fsync() and a checkpoint flush a
-secondary device only if it is marked dirty. move_data_block(), which GC
-uses for encrypted, verity, compressed and atomic files, sets no mark.
+Patch 4 is v1. In the middle of a video the Gen1 firmware may report a new
+sequence when nothing really changed. The driver now just sends CONTINUE,
+without a flush. Before that, a 1280x720 VP9 video crashed the firmware
+after 3 frames on the Arduino UNO Q.
 
-If GC moves such blocks to an unmarked device, a power cut after fsync()
-or sync() can lose data that was safely on disk before.
+While testing it, I found that videos played back to back (STOP, START,
+next video) fail too:
 
-Set the marks as do_write_block() does. fsync() with fsync_mode=strict
-and the commit of an atomic write do not use the marks, so there only
-sync() is fixed. fsync() also still does not wait for a write that GC
-has not finished.
+- The firmware is done with the second video, but the driver doesn't send a
+  LAST buffer, so the client waits forever (patch 1).
+- The driver flushes and gets the DPBs back, but never sends them again, so
+  the firmware can't decode the next video (patch 2).
+- A video queued before START reaches the firmware during the flush, and
+  frames get lost (patch 3).
 
-Fixes: 39d787bec4f7 ("f2fs: enhance multiple device flush")
-Fixes: 1228b482c4ee ("f2fs: fix to flush multiple device in checkpoint")
-Cc: stable@vger.kernel.org
-Signed-off-by: Daejun Park <daejun7.park@samsung.com>
+Patch 4 needs the other three: on top of Dmitry's series [1], it alone
+turned lost frames into a stall in that case.
+
+Tested on the UNO Q only, on next-20261221. Videos played back to back
+failed every time and now pass 28 out of 28. Some other drain cases still
+fail as before, for example VP9 when the client ends the drain by
+restarting the capture queue.
+
+Dmitry, this overlaps with your series [1]. I can rebase on it if you
+prefer.
+
+[1] https://lore.kernel.org/r/20261218-iris-gen1-fixes-v2-0-5eaaf1d8b652@oss.qualcomm.com
+
+Signed-off-by: Alexandre Rapaille <alexandre@rapaille.org>
 ---
-Two null_blk devices with volatile caches, an encrypted file of 1,598
-blocks on the first one. GC moved 960 of them to the second one. fsync()
-or sync() followed 0.5 s later, then a power cut of both devices after
-another second. Before, the 960 blocks read back as garbage in 6 of 6
-runs. With the patch, no block was lost in 6 runs.
+Assisted by Claude to find the bugs and write these patches.
 
-fstests in the default mode, with mode=lfs and with fsync_mode=strict show
-no new failure. They ran with my other pending f2fs fixes applied.
----
- fs/f2fs/gc.c | 3 +++
- 1 file changed, 3 insertions(+)
-
-diff --git a/fs/f2fs/gc.c b/fs/f2fs/gc.c
-index 2d2d26eb60..6fd3d495eb 100644
---- a/fs/f2fs/gc.c
-+++ b/fs/f2fs/gc.c
-@@ -1527,6 +1527,9 @@ static int move_data_block(struct inode *inode, block_t bidx,
- 	fio.new_blkaddr = newaddr;
- 	f2fs_submit_cache_write(&fio);
- 
-+	/* fsync() looks up the atomic file, not its COW inode */
-+	f2fs_update_device_state(fio.sbi, mapping->host->i_ino, newaddr, 1);
-+
- 	f2fs_update_iostat(fio.sbi, NULL, FS_GC_DATA_IO,
- 					F2FS_BLKSIZE(fio.sbi));
- 
+Changes in v2:
+- Split the unreadable comparison into a helper with one memcmp() per
+  struct and early returns (Bryan)
+- Drop the vb2_get_num_buffers() check, which could race with
+  VIDIOC_REMOVE_BUFS and VIDIOC_CREATE_BUFS (Sashiko)
+  https://sashiko.dev/#/patchset/20261223-iris-gen1-seq-unchanged-v1-1-3daa31ff751e@rapaille.org?part=1
+- New patches 1-3
+- Link to v1: https://patch.msgid.link/20261223-iris-gen1-seq-unchanged-v1-1-3daa31ff751e@rapaille.org
 
 ---
-base-commit: 7b9e3243d8c3b553e14c283d111f274308f8975a
-change-id: 20261224-f2fs-gc-mark-device-7e7030cfa62d
+Alexandre Rapaille (4):
+      media: iris: return a LAST buffer for every decoder drain
+      media: iris: requeue the DPBs when V4L2_DEC_CMD_START ends a drain
+      media: iris: hold back input queued during a Gen1 decoder drain
+      media: iris: don't restart Gen1 decoding when the sequence is unchanged
+
+ .../platform/qcom/iris/iris_hfi_gen1_response.c    | 54 ++++++++++++++++++++++
+ drivers/media/platform/qcom/iris/iris_instance.h   |  2 +
+ drivers/media/platform/qcom/iris/iris_vb2.c        |  5 ++
+ drivers/media/platform/qcom/iris/iris_vdec.c       | 37 ++++++++++++++-
+ drivers/media/platform/qcom/iris/iris_vdec.h       |  1 +
+ drivers/media/platform/qcom/iris/iris_vidc.c       |  3 ++
+ 6 files changed, 100 insertions(+), 2 deletions(-)
+---
+base-commit: 742bc5bf1c12d4ca86de3d45fc3347781332dd54
+change-id: 20261223-iris-gen1-seq-unchanged-aec752c45362
 
 Best regards,
--- 
-Daejun Park <daejun7.park@samsung.com>
+--  
+Alexandre Rapaille <alexandre@rapaille.org>
 
