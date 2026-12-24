@@ -1,359 +1,155 @@
 From: James Sawyer <james@jamessawyer.co.uk>
-Date: Thu, 24 Dec 2026 14:10:16 +0000
-Subject: [PATCH nf v2] ipvs: use a keyed hash for the LBLC and LBLCR caches
+Date: Thu, 24 Dec 2026 14:10:53 +0000
+Subject: [PATCH v3] vdpa/mlx5: do not use a fixed Toeplitz key for the RX
+ TIR
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261224-ipvs-lblc-siphash-v2-1-07248c81f2cd@jamessawyer.co.uk>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/32NQQ6CMBREr0L+2pK2IKgr72FYtPVjiwikH6qEc
- HcL7s2sZvJmZgFC75DgkizgMThyfReNPCRgrOoeyNw9epBcFkLKjLkhEGt1axi5wSqyjB/PvOT
- KZFIixN7gsXafffMGXQ3VL6NJN2jGbWyjrKOx9/N+HMTO/vkIgkXlpzKXWvBC6WujXkik3jP61
- PTp9IRqXdcvAN4bidAAAAA=
-X-Change-ID: 20261223-ipvs-lblc-siphash-059070ac322e
-To: Simon Horman <horms@verge.net.au>, Julian Anastasov <ja@ssi.bg>, 
- Pablo Neira Ayuso <pablo@netfilter.org>, Florian Westphal <fw@strlen.de>, 
- Phil Sutter <phil@nwl.cc>, "David S. Miller" <davem@davemloft.net>, 
- Eric Dumazet <edumazet@kernel.org>, Jakub Kicinski <kuba@kernel.org>, 
- Paolo Abeni <pabeni@redhat.com>
-Cc: Simon Horman <horms@kernel.org>, netdev@vger.kernel.org, 
- lvs-devel@vger.kernel.org, netfilter-devel@vger.kernel.org, 
- coreteam@netfilter.org, linux-kernel@vger.kernel.org, 
- Eric Biggers <ebiggers@kernel.org>, James Sawyer <james@jamessawyer.co.uk>
+Message-Id: <20261224-b4-vdpa-rss-key-v3-1-b7066af56459@jamessawyer.co.uk>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4XNQQ6CMBQE0KuYri2hv4DgynsYFy39SCEC6YcqI
+ dzdgluNy0lm3iyM0Fkkdj4szKG3ZPsuBHk8sLJW3R25NSEziCETAJLrhHszKO6IeIszN0UudQZ
+ xAaliYTU4rOxrF6+3T6ZJN1iOG7M1aktj7+b90out91v3gguOiZG6FEpmaC6NeiCRes7oorKPp
+ pZtLx7+OBCc5FSlujKQ5RK+Oeu6vgExk28YEAEAAA==
+X-Change-ID: 20261223-b4-vdpa-rss-key-d983b620925a
+To: Dragos Tatulea <dtatulea@nvidia.com>, 
+ "Michael S. Tsirkin" <mst@redhat.com>, Jason Wang <jasowangio@gmail.com>, 
+ =?utf-8?q?Eugenio_P=C3=A9rez?= <eperezma@redhat.com>, 
+ Xuan Zhuo <xuanzhuo@linux.alibaba.com>
+Cc: virtualization@lists.linux.dev, James Sawyer <james@jamessawyer.co.uk>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798121423; l=12589;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798121454; l=5904;
  i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
- bh=8Ux3djctjOazQE0JjAmW4N1mPnQWgg1ATm9mxXzWglk=;
- b=b9yzwbv9a/B+TBbtCVQc3SMrrfwBgex/f6VYwh9OOinrDF1kFeK5d8BZMNZxgiPSbXb4tbdFU
- c5qB7TRwUVeCKhb/3QOwazlQiL+zWR3MHDU7Ghkx5WWnR/SQZgDtXMX
+ bh=bzihVQJFjdjFYIv54Xm9OgCgVNbbu8VYufUeGRFa+Wo=;
+ b=+lGy2N6UeSA8pCc1AYdPQe5ljmasoehho/HhCVKXRRQabRUOl2sc8VcgjzG8qylaXKI//0kav
+ 5lXHzHnEUTwCpum0S6A5INO+XXhCq9XfeSX9B2gPJ4YvOzMExu65+Dl
 X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
  pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
 X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ip_vs_lblc_hashkey() and ip_vs_lblcr_hashkey() pick the cache bucket
-with hash_32() of the packet's destination address. hash_32() has no
-key, and an IPv6 address is first folded by XOR-ing its four words, so
-anyone who can send traffic through a fwmark LBLC/LBLCR service can
-choose destinations that all land in one of the 1024 buckets. Commit
-2a3c3de660f9 ("ipvs: bound LBLCR and LBLC cache growth") caps the cache
-at max_size * 3 / 2 = 24576 entries, but one bucket can hold all of
-them.
+create_tir() programs a fixed, built-in Toeplitz key, so which receive
+virtqueue a guest flow lands on depends only on its 4-tuple, and anyone
+with the driver source can compute it. A remote sender can therefore
+pick flows that share a chosen flow's virtqueue (and vCPU), defeating
+the spreading the TIR exists to provide.
 
-A packet for an uncached destination walks its bucket twice: in
-ip_vs_lblc_get() under RCU and again in ip_vs_lblc_new() under
-svc->sched_lock. Once the cache is full no entry is added, so the same
-uncached destinations can be sent again and again.
+Give each device its own random key, generated when the device is added
+and again on every reset that tears down the virtqueues, so the next
+user of a /dev/vhost-vdpa-N device does not inherit a key the previous
+one could have learned. The key is kept across mlx5_vdpa_change_map().
 
-Measured on a 2 vCPU x86_64 VM running a 7.0 stable kernel that has the
-cap, with the modules rebuilt from v7.0 sources plus the cap (and plus
-this patch for the "patched" rows). The service is fwmark-based with the
-usual "local 0/0" policy route, the cache is pre-filled with 24576
-entries, and each figure is the mean ip_vs_*_schedule() time over 2000
-new destinations:
-
-                   spread over buckets   all in one bucket
-  LBLC                     4.2 us              970 us
-  LBLC, patched            5.2 us              5.4 us
-  LBLCR                    6.1 us             1028 us
-  LBLCR, patched           6.3 us              6.6 us
-
-Unpatched, about 1000 one-byte UDP datagrams per second keep a CPU busy
-in softirq.
-
-Hash the whole address with siphash and a random per-table key, as the
-connection table already does. Compute the bucket once in the schedule
-function and pass it to the get, new and hash helpers.
+netdev_rss_key_fill() is not used, for two reasons. The guest can see
+which virtqueue each of its flows arrives on, and Toeplitz is linear in
+the key, so a guest could solve for the host-wide key that the host's
+own NICs use. And the TIR hashes symmetrically
+(rx_hash_symmetric, i.e. RXH_XFRM_SYM_OR_XOR), so each port enters the
+hash twice, as sport | dport and sport ^ dport. The fixup in
+netdev_rss_key_fill() sets the key bit that maps a field's lowest bit
+to hash bit 0 at every 16-bit offset. With the two port fields on
+16-bit boundaries, flipping bit 0 of sport for an even dport flips both
+inputs and the two contributions cancel, so with two virtqueues sport 2k
+and 2k + 1 always share a queue (Sashiko pointed this out on v1; a
+simulation of the fixup agrees).
 
 The problem was found with an AI coding assistant (Claude, Anthropic)
 while auditing unkeyed hash tables in the kernel. The assistant also
-wrote the patch and this changelog and ran the measurements above. I
-have reviewed all of it.
+wrote the patch and this changelog. I have reviewed all of it.
 
-Fixes: 1da177e4c3f4 ("Linux-2.6.12-rc2")
+Fixes: 1a86b377aa21 ("vdpa/mlx5: Add VDPA driver for supported mlx5 devices")
 Signed-off-by: James Sawyer <james@jamessawyer.co.uk>
 ---
-Changes in v2:
-- Compute the bucket once in the schedule function and pass it to the
-  get, new and hash helpers (Julian Anastasov).
-- Hash IPv6 addresses with siphash_4u32() over the four address words
-  (Eric Biggers).
-- Disclose AI assistance in the changelog.
-- The timings in the changelog were measured with v1. v2 changes no
-  lookup logic and was build-tested only.
-- Link to v1: https://patch.msgid.link/20261223-ipvs-lblc-siphash-v1-1-148742b106ab@jamessawyer.co.uk
+See the patch description.
 ---
- net/netfilter/ipvs/ip_vs_lblc.c  | 44 ++++++++++++++++++++++++----------------
- net/netfilter/ipvs/ip_vs_lblcr.c | 44 ++++++++++++++++++++++++----------------
- 2 files changed, 52 insertions(+), 36 deletions(-)
+Changes in v3:
+- Disclose AI assistance in the changelog.
+- Regenerate the key in mlx5_vdpa_compat_reset() when the virtqueues are
+  torn down, so the next user of the device does not inherit a key the
+  previous one could have learned (Sashiko).
+- Add Fixes: tag (Sashiko).
+- Link to v2: https://patch.msgid.link/20261223-b4-vdpa-rss-key-v2-1-47f5bfd26832@jamessawyer.co.uk
 
-diff --git a/net/netfilter/ipvs/ip_vs_lblc.c b/net/netfilter/ipvs/ip_vs_lblc.c
-index e1111c3b2721..4506f927e7de 100644
---- a/net/netfilter/ipvs/ip_vs_lblc.c
-+++ b/net/netfilter/ipvs/ip_vs_lblc.c
-@@ -42,7 +42,8 @@
- #include <linux/kernel.h>
- #include <linux/skbuff.h>
- #include <linux/jiffies.h>
--#include <linux/hash.h>
+Changes in v2:
+- Use a per-device get_random_bytes() key instead of the shared key from
+  netdev_rss_key_fill(), which would expose the host-wide key to guests;
+  also, its fixup cancels under the symmetric (OR/XOR) hash
+  this TIR uses (both points from Sashiko's review of v1).
+- Drop RFC: v1 asked which key to use; the second point settles it.
+- Link to v1: https://patch.msgid.link/20261223-b4-vdpa-rss-key-v1-1-e4d3bc1a36ed@jamessawyer.co.uk
+---
+ drivers/vdpa/mlx5/net/mlx5_vnet.c | 14 ++++++++------
+ drivers/vdpa/mlx5/net/mlx5_vnet.h |  2 ++
+ 2 files changed, 10 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/vdpa/mlx5/net/mlx5_vnet.c b/drivers/vdpa/mlx5/net/mlx5_vnet.c
+index a175f734517d..89bf2a9a5d21 100644
+--- a/drivers/vdpa/mlx5/net/mlx5_vnet.c
++++ b/drivers/vdpa/mlx5/net/mlx5_vnet.c
+@@ -2,6 +2,7 @@
+ /* Copyright (c) 2020 Mellanox Technologies Ltd. */
+ 
+ #include <linux/module.h>
 +#include <linux/random.h>
-+#include <linux/siphash.h>
+ #include <linux/vdpa.h>
+ #include <linux/vringh.h>
+ #include <uapi/linux/virtio_net.h>
+@@ -1822,11 +1823,6 @@ static int create_tir(struct mlx5_vdpa_net *ndev)
+ #define HASH_IP_L4PORTS                                                                            \
+ 	(MLX5_HASH_FIELD_SEL_SRC_IP | MLX5_HASH_FIELD_SEL_DST_IP | MLX5_HASH_FIELD_SEL_L4_SPORT |  \
+ 	 MLX5_HASH_FIELD_SEL_L4_DPORT)
+-	static const u8 rx_hash_toeplitz_key[] = { 0x2c, 0xc6, 0x81, 0xd1, 0x5b, 0xdb, 0xf4, 0xf7,
+-						   0xfc, 0xa2, 0x83, 0x19, 0xdb, 0x1a, 0x3e, 0x94,
+-						   0x6b, 0x9e, 0x38, 0xd9, 0x2c, 0x9c, 0x03, 0xd1,
+-						   0xad, 0x99, 0x44, 0xa7, 0xd9, 0x56, 0x3d, 0x59,
+-						   0x06, 0x3c, 0x25, 0xf3, 0xfc, 0x1f, 0xdc, 0x2a };
+ 	void *rss_key;
+ 	void *outer;
+ 	void *tirc;
+@@ -1844,7 +1840,8 @@ static int create_tir(struct mlx5_vdpa_net *ndev)
+ 	MLX5_SET(tirc, tirc, rx_hash_symmetric, 1);
+ 	MLX5_SET(tirc, tirc, rx_hash_fn, MLX5_RX_HASH_FN_TOEPLITZ);
+ 	rss_key = MLX5_ADDR_OF(tirc, tirc, rx_hash_toeplitz_key);
+-	memcpy(rss_key, rx_hash_toeplitz_key, sizeof(rx_hash_toeplitz_key));
++	BUILD_BUG_ON(sizeof(ndev->rss_key) != MLX5_FLD_SZ_BYTES(tirc, rx_hash_toeplitz_key));
++	memcpy(rss_key, ndev->rss_key, sizeof(ndev->rss_key));
  
- /* for sysctl */
- #include <linux/fs.h>
-@@ -99,6 +100,7 @@ struct ip_vs_lblc_entry {
-  */
- struct ip_vs_lblc_table {
- 	struct rcu_head		rcu_head;
-+	siphash_key_t		hash_key;	/* hash key for bucket */
- 	struct hlist_head	bucket[IP_VS_LBLC_TAB_SIZE];  /* hash bucket */
- 	struct timer_list       periodic_timer; /* collect stale entries */
- 	struct ip_vs_service	*svc;		/* pointer back to service */
-@@ -145,16 +147,19 @@ static inline void ip_vs_lblc_del(struct ip_vs_lblc_entry *en)
-  *	Returns hash value for IPVS LBLC entry
-  */
- static inline unsigned int
--ip_vs_lblc_hashkey(int af, const union nf_inet_addr *addr)
-+ip_vs_lblc_hashkey(const struct ip_vs_lblc_table *tbl, int af,
-+		   const union nf_inet_addr *addr)
- {
--	__be32 addr_fold = addr->ip;
--
- #ifdef CONFIG_IP_VS_IPV6
- 	if (af == AF_INET6)
--		addr_fold = addr->ip6[0]^addr->ip6[1]^
--			    addr->ip6[2]^addr->ip6[3];
-+		return siphash_4u32((__force u32)addr->all[0],
-+				     (__force u32)addr->all[1],
-+				     (__force u32)addr->all[2],
-+				     (__force u32)addr->all[3],
-+				     &tbl->hash_key) & IP_VS_LBLC_TAB_MASK;
- #endif
--	return hash_32(ntohl(addr_fold), IP_VS_LBLC_TAB_BITS);
-+	return siphash_1u32((__force u32)addr->ip, &tbl->hash_key) &
-+	       IP_VS_LBLC_TAB_MASK;
- }
- 
- 
-@@ -163,10 +168,9 @@ ip_vs_lblc_hashkey(int af, const union nf_inet_addr *addr)
-  *	returns bool success.
-  */
- static void
--ip_vs_lblc_hash(struct ip_vs_lblc_table *tbl, struct ip_vs_lblc_entry *en)
-+ip_vs_lblc_hash(struct ip_vs_lblc_table *tbl, struct ip_vs_lblc_entry *en,
-+		unsigned int hash)
- {
--	unsigned int hash = ip_vs_lblc_hashkey(en->af, &en->addr);
--
- 	hlist_add_head_rcu(&en->list, &tbl->bucket[hash]);
- 	atomic_inc(&tbl->entries);
- }
-@@ -174,10 +178,9 @@ ip_vs_lblc_hash(struct ip_vs_lblc_table *tbl, struct ip_vs_lblc_entry *en)
- 
- /* Get ip_vs_lblc_entry associated with supplied parameters. */
- static inline struct ip_vs_lblc_entry *
--ip_vs_lblc_get(int af, struct ip_vs_lblc_table *tbl,
-+ip_vs_lblc_get(int af, struct ip_vs_lblc_table *tbl, unsigned int hash,
- 	       const union nf_inet_addr *addr)
- {
--	unsigned int hash = ip_vs_lblc_hashkey(af, addr);
- 	struct ip_vs_lblc_entry *en;
- 
- 	hlist_for_each_entry_rcu(en, &tbl->bucket[hash], list)
-@@ -193,12 +196,13 @@ ip_vs_lblc_get(int af, struct ip_vs_lblc_table *tbl,
-  * address to a server. Called under spin lock.
-  */
- static inline struct ip_vs_lblc_entry *
--ip_vs_lblc_new(struct ip_vs_lblc_table *tbl, const union nf_inet_addr *daddr,
--	       u16 af, struct ip_vs_dest *dest)
-+ip_vs_lblc_new(struct ip_vs_lblc_table *tbl, unsigned int hash,
-+	       const union nf_inet_addr *daddr, u16 af,
-+	       struct ip_vs_dest *dest)
- {
- 	struct ip_vs_lblc_entry *en;
- 
--	en = ip_vs_lblc_get(af, tbl, daddr);
-+	en = ip_vs_lblc_get(af, tbl, hash, daddr);
- 	if (en) {
- 		if (en->dest == dest)
- 			return en;
-@@ -219,7 +223,7 @@ ip_vs_lblc_new(struct ip_vs_lblc_table *tbl, const union nf_inet_addr *daddr,
- 	ip_vs_dest_hold(dest);
- 	en->dest = dest;
- 
--	ip_vs_lblc_hash(tbl, en);
-+	ip_vs_lblc_hash(tbl, en, hash);
- 
- 	return en;
- }
-@@ -356,6 +360,7 @@ static int ip_vs_lblc_init_svc(struct ip_vs_service *svc)
- 		return -ENOMEM;
- 
- 	svc->sched_data = tbl;
-+	get_random_bytes(&tbl->hash_key, sizeof(tbl->hash_key));
- 	IP_VS_DBG(6, "LBLC hash table (memory=%zdbytes) allocated for "
- 		  "current service\n", sizeof(*tbl));
- 
-@@ -487,11 +492,14 @@ ip_vs_lblc_schedule(struct ip_vs_service *svc, const struct sk_buff *skb,
- 	struct ip_vs_lblc_table *tbl = svc->sched_data;
- 	struct ip_vs_dest *dest = NULL;
- 	struct ip_vs_lblc_entry *en;
-+	unsigned int hash;
- 
- 	IP_VS_DBG(6, "%s(): Scheduling...\n", __func__);
- 
-+	hash = ip_vs_lblc_hashkey(tbl, svc->af, &iph->daddr);
-+
- 	/* First look in our cache */
--	en = ip_vs_lblc_get(svc->af, tbl, &iph->daddr);
-+	en = ip_vs_lblc_get(svc->af, tbl, hash, &iph->daddr);
- 	if (en) {
- 		/* We only hold a read lock, but this is atomic */
- 		en->lastuse = jiffies;
-@@ -521,7 +529,7 @@ ip_vs_lblc_schedule(struct ip_vs_service *svc, const struct sk_buff *skb,
- 	/* If we fail to create a cache entry, we'll just use the valid dest */
- 	spin_lock_bh(&svc->sched_lock);
- 	if (!tbl->dead)
--		ip_vs_lblc_new(tbl, &iph->daddr, svc->af, dest);
-+		ip_vs_lblc_new(tbl, hash, &iph->daddr, svc->af, dest);
- 	spin_unlock_bh(&svc->sched_lock);
- 
- out:
-diff --git a/net/netfilter/ipvs/ip_vs_lblcr.c b/net/netfilter/ipvs/ip_vs_lblcr.c
-index dfb5bf83750d..3cdf372c8f21 100644
---- a/net/netfilter/ipvs/ip_vs_lblcr.c
-+++ b/net/netfilter/ipvs/ip_vs_lblcr.c
-@@ -41,7 +41,8 @@
- #include <linux/jiffies.h>
- #include <linux/list.h>
- #include <linux/slab.h>
--#include <linux/hash.h>
-+#include <linux/random.h>
-+#include <linux/siphash.h>
- 
- /* for sysctl */
- #include <linux/fs.h>
-@@ -269,6 +270,7 @@ struct ip_vs_lblcr_entry {
-  */
- struct ip_vs_lblcr_table {
- 	struct rcu_head		rcu_head;
-+	siphash_key_t		hash_key;	/* hash key for bucket */
- 	struct hlist_head	bucket[IP_VS_LBLCR_TAB_SIZE];  /* hash bucket */
- 	atomic_t                entries;        /* number of entries */
- 	int                     max_size;       /* maximum size of entries */
-@@ -308,16 +310,19 @@ static inline void ip_vs_lblcr_free(struct ip_vs_lblcr_entry *en)
-  *	Returns hash value for IPVS LBLCR entry
-  */
- static inline unsigned int
--ip_vs_lblcr_hashkey(int af, const union nf_inet_addr *addr)
-+ip_vs_lblcr_hashkey(const struct ip_vs_lblcr_table *tbl, int af,
-+		    const union nf_inet_addr *addr)
- {
--	__be32 addr_fold = addr->ip;
--
- #ifdef CONFIG_IP_VS_IPV6
- 	if (af == AF_INET6)
--		addr_fold = addr->ip6[0]^addr->ip6[1]^
--			    addr->ip6[2]^addr->ip6[3];
-+		return siphash_4u32((__force u32)addr->all[0],
-+				     (__force u32)addr->all[1],
-+				     (__force u32)addr->all[2],
-+				     (__force u32)addr->all[3],
-+				     &tbl->hash_key) & IP_VS_LBLCR_TAB_MASK;
- #endif
--	return hash_32(ntohl(addr_fold), IP_VS_LBLCR_TAB_BITS);
-+	return siphash_1u32((__force u32)addr->ip, &tbl->hash_key) &
-+	       IP_VS_LBLCR_TAB_MASK;
- }
- 
- 
-@@ -326,10 +331,9 @@ ip_vs_lblcr_hashkey(int af, const union nf_inet_addr *addr)
-  *	returns bool success.
-  */
- static void
--ip_vs_lblcr_hash(struct ip_vs_lblcr_table *tbl, struct ip_vs_lblcr_entry *en)
-+ip_vs_lblcr_hash(struct ip_vs_lblcr_table *tbl, struct ip_vs_lblcr_entry *en,
-+		 unsigned int hash)
- {
--	unsigned int hash = ip_vs_lblcr_hashkey(en->af, &en->addr);
--
- 	hlist_add_head_rcu(&en->list, &tbl->bucket[hash]);
- 	atomic_inc(&tbl->entries);
- }
-@@ -337,10 +341,9 @@ ip_vs_lblcr_hash(struct ip_vs_lblcr_table *tbl, struct ip_vs_lblcr_entry *en)
- 
- /* Get ip_vs_lblcr_entry associated with supplied parameters. */
- static inline struct ip_vs_lblcr_entry *
--ip_vs_lblcr_get(int af, struct ip_vs_lblcr_table *tbl,
-+ip_vs_lblcr_get(int af, struct ip_vs_lblcr_table *tbl, unsigned int hash,
- 		const union nf_inet_addr *addr)
- {
--	unsigned int hash = ip_vs_lblcr_hashkey(af, addr);
- 	struct ip_vs_lblcr_entry *en;
- 
- 	hlist_for_each_entry_rcu(en, &tbl->bucket[hash], list)
-@@ -356,12 +359,13 @@ ip_vs_lblcr_get(int af, struct ip_vs_lblcr_table *tbl,
-  * IP address to a server. Called under spin lock.
-  */
- static inline struct ip_vs_lblcr_entry *
--ip_vs_lblcr_new(struct ip_vs_lblcr_table *tbl, const union nf_inet_addr *daddr,
--		u16 af, struct ip_vs_dest *dest)
-+ip_vs_lblcr_new(struct ip_vs_lblcr_table *tbl, unsigned int hash,
-+		const union nf_inet_addr *daddr, u16 af,
-+		struct ip_vs_dest *dest)
- {
- 	struct ip_vs_lblcr_entry *en;
- 
--	en = ip_vs_lblcr_get(af, tbl, daddr);
-+	en = ip_vs_lblcr_get(af, tbl, hash, daddr);
- 	if (!en) {
- 		if (atomic_read(&tbl->entries) >= tbl->max_size * 3 / 2)
- 			return NULL;
-@@ -380,7 +384,7 @@ ip_vs_lblcr_new(struct ip_vs_lblcr_table *tbl, const union nf_inet_addr *daddr,
- 
- 		ip_vs_dest_set_insert(&en->set, dest, false);
- 
--		ip_vs_lblcr_hash(tbl, en);
-+		ip_vs_lblcr_hash(tbl, en, hash);
- 		return en;
+ 	outer = MLX5_ADDR_OF(tirc, tirc, rx_hash_field_selector_outer);
+ 	MLX5_SET(rx_hash_field_select, outer, l3_prot_type, MLX5_L3_PROT_TYPE_IPV4);
+@@ -3313,6 +3310,10 @@ static int mlx5_vdpa_compat_reset(struct vdpa_device *vdev, u32 flags)
+ 	if (vq_reset) {
+ 		teardown_vq_resources(ndev);
+ 		mvqs_set_defaults(ndev);
++		/* The next user of the device must not inherit a key the
++		 * previous one could have learned from its RX virtqueues.
++		 */
++		get_random_bytes(ndev->rss_key, sizeof(ndev->rss_key));
  	}
  
-@@ -518,6 +522,7 @@ static int ip_vs_lblcr_init_svc(struct ip_vs_service *svc)
- 		return -ENOMEM;
+ 	if (flags & VDPA_RESET_F_CLEAN_MAP)
+@@ -3922,6 +3923,7 @@ static int mlx5_vdpa_dev_add(struct vdpa_mgmt_dev *v_mdev, const char *name,
+ 		return PTR_ERR(ndev);
  
- 	svc->sched_data = tbl;
-+	get_random_bytes(&tbl->hash_key, sizeof(tbl->hash_key));
- 	IP_VS_DBG(6, "LBLCR hash table (memory=%zdbytes) allocated for "
- 		  "current service\n", sizeof(*tbl));
- 
-@@ -650,11 +655,14 @@ ip_vs_lblcr_schedule(struct ip_vs_service *svc, const struct sk_buff *skb,
- 	struct ip_vs_lblcr_table *tbl = svc->sched_data;
- 	struct ip_vs_dest *dest;
- 	struct ip_vs_lblcr_entry *en;
-+	unsigned int hash;
- 
- 	IP_VS_DBG(6, "%s(): Scheduling...\n", __func__);
- 
-+	hash = ip_vs_lblcr_hashkey(tbl, svc->af, &iph->daddr);
-+
- 	/* First look in our cache */
--	en = ip_vs_lblcr_get(svc->af, tbl, &iph->daddr);
-+	en = ip_vs_lblcr_get(svc->af, tbl, hash, &iph->daddr);
- 	if (en) {
- 		en->lastuse = jiffies;
- 
-@@ -705,7 +713,7 @@ ip_vs_lblcr_schedule(struct ip_vs_service *svc, const struct sk_buff *skb,
- 	/* If we fail to create a cache entry, we'll just use the valid dest */
- 	spin_lock_bh(&svc->sched_lock);
- 	if (!tbl->dead)
--		ip_vs_lblcr_new(tbl, &iph->daddr, svc->af, dest);
-+		ip_vs_lblcr_new(tbl, hash, &iph->daddr, svc->af, dest);
- 	spin_unlock_bh(&svc->sched_lock);
- 
- out:
+ 	ndev->mvdev.max_vqs = max_vqs;
++	get_random_bytes(ndev->rss_key, sizeof(ndev->rss_key));
+ 	mvdev = &ndev->mvdev;
+ 	mvdev->mdev = mdev;
+ 	/* cpu_to_mlx5vdpa16() below depends on this flag */
+diff --git a/drivers/vdpa/mlx5/net/mlx5_vnet.h b/drivers/vdpa/mlx5/net/mlx5_vnet.h
+index 00e79a7d0be8..d88e6b9056c1 100644
+--- a/drivers/vdpa/mlx5/net/mlx5_vnet.h
++++ b/drivers/vdpa/mlx5/net/mlx5_vnet.h
+@@ -59,6 +59,8 @@ struct mlx5_vdpa_net {
+ 	bool needs_teardown;
+ 	u32 cur_num_vqs;
+ 	u32 rqt_size;
++	/* Toeplitz key of the RX TIR, private to this device */
++	u8 rss_key[40];
+ 	bool nb_registered;
+ 	struct notifier_block nb;
+ 	struct vdpa_callback config_cb;
 
 ---
-base-commit: 6628e7d4c6b25c8d18f1345e3a20d21829aae7e4
-change-id: 20261223-ipvs-lblc-siphash-059070ac322e
+base-commit: 52ea7895c537e60cb3b6e15831ab729d3f9fac2e
+change-id: 20261223-b4-vdpa-rss-key-d983b620925a
 
 Best regards,
 --  
