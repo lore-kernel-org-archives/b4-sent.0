@@ -1,123 +1,143 @@
-From: Alexandre Rapaille <alexandre@rapaille.org>
-Date: Thu, 24 Dec 2026 11:52:13 +0100
-Subject: [PATCH v2 4/4] media: iris: don't restart Gen1 decoding when the
- sequence is unchanged
+From: Daejun Park <daejun7.park@samsung.com>
+Date: Thu, 24 Dec 2026 19:57:21 +0900
+Subject: [PATCH] f2fs: don't wait for the EOF block if it is not on disk
+ yet
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261224-iris-gen1-seq-unchanged-v2-4-82cafe095ddd@rapaille.org>
-References: <20261224-iris-gen1-seq-unchanged-v2-0-82cafe095ddd@rapaille.org>
-In-Reply-To: <20261224-iris-gen1-seq-unchanged-v2-0-82cafe095ddd@rapaille.org>
-To: Vikash Garodia <vikash.garodia@oss.qualcomm.com>, 
- Dikshita Agarwal <dikshita.agarwal@oss.qualcomm.com>, 
- Abhinav Kumar <abhinav.kumar@linux.dev>, Bryan O'Donoghue <bod@kernel.org>, 
- Mauro Carvalho Chehab <mchehab@kernel.org>, 
- Hans Verkuil <hverkuil@kernel.org>, 
- Stefan Schmidt <stefan.schmidt@linaro.org>
-Cc: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>, 
- Neil Armstrong <neil.armstrong@linaro.org>, linux-media@vger.kernel.org, 
- linux-arm-msm@vger.kernel.org, Alexandre Rapaille <alexandre@rapaille.org>, 
- stable@vger.kernel.org
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798109530; l=3549;
- i=alexandre@rapaille.org; s=20261217; h=from:subject:message-id;
- bh=9mKOAGsXTEOVgBOlZy7kStWi07aS7qyU1foM7ZtQxw0=;
- b=6sAzV764tat/WwSbDSIMmLenLnpI6FKHcuoNhWkRtB4W6k07S5B5QdjlITnboEnqS7UugrGn6
- IOSpFojvXfADcg8+Vgnp3KmWao10msJ1YQbfBbnFIkLkZxG+QvDGYA3
-X-Developer-Key: i=alexandre@rapaille.org; a=ed25519;
- pk=SaLC/j5p+yNXMkrUy/JE8hQ/gRhbC7dbu+v3DWxafn8=
-X-Endpoint-Received: by B4 Relay for alexandre@rapaille.org/20261217 with auth_id=1906
+Message-Id: <20261224-f2fs-append-nowait-v1-1-2fe31f1ccc76@samsung.com>
+X-B4-Tracking: v=1; b=H4sIAJD6LGsC/x3MMQqAMAxA0atIZgM2FEWvIg7VJpqlllZUEO9uc
+ XzD/w9kTsoZhuqBxKdm3UOBqStYNhdWRvXFQA21hsiikGR0MXLwGPbL6YEyW8vcd2JmDyWMiUX
+ vfzpO7/sB75Is3mQAAAA=
+To: Jaegeuk Kim <jaegeuk@kernel.org>, Chao Yu <chao@kernel.org>
+Cc: Jan Prusakowski <jprusakowski@google.com>, 
+ linux-f2fs-devel@lists.sourceforge.net, linux-kernel@vger.kernel.org, 
+ pdaejun@gmail.com, stable@vger.kernel.org, 
+ Daejun Park <daejun7.park@samsung.com>
+X-Mailer: b4 0.13.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798109840; l=4736;
+ i=daejun7.park@samsung.com; s=20261006; h=from:subject:message-id;
+ bh=T5HXvh1xqsYS6Vt1qyQ0VuhlNYlcclArlOeELiDsYp8=;
+ b=OiT8TWx8ahh1E+n6ToUi8BBdvU0xMoPYvxOOQECJOgLyXjX4IPDJd49NpJdQgQbOYBr+kllZW
+ KHANR/MhpX6D49iY4pVM7n0MsFiZ3Z6bEntiga/dWg1q76CCztM68Pi
+X-Developer-Key: i=daejun7.park@samsung.com; a=ed25519;
+ pk=4yUfDqGRZTIj0Ik43z1GoMZRWCNm/rgX6uJuM9dtNIg=
+X-Endpoint-Received: by B4 Relay for daejun7.park@samsung.com/20261006 with auth_id=1122
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When the firmware reports a new sequence while decoding, the driver
-flushes and makes the client restart capture, even when nothing has
-changed. On Agatti with Gen1 firmware, for VP9 at some sizes, restarting
-capture makes the firmware report a new sequence again on the next
-frame. A 1280x720 video decodes 3 frames, then the firmware crashes.
+Growing a file from an unaligned size writes the EOF block and waits, so
+that old data behind the EOF cannot show up after a crash. This makes
+every small append synchronous, in every fsync_mode.
 
-Compare the new size, crop, colors and buffer count with the current
-setup. If nothing really changed and the buffers are sufficient, just
-send CONTINUE without a flush, similar to Qualcomm's downstream driver.
+A reserved block has no old data on disk. Zero its tail in the page cache
+and leave it to normal writeback.
 
-Fixes: 84e17adae3e3 ("media: iris: add support for dynamic resolution change")
-Fixes: e53f8feb2e40 ("media: iris: implement support for the Agatti platform")
-Cc: stable@vger.kernel.org # 7.4
-Signed-off-by: Alexandre Rapaille <alexandre@rapaille.org>
+Blocks that are on disk still wait, and so do compressed and pinned files.
+As with any new block, old data can show up if the power fails while its
+first write is in flight.
+
+Write requests until the last call returns, in a QEMU guest with a virtio
+disk:
+
+  workload                                    before    after
+  20,000 appends of 100 bytes                 19,948        8
+  100 bytes every 10 ms for 60 s               5,687       67
+  5,000 inserts, growing SQLite WAL,
+  synchronous=normal, no auto-checkpoint      10,522        2
+  5,000 appends of 100 bytes + fdatasync      19,929   19,929
+
+Fixes: 5eced87b7d19 ("f2fs: fix to zero post-EOF data when extending file size")
+Fixes: fda0c0dcefc2 ("f2fs: do f2fs_zero_post_eof_page for all the time")
+Cc: stable@vger.kernel.org
+Signed-off-by: Daejun Park <daejun7.park@samsung.com>
 ---
- .../platform/qcom/iris/iris_hfi_gen1_response.c    | 49 ++++++++++++++++++++++
- 1 file changed, 49 insertions(+)
+In a QEMU guest with an NVMe SSD behind the virtio disk, the median 100
+byte append without fsync() fell from 15 us to 1 us. With an fsync() after
+every 100 appends the guest did 67,900 appends per second instead of 38,700
+(median of 8 runs). With one after every 10 or every single append the rate
+stayed the same. generic/794 passes, and fstests in the default mode, with
+mode=lfs and with fsync_mode=strict show no new failure. They ran with my
+other pending f2fs fixes applied.
 
-diff --git a/drivers/media/platform/qcom/iris/iris_hfi_gen1_response.c b/drivers/media/platform/qcom/iris/iris_hfi_gen1_response.c
-index b41f60dcc0b5..b4683c9609d6 100644
---- a/drivers/media/platform/qcom/iris/iris_hfi_gen1_response.c
-+++ b/drivers/media/platform/qcom/iris/iris_hfi_gen1_response.c
-@@ -172,9 +172,46 @@ static void iris_hfi_gen1_read_changed_params(struct iris_inst *inst,
- 	}
- }
- 
-+static bool iris_hfi_gen1_seq_unchanged(struct iris_inst *inst,
-+					const struct v4l2_pix_format_mplane *old_ip,
-+					const struct v4l2_pix_format_mplane *old_op,
-+					const struct iris_hfi_rect_desc *old_crop,
-+					u32 old_fw_min_count)
-+{
-+	if (memcmp(&inst->fmt_src->fmt.pix_mp, old_ip, sizeof(*old_ip)))
-+		return false;
-+
-+	if (memcmp(&inst->fmt_dst->fmt.pix_mp, old_op, sizeof(*old_op)))
-+		return false;
-+
-+	if (memcmp(&inst->crop, old_crop, sizeof(*old_crop)))
-+		return false;
-+
-+	return inst->fw_min_count == old_fw_min_count;
-+}
-+
-+static void iris_hfi_gen1_skip_drc(struct iris_inst *inst)
-+{
-+	int ret;
-+
-+	ret = inst->hfi_session_ops->session_resume_drc(inst, V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE);
-+	if (ret) {
-+		iris_vb2_queue_error(inst);
-+		iris_inst_change_state(inst, IRIS_INST_ERROR);
-+		return;
-+	}
-+
-+	/* undo iris_inst_sub_state_change_drc() */
-+	iris_inst_change_sub_state(inst, IRIS_INST_SUB_DRC | IRIS_INST_SUB_INPUT_PAUSE, 0);
-+}
-+
- static void iris_hfi_gen1_event_seq_changed(struct iris_inst *inst,
- 					    struct hfi_msg_event_notify_pkt *pkt)
+Once the block has been written, an append into it still writes and waits,
+as in the last row. So does growing a compressed or pinned file.
+
+This also applies to fsync_mode=strict. The base writes the block before it
+changes the size. Without that, four cases get weaker. Other newly written
+blocks have the first three problems today.
+
+- Data in the block that was never synced can read as zeros after a crash
+  that keeps the larger size.
+
+- If the first write of the block fails, the call that grew the file has
+  already returned success. A later call such as fsync() returns the error.
+  Old data can then show up in the whole block, today only before the old
+  EOF. An O_DIRECT write that falls back to a buffered write also returns
+  success.
+
+- If a checkpoint, or a sync of another range of the file, completes while
+  that write is in flight and the power fails, the whole block can hold old
+  data.
+
+- A store behind the EOF through a shared mapping that races with
+  ftruncate() or F2FS_IOC_MOVE_RANGE can stay visible in the larger file.
+  With write() and fallocate() it can today.
+
+Jan Prusakowski's pending "f2fs: zero post-EOF data regardless of
+fsync_mode when extending file size" never waits when a write starts at the
+EOF. This patch still does if the block is on disk.
+
+The patch looks the block up again because fill_zero() does not return its
+address. Passing it up through the helpers would make the backport larger.
+
+Commit fda0c0dcefc2 is in the dev branch. Both commits in Fixes: are marked
+for stable.
+---
+ fs/f2fs/file.c | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
+
+diff --git a/fs/f2fs/file.c b/fs/f2fs/file.c
+index 6993c30162..d8a1fb35a2 100644
+--- a/fs/f2fs/file.c
++++ b/fs/f2fs/file.c
+@@ -43,6 +43,7 @@ static int do_zero_post_eof_page(struct inode *inode, loff_t new_size)
  {
-+	struct v4l2_pix_format_mplane old_ip = inst->fmt_src->fmt.pix_mp;
-+	struct v4l2_pix_format_mplane old_op = inst->fmt_dst->fmt.pix_mp;
-+	struct iris_hfi_rect_desc old_crop = inst->crop;
-+	u32 old_fw_min_count = inst->fw_min_count;
- 	struct hfi_session_flush_pkt flush_pkt;
- 	u32 num_properties_changed;
- 	int ret;
-@@ -200,6 +237,18 @@ static void iris_hfi_gen1_event_seq_changed(struct iris_inst *inst,
- 
- 	iris_hfi_gen1_read_changed_params(inst, pkt);
- 
+ 	struct f2fs_sb_info *sbi = F2FS_I_SB(inode);
+ 	loff_t old_size = i_size_read(inode);
++	struct dnode_of_data dn;
+ 	unsigned int offset, len;
+ 	pgoff_t bidx;
+ 	int err;
+@@ -67,6 +68,23 @@ static int do_zero_post_eof_page(struct inode *inode, loff_t new_size)
+ 	err = fill_zero(inode, bidx, offset, len);
+ 	if (err)
+ 		return err;
++
 +	/*
-+	 * Nothing changed, just continue. On Agatti, a capture restart makes the
-+	 * firmware send this event again for VP9 at some sizes.
++	 * A block that is still only reserved has no old data on disk, so
++	 * normal writeback can take care of it. A compressed cluster can have
++	 * data on disk behind a reserved block, and fallocate() on a pinned
++	 * file gives a reserved block an address without writing it.
 +	 */
-+	if (pkt->event_data1 == HFI_EVENT_DATA_SEQUENCE_CHANGED_SUFFICIENT_BUF_RESOURCES &&
-+	    inst->state == IRIS_INST_STREAMING &&
-+	    iris_hfi_gen1_seq_unchanged(inst, &old_ip, &old_op, &old_crop,
-+					old_fw_min_count)) {
-+		iris_hfi_gen1_skip_drc(inst);
-+		return;
++	if (!f2fs_compressed_file(inode) && !f2fs_is_pinned_file(inode)) {
++		set_new_dnode(&dn, inode, NULL, NULL, 0);
++		err = f2fs_get_dnode_of_data(&dn, bidx, LOOKUP_NODE);
++		if (err)
++			return err;
++		f2fs_put_dnode(&dn);
++		if (dn.data_blkaddr == NEW_ADDR)
++			return 0;
 +	}
 +
- 	if (inst->state != IRIS_INST_ERROR && !(inst->sub_state & IRIS_INST_SUB_FIRST_IPSC)) {
- 
- 		flush_pkt.shdr.hdr.size = sizeof(struct hfi_session_flush_pkt);
+ 	return filemap_write_and_wait_range(inode->i_mapping,
+ 				old_size, old_size + len - 1);
+ }
 
+---
+base-commit: 7b9e3243d8c3b553e14c283d111f274308f8975a
+change-id: 20261224-f2fs-append-nowait-fb44ee97f1bd
+
+Best regards,
 -- 
-2.43.0
+Daejun Park <daejun7.park@samsung.com>
 
