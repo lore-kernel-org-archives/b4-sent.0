@@ -1,11 +1,11 @@
 From: Aaron Kling <webgeek1234@gmail.com>
-Date: Thu, 24 Dec 2026 02:47:18 -0600
-Subject: [PATCH 1/5] dt-bindings: display: himax,hx83112a: Add Retroid
- Pocket Duo Lite top panel
+Date: Thu, 24 Dec 2026 02:47:19 -0600
+Subject: [PATCH 2/5] drm/panel: himax-hx83112a: Add panel orientation
+ support
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261224-duolite-top-panel-v1-1-a06d7cbf8022@gmail.com>
+Message-Id: <20261224-duolite-top-panel-v1-2-a06d7cbf8022@gmail.com>
 References: <20261224-duolite-top-panel-v1-0-a06d7cbf8022@gmail.com>
 In-Reply-To: <20261224-duolite-top-panel-v1-0-a06d7cbf8022@gmail.com>
 To: Neil Armstrong <neil.armstrong@linaro.org>, 
@@ -18,58 +18,76 @@ To: Neil Armstrong <neil.armstrong@linaro.org>,
 Cc: dri-devel@lists.freedesktop.org, devicetree@vger.kernel.org, 
  Aaron Kling <webgeek1234@gmail.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798102059; l=1400;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798102059; l=2023;
  i=webgeek1234@gmail.com; s=20250217; h=from:subject:message-id;
- bh=mRLLgh1uzUTsPojOKkszf2s0drB2hvGBLOtCYslYE/c=;
- b=6+S4FNIo28kPoYJrTg92+NhSqJy37LCmqHxxM7PIxxeCZoKHALP6ZdSS+AVFdZRYUZ95gpmxy
- WiY1GAtUvTSCJRGXlqRy+7uwmu0fTnlzHv5A/r60asEByEC7Vbgd6Bi
+ bh=PGm7DiDZNI+R+lYpy2lKPtwrC1gIJcqeWJNp8F9zK9I=;
+ b=0LNfalcp3PHbvKw8zCgNUoUsAiaIhZmUrvsSYOWUW7xmRse84GEmw9E2r1qBUxJ13OwT8aC7m
+ fV8+6J9iPFFDPHI2Vn1b3wuytRSSDsQeSlxKWflluwFKhM5Ag5ukHvG
 X-Developer-Key: i=webgeek1234@gmail.com; a=ed25519;
  pk=TQwd6q26txw7bkK7B8qtI/kcAohZc7bHHGSD7domdrU=
 X-Endpoint-Received: by B4 Relay for webgeek1234@gmail.com/20250217 with auth_id=342
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The hx83112a is a display driver integrated circuit, a common chip used
-for various panels. One such panel is used in the Retroid Pocket Duo
-Lite.
-
-This panel lists six different regulators on downstream. Add the three
-extra regulators as optional. The panel is rotation 270 degrees to
-natural, so also add rotation as an allowed property.
+Fetch orientation from the device tree if provided.
 
 Signed-off-by: Aaron Kling <webgeek1234@gmail.com>
 ---
- .../devicetree/bindings/display/panel/himax,hx83112a.yaml     | 11 +++++++++--
- 1 file changed, 9 insertions(+), 2 deletions(-)
+ drivers/gpu/drm/panel/panel-himax-hx83112a.c | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
 
-diff --git a/Documentation/devicetree/bindings/display/panel/himax,hx83112a.yaml b/Documentation/devicetree/bindings/display/panel/himax,hx83112a.yaml
-index 008a94608c424..9036dadd7f64f 100644
---- a/Documentation/devicetree/bindings/display/panel/himax,hx83112a.yaml
-+++ b/Documentation/devicetree/bindings/display/panel/himax,hx83112a.yaml
-@@ -18,8 +18,11 @@ allOf:
+diff --git a/drivers/gpu/drm/panel/panel-himax-hx83112a.c b/drivers/gpu/drm/panel/panel-himax-hx83112a.c
+index 36ebfad7a3e9d..bcc318b5e79f3 100644
+--- a/drivers/gpu/drm/panel/panel-himax-hx83112a.c
++++ b/drivers/gpu/drm/panel/panel-himax-hx83112a.c
+@@ -12,6 +12,7 @@
  
- properties:
-   compatible:
--    contains:
--      const: djn,9a-3r063-1102b
-+    oneOf:
-+      - const: djn,9a-3r063-1102b
-+      - items:
-+          - const: retroidpocket,duolite-panel-top
-+          - const: himax,hx83112a
+ #include <drm/drm_mipi_dsi.h>
+ #include <drm/drm_modes.h>
++#include <drm/drm_of.h>
+ #include <drm/drm_panel.h>
+ #include <drm/drm_probe_helper.h>
  
-   reg:
-     maxItems: 1
-@@ -33,6 +36,10 @@ properties:
-   vsp-supply:
-     description: Negative source voltage rail
+@@ -39,6 +40,7 @@ struct hx83112a_panel {
+ 	struct mipi_dsi_device *dsi;
+ 	struct regulator_bulk_data supplies[3];
+ 	struct gpio_desc *reset_gpio;
++	enum drm_panel_orientation orientation;
+ };
  
-+  vci-supply: true
-+  vdd-supply: true
-+  vddio-supply: true
+ static inline struct hx83112a_panel *to_hx83112a_panel(struct drm_panel *panel)
+@@ -256,11 +258,19 @@ static int hx83112a_get_modes(struct drm_panel *panel,
+ 	return drm_connector_helper_get_modes_fixed(connector, &hx83112a_mode);
+ }
+ 
++static enum drm_panel_orientation hx83112a_get_orientation(struct drm_panel *panel)
++{
++	struct hx83112a_panel *ctx = to_hx83112a_panel(panel);
 +
- required:
-   - compatible
-   - reg
++	return ctx->orientation;
++}
++
+ static const struct drm_panel_funcs hx83112a_panel_funcs = {
+ 	.prepare = hx83112a_prepare,
+ 	.unprepare = hx83112a_unprepare,
+ 	.disable = hx83112a_disable,
+ 	.get_modes = hx83112a_get_modes,
++	.get_orientation = hx83112a_get_orientation,
+ };
+ 
+ static int hx83112a_probe(struct mipi_dsi_device *dsi)
+@@ -299,6 +309,12 @@ static int hx83112a_probe(struct mipi_dsi_device *dsi)
+ 
+ 	ctx->panel.prepare_prev_first = true;
+ 
++	ret = drm_of_get_panel_orientation(dev->of_node, &ctx->orientation);
++	if (ret < 0) {
++		dev_err(dev, "Failed to get orientation %d\n", ret);
++		return ret;
++	}
++
+ 	ret = drm_panel_of_backlight(&ctx->panel);
+ 	if (ret)
+ 		return dev_err_probe(dev, ret, "Failed to get backlight\n");
 
 -- 
 2.56.1
