@@ -1,86 +1,136 @@
-From: Peter Favrholdt <linux@how.dk>
-Date: Thu, 24 Dec 2026 08:55:37 +0100
-Subject: [PATCH 2/2] selftests: hid: add test for Win8 PTP with 0x000d00c5
- certification blob
+From: Aaron Kling <webgeek1234@gmail.com>
+Date: Thu, 24 Dec 2026 02:07:23 -0600
+Subject: [PATCH] arm64: dts: qcom: qcs8550-ayntec-common: Enable macro keys
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261224-hid-win8-ptphqa-digitizer-page-v1-2-7b188e5f0fb5@how.dk>
-References: <20261224-hid-win8-ptphqa-digitizer-page-v1-0-7b188e5f0fb5@how.dk>
-In-Reply-To: <20261224-hid-win8-ptphqa-digitizer-page-v1-0-7b188e5f0fb5@how.dk>
-To: Jiri Kosina <jikos@kernel.org>, Benjamin Tissoires <bentiss@kernel.org>, 
- Henrik Rydberg <rydberg@bitmath.org>, Shuah Khan <shuah@kernel.org>
-Cc: linux-input@vger.kernel.org, linux-kselftest@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Peter Favrholdt <linux@how.dk>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798098936; l=8659;
- i=linux@how.dk; s=20261224; h=from:subject:message-id;
- bh=WKPdKaDWxzJkWr/1tDltpxXuJXDgfLJIUbUfUk1TPg0=;
- b=odKPQNg+/XCYyltmM0NrgQ9jk4eVCxyNHu5jkDzWauialPR6FUcAE9b6z7P7hFov7XbMkPth2
- pQNKFK6qp8XDCjjuCZXVa6kslpS9E+NmiO+DggZmzcQbbTfROOxg5tX
-X-Developer-Key: i=linux@how.dk; a=ed25519;
- pk=cbkfs6tFdODedO7bUx/BY9J8nSjRKU9ajNzIcwblsC8=
-X-Endpoint-Received: by B4 Relay for linux@how.dk/20261224 with auth_id=1987
+Message-Id: <20261224-qcs8550-ayn-macro-keys-v1-1-675775c75940@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/x3MUQqDMAwA0KuEfBuowTrXqww/si7OMFa3BkQR7
+ z7YO8A70LWaOiY4sOpqbkvBBG0DmGcpTyV7YALkwH3L3NE3+xBjINkLvSXXhV66O+U4XTq5h/4
+ qjA3gp+pk2z++jef5A2L2pqJoAAAA
+X-Change-ID: 20261224-qcs8550-ayn-macro-keys-c5f74ab069a2
+To: Bjorn Andersson <andersson@kernel.org>, 
+ Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>
+Cc: linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org, 
+ Aaron Kling <webgeek1234@gmail.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798099648; l=3287;
+ i=webgeek1234@gmail.com; s=20250217; h=from:subject:message-id;
+ bh=ivJjk2vKyU4UGxt9crN4Li4/j04Ieqzbhs8KGq+heB4=;
+ b=tNtG4O2RJzo0t8LSxcU7mfesxmaIwhO+TxrR50xtnQF4H/E1Oc8PUhwdBTRa7pujAEMaCoWZl
+ YBFm/l/b40mA70ygu4GjP7pxPZeMTdgj70UVJH9qxCwFK/EqoYTwZDm
+X-Developer-Key: i=webgeek1234@gmail.com; a=ed25519;
+ pk=TQwd6q26txw7bkK7B8qtI/kcAohZc7bHHGSD7domdrU=
+X-Endpoint-Received: by B4 Relay for webgeek1234@gmail.com/20250217 with auth_id=342
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add a multitouch selftest for the Elan/Wacom WACF2205 (04F3:3355)
-ForcePad, whose 256-byte Win8 PTPHQA certification feature report
-(Report ID 0x06) uses Digitizers page usage 0x000d00c5 instead of
-vendor page 0xff0000c5.
+There are two macro keys, M1 and M2, on all known variants except the
+Odin 2 Mini and Thor. On the official os, these are intended to be
+remapped in userspace to gamepad buttons. As these are gpio-keys at the
+hardware level, assign them to normally unused function keys, similar
+to what the Thor AYN key does.
 
-Verify that hid-core classifies the device as HID_GROUP_MULTITOUCH_WIN_8
-(modalias group g0004), that hid-multitouch enables confidence/palm
-rejection (ABS_MT_TOOL_TYPE) and passes all Win8 confidence tests, and
-that the integrated stylus collection (Report ID 0x12) is exported with
-its expected pen, pressure, and tilt capabilities.
-
-Signed-off-by: Peter Favrholdt <linux@how.dk>
+Signed-off-by: Aaron Kling <webgeek1234@gmail.com>
 ---
- .../testing/selftests/hid/tests/test_multitouch.py | 33 ++++++++++++++++++++++
- 1 file changed, 33 insertions(+)
+ .../arm64/boot/dts/qcom/qcs8550-ayntec-common.dtsi | 32 +++++++++++++++++++++-
+ .../boot/dts/qcom/qcs8550-ayntec-odin2mini.dts     |  8 ++++++
+ arch/arm64/boot/dts/qcom/qcs8550-ayntec-thor.dts   |  4 +++
+ 3 files changed, 43 insertions(+), 1 deletion(-)
 
-diff --git a/tools/testing/selftests/hid/tests/test_multitouch.py b/tools/testing/selftests/hid/tests/test_multitouch.py
-index 7897340118..490784de66 100644
---- a/tools/testing/selftests/hid/tests/test_multitouch.py
-+++ b/tools/testing/selftests/hid/tests/test_multitouch.py
-@@ -2290,3 +2290,36 @@ class Testsynaptics_06cb_ce26(TestWin8TSConfidence):
-             input_info=(BusType.I2C, 0x06CB, 0xCE26),
-             rdesc="05 01 09 02 a1 01 85 02 09 01 a1 00 05 09 19 01 29 02 15 00 25 01 75 01 95 02 81 02 95 06 81 01 05 01 09 30 09 31 15 81 25 7f 75 08 95 02 81 06 c0 c0 05 0d 09 05 a1 01 85 03 05 0d 09 22 a1 02 15 00 25 01 09 47 09 42 95 02 75 01 81 02 95 01 75 03 25 05 09 51 81 02 75 01 95 03 81 03 05 01 15 00 26 45 05 75 10 55 0e 65 11 09 30 35 00 46 64 04 95 01 81 02 46 a2 02 26 29 03 09 31 81 02 c0 05 0d 09 22 a1 02 15 00 25 01 09 47 09 42 95 02 75 01 81 02 95 01 75 03 25 05 09 51 81 02 75 01 95 03 81 03 05 01 15 00 26 45 05 75 10 55 0e 65 11 09 30 35 00 46 64 04 95 01 81 02 46 a2 02 26 29 03 09 31 81 02 c0 05 0d 09 22 a1 02 15 00 25 01 09 47 09 42 95 02 75 01 81 02 95 01 75 03 25 05 09 51 81 02 75 01 95 03 81 03 05 01 15 00 26 45 05 75 10 55 0e 65 11 09 30 35 00 46 64 04 95 01 81 02 46 a2 02 26 29 03 09 31 81 02 c0 05 0d 09 22 a1 02 15 00 25 01 09 47 09 42 95 02 75 01 81 02 95 01 75 03 25 05 09 51 81 02 75 01 95 03 81 03 05 01 15 00 26 45 05 75 10 55 0e 65 11 09 30 35 00 46 64 04 95 01 81 02 46 a2 02 26 29 03 09 31 81 02 c0 05 0d 09 22 a1 02 15 00 25 01 09 47 09 42 95 02 75 01 81 02 95 01 75 03 25 05 09 51 81 02 75 01 95 03 81 03 05 01 15 00 26 45 05 75 10 55 0e 65 11 09 30 35 00 46 64 04 95 01 81 02 46 a2 02 26 29 03 09 31 81 02 c0 05 0d 55 0c 66 01 10 47 ff ff 00 00 27 ff ff 00 00 75 10 95 01 09 56 81 02 09 54 25 7f 95 01 75 08 81 02 05 09 09 01 25 01 75 01 95 01 81 02 95 07 81 03 05 0d 85 08 09 55 09 59 75 04 95 02 25 0f b1 02 85 0d 09 60 75 01 95 01 15 00 25 01 b1 02 95 07 b1 03 85 07 06 00 ff 09 c5 15 00 26 ff 00 75 08 96 00 01 b1 02 c0 05 0d 09 0e a1 01 85 04 09 22 a1 02 09 52 15 00 25 0a 75 08 95 01 b1 02 c0 09 22 a1 00 85 06 09 57 09 58 75 01 95 02 25 01 b1 02 95 06 b1 03 c0 c0 06 00 ff 09 01 a1 01 85 09 09 02 15 00 26 ff 00 75 08 95 14 91 02 85 0a 09 03 15 00 26 ff 00 75 08 95 14 91 02 85 0b 09 04 15 00 26 ff 00 75 08 95 3d 81 02 85 0c 09 05 15 00 26 ff 00 75 08 95 3d 81 02 85 0f 09 06 15 00 26 ff 00 75 08 95 03 b1 02 85 0e 09 07 15 00 26 ff 00 75 08 95 01 b1 02 c0",
-         )
+diff --git a/arch/arm64/boot/dts/qcom/qcs8550-ayntec-common.dtsi b/arch/arm64/boot/dts/qcom/qcs8550-ayntec-common.dtsi
+index e84a7154c688c..b1978f84d9ead 100644
+--- a/arch/arm64/boot/dts/qcom/qcs8550-ayntec-common.dtsi
++++ b/arch/arm64/boot/dts/qcom/qcs8550-ayntec-common.dtsi
+@@ -40,9 +40,25 @@ qcom_tzlog: chosen {
+ 	gpio_keys: gpio-keys {
+ 		compatible = "gpio-keys";
+ 
+-		pinctrl-0 = <&volume_up_n>;
++		pinctrl-0 = <&volume_up_n>, <&key_m1_n>, <&key_m2_n>;
+ 		pinctrl-names = "default";
+ 
++		key-m1 {
++			label = "M1 Key";
++			debounce-interval = <15>;
++			gpios = <&tlmm 57 GPIO_ACTIVE_LOW>;
++			linux,code = <KEY_F22>;
++			linux,can-disable;
++		};
 +
++		key-m2 {
++			label = "M2 Key";
++			debounce-interval = <15>;
++			gpios = <&tlmm 58 GPIO_ACTIVE_LOW>;
++			linux,code = <KEY_F23>;
++			linux,can-disable;
++		};
 +
-+class TestElan_04f3_3355(TestWin8TSConfidence):
-+    def create_device(self):
-+        return PTP(
-+            "uhid test elan_04f3_3355",
-+            max_contacts=5,
-+            input_info=(BusType.I2C, 0x04F3, 0x3355),
-+            rdesc="05 01 09 02 a1 01 85 01 09 01 a1 00 05 09 19 01 29 02 15 00 25 01 75 01 95 02 81 02 95 06 81 03 05 01 09 30 09 31 15 81 25 7f 75 08 95 02 81 06 75 08 95 05 81 03 c0 06 00 ff 09 01 85 0e 09 c5 15 00 26 ff 00 75 08 95 04 b1 02 c0 06 00 ff 09 01 a1 01 85 53 09 01 95 29 75 08 81 06 85 0d 09 c5 15 00 26 ff 00 75 08 95 04 b1 02 06 02 ff 06 02 ff 85 70 09 c8 15 00 26 ff 00 75 08 95 04 b1 02 85 71 09 c9 96 62 00 75 08 b1 02 85 72 09 ca 95 42 75 08 b1 02 85 63 09 cb 95 40 75 08 b1 02 06 00 ff 06 00 ff 85 0c 09 c6 96 62 00 75 08 b1 02 85 0b 09 c7 95 82 75 08 b1 02 c0 05 0d 09 05 a1 01 85 52 05 09 09 01 15 00 25 01 75 01 95 01 81 02 75 01 95 02 81 03 06 00 ff 09 c8 75 01 95 01 81 02 05 0d 09 54 25 0f 75 04 95 01 81 02 75 08 81 03 05 0d 09 56 15 00 25 64 55 0c 66 01 10 47 ff ff 00 00 27 ff ff 00 00 75 10 95 01 81 02 05 20 0a 94 04 27 00 08 00 00 55 01 66 01 01 47 00 08 00 00 75 10 95 01 81 02 55 00 65 00 45 00 05 0d 09 22 a1 02 09 47 09 42 15 00 25 01 75 01 95 02 81 02 75 01 95 02 81 03 09 51 25 05 75 04 95 01 81 02 05 01 09 30 15 00 26 11 12 35 00 46 6c 39 55 0d 65 11 75 10 95 01 81 02 09 31 26 49 0b 46 f0 23 46 f0 23 81 02 05 0d 27 00 08 00 00 55 01 66 01 01 66 01 01 47 00 08 00 00 75 10 95 01 09 30 81 02 55 00 65 00 45 00 c0 05 0d 09 22 a1 02 09 47 09 42 15 00 25 01 75 01 95 02 81 02 75 01 95 02 81 03 09 51 25 05 75 04 95 01 81 02 05 01 09 30 15 00 26 11 12 35 00 46 6c 39 55 0d 65 11 75 10 95 01 81 02 09 31 26 49 0b 46 f0 23 46 f0 23 81 02 05 0d 27 00 08 00 00 55 01 66 01 01 66 01 01 47 00 08 00 00 75 10 95 01 09 30 81 02 55 00 65 00 45 00 c0 05 0d 09 22 a1 02 09 47 09 42 15 00 25 01 75 01 95 02 81 02 75 01 95 02 81 03 09 51 25 05 75 04 95 01 81 02 05 01 09 30 15 00 26 11 12 35 00 46 6c 39 55 0d 65 11 75 10 95 01 81 02 09 31 26 49 0b 46 f0 23 46 f0 23 81 02 05 0d 27 00 08 00 00 55 01 66 01 01 66 01 01 47 00 08 00 00 75 10 95 01 09 30 81 02 55 00 65 00 45 00 c0 05 0d 09 22 a1 02 09 47 09 42 15 00 25 01 75 01 95 02 81 02 75 01 95 02 81 03 09 51 25 05 75 04 95 01 81 02 05 01 09 30 15 00 26 11 12 35 00 46 6c 39 55 0d 65 11 75 10 95 01 81 02 09 31 26 49 0b 46 f0 23 46 f0 23 81 02 05 0d 27 00 08 00 00 55 01 66 01 01 66 01 01 47 00 08 00 00 75 10 95 01 09 30 81 02 55 00 65 00 45 00 c0 05 0d 09 22 a1 02 09 47 09 42 15 00 25 01 75 01 95 02 81 02 75 01 95 02 81 03 09 51 25 05 75 04 95 01 81 02 05 01 09 30 15 00 26 11 12 35 00 46 6c 39 55 0d 65 11 75 10 95 01 81 02 09 31 26 49 0b 46 f0 23 46 f0 23 81 02 05 0d 27 00 08 00 00 55 01 66 01 01 66 01 01 47 00 08 00 00 75 10 95 01 09 30 81 02 55 00 65 00 45 00 c0 06 00 ff 09 ca 75 08 95 00 81 03 05 0d 85 02 09 55 09 59 75 04 95 02 25 0f b1 02 85 07 09 60 75 01 95 01 15 00 25 01 b1 02 95 0f b1 03 05 0e 09 01 a1 02 09 23 85 09 15 00 25 64 35 00 45 00 55 00 65 00 75 08 95 02 b1 02 c0 09 01 a1 02 85 43 35 00 45 00 95 01 75 08 15 01 25 07 09 21 91 02 15 00 25 04 09 23 91 02 09 24 25 05 91 02 09 25 46 e8 03 66 01 d0 26 e8 03 26 e8 03 75 10 91 02 09 28 36 e8 03 46 88 13 16 e8 03 26 88 13 91 02 65 00 55 00 35 00 45 00 85 42 75 10 95 05 05 0e 09 10 a1 02 05 0a 16 08 10 26 15 10 19 03 29 07 b1 02 c0 05 0e 09 11 a1 02 05 0a 15 00 27 ff ff 00 00 19 03 29 07 b1 02 c0 c0 05 0d 85 08 09 b0 35 78 46 8c 00 66 01 01 15 01 25 03 95 01 75 02 b1 02 75 0e b1 03 85 06 09 c5 15 00 26 ff 00 26 ff 00 75 08 96 00 01 b1 02 c0 05 0d 09 0e a1 01 85 03 09 22 a1 00 09 52 15 00 25 0a 75 10 95 01 b1 02 c0 09 22 a1 00 85 05 09 57 09 58 75 01 95 02 25 01 b1 02 95 0e b1 03 c0 c0 05 0d 09 01 a1 01 85 12 35 00 09 20 a1 00 09 42 09 44 09 45 09 3c 09 5a 09 32 15 00 25 01 75 01 95 06 81 02 06 00 ff 09 44 09 5a 95 02 81 02 05 01 09 30 26 8c 23 46 6c 39 65 11 55 0d 75 10 95 01 81 42 09 31 46 f0 23 26 58 16 81 02 45 00 65 00 55 00 05 0d 09 30 75 10 26 00 10 81 02 06 00 ff 09 5b 16 00 80 26 ff 7f 75 10 81 02 05 0d 09 5b 17 00 00 00 80 27 ff ff ff 7f 75 20 81 02 06 00 ff 09 00 75 08 26 ff 00 15 00 81 02 05 0d 09 3b 81 02 65 14 55 0e 16 d8 dc 26 28 23 36 d8 dc 46 28 23 75 10 09 3d 81 02 09 3e 81 02 c0 06 00 ff 09 c6 85 11 96 80 0d 75 08 b1 02 c0",
-+        )
+ 		key-volume-up {
+ 			label = "Volume Up";
+ 			debounce-interval = <15>;
+@@ -1596,6 +1612,20 @@ ts_p_int_sleep: ts-p-int-sleep-state {
+ 		drive-strength = <2>;
+ 	};
+ 
++	key_m1_n: key-m1-n-state {
++		pins = "gpio57";
++		function = "gpio";
++		bias-pull-up;
++		output-disable;
++	};
 +
-+    def test_win8_digitizer_cert_and_stylus(self):
-+        """Verify 0x000d00c5 PTPHQA blob classifies the device as
-+        HID_GROUP_MULTITOUCH_WIN_8 (MT_CLS_WIN_8), enabling confidence/palm
-+        rejection and exporting the integrated stylus collection."""
-+        uhdev = self.uhdev
-+        evdev = uhdev.get_evdev()
-+        assert evdev is not None
-+        assert evdev.has(libevdev.EV_ABS.ABS_MT_TOOL_TYPE)
++	key_m2_n: key-m2-n-state {
++		pins = "gpio58";
++		function = "gpio";
++		bias-pull-up;
++		output-disable;
++	};
 +
-+        # HID_GROUP_MULTITOUCH_WIN_8 is group 0x0004 in modalias
-+        modalias = (uhdev.input_nodes[0].sysfs.parents[2] / "modalias").read_text().strip()
-+        assert "g0004" in modalias, f"Expected HID_GROUP_MULTITOUCH_WIN_8 (g0004), got {modalias}"
+ 	wlan_en: wlan-en-state {
+ 		pins = "gpio80";
+ 		function = "gpio";
+diff --git a/arch/arm64/boot/dts/qcom/qcs8550-ayntec-odin2mini.dts b/arch/arm64/boot/dts/qcom/qcs8550-ayntec-odin2mini.dts
+index cc894bdd0c902..a9a94e372b2dd 100644
+--- a/arch/arm64/boot/dts/qcom/qcs8550-ayntec-odin2mini.dts
++++ b/arch/arm64/boot/dts/qcom/qcs8550-ayntec-odin2mini.dts
+@@ -25,6 +25,14 @@ vdd_disp_2v8: vdd-disp-2v8-regulator {
+ 	};
+ };
+ 
++/* No macro keys on this device */
++&gpio_keys {
++	pinctrl-0 = <&volume_up_n>;
 +
-+        # Integrated stylus (Report ID 0x12, Application Digitizer / Physical Stylus)
-+        pen = uhdev.get_evdev("Pen")
-+        assert pen is not None
-+        assert pen.has(libevdev.EV_KEY.BTN_TOOL_PEN)
-+        assert pen.has(libevdev.EV_KEY.BTN_STYLUS)
-+        assert pen.has(libevdev.EV_ABS.ABS_PRESSURE)
-+        assert pen.has(libevdev.EV_ABS.ABS_TILT_X)
-+        assert pen.has(libevdev.EV_ABS.ABS_TILT_Y)
-+        assert pen.has_property(libevdev.INPUT_PROP_POINTER)
++	/delete-node/ key-m1;
++	/delete-node/ key-m2;
++};
++
+ /* There is an hdmi bridge on i2c_hub_0@48, but it is not currently supported */
+ 
+ &remoteproc_adsp {
+diff --git a/arch/arm64/boot/dts/qcom/qcs8550-ayntec-thor.dts b/arch/arm64/boot/dts/qcom/qcs8550-ayntec-thor.dts
+index 7683911914be3..07aa7d5e46219 100644
+--- a/arch/arm64/boot/dts/qcom/qcs8550-ayntec-thor.dts
++++ b/arch/arm64/boot/dts/qcom/qcs8550-ayntec-thor.dts
+@@ -102,6 +102,10 @@ &display_panel {
+ &gpio_keys {
+ 	pinctrl-0 = <&volume_up_n &key_ayn_n>;
+ 
++	/* No macro keys on this device */
++	/delete-node/ key-m1;
++	/delete-node/ key-m2;
++
+ 	key-ayn {
+ 		label = "AYN Key";
+ 		debounce-interval = <15>;
 
+---
+base-commit: 742bc5bf1c12d4ca86de3d45fc3347781332dd54
+change-id: 20261224-qcs8550-ayn-macro-keys-c5f74ab069a2
+
+Best regards,
 -- 
-2.55.0
+Aaron Kling <webgeek1234@gmail.com>
 
