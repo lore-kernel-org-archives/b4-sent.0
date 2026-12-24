@@ -1,114 +1,97 @@
-From: Vangelis Tasoulas <vangelis@tasoulas.net>
-Date: Thu, 24 Dec 2026 20:03:16 +0200
-Subject: [PATCH v2 3/3] RDMA/rxe: Complete over-length SENDs with
- IB_WC_LOC_LEN_ERR
+From: Weidong Wang <weidongw@illinois.edu>
+Date: Thu, 24 Dec 2026 14:13:12 -0600
+Subject: [PATCH net v3] r8152: Initialize the read buffer in
+ generic_ocp_read()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261224-b4-rxe-send-queue-errors-v2-3-1f7e227d54ba@tasoulas.net>
-References: <20261224-b4-rxe-send-queue-errors-v2-0-1f7e227d54ba@tasoulas.net>
-In-Reply-To: <20261224-b4-rxe-send-queue-errors-v2-0-1f7e227d54ba@tasoulas.net>
-To: Zhu Yanjun <zyjzyj2000@gmail.com>, Jason Gunthorpe <jgg@ziepe.ca>, 
- Leon Romanovsky <leon@kernel.org>, Bob Pearson <rpearsonhpe@gmail.com>
-Cc: linux-rdma@vger.kernel.org, Vangelis Tasoulas <vangelis@meta.com>, 
- Wei Lin Guay <wguay@meta.com>, Dag Moxnes <dagmoxnes@meta.com>, 
- Vangelis Tasoulas <vangelis@tasoulas.net>
+Message-Id: <20261224-kbug-l2877-v3-1-6d078ed478bc@illinois.edu>
+X-B4-Tracking: v=1; b=H4sIANd8LWsC/22NwQ6CMBBEf4X0bE13Qaie/A/jwZYFVkkxLRAN4
+ d+FelHjcSbz3kwikGcK4pBMwtPIgTu3hHSTCNtcXE2SyyULVJgDQiZvZqhli7ooJKAy+S4vVQo
+ gFuDuqeJHlJ2Eo16c32UYzJVsv2rWWcOh7/wzXo4Qx//sI0iQ2u6NTguoVAZHblt2HYctlUN0j
+ /hBI3zRuNBkESpdasoq80PP8/wC60gOTfwAAAA=
+X-Change-ID: 20261214-kbug-l2877-120b656d0311
+To: Andrew Lunn <andrew+netdev@lunn.ch>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>
+Cc: hayeswang <hayeswang@realtek.com>, linux-usb@vger.kernel.org, 
+ netdev@vger.kernel.org, Weidong Wang <weidongw@illinois.edu>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=3101; i=vangelis@tasoulas.net;
- s=DFD13EC46ADDA93B67251F7316E6E1DB52D8B4AF; h=from:subject:message-id;
- bh=gvit/cR4ngKRRnrV8kgtuot8UGVoZhZo0PkM/UYRqG8=;
- b=owGbwMvMwMUo6mQVvnLGrUTG02pJDNm6ceU1/ILOf1WeHJR8VM3UIrBZtGXZm8W/XNaLnL7+S
- vCoTsTvTkZjFgZGLgZZMUWWmsZXO2cn2jGcePnjNswgViaQKQxcnAIwka8+7H9F8mUSNLvn2G+N
- sAs0FZfPWaLN2+L1UeSVKru5y1KO+Gv+8/qndC9cwKkU92yfVNzawkWtF5XTVYR2NN1u2b4uJ/b
- v72+pPdETJjk6bzf+ZmSu/POeoP2Vdj4mk/f1J65saNiXOinpR7/j2jTeXx7L5TuydQ1+aESZHu
- HkbvdaUn3lFb+hhrGTyb9FrucbT0h45Wsw7jWRfSS4Z8sXswBFbZO6QplqPen4XYaRZy2qso+0P
- u9ROjxLb2aJa/umgO3r0v+dsUzNSgtwnlT16ntN78yujcsnumcYCx6zX5LMualPaecD4x0/apW6
- Ahq/t13bGJa/Zr3w9DXpGy2b2q7fK3sqL8Dcs3LeuSABAA==
-X-Developer-Key: i=vangelis@tasoulas.net; a=openpgp;
- fpr=DFD13EC46ADDA93B67251F7316E6E1DB52D8B4AF
-X-Endpoint-Received: by B4 Relay for vangelis@tasoulas.net/DFD13EC46ADDA93B67251F7316E6E1DB52D8B4AF with auth_id=1991
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798143191; l=2205;
+ i=weidongw@illinois.edu; s=20261108; h=from:subject:message-id;
+ bh=uNNu5vv0a+RA2mpXMOmi07xrsWvj/R2Ef3vrXWM3yxc=;
+ b=J1KNT54dNbxgVw3dnRJeIwblISrB8lGVIEMAGyHLf9WdC4tj1NQCUp+6opf2cbj3mP/2YzVs1
+ F6S/3UtenmuAIAiZ3FEUILV1vSxMVT/A/eE4TIKZH8psCAkVmUK9FJi
+X-Developer-Key: i=weidongw@illinois.edu; a=ed25519;
+ pk=DR2S1xPEa5sELrWPfOpvUphJQ2VHC+MDc/wJavE/ifg=
+X-Endpoint-Received: by B4 Relay for weidongw@illinois.edu/20261108 with auth_id=1449
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A SEND whose data segments sum past the port's maximum message size
-is a Local Length Error (IBTA spec 11.6.2, C10-93), and the work
-request is to be completed with IB_WC_LOC_LEN_ERR. rxe_requester()
-has no check for it: the WQE instead fails later, in the DMA copy,
-when the length runs past the memory region, and the request path
-stamps it IB_WC_LOC_QP_OP_ERR.
+generic_ocp_read() returns without writing the caller's buffer when the
+device is inaccessible, and get_registers() accepts a short transfer.
+Most callers ignore the result, so stack or heap contents can reach user
+space, for example via ethtool -S.
 
-Check the WQE's length sum in rxe_requester(), after the fence
-check, and complete it with IB_WC_LOC_LEN_ERR, placing the QP in
-the error state so all other uncompleted WQEs flush. The check
-applies to RC and UC QPs only (C10-93); UD messages past the
-maximum are not an error (C10-93.1.1). Sum the SGE lengths in
-64 bits rather than trusting the 32-bit dma.length of a
-user-mapped WQE, and reject a dma.resid past that sum.
+Zero the buffer before reading, and fail a short transfer with
+-EREMOTEIO so that it gets the existing 0xff fill.
 
-Signed-off-by: Vangelis Tasoulas <vangelis@tasoulas.net>
+Found by a static analysis tool.
+
+Fixes: ac718b69301c ("net/usb: new driver for RTL8152")
+Signed-off-by: Weidong Wang <weidongw@illinois.edu>
+---
+Changes in v3:
+- Go back to kmalloc() and fail a short transfer with -EREMOTEIO, so
+  that it gets the 0xff fill (Vadim Fedorenko, Sashiko).
+- v1: https://lore.kernel.org/all/20261214-kbug-l2877-v1-1-8c9b8371f041@illinois.edu/
+- v2: https://lore.kernel.org/all/20261221-kbug-l2877-v2-1-ec21f8d8e4fb@illinois.edu/
+
+The fix and the changelog were drafted with AI assistance (Claude Code,
+with a second review by OpenAI Codex), then reviewed by the submitter.
+
+Testing:
+- Compile-tested on x86_64 (allmodconfig, W=1): drivers/net/usb/r8152.o;
+  no new warnings.
+- checkpatch.pl --strict: no errors or warnings.
+---
+ drivers/net/usb/r8152.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/usb/r8152.c b/drivers/net/usb/r8152.c
+index d3bb7ee9c9bf..631350c5bb85 100644
+--- a/drivers/net/usb/r8152.c
++++ b/drivers/net/usb/r8152.c
+@@ -1380,10 +1380,13 @@ int get_registers(struct r8152 *tp, u16 value, u16 index, u16 size, void *data)
+ 				RTL8152_REQ_GET_REGS, RTL8152_REQT_READ,
+ 				value, index, tmp, size, "read");
+ 
++	if (ret >= 0 && ret != size)
++		ret = -EREMOTEIO;
++
+ 	if (ret < 0)
+ 		memset(data, 0xff, size);
+ 	else
+-		memcpy(data, tmp, size);
++		memcpy(data, tmp, ret);
+ 
+ 	kfree(tmp);
+ 
+@@ -1421,6 +1424,9 @@ static int generic_ocp_read(struct r8152 *tp, u16 index, u16 size,
+ 	u16 limit = 64;
+ 	int ret = 0;
+ 
++	if (data)
++		memset(data, 0, size);
++
+ 	if (test_bit(RTL8152_INACCESSIBLE, &tp->flags))
+ 		return -ENODEV;
+ 
 
 ---
-Changes in v2:
-- Move the length check after rxe_wqe_is_fenced() (IBTA spec 10.8.3.3).
-- Gate the length check on RC/UC (C10-93); UD is exempt (C10-93.1.1).
-- Recompute the SGE sum in 64 bits instead of trusting dma.length
-  (inline WQEs use dma.length; finish_packet() bounds their payload).
-- Reject dma.resid past the SGE sum.
+base-commit: d473c03dba772d3e88a4f522dea2e954adaace0a
+change-id: 20261214-kbug-l2877-120b656d0311
 
-v1: https://lore.kernel.org/linux-rdma/20261219190033.1659786-4-vangelis@tasoulas.net/
----
- drivers/infiniband/sw/rxe/rxe_req.c | 31 +++++++++++++++++++++++++++++++
- 1 file changed, 31 insertions(+)
-
-diff --git a/drivers/infiniband/sw/rxe/rxe_req.c b/drivers/infiniband/sw/rxe/rxe_req.c
-index add15708dc29..692718d590a2 100644
---- a/drivers/infiniband/sw/rxe/rxe_req.c
-+++ b/drivers/infiniband/sw/rxe/rxe_req.c
-@@ -717,6 +717,8 @@ int rxe_requester(struct rxe_qp *qp)
- 	struct rxe_ah *ah;
- 	struct rxe_av *av;
- 	unsigned long flags;
-+	u64 length_sum;
-+	unsigned int i;
- 
- 	spin_lock_irqsave(&qp->state_lock, flags);
- 	if (unlikely(!qp->valid)) {
-@@ -787,6 +789,35 @@ int rxe_requester(struct rxe_qp *qp)
- 		goto exit;
- 	}
- 
-+	/* C10-93: an RC/UC message whose data segment lengths
-+	 * sum past the port maximum is a Local Length Error
-+	 * (11.6.2). UD is exempt (C10-93.1.1). Sum the SGE
-+	 * lengths in 64 bits instead of trusting the derived,
-+	 * 32-bit dma.length. Inline WQEs carry no SGEs, so
-+	 * dma.length is the only total recorded; finish_packet()
-+	 * bounds their payload by max_inline regardless.
-+	 */
-+	length_sum = 0;
-+	if (wqe->wr.send_flags & IB_SEND_INLINE)
-+		length_sum = wqe->dma.length;
-+	else
-+		for (i = 0; i < wqe->dma.num_sge; i++)
-+			length_sum += wqe->dma.sge[i].length;
-+
-+	if (unlikely(wqe->dma.resid > length_sum)) {
-+		rxe_dbg_qp(qp, "invalid dma.resid in send wqe\n");
-+		wqe->status = IB_WC_LOC_QP_OP_ERR;
-+		goto err;
-+	}
-+
-+	if ((qp_type(qp) == IB_QPT_RC || qp_type(qp) == IB_QPT_UC) &&
-+	    unlikely(length_sum > RXE_PORT_MAX_MSG_SZ)) {
-+		rxe_dbg_qp(qp,
-+			   "message length exceeds the port maximum (local length error)\n");
-+		wqe->status = IB_WC_LOC_LEN_ERR;
-+		goto err;
-+	}
-+
- 	if (wqe->mask & WR_LOCAL_OP_MASK) {
- 		err = rxe_do_local_ops(qp, wqe);
- 		if (unlikely(err))
-
--- 
-2.43.0
+Best regards,
+--  
+Weidong Wang <weidongw@illinois.edu>
 
