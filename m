@@ -1,65 +1,112 @@
-From: Nizat Mikayilli <nacht@dxdmail.cc>
-Date: Thu, 24 Dec 2026 22:26:14 +0100
-Subject: [PATCH] arm64: dts: qcom: sm8550-samsung-gts9wifi: Reserve secure
- element GPIOs
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261224-gts9wifi-reserve-gpios-v1-1-5e55770ec641@dxdmail.cc>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x3MQQ5AMBBA0avIrE1iGlVcRSykRs2mpCNIxN01l
- n/x/gPKSVihLx5IfIrKFnNQWYBfpxgYZc4NpjINGVNjOLS7ZBFMnOnJGHbZFImsb5vZdWQdZLw
- nXuT+x8P4vh8UWle8aAAAAA==
-X-Change-ID: 20261224-gts9wifi-reserve-gpios-115c86d79157
-To: Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>
-Cc: linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org, 
- Nizat Mikayilli <nacht@dxdmail.cc>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798147575; l=1332;
- i=nacht@dxdmail.cc; s=20261004; h=from:subject:message-id;
- bh=+xzdR6P5cbUMnsnrurF+/yI8hRThruDgtt1jL8cQqz0=;
- b=loEgpv4DIN7QEUKKn/YdcVCNGfQMjDMczBBb9YlAfkf3rBWPOFcBp08Xov09CzOk2NYjvFw5Q
- JcOHqicXjyICwTD8YniBL1nCEhvtL+ElhGW5j1NAOuTX2YQGQcrYREa
-X-Developer-Key: i=nacht@dxdmail.cc; a=ed25519;
- pk=Kay3P3pOJq5klUD+0/I8QX8JGOh0CeQXEwRVv7CMm4k=
-X-Endpoint-Received: by B4 Relay for nacht@dxdmail.cc/20261004 with auth_id=1111
+Message-Id: <20261224-ipv6-rthdr-bound-v7-v7-1-c79b075e5a85@certik.com>
+X-B4-Tracking: v=1; b=H4sIAKmNLWsC/yWMSwoCMRAFrzL02gZtdQJeRVzk0zER6QxJJgjD3
+ N1El1W8VxsUzpEL3KYNMrdYYpIO6jCBDVqejNF1BjrSfCK6YFzajLkGl9GkVRw2hVftSZF3xtk
+ z9OeS2cfPr3oH4QqPvyyrebGtozdmRhdGk7XYMFRhcTWlNw4P+/4FNTaxmJwAAAA=
+X-Change-ID: 20261224-ipv6-rthdr-bound-v7-5af272fdbdc3
+From: Dickson Wu <dickson.wu@certik.com>
+Date: Thu, 24 Dec 2026 21:28:27 +0000
+Subject: [PATCH net v7] ipv6: bound routing header recursion
+To: netdev@vger.kernel.org
+Cc: dsahern@kernel.org, idosch@nvidia.com, davem@davemloft.net, 
+ edumazet@kernel.org, kuba@kernel.org, pabeni@redhat.com, willemb@google.com, 
+ horms@kernel.org, andrew+netdev@lunn.ch, david.lebrun@uclouvain.be, 
+ alex.aring@gmail.com, andrea.mayer@uniroma2.it, rostedt@goodmis.org, 
+ bigeasy@linutronix.de, clrkwllms@kernel.org, linux-rt-devel@lists.linux.dev, 
+ sdf.kernel@gmail.com, kuniyu@google.com, wang.zhan@smartx.com, 
+ mkarsten@uwaterloo.ca
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798147497; l=2847;
+ i=dickson.wu@certik.com; s=dickson-b4; h=from:subject:message-id;
+ bh=pyuKZ7b/urVCQ61w29QpHfL/ZHnk8hWQm5E0t7FiFSo=;
+ b=2tlaIEsSIQcbxFBR40ed2XkpgelEpNtb6UFYTqiv0zOafIv55R1kOh69Hu6TT2L7645LYi5p6
+ 3zetqFdAVzCA/U0S5+iHWyQbf3ysK6r+SRxZyfTPhfbAP+Vsd26lQ/l
+X-Developer-Key: i=dickson.wu@certik.com; a=ed25519;
+ pk=fxH7FS4FdojeJSGLJzgKdfO51Rvr4EW30yinj2mc1vg=
+X-Endpoint-Received: by B4 Relay for dickson.wu@certik.com/dickson-b4 with auth_id=1647
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-GPIOs 64 and 65 are the I2C bus of the secure element, and Samsung's
-Android 17 device tree reserves them.
+The SRH and RPL receivers call dst_input() after looking up each next
+segment. A non-loopback local route can re-enter ip6_input() without
+consuming Hop Limit, so a long routing header can exhaust the kernel
+stack.
 
-gpiolib reads the direction of every unreserved pin at boot, which can
-crash the board if the firmware protects the pin. The tablet boots
-without this change on the firmware tested so far (X710XXS5BYA5), so
-this is a precaution for newer firmware.
+Bound these non-loopback handoffs with dev_xmit_recursion(), as
+lwtunnel_input() already does. At the limit, count an input discard and
+drop the packet with RECURSION_LIMIT.
 
-Signed-off-by: Nizat Mikayilli <nacht@dxdmail.cc>
+This bug was found and fixed with AI coding tools (OpenAI Codex agents,
+with review by Claude).
+
+Fixes: 1ababeba4a21 ("ipv6: implement dataplane support for rthdr type 4 (Segment Routing Header)")
+Fixes: 8610c7c6e3bd ("net: ipv6: add support for rpl sr exthdr")
+Signed-off-by: Dickson Wu <dickson.wu@certik.com>
 ---
- arch/arm64/boot/dts/qcom/sm8550-samsung-gts9wifi.dts | 3 ++-
- 1 file changed, 2 insertions(+), 1 deletion(-)
+Changes in v7:
+- Return to the v4 approach using dev_xmit_recursion() (Ido).
+- Shorter commit message, testing notes moved here (Ido).
+- Rebased on current net.
+- v6: https://lore.kernel.org/r/20261217-ipv6-rthdr-bound-v6-1-e5e891496975@certik.com
+- v4: https://lore.kernel.org/r/20261211-ipv6-rthdr-bound-v4-1-fe0e0d233aff@certik.com
 
-diff --git a/arch/arm64/boot/dts/qcom/sm8550-samsung-gts9wifi.dts b/arch/arm64/boot/dts/qcom/sm8550-samsung-gts9wifi.dts
-index 4416d481eb76..ee87f2926185 100644
---- a/arch/arm64/boot/dts/qcom/sm8550-samsung-gts9wifi.dts
-+++ b/arch/arm64/boot/dts/qcom/sm8550-samsung-gts9wifi.dts
-@@ -874,7 +874,8 @@ &sleep_clk {
+Tested on net at 4fce10a18a46 in x86_64 KVM guests:
+- Without the patch, a 127-segment SRH or RPL header on an anycast
+  route hits the stack guard page. With it, the packet is dropped,
+  InDiscards goes up by one and the guest stays up.
+- SRH with local segments forwarded into an ip6tnl device, without
+  KASAN: 3, 4 and 5 segments are delivered as before. 6 and 7 are now
+  dropped at the tunnel, because its recursion limit reads the same
+  depth.
+- W=1 build of net/ipv6/exthdrs.o (normal and PREEMPT_RT), no warnings.
+
+ net/ipv6/exthdrs.c | 18 ++++++++++++++++--
+ 1 file changed, 16 insertions(+), 2 deletions(-)
+
+diff --git a/net/ipv6/exthdrs.c b/net/ipv6/exthdrs.c
+index 9e88a0e942f7..9cddc252b583 100644
+--- a/net/ipv6/exthdrs.c
++++ b/net/ipv6/exthdrs.c
+@@ -368,6 +368,20 @@ static void seg6_update_csum(struct sk_buff *skb)
+ 			   (__be32 *)addr);
+ }
  
- &tlmm {
- 	/* GPIO36..39 (QUP1 SE2) are owned by TrustZone, likely for the fingerprint sensor. */
--	gpio-reserved-ranges = <36 4>;
-+	/* GPIO64..65 (QUP2 SE2) are the I2C bus of the secure element. */
-+	gpio-reserved-ranges = <36 4>, <64 2>;
++static void ipv6_rthdr_dst_input(struct sk_buff *skb, struct net *net,
++				 struct inet6_dev *idev)
++{
++	if (dev_xmit_recursion()) {
++		__IP6_INC_STATS(net, idev, IPSTATS_MIB_INDISCARDS);
++		kfree_skb_reason(skb, SKB_DROP_REASON_RECURSION_LIMIT);
++		return;
++	}
++
++	dev_xmit_recursion_inc();
++	dst_input(skb);
++	dev_xmit_recursion_dec();
++}
++
+ static int ipv6_srh_rcv(struct sk_buff *skb, struct inet6_dev *idev)
+ {
+ 	struct inet6_skb_parm *opt = IP6CB(skb);
+@@ -481,7 +495,7 @@ static int ipv6_srh_rcv(struct sk_buff *skb, struct inet6_dev *idev)
+ 		goto looped_back;
+ 	}
  
- 	bt_default: bt-default-state {
- 		bt-en-pins {
-
----
-base-commit: 742bc5bf1c12d4ca86de3d45fc3347781332dd54
-change-id: 20261224-gts9wifi-reserve-gpios-115c86d79157
-
-Best regards,
+-	dst_input(skb);
++	ipv6_rthdr_dst_input(skb, net, idev);
+ 
+ 	return -1;
+ }
+@@ -647,7 +661,7 @@ static int ipv6_rpl_srh_rcv(struct sk_buff *skb, struct inet6_dev *idev)
+ 		goto looped_back;
+ 	}
+ 
+-	dst_input(skb);
++	ipv6_rthdr_dst_input(skb, net, idev);
+ 
+ 	return -1;
+ }
 -- 
-Nizat Mikayilli <nacht@dxdmail.cc>
+2.43.0
 
