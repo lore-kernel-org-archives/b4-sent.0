@@ -1,10 +1,10 @@
 From: Aaron Kling <webgeek1234@gmail.com>
-Date: Thu, 24 Dec 2026 02:47:20 -0600
-Subject: [PATCH 3/5] drm/panel: himax-hx83112a: Modularize panel config
+Date: Thu, 24 Dec 2026 02:47:21 -0600
+Subject: [PATCH 4/5] drm/panel: himax-hx83112a: Support power sequencing
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261224-duolite-top-panel-v1-3-a06d7cbf8022@gmail.com>
+Message-Id: <20261224-duolite-top-panel-v1-4-a06d7cbf8022@gmail.com>
 References: <20261224-duolite-top-panel-v1-0-a06d7cbf8022@gmail.com>
 In-Reply-To: <20261224-duolite-top-panel-v1-0-a06d7cbf8022@gmail.com>
 To: Neil Armstrong <neil.armstrong@linaro.org>, 
@@ -17,103 +17,169 @@ To: Neil Armstrong <neil.armstrong@linaro.org>,
 Cc: dri-devel@lists.freedesktop.org, devicetree@vger.kernel.org, 
  Aaron Kling <webgeek1234@gmail.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798102059; l=3094;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798102059; l=5021;
  i=webgeek1234@gmail.com; s=20250217; h=from:subject:message-id;
- bh=WUL63EdOk0+LA4bAIar2l36DW3MZJIeapbFYN2vkFqg=;
- b=84Ot5/uzMplsxpiWHTcgDqorsQeuzVDGCqA7BS0Xjh/IVR4w7VhlpveG22Zd7EAdKwA18uea4
- cqqvqeDXbZwCUMffnCOpeyvRFi2akC3b0n7JH9smmh5E9sUu7IzRFYC
+ bh=LFOjgwqZWzLhkw6mDMSfvEITmISSt/AtV6PBcnRF5AY=;
+ b=7ecbcXgaWzvoAdZyXD7dyD1FugRg9TlfjAeVOJrfb2Sa3g0cfvCwPME2Ua8lb4XU6e7mrgPZQ
+ KbGAr7QuR/zCTbwT8neT8rLFiJk6VM7rRW/abbcpOryJWRrsLdDwiC8
 X-Developer-Key: i=webgeek1234@gmail.com; a=ed25519;
  pk=TQwd6q26txw7bkK7B8qtI/kcAohZc7bHHGSD7domdrU=
 X-Endpoint-Received: by B4 Relay for webgeek1234@gmail.com/20250217 with auth_id=342
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The hx83112a is a DDIC, a common chip that is used by multiple panels.
-Prepare the driver for more panels.
+Some panels using the ddic are more picky about the power up order.
+Since the existing config had no delays, this sets them all to 0. This
+still does change the regulator enable to be sequential instead of
+parallel.
 
 Signed-off-by: Aaron Kling <webgeek1234@gmail.com>
 ---
- drivers/gpu/drm/panel/panel-himax-hx83112a.c | 32 ++++++++++++++++++++++------
- 1 file changed, 26 insertions(+), 6 deletions(-)
+ drivers/gpu/drm/panel/panel-himax-hx83112a.c | 66 +++++++++++++++++++++-------
+ 1 file changed, 50 insertions(+), 16 deletions(-)
 
 diff --git a/drivers/gpu/drm/panel/panel-himax-hx83112a.c b/drivers/gpu/drm/panel/panel-himax-hx83112a.c
-index bcc318b5e79f3..619a71da17e6d 100644
+index 619a71da17e6d..61f1c5908b219 100644
 --- a/drivers/gpu/drm/panel/panel-himax-hx83112a.c
 +++ b/drivers/gpu/drm/panel/panel-himax-hx83112a.c
-@@ -41,6 +41,14 @@ struct hx83112a_panel {
- 	struct regulator_bulk_data supplies[3];
- 	struct gpio_desc *reset_gpio;
- 	enum drm_panel_orientation orientation;
-+	struct hx83112a_desc *desc;
+@@ -35,10 +35,18 @@
+ #define HX83112A_SETTP1		0xe7
+ #define HX83112A_UNKNOWN1	0xe9
+ 
++#define HX83112A_VREG_MAX	3
++
++struct hx83112a_supply_desc {
++	const char *name;
++	unsigned int post_enable_us;
++	unsigned int post_disable_us;
 +};
 +
-+struct hx83112a_desc {
-+	unsigned long mode_flags;
-+
-+	const struct drm_display_mode *mode;
-+	int (*init_sequence)(struct mipi_dsi_device *dsi);
+ struct hx83112a_panel {
+ 	struct drm_panel panel;
+ 	struct mipi_dsi_device *dsi;
+-	struct regulator_bulk_data supplies[3];
++	struct regulator_bulk_data supplies[HX83112A_VREG_MAX];
+ 	struct gpio_desc *reset_gpio;
+ 	enum drm_panel_orientation orientation;
+ 	struct hx83112a_desc *desc;
+@@ -48,6 +56,8 @@ struct hx83112a_desc {
+ 	unsigned long mode_flags;
+ 
+ 	const struct drm_display_mode *mode;
++	const struct hx83112a_supply_desc *supplies_desc;
++	unsigned int num_supplies;
+ 	int (*init_sequence)(struct mipi_dsi_device *dsi);
  };
  
- static inline struct hx83112a_panel *to_hx83112a_panel(struct drm_panel *panel)
-@@ -218,7 +226,7 @@ static int hx83112a_prepare(struct drm_panel *panel)
+@@ -218,18 +228,30 @@ static int hx83112a_disable(struct drm_panel *panel)
+ static int hx83112a_prepare(struct drm_panel *panel)
+ {
+ 	struct hx83112a_panel *ctx = to_hx83112a_panel(panel);
+-	int ret;
++	int ret, i;
+ 
+-	ret = regulator_bulk_enable(ARRAY_SIZE(ctx->supplies), ctx->supplies);
+-	if (ret < 0)
+-		return ret;
++	for (i = 0; i < ctx->desc->num_supplies; i++) {
++		ret = regulator_enable(ctx->supplies[i].consumer);
++		if (ret < 0)
++			goto fail;
++
++		fsleep(ctx->desc->supplies_desc[i].post_enable_us);
++	}
  
  	hx83112a_reset(ctx);
  
--	ret = hx83112a_on(ctx->dsi);
-+	ret = ctx->desc->init_sequence(ctx->dsi);
+ 	ret = ctx->desc->init_sequence(ctx->dsi);
  	if (ret < 0) {
  		gpiod_set_value_cansleep(ctx->reset_gpio, 1);
- 		regulator_bulk_disable(ARRAY_SIZE(ctx->supplies), ctx->supplies);
-@@ -252,10 +260,20 @@ static const struct drm_display_mode hx83112a_mode = {
+-		regulator_bulk_disable(ARRAY_SIZE(ctx->supplies), ctx->supplies);
++		goto fail;
++	}
++
++	return ret;
++
++fail:
++	while (--i >= 0) {
++		regulator_disable(ctx->supplies[i].consumer);
++		fsleep(ctx->desc->supplies_desc[i].post_disable_us);
+ 	}
+ 
+ 	return ret;
+@@ -238,9 +260,14 @@ static int hx83112a_prepare(struct drm_panel *panel)
+ static int hx83112a_unprepare(struct drm_panel *panel)
+ {
+ 	struct hx83112a_panel *ctx = to_hx83112a_panel(panel);
++	int i;
+ 
+ 	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
+-	regulator_bulk_disable(ARRAY_SIZE(ctx->supplies), ctx->supplies);
++
++	for (i = ctx->desc->num_supplies - 1; i >= 0; i--) {
++		regulator_disable(ctx->supplies[i].consumer);
++		fsleep(ctx->desc->supplies_desc[i].post_disable_us);
++	}
+ 
+ 	return 0;
+ }
+@@ -260,11 +287,19 @@ static const struct drm_display_mode hx83112a_mode = {
  	.type = DRM_MODE_TYPE_DRIVER,
  };
  
-+static struct hx83112a_desc hx83112a_panel_desc = {
-+	.mode = &hx83112a_mode,
-+	.mode_flags = MIPI_DSI_MODE_VIDEO | MIPI_DSI_MODE_VIDEO_BURST |
-+		      MIPI_DSI_MODE_VIDEO_HSE |
-+		      MIPI_DSI_CLOCK_NON_CONTINUOUS,
-+	.init_sequence = hx83112a_on,
++static const struct hx83112a_supply_desc hx83112a_supply_descs[] = {
++	{ .name = "vdd1",	.post_enable_us = 0,	.post_disable_us = 0	},
++	{ .name = "vsn",	.post_enable_us = 0,	.post_disable_us = 0	},
++	{ .name = "vsp",	.post_enable_us = 0,	.post_disable_us = 0	},
 +};
 +
- static int hx83112a_get_modes(struct drm_panel *panel,
- 				  struct drm_connector *connector)
+ static struct hx83112a_desc hx83112a_panel_desc = {
+ 	.mode = &hx83112a_mode,
+ 	.mode_flags = MIPI_DSI_MODE_VIDEO | MIPI_DSI_MODE_VIDEO_BURST |
+ 		      MIPI_DSI_MODE_VIDEO_HSE |
+ 		      MIPI_DSI_CLOCK_NON_CONTINUOUS,
++	.supplies_desc = hx83112a_supply_descs,
++	.num_supplies = ARRAY_SIZE(hx83112a_supply_descs),
+ 	.init_sequence = hx83112a_on,
+ };
+ 
+@@ -295,7 +330,7 @@ static int hx83112a_probe(struct mipi_dsi_device *dsi)
  {
--	return drm_connector_helper_get_modes_fixed(connector, &hx83112a_mode);
-+	struct hx83112a_panel *ctx = to_hx83112a_panel(panel);
-+
-+	return drm_connector_helper_get_modes_fixed(connector, ctx->desc->mode);
- }
+ 	struct device *dev = &dsi->dev;
+ 	struct hx83112a_panel *ctx;
+-	int ret;
++	int ret, i;
  
- static enum drm_panel_orientation hx83112a_get_orientation(struct drm_panel *panel)
-@@ -298,14 +316,16 @@ static int hx83112a_probe(struct mipi_dsi_device *dsi)
- 		return dev_err_probe(dev, PTR_ERR(ctx->reset_gpio),
- 				     "Failed to get reset-gpios\n");
+ 	ctx = devm_drm_panel_alloc(dev, struct hx83112a_panel, panel,
+ 				   &hx83112a_panel_funcs,
+@@ -303,10 +338,13 @@ static int hx83112a_probe(struct mipi_dsi_device *dsi)
+ 	if (IS_ERR(ctx))
+ 		return PTR_ERR(ctx);
  
+-	ctx->supplies[0].supply = "vdd1";
+-	ctx->supplies[1].supply = "vsn";
+-	ctx->supplies[2].supply = "vsp";
+-	ret = devm_regulator_bulk_get(dev, ARRAY_SIZE(ctx->supplies),
 +	ctx->desc = (struct hx83112a_desc *)of_device_get_match_data(dev);
 +	if (!ctx->desc)
 +		return -ENODEV;
 +
++	for (i = 0; i < ctx->desc->num_supplies; i++)
++		ctx->supplies[i].supply = ctx->desc->supplies_desc[i].name;
++	ret = devm_regulator_bulk_get(dev, ctx->desc->num_supplies,
+ 				      ctx->supplies);
+ 	if (ret < 0)
+ 		return dev_err_probe(dev, ret, "Failed to get regulators\n");
+@@ -316,10 +354,6 @@ static int hx83112a_probe(struct mipi_dsi_device *dsi)
+ 		return dev_err_probe(dev, PTR_ERR(ctx->reset_gpio),
+ 				     "Failed to get reset-gpios\n");
+ 
+-	ctx->desc = (struct hx83112a_desc *)of_device_get_match_data(dev);
+-	if (!ctx->desc)
+-		return -ENODEV;
+-
  	ctx->dsi = dsi;
  	mipi_dsi_set_drvdata(dsi, ctx);
  
- 	dsi->lanes = 4;
- 	dsi->format = MIPI_DSI_FMT_RGB888;
--	dsi->mode_flags = MIPI_DSI_MODE_VIDEO | MIPI_DSI_MODE_VIDEO_BURST |
--			  MIPI_DSI_MODE_VIDEO_HSE |
--			  MIPI_DSI_CLOCK_NON_CONTINUOUS;
-+	dsi->mode_flags = ctx->desc->mode_flags;
- 
- 	ctx->panel.prepare_prev_first = true;
- 
-@@ -331,7 +351,7 @@ static int hx83112a_probe(struct mipi_dsi_device *dsi)
- }
- 
- static const struct of_device_id hx83112a_of_match[] = {
--	{ .compatible = "djn,9a-3r063-1102b" },
-+	{ .compatible = "djn,9a-3r063-1102b", .data = &hx83112a_panel_desc },
- 	{ /* sentinel */ }
- };
- MODULE_DEVICE_TABLE(of, hx83112a_of_match);
 
 -- 
 2.56.1
