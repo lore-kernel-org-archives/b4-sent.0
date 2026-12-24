@@ -1,121 +1,81 @@
-From: Daejun Park <daejun7.park@samsung.com>
-Date: Thu, 24 Dec 2026 12:41:33 +0900
-Subject: [PATCH] generic: test fsync after a freeze and thaw
-MIME-Version: 1.0
+From: Bin Luo <luob87709@gmail.com>
+To: Jonathan Cameron <jic23@kernel.org>, 
+ David Lechner <dlechner@baylibre.com>, 
+ =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
+ Andy Shevchenko <andy@kernel.org>
+Cc: linux-iio@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org
+Subject: [PATCH v2] iio: buffer: protect iio_buffer_flush_hwfifo() with
+ info_exist_lock
+Date: Thu, 24 Dec 2026 12:07:58 +0800
+Message-ID: <20261224040758.475-1-luob87709@gmail.com>
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261224-fsync-after-thaw-v1-1-9453be44347b@samsung.com>
-X-B4-Tracking: v=1; b=H4sIAG2ULGsC/x3MTQqAIBBA4avIrBtIy4iuEi3ExpqNhUo/iHdPW
- n6L9zJECkwRJpEh0MWRD18hGwF2N34j5LUaVKsGqVSPLr7eonGJAqbd3Gi17Vs3at2NEmp2BnL
- 8/Mt5KeUDkOUJFWIAAAA=
-To: Zorro Lang <zlang@kernel.org>, fstests@vger.kernel.org
-Cc: linux-ext4@vger.kernel.org, Jan Kara <jack@suse.cz>, 
- Zhang Yi <yi.zhang@huawei.com>, pdaejun@gmail.com, 
- Daejun Park <daejun7.park@samsung.com>
-X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798083693; l=3040;
- i=daejun7.park@samsung.com; s=20261006; h=from:subject:message-id;
- bh=XRBxI440urbL92kQ2EB6U2805WjseaLT6lh9THtn8Lw=;
- b=imC6qLTZe5ToPCZn61H1/F2OriDeMgAMPsrLp5rVkOFGm+KsiJu1Y1VrufFni+7WBiCyTTnJr
- rBC0VAHt4e5Dg3kIoAOG/13vGWHBGuo1UNJGSUSKCHemc1uJ6cIKMro
-X-Developer-Key: i=daejun7.park@samsung.com; a=ed25519;
- pk=4yUfDqGRZTIj0Ik43z1GoMZRWCNm/rgX6uJuM9dtNIg=
-X-Endpoint-Received: by B4 Relay for daejun7.park@samsung.com/20261006 with auth_id=1122
+Content-Transfer-Encoding: 8bit
+MIME-Version: 1.0
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798085278; l=2180;
+ i=luob87709@gmail.com; h=from:subject:message-id;
+ bh=yZheReTk0q+6QE+DOFrWGu2UV1YZzyx3K0K83p0ErGo=;
+ b=Mc3HPycdY3tfdUXy6bjZV5hvAUVoEW1JDGMyoJAvrFr0W2wNhf4w1BN1B+EBTVCPh1FRDtMjd
+ OXFxYMGNHceAXfA5nCZ1hrNnQBTNjhQJ6hwLaKw1nVEX9WVhsbVdQeG
+X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
+ pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
+X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Freezing ext4 empties the journal. With -O fast_commit, data fsynced
-right after the thaw was then lost in a crash, because recovery ignored
-the fast commit. Commit 543341eba8f4 ("jbd2: don't start a fast commit
-while the journal is marked empty") fixed it.
+From: Bin Luo <luob87709@gmail.com>
 
-Check that data fsynced right after a thaw survives a shutdown.
+iio_device_unregister() disables buffers and clears indio_dev->info
+under info_exist_lock, but iio_buffer_flush_hwfifo() dereferences
+indio_dev->info->hwfifo_flush_to_buffer without holding that lock.
+A concurrent device removal during iio_buffer_read() can clear
+indio_dev->info right before that dereference and cause a NULL pointer
+dereference in iio_buffer_ready(), or invoke the flush callback while
+teardown is in progress.
 
-Signed-off-by: Daejun Park <daejun7.park@samsung.com>
+Take info_exist_lock in iio_buffer_flush_hwfifo() and check that
+indio_dev->info, hwfifo_flush_to_buffer, and iio_buffer_is_active()
+are still valid before calling the driver callback.
+
+Fixes: f4f4673b7535 ("iio: add support for hardware fifo")
+Fixes: c6f67a1f55a7 ("iio: allow userspace to flush the hwfifo with non-blocking reads")
+Cc: stable@vger.kernel.org
+Signed-off-by: Bin Luo <luob87709@gmail.com>
 ---
-The test fails on ext4 with -O fast_commit without the fix and passes
-with it. It also passes on ext4 without fast_commit, xfs, btrfs and
-f2fs.
----
- tests/generic/821     | 54 +++++++++++++++++++++++++++++++++++++++++++++++++++
- tests/generic/821.out |  4 ++++
- 2 files changed, 58 insertions(+)
+Changes in v2:
+- Rewrite the commit message to be shorter and clearer.
+- Summarize the prior mailing-list check below the cut line (Andy).
 
-diff --git a/tests/generic/821 b/tests/generic/821
-new file mode 100755
-index 0000000..e110780
---- /dev/null
-+++ b/tests/generic/821
-@@ -0,0 +1,54 @@
-+#! /bin/bash
-+# SPDX-License-Identifier: GPL-2.0
-+# Copyright (c) 2026 Samsung Electronics Co., Ltd. All Rights Reserved.
-+#
-+# FS QA Test No. 821
-+#
-+# Freezing a file system writes everything back, and the journal may be
-+# emptied on the way. Check that data written and fsynced right after the
-+# thaw is still there after a shutdown. ext4 with fast commits lost it, as a
-+# fast commit right after a journal flush was not replayed. The ext4 bug needs
-+# -O fast_commit in MKFS_OPTIONS.
-+#
-+. ./common/preamble
-+_begin_fstest auto quick freeze shutdown log
-+
-+# Override the default cleanup function.
-+_cleanup()
-+{
-+	cd /
-+	xfs_freeze -u $SCRATCH_MNT 2>/dev/null
-+	rm -r -f $tmp.*
-+}
-+
-+. ./common/filter
-+
-+_fixed_by_fs_commit ext4 543341eba8f4 \
-+	"jbd2: don't start a fast commit while the journal is marked empty"
-+
-+_require_scratch
-+_require_freeze
-+_require_xfs_io_shutdown
-+
-+_scratch_mkfs >> $seqres.full 2>&1
-+_require_metadata_journaling $SCRATCH_DEV
-+_scratch_mount
-+
-+# Create the file before the freeze. ext4 refuses fast commits until a full
-+# journal commit has been done since the mount, and this gives the freeze
-+# something to commit.
-+echo old > $SCRATCH_MNT/a
-+
-+xfs_freeze -f $SCRATCH_MNT || _fail "failed to freeze"
-+xfs_freeze -u $SCRATCH_MNT || _fail "failed to thaw"
-+
-+# Shut down in the same process, to leave little time for a full journal commit,
-+# which would hide the loss.
-+$XFS_IO_PROG -x -c "pwrite -S 0xab 0 64k" -c "fsync" -c "shutdown" \
-+	$SCRATCH_MNT/a | _filter_xfs_io
-+_scratch_cycle_mount
-+
-+md5sum $SCRATCH_MNT/a | _filter_scratch
-+
-+# success, all done
-+_exit 0
-diff --git a/tests/generic/821.out b/tests/generic/821.out
-new file mode 100644
-index 0000000..49e9dbc
---- /dev/null
-+++ b/tests/generic/821.out
-@@ -0,0 +1,4 @@
-+QA output created by 821
-+wrote 65536/65536 bytes at offset 0
-+XXX Bytes, X ops; XX:XX:XX.X (XXX YYY/sec and XXX ops/sec)
-+b6936734ef093dabc4e17f0c29fa4718  SCRATCH_MNT/a
+Prior list check: searched lore.kernel.org/linux-iio for info_exist_lock
+fixes; previous patches touched iio_disable_all_buffers() and inkern.c,
+and none touched iio_buffer_flush_hwfifo(). Verified the race is still
+present on iio/fixes-togreg and iio/testing.
 
----
-base-commit: 51346b3cce8c5a8b60b1ad890fa8773b558d0369
-change-id: 20261224-fsync-after-thaw-c5c40f855381
+ drivers/iio/industrialio-buffer.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
 
-Best regards,
+diff --git a/drivers/iio/industrialio-buffer.c b/drivers/iio/industrialio-buffer.c
+index 87a16d0..db7cf6a 100644
+--- a/drivers/iio/industrialio-buffer.c
++++ b/drivers/iio/industrialio-buffer.c
+@@ -82,9 +82,15 @@ static size_t iio_buffer_data_available(struct iio_buffer *buf)
+ static int iio_buffer_flush_hwfifo(struct iio_dev *indio_dev,
+ 				   struct iio_buffer *buf, size_t required)
+ {
+-	if (!indio_dev->info->hwfifo_flush_to_buffer)
++	struct iio_dev_opaque *iio_dev_opaque = to_iio_dev_opaque(indio_dev);
++
++	guard(mutex)(&iio_dev_opaque->info_exist_lock);
++	if (!indio_dev->info || !indio_dev->info->hwfifo_flush_to_buffer)
+ 		return -ENODEV;
+ 
++	if (!iio_buffer_is_active(buf))
++		return 0;
++
+ 	return indio_dev->info->hwfifo_flush_to_buffer(indio_dev, required);
+ }
+ 
 -- 
-Daejun Park <daejun7.park@samsung.com>
+2.43.0
+
 
