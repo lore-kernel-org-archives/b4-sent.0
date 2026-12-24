@@ -1,15 +1,13 @@
 From: Nizat Mikayilli <nacht@dxdmail.cc>
-Subject: [PATCH 0/2] arm64: dts: qcom: sm8550-samsung-gts9wifi: Enable
- display
-Date: Thu, 24 Dec 2026 22:24:10 +0100
-Message-Id: <20261224-gts9wifi-enable-display-v1-0-59c9ce2acecd@dxdmail.cc>
+Date: Thu, 24 Dec 2026 22:24:11 +0100
+Subject: [PATCH 1/2] dt-bindings: display: panel: anapass,ana38407: Make
+ vddio-supply optional
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x3M3QpAQBBA4VfRXJtibMSryMVagykt7chP8u42l
- 9/FOQ8oB2GFJnkg8CEqq4/I0wTcbP3EKEM0UEZlTmRw2rU+ZRRkb/uFcRDdFntjkZnKUVWbgh3
- Eegs8yvWf2+59P12NsYtpAAAA
-X-Change-ID: 20261224-gts9wifi-enable-display-3047c27943ec
+Message-Id: <20261224-gts9wifi-enable-display-v1-1-59c9ce2acecd@dxdmail.cc>
+References: <20261224-gts9wifi-enable-display-v1-0-59c9ce2acecd@dxdmail.cc>
+In-Reply-To: <20261224-gts9wifi-enable-display-v1-0-59c9ce2acecd@dxdmail.cc>
 To: Neil Armstrong <neil.armstrong@linaro.org>, 
  Jessica Zhang <jesszhan0024@gmail.com>, David Airlie <airlied@gmail.com>, 
  Simona Vetter <simona@ffwll.ch>, 
@@ -21,37 +19,48 @@ To: Neil Armstrong <neil.armstrong@linaro.org>,
 Cc: dri-devel@lists.freedesktop.org, devicetree@vger.kernel.org, 
  linux-arm-msm@vger.kernel.org, Nizat Mikayilli <nacht@dxdmail.cc>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798147453; l=906;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798147453; l=1151;
  i=nacht@dxdmail.cc; s=20261004; h=from:subject:message-id;
- bh=YxmES0vL9wkcprDtgbllJ1jv4m3tS9k5ibdOn6Lyq1U=;
- b=X2QzH7ToYyO/EcBqbY0xlA0/TWuUuMC6fRlf0DRjmX73+hJsLqqTjM9DA/BTuuWSv7lyoEp0h
- zC+Gi5SdUxSB60VGtetGwL25z8M+A0ybayfWw46jTe5metXGvT9ZbEo
+ bh=MvanjpzJhie1zyJAUeG3J7SOadrTeNRgYB7r7LKqe8U=;
+ b=oz96KoP3Eqz2RfdwNxnq0S7eWRoVH9W8VEp1C/gWEIWYd9bEJ8ZHuoxl7U3Ner9lJ3p+SMdPR
+ PTZXm5jpu6VDZISahU5lvKDhhFS2B9khO654ceSpFki2TSsEuATPDND
 X-Developer-Key: i=nacht@dxdmail.cc; a=ed25519;
  pk=Kay3P3pOJq5klUD+0/I8QX8JGOh0CeQXEwRVv7CMm4k=
 X-Endpoint-Received: by B4 Relay for nacht@dxdmail.cc/20261004 with auth_id=1111
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This enables the display of the Samsung Galaxy Tab S9 Wi-Fi. Patch 1 is
-for drm-misc and patch 2 for the qcom tree. Without patch 1, dtbs_check
-warns about the missing vddio-supply in patch 2. The panel binding and
-driver are already in Linus' tree.
+On the Galaxy Tab S9 Wi-Fi, the panel works with L12B, the vddio-supply
+in the example, turned off.
 
-Tested on the tablet, including suspend and resume.
+It is not known whether the panel has a separate I/O supply, so do not
+require vddio-supply, and drop it from the example.
 
 Signed-off-by: Nizat Mikayilli <nacht@dxdmail.cc>
 ---
-Nizat Mikayilli (2):
-      dt-bindings: display: panel: anapass,ana38407: Make vddio-supply optional
-      arm64: dts: qcom: sm8550-samsung-gts9wifi: Enable display
+ Documentation/devicetree/bindings/display/panel/anapass,ana38407.yaml | 2 --
+ 1 file changed, 2 deletions(-)
 
- .../bindings/display/panel/anapass,ana38407.yaml   |  2 -
- .../boot/dts/qcom/sm8550-samsung-gts9wifi.dts      | 68 ++++++++++++++++++++--
- 2 files changed, 63 insertions(+), 7 deletions(-)
----
-base-commit: 742bc5bf1c12d4ca86de3d45fc3347781332dd54
-change-id: 20261224-gts9wifi-enable-display-3047c27943ec
+diff --git a/Documentation/devicetree/bindings/display/panel/anapass,ana38407.yaml b/Documentation/devicetree/bindings/display/panel/anapass,ana38407.yaml
+index 7811ea355026..78de96074074 100644
+--- a/Documentation/devicetree/bindings/display/panel/anapass,ana38407.yaml
++++ b/Documentation/devicetree/bindings/display/panel/anapass,ana38407.yaml
+@@ -36,7 +36,6 @@ required:
+   - compatible
+   - reg
+   - vci-supply
+-  - vddio-supply
+   - reset-gpios
+ 
+ unevaluatedProperties: false
+@@ -55,7 +54,6 @@ examples:
+ 
+             reset-gpios = <&tlmm 125 GPIO_ACTIVE_LOW>;
+             vci-supply = <&panel_vci>;
+-            vddio-supply = <&vreg_l12b_1p8>;
+ 
+             port {
+                 panel_in: endpoint {
 
-Best regards,
 -- 
-Nizat Mikayilli <nacht@dxdmail.cc>
+2.56.1
 
