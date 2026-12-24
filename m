@@ -1,14 +1,13 @@
 From: Daejun Park <daejun7.park@samsung.com>
-Subject: [PATCH 0/3] ext4: fix the buddy cache of groups with a faulty
- block bitmap
-Date: Thu, 24 Dec 2026 20:58:48 +0900
-Message-Id: <20261224-mb-faulty-bitmap-v1-0-ef15dd836a4d@samsung.com>
+Date: Thu, 24 Dec 2026 20:58:49 +0900
+Subject: [PATCH 1/3] ext4: don't expose stale data for a group with a
+ faulty bitmap
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAPgILWsC/x3MSwqAMAwA0atI1gY0SCleRVykmmrAH62KIt7d4
- vItZh6IElQi1NkDQU6Nui4JZZ5BN/IyCGqfDFSQKYkqnB16Pqb9Rqf7zBuSZ8vG+YKsQMq2IF6
- vf9m07/sB7e839GIAAAA=
+Message-Id: <20261224-mb-faulty-bitmap-v1-1-ef15dd836a4d@samsung.com>
+References: <20261224-mb-faulty-bitmap-v1-0-ef15dd836a4d@samsung.com>
+In-Reply-To: <20261224-mb-faulty-bitmap-v1-0-ef15dd836a4d@samsung.com>
 To: Theodore Ts'o <tytso@mit.edu>, 
  Andreas Dilger <adilger.kernel@dilger.ca>
 Cc: Baokun Li <libaokun@linux.alibaba.com>, Jan Kara <jack@suse.cz>, 
@@ -18,46 +17,76 @@ Cc: Baokun Li <libaokun@linux.alibaba.com>, Jan Kara <jack@suse.cz>,
  linux-ext4@vger.kernel.org, linux-kernel@vger.kernel.org, pdaejun@gmail.com, 
  stable@vger.kernel.org, Daejun Park <daejun7.park@samsung.com>
 X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798113528; l=1275;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798113528; l=2435;
  i=daejun7.park@samsung.com; s=20261006; h=from:subject:message-id;
- bh=j2m9fRqMncUb+2ncJMXgK8QfvuZD6u/TKRRaLPLUaYU=;
- b=OsipNNFeoCHb8CH5kW4ffxaV/ZPL7tJQn99DxelJhZZiurin0XO9Y3SXxALoCoLrh0v3UN1fq
- XPRD3e1m7vaAVIMDvr+vRkYDvnRAwJY5knu49pI8tBXEjapj/IyN1NI
+ bh=NBVfKBgF8sCbavTXFhE6q2PhEhAV/QLRQrYezH6iY20=;
+ b=mn0QAslnct6E18ZOTPSJByYiZzCNMtZtSkwDZ17q1CyLKmv0rEJH1w2O0GeW56navzGrTp8M8
+ L3ZSG0NKY1vDUfENp5NOkOQfKYBE1NdRm7JK9mO/z2pf3gy4YAoPbzr
 X-Developer-Key: i=daejun7.park@samsung.com; a=ed25519;
  pk=4yUfDqGRZTIj0Ik43z1GoMZRWCNm/rgX6uJuM9dtNIg=
 X-Endpoint-Received: by B4 Relay for daejun7.park@samsung.com/20261006 with auth_id=1122
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A block bitmap that cannot be read or verified can expose stale memory
-to user space, and can make valid groups next to it unusable. Patch 2
-needs patch 1. Patch 3 adds KUnit tests.
+When a block bitmap cannot be read or verified, ext4_mb_init_cache() can
+skip its group and still mark the buddy cache folio uptodate. The blocks
+of that group then hold stale data.
 
-In 2020, Jan Kara wrote that it looks like a bug that the folio becomes
-uptodate after a failed read:
-https://lore.kernel.org/20200417095019.GD12234@quack2.suse.cz
-The series keeps that, because the valid groups in the folio and FITRIM
-need it.
+The allocator avoids the group, but FS_IOC_GETFSMAP reports the stale
+bitmap as free space, and it needs no privilege.
 
-Tested with 1KiB and 4KiB blocks by failing the bitmap read and by
-corrupting the bitmap on disk, also with KASAN and lockdep.
+Start with all blocks marked as used. Fail the first load of a group
+that was never initialized, as later loads already do.
 
-An older race in ext4_wait_block_bitmap(), which can return 0 for a
-bitmap that is not verified yet, is not fixed here.
+Keep the folio uptodate even without a valid group. With 4KiB blocks,
+FITRIM needs that to get past an initialized group whose bitmap can no
+longer be read.
 
+Fixes: bbdc322f2c60 ("ext4: try to initialize all groups we can in case of failure on ppc64")
+Cc: stable@vger.kernel.org # needs adjustments for <= 6.18
+Signed-off-by: Daejun Park <daejun7.park@samsung.com>
 ---
-Daejun Park (3):
-      ext4: don't expose stale data for a group with a faulty bitmap
-      ext4: keep valid groups usable next to a faulty bitmap in the cache
-      ext4: test the buddy cache of a group with a faulty bitmap
+ fs/ext4/mballoc.c | 13 ++++++++++++-
+ 1 file changed, 12 insertions(+), 1 deletion(-)
 
- fs/ext4/mballoc-test.c | 161 +++++++++++++++++++++++++++++++++++++++++++++++++
- fs/ext4/mballoc.c      |  17 +++++-
- 2 files changed, 175 insertions(+), 3 deletions(-)
----
-base-commit: aceadbccd428fb8e6593b27a3091d961f80225d1
-change-id: 20261224-mb-faulty-bitmap-2fa8a6bf028e
+diff --git a/fs/ext4/mballoc.c b/fs/ext4/mballoc.c
+index 81a4f45906..b78bf33f95 100644
+--- a/fs/ext4/mballoc.c
++++ b/fs/ext4/mballoc.c
+@@ -1405,6 +1405,13 @@ static int ext4_mb_init_cache(struct folio *folio, char *incore, gfp_t gfp)
+ 	} else
+ 		bh = &bhs;
+ 
++	/*
++	 * Groups with a faulty bitmap are skipped below, but the folio still
++	 * becomes uptodate. Start with all blocks used.
++	 */
++	if (!folio_test_uptodate(folio))
++		memset(folio_address(folio), 0xff, folio_size(folio));
++
+ 	/* read all groups the folio covers into the cache */
+ 	first_group = EXT4_PG_TO_LBLK(inode, folio->index) / 2;
+ 	for (i = 0, group = first_group; i < groups_per_folio; i++, group++) {
+@@ -1416,7 +1423,8 @@ static int ext4_mb_init_cache(struct folio *folio, char *incore, gfp_t gfp)
+ 			continue;
+ 		/*
+ 		 * If folio is uptodate then we came here after online resize
+-		 * which added some new uninitialized group info structs, so
++		 * which added some new uninitialized group info structs, or
++		 * after a group with a faulty bitmap was skipped, so
+ 		 * we must skip all initialized uptodate buddies on the folio,
+ 		 * which may be currently in use by an allocating task.
+ 		 */
+@@ -1703,6 +1711,9 @@ ext4_mb_load_buddy_gfp(struct super_block *sb, ext4_group_t group,
+ 		ret = ext4_mb_init_group(sb, group, gfp);
+ 		if (ret)
+ 			return ret;
++		/* The folio is uptodate for others, but not for this group. */
++		if (EXT4_MB_GRP_NEED_INIT(grp))
++			return -EFSCORRUPTED;
+ 	}
+ 
+ 	/*
 
-Best regards,
 -- 
-Daejun Park <daejun7.park@samsung.com>
+2.43.0
 
