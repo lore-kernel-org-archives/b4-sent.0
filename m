@@ -1,11 +1,11 @@
 From: James Sawyer <james@jamessawyer.co.uk>
-Date: Thu, 24 Dec 2026 13:32:10 +0000
-Subject: [PATCH rdma-next 1/2] RDMA/siw: Advance the ORQ when a READ
- completes in error
+Date: Thu, 24 Dec 2026 13:32:11 +0000
+Subject: [PATCH rdma-next 2/2] RDMA/siw: Flush outstanding work when
+ closing the connection
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261224-siw-flush-reads-v1-1-b850c41c4194@jamessawyer.co.uk>
+Message-Id: <20261224-siw-flush-reads-v1-2-b850c41c4194@jamessawyer.co.uk>
 References: <20261224-siw-flush-reads-v1-0-b850c41c4194@jamessawyer.co.uk>
 In-Reply-To: <20261224-siw-flush-reads-v1-0-b850c41c4194@jamessawyer.co.uk>
 To: Bernard Metzler <bernard.metzler@linux.dev>, 
@@ -13,63 +13,56 @@ To: Bernard Metzler <bernard.metzler@linux.dev>,
 Cc: linux-rdma@vger.kernel.org, linux-kernel@vger.kernel.org, 
  stable@vger.kernel.org, James Sawyer <james@jamessawyer.co.uk>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798119132; l=1794;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798119132; l=1702;
  i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
- bh=hS7K51uhXHkRyOxx8fCCCTTSgB2SoWFypE/EiLi0UAk=;
- b=Ocogx73GANQsTWz0DeS3V6EPdHim/da0ZeSxgESQSNfTNrVae/ACLnPfp+667twBo1+7i0Gw6
- juvXCwVdNWrCtwhN+wOEZRbxSafo3tKoTDpvndp99F6yhnvQj+J/yWS
+ bh=lvRw0m2U5wGyde/yK3KFQb21Yp7NvpRf2R52U5ntR6U=;
+ b=1FO7XeBlA6HX3yHEKfGv6EsA5wZ8JUvWurNn1EAuQ/k5lm3oUNpm52iigt9hpzjXeh8KsyLE5
+ 9vZQQ92eGQ8DRIYj3BqnGsqfY+8TbBg4MATH9Dvgj5+bLmXUi+ptjgZ
 X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
  pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
 X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When an RDMA READ fails after its first response segment,
-siw_rdmap_complete() completes it and clears the flags of its ORQ entry,
-but does not advance qp->orq_get. siw_sq_flush() stops at the first ORQ
-entry without flags, so the READs queued behind the failed one are never
-completed.
+On the move from RTS to CLOSING, siw_qp_nextstate_from_rts() should go
+to ERROR and flush if the SQ or the ORQ is not empty, as its comment
+says. It only checks the current TX WQE. That is idle again once a READ
+Request is sent, so READs waiting for a response are not completed until
+the consumer moves the QP to ERROR.
 
-With nvmet-rdma, a peer can cause this before it is accepted as a host:
-send two Connect commands, answer the first READ with two response
-segments, then send a header that siw rejects. The second READ keeps a
-reference on the queue, and the release worker stays in D state:
+nvmet-rdma waits for its READs in nvmet_sq_destroy() before it calls
+ib_drain_qp(), so its release worker waits forever if it disconnects
+with a READ outstanding.
 
-  nvmet_sq_destroy_killed+0x24/0xb0
-  nvmet_rdma_free_queue+0x77/0x330
-  nvmet_rdma_release_queue_work+0x2c/0x40
+Check the SQ and the ORQ too.
 
-Advance qp->orq_get as siw_check_tx_fence() does for a READ that
-completes without error.
+With a peer that fails one READ while a second one is outstanding, 8 of
+20 connections left a stuck worker with only the previous patch, and
+none of 20 with both.
 
 This issue was found and the fix written with AI assistance (Claude).
 
-Fixes: 8b6a361b8c48 ("rdma/siw: receive path")
+Fixes: f29dd55b0236 ("rdma/siw: queue pair methods")
 Cc: stable@vger.kernel.org
 Signed-off-by: James Sawyer <james@jamessawyer.co.uk>
 ---
- drivers/infiniband/sw/siw/siw_qp_rx.c | 8 +++++++-
- 1 file changed, 7 insertions(+), 1 deletion(-)
+ drivers/infiniband/sw/siw/siw_qp.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/infiniband/sw/siw/siw_qp_rx.c b/drivers/infiniband/sw/siw/siw_qp_rx.c
-index 92110132ee56..2df74be69ddd 100644
---- a/drivers/infiniband/sw/siw/siw_qp_rx.c
-+++ b/drivers/infiniband/sw/siw/siw_qp_rx.c
-@@ -1319,8 +1319,14 @@ static int siw_rdmap_complete(struct siw_qp *qp, int error)
- 			rv = siw_check_tx_fence(qp);
+diff --git a/drivers/infiniband/sw/siw/siw_qp.c b/drivers/infiniband/sw/siw/siw_qp.c
+index 31e7a6b4dd03..65815f8d2942 100644
+--- a/drivers/infiniband/sw/siw/siw_qp.c
++++ b/drivers/infiniband/sw/siw/siw_qp.c
+@@ -686,7 +686,9 @@ static int siw_qp_nextstate_from_rts(struct siw_qp *qp,
+ 		 * and wait for the socket state change upcall to
+ 		 * come back closed.
+ 		 */
+-		if (tx_wqe(qp)->wr_status == SIW_WR_IDLE) {
++		if (tx_wqe(qp)->wr_status == SIW_WR_IDLE &&
++		    (!qp->attrs.sq_size || siw_sq_empty(qp)) &&
++		    (!qp->attrs.orq_size || siw_orq_empty(qp))) {
+ 			qp->attrs.state = SIW_QP_STATE_CLOSING;
  		} else {
- 			/* Disable current ORQ element */
--			if (qp->attrs.orq_size)
-+			if (qp->attrs.orq_size) {
-+				unsigned long flags;
-+
-+				spin_lock_irqsave(&qp->orq_lock, flags);
- 				WRITE_ONCE(orq_get_current(qp)->flags, 0);
-+				qp->orq_get++;
-+				spin_unlock_irqrestore(&qp->orq_lock, flags);
-+			}
- 		}
- 		break;
- 
+ 			qp->attrs.state = SIW_QP_STATE_ERROR;
 
 -- 
 2.98.0
