@@ -1,16 +1,13 @@
 From: Erik Peterson <emcp@enser.io>
-Subject: [PATCH v2 0/6] power: supply: max17042_battery: Fixes seen on the
- MAX77705 gauge
-Date: Thu, 24 Dec 2026 03:28:48 +0000
-Message-Id: <20261224-b4-max17042-v2-0-56e1d576995b@enser.io>
+Date: Thu, 24 Dec 2026 03:28:49 +0000
+Subject: [PATCH v2 1/6] power: supply: max17042_battery: Treat a missing
+ platform IRQ as no IRQ
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/1WPwQ6CMAyGX8X0bJVVGODJ9zActllkJg6zIcEQ3
- t0N4sHj1/792s4Q2FsOcN7N4Hm0wfYuAu13YDrl7oz2FhkoIylIVKhzfKpJlFlOeKJaG9WKQlY
- lxImX59ZOq+3abBze+sFmSIqU0Cowaq+c6VIp4dHxNODmJ5FCnQ1D7z/rTaNIMvi1/9aPAjOsM
- 8VSKJLGFBd28Z2D7aFZluUL2Zxfu9wAAAA=
-X-Change-ID: 20261218-b4-max17042-329bcaf15687
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261224-b4-max17042-v2-1-56e1d576995b@enser.io>
+References: <20261224-b4-max17042-v2-0-56e1d576995b@enser.io>
+In-Reply-To: <20261224-b4-max17042-v2-0-56e1d576995b@enser.io>
 To: Sebastian Reichel <sre@kernel.org>
 Cc: Hans de Goede <hansg@kernel.org>, Krzysztof Kozlowski <krzk@kernel.org>, 
  Marek Szyprowski <m.szyprowski@samsung.com>, 
@@ -21,85 +18,59 @@ Cc: Hans de Goede <hansg@kernel.org>, Krzysztof Kozlowski <krzk@kernel.org>,
  linux-pm@vger.kernel.org, devicetree@vger.kernel.org, 
  linux-kernel@vger.kernel.org, Erik Peterson <emcp@enser.io>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798082930; l=3450;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798082930; l=1857;
  i=emcp@enser.io; s=ultron; h=from:subject:message-id;
- bh=Hkae2eGKvX7bafD0P1P/HI1v1r9zzAqSch4LNT5p7ZM=;
- b=yojUn19n9UdTLUUhh4yC1VYYK3IrBeHkZJ0agLbpU4otzWdBMGA8166W+gKQqlb58nEhc15ca
- jWeglOo83i/A+G5d6uOQpHL47AsHGBDVXpSz3/C4Rz276s1mfhrmREY
+ bh=lv1ElXry4FWpIFr5LEK1bQhBr/aSLOPEVRRiMi+v8FE=;
+ b=fpNtHYgTA8Tf7q8+b1KzGVg40AUTOmGXRfiqpMJ36vycLBtcxzH5F4PJSGOrOsN7mlBW/+/pu
+ zJEyolVyC1iDxVx7ppAzOLxABJz2Vx7eOaML8zV4/Npqhe52zZChwok
 X-Developer-Key: i=emcp@enser.io; a=ed25519;
  pk=5sG48Lul+Vn7OzXu3VZrCWk5uvEFPYMXYnAV0TZR/tY=
 X-Endpoint-Received: by B4 Relay for emcp@enser.io/ultron with auth_id=1598
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-These patches fix four things in max17042_battery, found with the
-MAX77705 fuel gauge of a Samsung Galaxy Tab S7+ (SM8250), which the
-driver serves as a MAX17047, and keep the gauge's own temperature in
-step with an external thermistor:
+The platform driver serves gauges that a multi-function device registers
+as a cell, such as the MAX77705's. Such a cell may have no interrupt,
+and max17042_probe() supports that: irq 0 means "no ALRT interrupt".
+But max17042_platform_probe() uses platform_get_irq(), which logs an
+error and returns -ENXIO when there is no interrupt, and
+max17042_probe() then passes that negative number to
+devm_request_threaded_irq():
 
- - Patch 1: a gauge cell without an interrupt logged two errors at probe
-   and passed -ENXIO on as its IRQ.
- - Patch 2: cycle_count was reported in percent of a cycle, 100 times
-   too high.
- - Patch 3: the Age register, the gauge's own health estimate, is now
-   state_of_health.
- - Patches 4 and 5: a board that wires the battery thermistor to an ADC
-   instead of the gauge can name that io-channel, and the driver reads
-   the temperature from it.
- - Patch 6 (new): when CONFIG.TEX is set, the driver also writes that
-   temperature to the gauge, so the gauge's alerts and its own model use
-   it.
+  max17042 max77705-battery.0.auto: error -ENXIO: IRQ index 0 not found
+  max17042 max77705-battery.0.auto: Failed to get IRQ
 
-Tested on the Tab S7+ (next-20261218 kernel; this series' driver loaded
-as a module, v1's as the control):
+This happens on a Samsung Galaxy Tab S7+, whose MAX77705 gauge is
+registered by simple-mfd-i2c without an interrupt. The gauge then works
+without alerts, as it should, after two misleading errors.
 
- - No IRQ errors at probe.
- - Cycles 0x0359 reads as cycle_count 8, Age 0x5c17 as state_of_health 92.
- - With v1 the gauge's Temp register stayed at 20.6 C while the
-   thermistor read 19.0 C. With this series it matches the thermistor
-   within 0.1 C: every 20 s, through six minutes of CPU load, and after
-   s2idle (a value forced to 30 C before suspend read 19.7 C right after
-   resume).
- - temp_alert_max at 20 C: v1 raised the gauge's Tmx alert from the
-   stale 20.6 C; this series does not, and raises it at 18 C.
- - With CONFIG_IIO=n the driver builds and links; v1 did not.
+Use platform_get_irq_optional() and treat -ENXIO, which it returns
+when there is no interrupt, as no interrupt. Any other error is a real
+failure and fails the probe.
 
-Not tested: gauges other than the MAX77705, and a gauge with an
-interrupt (the S7+ cell has none).
-
+Fixes: 0cd4f1f77ad4 ("power: supply: max17042: add platform driver variant")
+Signed-off-by: Erik Peterson <emcp@enser.io>
 ---
-Changes in v2:
-- Patch 1: only -ENXIO means "no interrupt"; any other error fails the
-  probe. Fixes: tag. (André)
-- Patch 2: Fixes: tag; the MAX77759 counts the same way. (André, Sashiko)
-- Patch 3: state_of_health is clamped to 100 and is not exposed on gauges
-  without current sensing. (André, Sashiko)
-- Patch 4: io-channel-names is required with io-channels. (Sashiko, Conor)
-- Patch 5: the io-channel code is built only with CONFIG_IIO, which fixes
-  the link failure the kernel test robot reported. The TEX limitation is
-  stated in the log. (kernel test robot, Sashiko, André)
-- Patch 6 is new: write the temperature to the gauge at probe, on resume,
-  on each read and every 20 s. (André)
-- Dropped the AI-assistance paragraph. (Conor)
-- Link to v1: https://lore.kernel.org/r/20261221-b4-max17042-v1-0-90ae61a26cc5@enser.io
+ drivers/power/supply/max17042_battery.c | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
 
----
-Erik Peterson (6):
-      power: supply: max17042_battery: Treat a missing platform IRQ as no IRQ
-      power: supply: max17042_battery: Report cycle_count in full cycles
-      power: supply: max17042_battery: Report the Age register as state_of_health
-      dt-bindings: power: supply: max17042: Add a temperature io-channel
-      power: supply: max17042_battery: Read the temperature from an io-channel
-      power: supply: max17042_battery: Write the io-channel temperature to the gauge
+diff --git a/drivers/power/supply/max17042_battery.c b/drivers/power/supply/max17042_battery.c
+index e965659cd49a..7104b61a53aa 100644
+--- a/drivers/power/supply/max17042_battery.c
++++ b/drivers/power/supply/max17042_battery.c
+@@ -1608,7 +1608,11 @@ static int max17042_platform_probe(struct platform_device *pdev)
+ 	device_set_of_node_from_dev(dev, dev->parent);
+ 
+ 	id = platform_get_device_id(pdev);
+-	irq = platform_get_irq(pdev, 0);
++	irq = platform_get_irq_optional(pdev, 0);
++	if (irq == -ENXIO)
++		irq = 0;
++	else if (irq < 0)
++		return dev_err_probe(dev, irq, "failed to get the IRQ\n");
+ 
+ 	return max17042_probe(i2c, dev, irq, id->driver_data);
+ }
 
- .../bindings/power/supply/maxim,max17042.yaml      | 12 +++
- drivers/power/supply/Kconfig                       |  1 +
- drivers/power/supply/max17042_battery.c            | 92 +++++++++++++++++++++-
- 3 files changed, 101 insertions(+), 4 deletions(-)
----
-base-commit: 742bc5bf1c12d4ca86de3d45fc3347781332dd54
-change-id: 20261218-b4-max17042-329bcaf15687
-
-Best regards,
---  
-Erik Peterson <emcp@enser.io>
+-- 
+2.56.1
 
