@@ -1,99 +1,58 @@
-From: Peter Favrholdt <linux@how.dk>
-Date: Thu, 24 Dec 2026 11:22:21 +0100
-Subject: [PATCH] ACPI: thermal: Skip NVIDIA N1x power telemetry zones
+From: Daejun Park <daejun7.park@samsung.com>
+Subject: [PATCH 0/3] f2fs: fix lost flushes in atomic commit and strict
+ fsync
+Date: Thu, 24 Dec 2026 19:48:34 +0900
+Message-Id: <20261224-f2fs-flush-devices-v1-0-f3429df74774@samsung.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261224-acpi-thermal-skip-n1x-power-zones-v1-1-429fdfd2159b@how.dk>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXNyw7CIBBG4VdpZu0kgE1jfBXjgtJfO16AMFUbm
- 767qMtvc85CiiJQ2jcLFTxFJcUKu2kojD6ewTJUkzOus8617EMWnkaUu7+xXiVztDPn9ELhd4p
- Qxs4a323bIRhDtZMLTjL/Hofj3/roLwjTN0zr+gHYNLrfhQAAAA==
-X-Change-ID: 20261224-acpi-thermal-skip-n1x-power-zones-e810a634dc00
-To: "Rafael J. Wysocki" <rafael@kernel.org>, 
- Zhang Rui <rui.zhang@intel.com>, Len Brown <lenb@kernel.org>
-Cc: linux-acpi@vger.kernel.org, Peter Favrholdt <linux@how.dk>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798107741; l=2415;
- i=linux@how.dk; s=20261224; h=from:subject:message-id;
- bh=IuI2IkIBhhw1zXpk1E9xZJDLFv81wiHDw5ZiJYCDy6Q=;
- b=6+B4nEdZF6I0dLKxMUxXdPvzzvIJ2/ZbU5onZAFj8wphzXp/4qurPO0ZUEsRiqicaqE+o0f8N
- VTVEbLkQ4xLDcl5tr/C+CAE3RPf0gCa81+QzlDPQsFQevF6inaG9Y1F
-X-Developer-Key: i=linux@how.dk; a=ed25519;
- pk=cbkfs6tFdODedO7bUx/BY9J8nSjRKU9ajNzIcwblsC8=
-X-Endpoint-Received: by B4 Relay for linux@how.dk/20261224 with auth_id=1987
+X-B4-Tracking: v=1; b=H4sIAIL4LGsC/x2M0QpAQBAAf0X7bOtsh/gVedDZdVtCt5GSf3d5n
+ JqZB4yTskFfPJD4UtN9y1CVBYQ4bQujzpmBHDUVkUchMZT1tIhz9gMbtp6kE1d3gQLk8Egsev/
+ TYXzfD6Tp93tkAAAA
+To: Jaegeuk Kim <jaegeuk@kernel.org>, Chao Yu <chao@kernel.org>
+Cc: Jingbo Fan <fanjingbo1@gmail.com>, Daeho Jeong <daeho43@gmail.com>, 
+ linux-f2fs-devel@lists.sourceforge.net, linux-kernel@vger.kernel.org, 
+ pdaejun@gmail.com, stable@vger.kernel.org, 
+ Daejun Park <daejun7.park@samsung.com>
+X-Mailer: b4 0.13.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798109314; l=1195;
+ i=daejun7.park@samsung.com; s=20261006; h=from:subject:message-id;
+ bh=P/zHpS5/D/HSWjtAbRTLVmJf0J0Xzkcr3ZBH4MlO/rk=;
+ b=fMnG1ECHLnEZKBRga6HYesVWZ9hMkoz19yKoIqZS9hmT7SUnwnR2KoGXWjn5BVorG6/0kwulA
+ yqXQ7DerVcnDmk4zTFwrzOvrv5wTjLk76EwvgRGSGucpmRaaejrSqsp
+X-Developer-Key: i=daejun7.park@samsung.com; a=ed25519;
+ pk=4yUfDqGRZTIj0Ik43z1GoMZRWCNm/rgX6uJuM9dtNIg=
+X-Endpoint-Received: by B4 Relay for daejun7.park@samsung.com/20261006 with auth_id=1122
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-NVIDIA N1x laptop firmware exposes system and SoC average power in
-milliwatts through ACPI thermal zones \_TZ.PSYS and \_TZ.PSOC, with _CRT
-set to 0x7fffffff.  Because acpi-thermal treats _TMP as decidegrees
-Kelvin, these zones report bogus temperatures of hundreds of degrees
-Celsius to user space (e.g. 13618 mW -> 1088 C on a Lenovo Yoga Pro 9
-15N1X11 at idle), while the eight real thermal zones report normal SoC
-temperatures.
+An atomic commit, and fsync() of new blocks with fsync_mode=strict, rely
+on the REQ_PREFLUSH | REQ_FUA of their last node block. That flush can
+miss a device or get lost, and a power cut then loses data.
 
-Skip PSYS and PSOC in acpi_thermal_probe() when the NVIDIA N1x power
-telemetry device (ACPI HID NVDA8810 with PLID == 2) is present and _CRT
-returns 0x7fffffff.
+Patch 3 has to come last. Without the first two, it makes node blocks
+durable whose data is still in the cache of another device.
 
-Signed-off-by: Peter Favrholdt <linux@how.dk>
----
- drivers/acpi/thermal.c | 30 ++++++++++++++++++++++++++++++
- 1 file changed, 30 insertions(+)
+Tested with power cuts on null_blk with a volatile cache, on one and two
+devices, and on a kernel with KASAN and lockdep.
 
-diff --git a/drivers/acpi/thermal.c b/drivers/acpi/thermal.c
-index 3d0674492..493ad16bc 100644
---- a/drivers/acpi/thermal.c
-+++ b/drivers/acpi/thermal.c
-@@ -786,6 +786,33 @@ static void acpi_thermal_zone_free(void *data)
- 	kfree(tz);
- }
- 
-+/*
-+ * NVIDIA N1x (NVDA8810, PLID == 2) firmware reports system and SoC power
-+ * in milliwatts via \_TZ.PSYS and \_TZ.PSOC with _CRT == 0x7fffffff.
-+ */
-+static bool acpi_thermal_is_n1x_power_zone(struct acpi_device *device)
-+{
-+	const char *bid = acpi_device_bid(device);
-+	unsigned long long plid, crt;
-+	struct acpi_device *mtel;
-+	acpi_status status;
-+
-+	if (strcmp(bid, "PSYS") && strcmp(bid, "PSOC"))
-+		return false;
-+
-+	mtel = acpi_dev_get_first_match_dev("NVDA8810", NULL, -1);
-+	if (!mtel)
-+		return false;
-+
-+	status = acpi_evaluate_integer(mtel->handle, "PLID", NULL, &plid);
-+	acpi_dev_put(mtel);
-+	if (ACPI_FAILURE(status) || plid != 2)
-+		return false;
-+
-+	status = acpi_evaluate_integer(device->handle, "_CRT", NULL, &crt);
-+	return ACPI_SUCCESS(status) && crt == 0x7fffffff;
-+}
-+
- static int acpi_thermal_probe(struct platform_device *pdev)
- {
- 	struct thermal_trip trip_table[ACPI_THERMAL_MAX_NR_TRIPS] = { 0 };
-@@ -802,6 +829,9 @@ static int acpi_thermal_probe(struct platform_device *pdev)
- 	if (!device)
- 		return -ENODEV;
- 
-+	if (acpi_thermal_is_n1x_power_zone(device))
-+		return -ENODEV;
-+
- 	tz = kzalloc_obj(struct acpi_thermal);
- 	if (!tz)
- 		return -ENOMEM;
+fstests in the default mode, with mode=lfs and with fsync_mode=strict show
+no new failure. They ran with my other pending f2fs fixes applied.
 
 ---
-base-commit: 7161004595a766697526af856704f9cebad77ff6
-change-id: 20261224-acpi-thermal-skip-n1x-power-zones-e810a634dc00
+Daejun Park (3):
+      f2fs: flush all devices before an atomic commit
+      f2fs: flush all devices before a strict fsync of new blocks
+      f2fs: keep PREFLUSH and FUA when merging node writes
+
+ fs/f2fs/data.c    |  3 +++
+ fs/f2fs/file.c    | 36 ++++++++++++++++++++++++++++++------
+ fs/f2fs/segment.c | 28 +++++++++++++++++++++-------
+ 3 files changed, 54 insertions(+), 13 deletions(-)
+---
+base-commit: 7b9e3243d8c3b553e14c283d111f274308f8975a
+change-id: 20261224-f2fs-flush-devices-742f9f059c2c
 
 Best regards,
---  
-Peter Favrholdt <linux@how.dk>
+-- 
+Daejun Park <daejun7.park@samsung.com>
 
