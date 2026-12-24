@@ -1,11 +1,11 @@
 From: Peter Favrholdt <linux@how.dk>
-Date: Thu, 24 Dec 2026 08:55:36 +0100
-Subject: [PATCH 1/2] HID: recognize Win8 PTPHQA certification blob on
- Digitizers usage page
+Date: Thu, 24 Dec 2026 08:55:37 +0100
+Subject: [PATCH 2/2] selftests: hid: add test for Win8 PTP with 0x000d00c5
+ certification blob
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261224-hid-win8-ptphqa-digitizer-page-v1-1-7b188e5f0fb5@how.dk>
+Message-Id: <20261224-hid-win8-ptphqa-digitizer-page-v1-2-7b188e5f0fb5@how.dk>
 References: <20261224-hid-win8-ptphqa-digitizer-page-v1-0-7b188e5f0fb5@how.dk>
 In-Reply-To: <20261224-hid-win8-ptphqa-digitizer-page-v1-0-7b188e5f0fb5@how.dk>
 To: Jiri Kosina <jikos@kernel.org>, Benjamin Tissoires <bentiss@kernel.org>, 
@@ -13,84 +13,73 @@ To: Jiri Kosina <jikos@kernel.org>, Benjamin Tissoires <bentiss@kernel.org>,
 Cc: linux-input@vger.kernel.org, linux-kselftest@vger.kernel.org, 
  linux-kernel@vger.kernel.org, Peter Favrholdt <linux@how.dk>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798098936; l=2963;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798098936; l=8659;
  i=linux@how.dk; s=20261224; h=from:subject:message-id;
- bh=t+bsnI+PaT8Ali/vc8LD1Q0wJ8MN83usjvbDVDPUGFs=;
- b=F8afEPxYgEM32+1hm8XjKo+G3YSQ5kmOLVmIub3MYlJjhnX+klYGpRIvblOaaUEOwZSNFKr1u
- CUFGs3JnbREBvBJcPVtwlm6mxFXVrPClRtxhxZqXU/smxaIKwEYeblJ
+ bh=WKPdKaDWxzJkWr/1tDltpxXuJXDgfLJIUbUfUk1TPg0=;
+ b=odKPQNg+/XCYyltmM0NrgQ9jk4eVCxyNHu5jkDzWauialPR6FUcAE9b6z7P7hFov7XbMkPth2
+ pQNKFK6qp8XDCjjuCZXVa6kslpS9E+NmiO+DggZmzcQbbTfROOxg5tX
 X-Developer-Key: i=linux@how.dk; a=ed25519;
  pk=cbkfs6tFdODedO7bUx/BY9J8nSjRKU9ajNzIcwblsC8=
 X-Endpoint-Received: by B4 Relay for linux@how.dk/20261224 with auth_id=1987
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Some Windows Precision Touchpads, such as the Elan/Wacom WACF2205
-(04F3:3355) ForcePad used in Lenovo Yoga Pro Gen 11 laptops (both
-Yoga Pro 9 15N1X11 and Yoga Pro 7a 15ASH11), declare their 256-byte
-PTPHQA certification blob feature report (Report ID 0x06, usage 0xc5,
-8-bit x 256) without switching back from Usage Page 0x000d (Digitizers)
-to vendor page 0xff00:
+Add a multitouch selftest for the Elan/Wacom WACF2205 (04F3:3355)
+ForcePad, whose 256-byte Win8 PTPHQA certification feature report
+(Report ID 0x06) uses Digitizers page usage 0x000d00c5 instead of
+vendor page 0xff0000c5.
 
-  FEATURE(6)[FEATURE]
-    Field(0)
-      Application(Digitizers.TouchPad)
-      Usage(256)
-        Digitizers.00c5
+Verify that hid-core classifies the device as HID_GROUP_MULTITOUCH_WIN_8
+(modalias group g0004), that hid-multitouch enables confidence/palm
+rejection (ABS_MT_TOOL_TYPE) and passes all Win8 confidence tests, and
+that the integrated stylus collection (Report ID 0x12) is exported with
+its expected pen, pressure, and tilt capabilities.
 
-Because hid_scan_feature_usage() only checks for 0xff0000c5, these
-devices are classified as HID_GROUP_MULTITOUCH instead of
-HID_GROUP_MULTITOUCH_WIN_8 and fall back to MT_CLS_DEFAULT in
-hid-multitouch. That breaks hardware palm rejection (MT_QUIRK_CONFIDENCE /
-ABS_MT_TOOL_TYPE is omitted), disables Win8 PTP quirks, forces
-HID_QUIRK_MULTI_INPUT, and drops integrated stylus collections
-(such as the Yoga Pen Gen 2 on Report ID 0x12, Application
-HID_DG_DIGITIZER / Physical HID_DG_STYLUS) because export_all_inputs
-remains false.
-
-Usage 0x00c5 on the Digitizers page (0x000d) is reserved in the USB HID
-Usage Tables, and a 256-byte 8-bit Feature report on a multitouch device
-unambiguously identifies the Windows 8+ certification blob. Recognize
-0x000d00c5 alongside 0xff0000c5 in hid_scan_feature_usage() and fetch it
-once in mt_feature_mapping().
-
-Link: https://github.com/linuxwacom/input-wacom/issues/519
 Signed-off-by: Peter Favrholdt <linux@how.dk>
 ---
- drivers/hid/hid-core.c       | 9 ++++++++-
- drivers/hid/hid-multitouch.c | 1 +
- 2 files changed, 9 insertions(+), 1 deletion(-)
+ .../testing/selftests/hid/tests/test_multitouch.py | 33 ++++++++++++++++++++++
+ 1 file changed, 33 insertions(+)
 
-diff --git a/drivers/hid/hid-core.c b/drivers/hid/hid-core.c
-index 32b3c11a7c..5dfcf77d50 100644
---- a/drivers/hid/hid-core.c
-+++ b/drivers/hid/hid-core.c
-@@ -851,7 +851,14 @@ static void hid_scan_input_usage(struct hid_parser *parser, u32 usage)
- 
- static void hid_scan_feature_usage(struct hid_parser *parser, u32 usage)
- {
--	if (usage == 0xff0000c5 && parser->global.report_count == 256 &&
-+	/*
-+	 * Windows 8+ Precision Touchpads declare a 256-byte THQA/PTPHQA
-+	 * certification blob using usage 0xc5 on vendor page 0xff00, though
-+	 * some devices (such as the Elan/Wacom WACF2205 04F3:3355 ForcePad)
-+	 * leave usage page 0x000d (Digitizers) active for that same blob.
-+	 */
-+	if ((usage == 0xff0000c5 || usage == 0x000d00c5) &&
-+	    parser->global.report_count == 256 &&
- 	    parser->global.report_size == 8)
- 		parser->scan_flags |= HID_SCAN_FLAG_MT_WIN_8;
- 
-diff --git a/drivers/hid/hid-multitouch.c b/drivers/hid/hid-multitouch.c
-index 9587465c1d..3dc0d393ef 100644
---- a/drivers/hid/hid-multitouch.c
-+++ b/drivers/hid/hid-multitouch.c
-@@ -611,6 +611,7 @@ static void mt_feature_mapping(struct hid_device *hdev,
- 
- 		break;
- 	case 0xff0000c5:
-+	case 0x000d00c5:
- 		/* Retrieve the Win8 blob once to enable some devices */
- 		if (usage->usage_index == 0)
- 			mt_get_feature(hdev, field->report);
+diff --git a/tools/testing/selftests/hid/tests/test_multitouch.py b/tools/testing/selftests/hid/tests/test_multitouch.py
+index 7897340118..490784de66 100644
+--- a/tools/testing/selftests/hid/tests/test_multitouch.py
++++ b/tools/testing/selftests/hid/tests/test_multitouch.py
+@@ -2290,3 +2290,36 @@ class Testsynaptics_06cb_ce26(TestWin8TSConfidence):
+             input_info=(BusType.I2C, 0x06CB, 0xCE26),
+             rdesc="05 01 09 02 a1 01 85 02 09 01 a1 00 05 09 19 01 29 02 15 00 25 01 75 01 95 02 81 02 95 06 81 01 05 01 09 30 09 31 15 81 25 7f 75 08 95 02 81 06 c0 c0 05 0d 09 05 a1 01 85 03 05 0d 09 22 a1 02 15 00 25 01 09 47 09 42 95 02 75 01 81 02 95 01 75 03 25 05 09 51 81 02 75 01 95 03 81 03 05 01 15 00 26 45 05 75 10 55 0e 65 11 09 30 35 00 46 64 04 95 01 81 02 46 a2 02 26 29 03 09 31 81 02 c0 05 0d 09 22 a1 02 15 00 25 01 09 47 09 42 95 02 75 01 81 02 95 01 75 03 25 05 09 51 81 02 75 01 95 03 81 03 05 01 15 00 26 45 05 75 10 55 0e 65 11 09 30 35 00 46 64 04 95 01 81 02 46 a2 02 26 29 03 09 31 81 02 c0 05 0d 09 22 a1 02 15 00 25 01 09 47 09 42 95 02 75 01 81 02 95 01 75 03 25 05 09 51 81 02 75 01 95 03 81 03 05 01 15 00 26 45 05 75 10 55 0e 65 11 09 30 35 00 46 64 04 95 01 81 02 46 a2 02 26 29 03 09 31 81 02 c0 05 0d 09 22 a1 02 15 00 25 01 09 47 09 42 95 02 75 01 81 02 95 01 75 03 25 05 09 51 81 02 75 01 95 03 81 03 05 01 15 00 26 45 05 75 10 55 0e 65 11 09 30 35 00 46 64 04 95 01 81 02 46 a2 02 26 29 03 09 31 81 02 c0 05 0d 09 22 a1 02 15 00 25 01 09 47 09 42 95 02 75 01 81 02 95 01 75 03 25 05 09 51 81 02 75 01 95 03 81 03 05 01 15 00 26 45 05 75 10 55 0e 65 11 09 30 35 00 46 64 04 95 01 81 02 46 a2 02 26 29 03 09 31 81 02 c0 05 0d 55 0c 66 01 10 47 ff ff 00 00 27 ff ff 00 00 75 10 95 01 09 56 81 02 09 54 25 7f 95 01 75 08 81 02 05 09 09 01 25 01 75 01 95 01 81 02 95 07 81 03 05 0d 85 08 09 55 09 59 75 04 95 02 25 0f b1 02 85 0d 09 60 75 01 95 01 15 00 25 01 b1 02 95 07 b1 03 85 07 06 00 ff 09 c5 15 00 26 ff 00 75 08 96 00 01 b1 02 c0 05 0d 09 0e a1 01 85 04 09 22 a1 02 09 52 15 00 25 0a 75 08 95 01 b1 02 c0 09 22 a1 00 85 06 09 57 09 58 75 01 95 02 25 01 b1 02 95 06 b1 03 c0 c0 06 00 ff 09 01 a1 01 85 09 09 02 15 00 26 ff 00 75 08 95 14 91 02 85 0a 09 03 15 00 26 ff 00 75 08 95 14 91 02 85 0b 09 04 15 00 26 ff 00 75 08 95 3d 81 02 85 0c 09 05 15 00 26 ff 00 75 08 95 3d 81 02 85 0f 09 06 15 00 26 ff 00 75 08 95 03 b1 02 85 0e 09 07 15 00 26 ff 00 75 08 95 01 b1 02 c0",
+         )
++
++
++class TestElan_04f3_3355(TestWin8TSConfidence):
++    def create_device(self):
++        return PTP(
++            "uhid test elan_04f3_3355",
++            max_contacts=5,
++            input_info=(BusType.I2C, 0x04F3, 0x3355),
++            rdesc="05 01 09 02 a1 01 85 01 09 01 a1 00 05 09 19 01 29 02 15 00 25 01 75 01 95 02 81 02 95 06 81 03 05 01 09 30 09 31 15 81 25 7f 75 08 95 02 81 06 75 08 95 05 81 03 c0 06 00 ff 09 01 85 0e 09 c5 15 00 26 ff 00 75 08 95 04 b1 02 c0 06 00 ff 09 01 a1 01 85 53 09 01 95 29 75 08 81 06 85 0d 09 c5 15 00 26 ff 00 75 08 95 04 b1 02 06 02 ff 06 02 ff 85 70 09 c8 15 00 26 ff 00 75 08 95 04 b1 02 85 71 09 c9 96 62 00 75 08 b1 02 85 72 09 ca 95 42 75 08 b1 02 85 63 09 cb 95 40 75 08 b1 02 06 00 ff 06 00 ff 85 0c 09 c6 96 62 00 75 08 b1 02 85 0b 09 c7 95 82 75 08 b1 02 c0 05 0d 09 05 a1 01 85 52 05 09 09 01 15 00 25 01 75 01 95 01 81 02 75 01 95 02 81 03 06 00 ff 09 c8 75 01 95 01 81 02 05 0d 09 54 25 0f 75 04 95 01 81 02 75 08 81 03 05 0d 09 56 15 00 25 64 55 0c 66 01 10 47 ff ff 00 00 27 ff ff 00 00 75 10 95 01 81 02 05 20 0a 94 04 27 00 08 00 00 55 01 66 01 01 47 00 08 00 00 75 10 95 01 81 02 55 00 65 00 45 00 05 0d 09 22 a1 02 09 47 09 42 15 00 25 01 75 01 95 02 81 02 75 01 95 02 81 03 09 51 25 05 75 04 95 01 81 02 05 01 09 30 15 00 26 11 12 35 00 46 6c 39 55 0d 65 11 75 10 95 01 81 02 09 31 26 49 0b 46 f0 23 46 f0 23 81 02 05 0d 27 00 08 00 00 55 01 66 01 01 66 01 01 47 00 08 00 00 75 10 95 01 09 30 81 02 55 00 65 00 45 00 c0 05 0d 09 22 a1 02 09 47 09 42 15 00 25 01 75 01 95 02 81 02 75 01 95 02 81 03 09 51 25 05 75 04 95 01 81 02 05 01 09 30 15 00 26 11 12 35 00 46 6c 39 55 0d 65 11 75 10 95 01 81 02 09 31 26 49 0b 46 f0 23 46 f0 23 81 02 05 0d 27 00 08 00 00 55 01 66 01 01 66 01 01 47 00 08 00 00 75 10 95 01 09 30 81 02 55 00 65 00 45 00 c0 05 0d 09 22 a1 02 09 47 09 42 15 00 25 01 75 01 95 02 81 02 75 01 95 02 81 03 09 51 25 05 75 04 95 01 81 02 05 01 09 30 15 00 26 11 12 35 00 46 6c 39 55 0d 65 11 75 10 95 01 81 02 09 31 26 49 0b 46 f0 23 46 f0 23 81 02 05 0d 27 00 08 00 00 55 01 66 01 01 66 01 01 47 00 08 00 00 75 10 95 01 09 30 81 02 55 00 65 00 45 00 c0 05 0d 09 22 a1 02 09 47 09 42 15 00 25 01 75 01 95 02 81 02 75 01 95 02 81 03 09 51 25 05 75 04 95 01 81 02 05 01 09 30 15 00 26 11 12 35 00 46 6c 39 55 0d 65 11 75 10 95 01 81 02 09 31 26 49 0b 46 f0 23 46 f0 23 81 02 05 0d 27 00 08 00 00 55 01 66 01 01 66 01 01 47 00 08 00 00 75 10 95 01 09 30 81 02 55 00 65 00 45 00 c0 05 0d 09 22 a1 02 09 47 09 42 15 00 25 01 75 01 95 02 81 02 75 01 95 02 81 03 09 51 25 05 75 04 95 01 81 02 05 01 09 30 15 00 26 11 12 35 00 46 6c 39 55 0d 65 11 75 10 95 01 81 02 09 31 26 49 0b 46 f0 23 46 f0 23 81 02 05 0d 27 00 08 00 00 55 01 66 01 01 66 01 01 47 00 08 00 00 75 10 95 01 09 30 81 02 55 00 65 00 45 00 c0 06 00 ff 09 ca 75 08 95 00 81 03 05 0d 85 02 09 55 09 59 75 04 95 02 25 0f b1 02 85 07 09 60 75 01 95 01 15 00 25 01 b1 02 95 0f b1 03 05 0e 09 01 a1 02 09 23 85 09 15 00 25 64 35 00 45 00 55 00 65 00 75 08 95 02 b1 02 c0 09 01 a1 02 85 43 35 00 45 00 95 01 75 08 15 01 25 07 09 21 91 02 15 00 25 04 09 23 91 02 09 24 25 05 91 02 09 25 46 e8 03 66 01 d0 26 e8 03 26 e8 03 75 10 91 02 09 28 36 e8 03 46 88 13 16 e8 03 26 88 13 91 02 65 00 55 00 35 00 45 00 85 42 75 10 95 05 05 0e 09 10 a1 02 05 0a 16 08 10 26 15 10 19 03 29 07 b1 02 c0 05 0e 09 11 a1 02 05 0a 15 00 27 ff ff 00 00 19 03 29 07 b1 02 c0 c0 05 0d 85 08 09 b0 35 78 46 8c 00 66 01 01 15 01 25 03 95 01 75 02 b1 02 75 0e b1 03 85 06 09 c5 15 00 26 ff 00 26 ff 00 75 08 96 00 01 b1 02 c0 05 0d 09 0e a1 01 85 03 09 22 a1 00 09 52 15 00 25 0a 75 10 95 01 b1 02 c0 09 22 a1 00 85 05 09 57 09 58 75 01 95 02 25 01 b1 02 95 0e b1 03 c0 c0 05 0d 09 01 a1 01 85 12 35 00 09 20 a1 00 09 42 09 44 09 45 09 3c 09 5a 09 32 15 00 25 01 75 01 95 06 81 02 06 00 ff 09 44 09 5a 95 02 81 02 05 01 09 30 26 8c 23 46 6c 39 65 11 55 0d 75 10 95 01 81 42 09 31 46 f0 23 26 58 16 81 02 45 00 65 00 55 00 05 0d 09 30 75 10 26 00 10 81 02 06 00 ff 09 5b 16 00 80 26 ff 7f 75 10 81 02 05 0d 09 5b 17 00 00 00 80 27 ff ff ff 7f 75 20 81 02 06 00 ff 09 00 75 08 26 ff 00 15 00 81 02 05 0d 09 3b 81 02 65 14 55 0e 16 d8 dc 26 28 23 36 d8 dc 46 28 23 75 10 09 3d 81 02 09 3e 81 02 c0 06 00 ff 09 c6 85 11 96 80 0d 75 08 b1 02 c0",
++        )
++
++    def test_win8_digitizer_cert_and_stylus(self):
++        """Verify 0x000d00c5 PTPHQA blob classifies the device as
++        HID_GROUP_MULTITOUCH_WIN_8 (MT_CLS_WIN_8), enabling confidence/palm
++        rejection and exporting the integrated stylus collection."""
++        uhdev = self.uhdev
++        evdev = uhdev.get_evdev()
++        assert evdev is not None
++        assert evdev.has(libevdev.EV_ABS.ABS_MT_TOOL_TYPE)
++
++        # HID_GROUP_MULTITOUCH_WIN_8 is group 0x0004 in modalias
++        modalias = (uhdev.input_nodes[0].sysfs.parents[2] / "modalias").read_text().strip()
++        assert "g0004" in modalias, f"Expected HID_GROUP_MULTITOUCH_WIN_8 (g0004), got {modalias}"
++
++        # Integrated stylus (Report ID 0x12, Application Digitizer / Physical Stylus)
++        pen = uhdev.get_evdev("Pen")
++        assert pen is not None
++        assert pen.has(libevdev.EV_KEY.BTN_TOOL_PEN)
++        assert pen.has(libevdev.EV_KEY.BTN_STYLUS)
++        assert pen.has(libevdev.EV_ABS.ABS_PRESSURE)
++        assert pen.has(libevdev.EV_ABS.ABS_TILT_X)
++        assert pen.has(libevdev.EV_ABS.ABS_TILT_Y)
++        assert pen.has_property(libevdev.INPUT_PROP_POINTER)
 
 -- 
 2.55.0
