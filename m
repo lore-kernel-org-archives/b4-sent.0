@@ -1,64 +1,93 @@
 From: Erik Peterson <emcp@enser.io>
-Date: Thu, 24 Dec 2026 03:22:25 +0000
-Subject: [PATCH v2 3/3] arm64: dts: qcom: sdm845-oneplus: Mark the
- touchscreen as a wakeup source
+Date: Thu, 24 Dec 2026 03:22:31 +0000
+Subject: [PATCH v2] arm64: dts: qcom: sdm845-oneplus-fajita: Route the
+ microphones to MCLK
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261224-b4-rmi4-wakeup-v2-3-a8e05f66d2ff@enser.io>
-References: <20261224-b4-rmi4-wakeup-v2-0-a8e05f66d2ff@enser.io>
-In-Reply-To: <20261224-b4-rmi4-wakeup-v2-0-a8e05f66d2ff@enser.io>
-To: Dmitry Torokhov <dmitry.torokhov@gmail.com>, 
- Bjorn Andersson <andersson@kernel.org>, 
+Message-Id: <20261224-b4-fajita-codec-mclk-v2-1-ea85fb076a64@enser.io>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4WPQRKCMAxFr8J0bZRUZNSV93BYtCVIUFunrQwOw
+ 91t8QAuX+bn5WcWgTxTEOdiFp5GDuxsArkphOmVvRFwm1jIUtaIUoKuoFMDRwXGtWTgaR53wD1
+ 2qjrpri4PIq2+PHU8rdpr8+Pw1gOZmF05oVUg0F5Z0+dRxp2lKcJ6SErMoZ5DdP6zlhsxy/70G
+ BEQiCptlMT2qNWFbHpwy040y7J8AdQuEuzuAAAA
+X-Change-ID: 20261122-b4-fajita-codec-mclk-131fa49bf605
+To: Bjorn Andersson <andersson@kernel.org>, 
  Konrad Dybcio <konradybcio@kernel.org>
-Cc: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, "Jason A. Donenfeld" <Jason@zx2c4.com>, 
- Matthias Schiffer <matthias.schiffer@ew.tq-group.com>, 
- Vincent Huang <vincent.huang@tw.synaptics.com>, 
- Abel Vesa <abelvesa@kernel.org>, Casey Connolly <casey.connolly@linaro.org>, 
- Loic Poulain <loic.poulain@oss.qualcomm.com>, 
- Roman Vivchar <rva333@protonmail.com>, linux-input@vger.kernel.org, 
- linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Erik Peterson <emcp@enser.io>
+Cc: Abel Vesa <abelvesa@kernel.org>, Rob Herring <robh@kernel.org>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, 
+ Casey Connolly <casey.connolly@linaro.org>, 
+ Dylan Van Assche <me@dylanvanassche.be>, linux-arm-msm@vger.kernel.org, 
+ devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Erik Peterson <emcp@enser.io>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798082543; l=1106;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798082554; l=2321;
  i=emcp@enser.io; s=ultron; h=from:subject:message-id;
- bh=vYA4X6Er765ulP26zhJ8XymqqvcSRaTOl17go0nl5gg=;
- b=/QVH6vjfqzDMqvzRRtYwunY+brLTbxdg99h79bO/NVb/x7YZLOG9ZCBVOX245FwACt7faiblR
- zNlTpfGc0VCAZw244dSCzY8LuggRsev3XMETK1jvq/flz+h9QO8cYzd
+ bh=TUA0CbmkHM1JB9Kq8fx4NVdHYn1sXY1xLTp4XrDW9XM=;
+ b=okJFIhbjr22n37evR6xhQrkVQJaOgGzHQEAgAgo5rqJjXHIewwdXp+cSsaTCXbamz0mQMMdoq
+ vsBvCzO1gbqCVKTvy6QGGbnmpPaGW9T6pC+OMqFqkHcQwbyTahaR1Iy
 X-Developer-Key: i=emcp@enser.io; a=ed25519;
  pk=5sG48Lul+Vn7OzXu3VZrCWk5uvEFPYMXYnAV0TZR/tY=
 X-Endpoint-Received: by B4 Relay for emcp@enser.io/ultron with auth_id=1598
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The touchscreen on the OnePlus 6 and 6T is not marked as a wakeup
-source, so its attention interrupt is not armed for wakeup in system
-suspend and a touch cannot wake the phone from s2idle. Mark it as one.
+The WCD934x MCLK is a DAPM supply widget that the codec driver connects
+to nothing, so boards route to it whatever needs it. fajita routes only
+RX_BIAS, which only the playback paths use. A capture-only stream
+therefore powers the microphone input, ADC, decimator and SLIMbus TX
+path, but not the clock they run from, and records digital silence
+until a playback stream has been started.
 
-This depends on "Input: synaptics-rmi4 - keep supplies on in suspend if
-wakeup is enabled": without that change rmi_i2c cuts the touchscreen
-supplies in suspend, which raises an attention interrupt and ends every
-s2idle within seconds.
+Route each analog microphone input to MCLK, as starqltechn and
+matebook-e-2019 already do for their digital microphone inputs.
 
+The OnePlus 6 (enchilada) has the same routing and probably the same
+problem; it is left alone because it could not be tested.
+
+Fixes: b7b734286856 ("arm64: dts: qcom: sdm845-oneplus-*: add audio devices")
 Signed-off-by: Erik Peterson <emcp@enser.io>
 ---
- arch/arm64/boot/dts/qcom/sdm845-oneplus-common.dtsi | 2 ++
- 1 file changed, 2 insertions(+)
+Tested on a OnePlus 6T on v7.4-rc3: with no playback stream open, the
+MCLK widget powers up while RX_BIAS stays off, and the bottom
+microphone records signal instead of all zeros.
+---
+Changes in v2:
+- Each MCLK route before its bias route, as starqltechn and matebook-e-2019 order them;
+  the routes themselves are unchanged
+- Test results below the --- line, not in the commit message
+- Changelog: those boards route digital microphones to MCLK, not analog ones
+- Sent under my real name; v1 went out as EMCP333
+- Link to v1: https://lore.kernel.org/r/20261122-b4-fajita-codec-mclk-v1-1-ee4bca21d8ba@enser.io
+---
+ arch/arm64/boot/dts/qcom/sdm845-oneplus-fajita.dts | 5 +++++
+ 1 file changed, 5 insertions(+)
 
-diff --git a/arch/arm64/boot/dts/qcom/sdm845-oneplus-common.dtsi b/arch/arm64/boot/dts/qcom/sdm845-oneplus-common.dtsi
-index a42beda06570..45fb58e7d04f 100644
---- a/arch/arm64/boot/dts/qcom/sdm845-oneplus-common.dtsi
-+++ b/arch/arm64/boot/dts/qcom/sdm845-oneplus-common.dtsi
-@@ -533,6 +533,8 @@ synaptics-rmi4-i2c@20 {
- 		vdd-supply = <&vreg_l28a_3p0>;
- 		vio-supply = <&ts_1p8_supply>;
- 
-+		wakeup-source;
-+
- 		syna,reset-delay-ms = <200>;
- 		syna,startup-delay-ms = <200>;
+diff --git a/arch/arm64/boot/dts/qcom/sdm845-oneplus-fajita.dts b/arch/arm64/boot/dts/qcom/sdm845-oneplus-fajita.dts
+index e9d1a1c6ac59..7c5a1575e278 100644
+--- a/arch/arm64/boot/dts/qcom/sdm845-oneplus-fajita.dts
++++ b/arch/arm64/boot/dts/qcom/sdm845-oneplus-fajita.dts
+@@ -50,10 +50,15 @@ &bq27441_fg {
+ &sound {
+ 	model = "OnePlus 6T";
+ 	audio-routing = "RX_BIAS", "MCLK",
++			"AMIC1", "MCLK",
+ 			"AMIC1", "MIC BIAS3",
++			"AMIC2", "MCLK",
+ 			"AMIC2", "MIC BIAS2",
++			"AMIC3", "MCLK",
+ 			"AMIC3", "MIC BIAS4",
++			"AMIC4", "MCLK",
+ 			"AMIC4", "MIC BIAS1",
++			"AMIC5", "MCLK",
+ 			"AMIC5", "MIC BIAS3";
+ };
  
 
--- 
-2.56.1
+---
+base-commit: 742bc5bf1c12d4ca86de3d45fc3347781332dd54
+change-id: 20261122-b4-fajita-codec-mclk-131fa49bf605
+
+Best regards,
+--  
+Erik Peterson <emcp@enser.io>
 
