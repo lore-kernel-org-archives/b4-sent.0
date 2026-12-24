@@ -1,143 +1,129 @@
-From: Daejun Park <daejun7.park@samsung.com>
-Date: Thu, 24 Dec 2026 19:57:21 +0900
-Subject: [PATCH] f2fs: don't wait for the EOF block if it is not on disk
- yet
+From: Bobek Brzeczyszczykiewicz <admin@roadbobek.com>
+Subject: [PATCH v4 0/3] usb/phy: sunxi: Assert reset before deasserting on
+ init
+Date: Thu, 24 Dec 2026 22:36:31 +1100
+Message-Id: <20261224-usb-sunxi-reset-fix-v4-0-efb9ae349374@roadbobek.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261224-f2fs-append-nowait-v1-1-2fe31f1ccc76@samsung.com>
-X-B4-Tracking: v=1; b=H4sIAJD6LGsC/x3MMQqAMAxA0atIZgM2FEWvIg7VJpqlllZUEO9uc
- XzD/w9kTsoZhuqBxKdm3UOBqStYNhdWRvXFQA21hsiikGR0MXLwGPbL6YEyW8vcd2JmDyWMiUX
- vfzpO7/sB75Is3mQAAAA=
-To: Jaegeuk Kim <jaegeuk@kernel.org>, Chao Yu <chao@kernel.org>
-Cc: Jan Prusakowski <jprusakowski@google.com>, 
- linux-f2fs-devel@lists.sourceforge.net, linux-kernel@vger.kernel.org, 
- pdaejun@gmail.com, stable@vger.kernel.org, 
- Daejun Park <daejun7.park@samsung.com>
-X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798109840; l=4736;
- i=daejun7.park@samsung.com; s=20261006; h=from:subject:message-id;
- bh=T5HXvh1xqsYS6Vt1qyQ0VuhlNYlcclArlOeELiDsYp8=;
- b=OiT8TWx8ahh1E+n6ToUi8BBdvU0xMoPYvxOOQECJOgLyXjX4IPDJd49NpJdQgQbOYBr+kllZW
- KHANR/MhpX6D49iY4pVM7n0MsFiZ3Z6bEntiga/dWg1q76CCztM68Pi
-X-Developer-Key: i=daejun7.park@samsung.com; a=ed25519;
- pk=4yUfDqGRZTIj0Ik43z1GoMZRWCNm/rgX6uJuM9dtNIg=
-X-Endpoint-Received: by B4 Relay for daejun7.park@samsung.com/20261006 with auth_id=1122
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/33NQQ7CIBAF0KsY1mIYmNLWlfcwLoCOisZioG1qT
+ O8u1Y0xjcs/+fP+kyWKnhLbrp4s0uCTD20OuF4xdzbtibhvcmZSSA0AJe+T5alvR88jJer40Y+
+ 8ASOEAERhapY/75Hy+a3uD5+censh183U3Dj71IX4eM8OMPf+LwzABXfSlpoEVUiwi8E0Nli6b
+ ly4sXllkF+OVMuOzA5SAY0yGmuNS476doplR2WnKgqHStd4LKtfZ5qmF7IhSnRcAQAA
+X-Change-ID: 20261117-usb-sunxi-reset-fix-d1a0001440a9
+To: Bin Liu <b-liu@ti.com>, Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
+ Chen-Yu Tsai <wens@kernel.org>, Jernej Skrabec <jernej.skrabec@gmail.com>, 
+ Samuel Holland <samuel@sholland.org>, 
+ Philipp Zabel <p.zabel@pengutronix.de>, Felipe Balbi <balbi@ti.com>, 
+ Hans de Goede <hansg@kernel.org>, Vinod Koul <vkoul@kernel.org>, 
+ Neil Armstrong <neil.armstrong@linaro.org>, 
+ Manivannan Sadhasivam <mani@kernel.org>, Maxime Ripard <mripard@kernel.org>, 
+ Kishon Vijay Abraham I <kishon@kernel.org>, 
+ Andre Przywara <andre.przywara@arm.com>
+Cc: linux-usb@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ linux-sunxi@lists.linux.dev, linux-kernel@vger.kernel.org, 
+ linux-phy@lists.infradead.org, 
+ Bobek Brzeczyszczykiewicz <admin@roadbobek.com>, 
+ Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798112191; l=3927;
+ i=admin@roadbobek.com; s=20261117; h=from:subject:message-id;
+ bh=DEaXNBHYv58igBq4PaxIFszGz2SqrWYcBto57CKSJbE=;
+ b=jiUOQ0qERqtvgO9df4GsSCIqOC9cabpDoWtQ+vLwqQu+OdLnpneVBbVOFggwzC1roWK2KXLdg
+ icZa6R7Owf+CjOkKOFbLwgOnnrrk57kyCtrvs3Ul/fm2uUPxEiKz9ZG
+X-Developer-Key: i=admin@roadbobek.com; a=ed25519;
+ pk=TcWSTwITMylwCZLYbw80sv2LQx1zButqiT90TFVvhas=
+X-Endpoint-Received: by B4 Relay for admin@roadbobek.com/20261117 with auth_id=1548
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Growing a file from an unaligned size writes the EOF block and waits, so
-that old data behind the EOF cannot show up after a crash. This makes
-every small append synchronous, in every fsync_mode.
+When a bootloader such as U-Boot (for example with
+CONFIG_USB_MUSB_HOST=y) initializes USB host mode and boots Linux
+without stopping USB first, both the MUSB controller and USB PHY
+reset lines are already deasserted when Linux probes them.
 
-A reserved block has no old data on disk. Zero its tail in the page cache
-and leave it to normal writeback.
+Because reset_control_deassert() alone is a no-op on an already
+deasserted reset line, stale hardware register state persists across
+boot. On Allwinner A33, MUSB stays wedged in a_wait_bcon with
+DevCtl=0x99, Power=0xf0, and a frozen Frame counter even across
+hot-unplug and replug.
 
-Blocks that are on disk still wait, and so do compressed and pinned files.
-As with any new block, old data can show up if the power fails while its
-first write is in flight.
+This series ensures both the MUSB controller and USB PHYs are reset
+cleanly regardless of prior bootloader state, and fixes a related
+PHY2 clock reference imbalance spotted during review:
 
-Write requests until the last call returns, in a QEMU guest with a virtio
-disk:
+- Patch 1 briefly asserts glue->rst before deasserting it in
+  sunxi_musb_init().
+- Patch 2 asserts all PHY resets in sun4i_usb_phy_probe() before
+  registering the PHY provider, avoiding disrupting shared PHY2 on SoCs
+  with needs_phy2_siddq.
+- Patch 3 fixes a pre-existing phy2->clk2 reference imbalance in
+  sun4i_usb_phy_init() on SoCs with needs_phy2_siddq.
 
-  workload                                    before    after
-  20,000 appends of 100 bytes                 19,948        8
-  100 bytes every 10 ms for 60 s               5,687       67
-  5,000 inserts, growing SQLite WAL,
-  synchronous=normal, no auto-checkpoint      10,522        2
-  5,000 appends of 100 bytes + fdatasync      19,929   19,929
+Tested on an Allwinner A33 Q8 tablet (Laser MID-786).
 
-Fixes: 5eced87b7d19 ("f2fs: fix to zero post-EOF data when extending file size")
-Fixes: fda0c0dcefc2 ("f2fs: do f2fs_zero_post_eof_page for all the time")
-Cc: stable@vger.kernel.org
-Signed-off-by: Daejun Park <daejun7.park@samsung.com>
+Signed-off-by: Bobek Brzeczyszczykiewicz <admin@roadbobek.com>
 ---
-In a QEMU guest with an NVMe SSD behind the virtio disk, the median 100
-byte append without fsync() fell from 15 us to 1 us. With an fsync() after
-every 100 appends the guest did 67,900 appends per second instead of 38,700
-(median of 8 runs). With one after every 10 or every single append the rate
-stayed the same. generic/794 passes, and fstests in the default mode, with
-mode=lfs and with fsync_mode=strict show no new failure. They ran with my
-other pending f2fs fixes applied.
+Changes in v4:
+- Drop the unrelated devm_reset_control_get_exclusive() renames from
+  Patches 1 and 2 to keep the Fixes commits minimal (Manivannan
+  Sadhasivam).
+- Drop the unnecessary usleep_range(10, 20) from sun4i_usb_phy_probe()
+  and update the error log string to "Error asserting PHY reset"
+  (Manivannan Sadhasivam).
+- Collect Reviewed-by tag from Manivannan Sadhasivam on Patch 3.
+- Link to v3: https://patch.msgid.link/20261125-usb-sunxi-reset-fix-v3-0-855c43694f78@roadbobek.com
 
-Once the block has been written, an append into it still writes and waits,
-as in the last row. So does growing a compressed or pinned file.
+Changes in v3:
+- Check the return value of reset_control_assert(glue->rst) in
+  sunxi_musb_init() and jump to error_clk_disable on failure
+  (Philipp Zabel).
+- Link to v2: https://patch.msgid.link/20261123-usb-sunxi-reset-fix-v2-0-4e51d3a64964@roadbobek.com
 
-This also applies to fsync_mode=strict. The base writes the block before it
-changes the size. Without that, four cases get weaker. Other newly written
-blocks have the first three problems today.
+Changes in v2:
+- Use devm_reset_control_get_exclusive() in both sunxi_musb_probe() and
+  sun4i_usb_phy_probe() (Philipp Zabel).
+- Move the USB PHY reset assertion from sun4i_usb_phy_init() to
+  sun4i_usb_phy_probe() so initializing PHY2 on SoCs with
+  needs_phy2_siddq does not reset an already active shared PHY2.
+- Add Fixes tags to both reset patches.
+- Add Patch 3 fixing the pre-existing phy2->clk2 clock reference
+  imbalance in sun4i_usb_phy_init().
+- Link to v1: https://patch.msgid.link/20261117-usb-sunxi-reset-fix-v1-0-c2b76e0e84e1@roadbobek.com
 
-- Data in the block that was never synced can read as zeros after a crash
-  that keeps the larger size.
-
-- If the first write of the block fails, the call that grew the file has
-  already returned success. A later call such as fsync() returns the error.
-  Old data can then show up in the whole block, today only before the old
-  EOF. An O_DIRECT write that falls back to a buffered write also returns
-  success.
-
-- If a checkpoint, or a sync of another range of the file, completes while
-  that write is in flight and the power fails, the whole block can hold old
-  data.
-
-- A store behind the EOF through a shared mapping that races with
-  ftruncate() or F2FS_IOC_MOVE_RANGE can stay visible in the larger file.
-  With write() and fallocate() it can today.
-
-Jan Prusakowski's pending "f2fs: zero post-EOF data regardless of
-fsync_mode when extending file size" never waits when a write starts at the
-EOF. This patch still does if the block is on disk.
-
-The patch looks the block up again because fill_zero() does not return its
-address. Passing it up through the helpers would make the backport larger.
-
-Commit fda0c0dcefc2 is in the dev branch. Both commits in Fixes: are marked
-for stable.
----
- fs/f2fs/file.c | 18 ++++++++++++++++++
- 1 file changed, 18 insertions(+)
-
-diff --git a/fs/f2fs/file.c b/fs/f2fs/file.c
-index 6993c30162..d8a1fb35a2 100644
---- a/fs/f2fs/file.c
-+++ b/fs/f2fs/file.c
-@@ -43,6 +43,7 @@ static int do_zero_post_eof_page(struct inode *inode, loff_t new_size)
- {
- 	struct f2fs_sb_info *sbi = F2FS_I_SB(inode);
- 	loff_t old_size = i_size_read(inode);
-+	struct dnode_of_data dn;
- 	unsigned int offset, len;
- 	pgoff_t bidx;
- 	int err;
-@@ -67,6 +68,23 @@ static int do_zero_post_eof_page(struct inode *inode, loff_t new_size)
- 	err = fill_zero(inode, bidx, offset, len);
- 	if (err)
- 		return err;
-+
-+	/*
-+	 * A block that is still only reserved has no old data on disk, so
-+	 * normal writeback can take care of it. A compressed cluster can have
-+	 * data on disk behind a reserved block, and fallocate() on a pinned
-+	 * file gives a reserved block an address without writing it.
-+	 */
-+	if (!f2fs_compressed_file(inode) && !f2fs_is_pinned_file(inode)) {
-+		set_new_dnode(&dn, inode, NULL, NULL, 0);
-+		err = f2fs_get_dnode_of_data(&dn, bidx, LOOKUP_NODE);
-+		if (err)
-+			return err;
-+		f2fs_put_dnode(&dn);
-+		if (dn.data_blkaddr == NEW_ADDR)
-+			return 0;
-+	}
-+
- 	return filemap_write_and_wait_range(inode->i_mapping,
- 				old_size, old_size + len - 1);
- }
+To: Bin Liu <b-liu@ti.com>
+To: Greg Kroah-Hartman <gregkh@linuxfoundation.org>
+To: Chen-Yu Tsai <wens@kernel.org>
+To: Jernej Skrabec <jernej.skrabec@gmail.com>
+To: Samuel Holland <samuel@sholland.org>
+To: Philipp Zabel <p.zabel@pengutronix.de>
+To: Felipe Balbi <balbi@ti.com>
+To: Hans de Goede <hansg@kernel.org>
+To: Vinod Koul <vkoul@kernel.org>
+To: Neil Armstrong <neil.armstrong@linaro.org>
+To: Manivannan Sadhasivam <mani@kernel.org>
+To: Maxime Ripard <mripard@kernel.org>
+To: Kishon Vijay Abraham I <kishon@kernel.org>
+To: Andre Przywara <andre.przywara@arm.com>
+Cc: linux-usb@vger.kernel.org
+Cc: linux-arm-kernel@lists.infradead.org
+Cc: linux-sunxi@lists.linux.dev
+Cc: linux-kernel@vger.kernel.org
+Cc: linux-phy@lists.infradead.org
 
 ---
-base-commit: 7b9e3243d8c3b553e14c283d111f274308f8975a
-change-id: 20261224-f2fs-append-nowait-fb44ee97f1bd
+Bobek Brzeczyszczykiewicz (3):
+      usb: musb: sunxi: Assert reset before deasserting on init
+      phy: sun4i-usb: Assert PHY resets in sun4i_usb_phy_probe()
+      phy: sun4i-usb: Fix phy2->clk2 reference imbalance in sun4i_usb_phy_init()
+
+ drivers/phy/allwinner/phy-sun4i-usb.c | 19 ++++++++++++++++++-
+ drivers/usb/musb/sunxi.c              |  5 +++++
+ 2 files changed, 23 insertions(+), 1 deletion(-)
+---
+base-commit: 666539eecdf4db623f5e3c3e55cf9f2dfad24aa4
+change-id: 20261117-usb-sunxi-reset-fix-d1a0001440a9
 
 Best regards,
--- 
-Daejun Park <daejun7.park@samsung.com>
+--  
+Bobek Brzeczyszczykiewicz <admin@roadbobek.com>
 
