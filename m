@@ -1,116 +1,91 @@
 From: Daejun Park <daejun7.park@samsung.com>
-Date: Fri, 25 Dec 2026 08:27:29 +0900
-Subject: [PATCH fstests] xfs: test log recovery of freed realtime inodes
- with large hints
+Date: Fri, 25 Dec 2026 08:30:41 +0900
+Subject: [PATCH] ext4: fix setting the corrupted flags of a block group
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261225-xfs-free-inode-hint-test-v1-1-db505bb98ad5@samsung.com>
-X-B4-Tracking: v=1; b=H4sIAGCqLWsC/x2MQQqDQBAEvyJzzkAckzXkK8GDuD1xLqvsLEEQ/
- +7GYzXVtZMjG5zezU4ZP3NbUoX21tA0j+kLtliZ5C6hFXnyps6aUfe0RPBsqXCBF0an8dVJCA/
- pqd7XDLXtSn9I/e84DcdxAulLVUNzAAAA
-To: Zorro Lang <zlang@kernel.org>, fstests@vger.kernel.org
-Cc: linux-xfs@vger.kernel.org, "Darrick J. Wong" <djwong@kernel.org>, 
- pdaejun@gmail.com, Daejun Park <daejun7.park@samsung.com>
+Message-Id: <20261225-mb-corrupt-bit-v1-1-f725725e9fa1@samsung.com>
+X-B4-Tracking: v=1; b=H4sIACCrLWsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDIyMT3dwk3eT8oqLSghLdpMwSXWMzYwPTFBNTM0NzCyWgpoKi1LTMCrC
+ B0bG1tQC8tJA6YAAAAA==
+To: Theodore Ts'o <tytso@mit.edu>, 
+ Andreas Dilger <adilger.kernel@dilger.ca>
+Cc: Baokun Li <libaokun@linux.alibaba.com>, Jan Kara <jack@suse.cz>, 
+ Ojaswin Mujoo <ojaswin@linux.ibm.com>, 
+ "Ritesh Harjani (IBM)" <ritesh.list@gmail.com>, 
+ Zhang Yi <yi.zhang@huawei.com>, Wang Shilong <wangshilong1991@gmail.com>, 
+ linux-ext4@vger.kernel.org, linux-kernel@vger.kernel.org, pdaejun@gmail.com, 
+ stable@vger.kernel.org, Daejun Park <daejun7.park@samsung.com>
 X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798154848; l=3046;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798155040; l=2417;
  i=daejun7.park@samsung.com; s=20261006; h=from:subject:message-id;
- bh=4Zv+j46XBlVBNYW3FFcpuepEW22xdbF44NToGyAZNKo=;
- b=xzxHC6w/9VnrSLvVFo4bUCGh1kxlVSA0UKJ1SsW+ToB3nkRDGlcoBYGG1XZkms7dthREAIB3q
- y+N/7TiY7v0D4s7oyEzQGk3RX9q4mcp+9/k89lplw7l6qEdz8LsvWJE
+ bh=GuiuvlffY6sUnFfsYC0OHCOIYqvnVSpyfk5uJqalJhI=;
+ b=EAM37Jek75xLs3m2XW6/BCUcARHSHxEcnwFo1D16jiZZ1mB07VZZSckh3PKdG9uVb6qrV7oUe
+ 2oiqE9OqLGOBOKndxV3N7bms8Rsw/wvt9jD2xo+RvS+sq83ipPoroaa
 X-Developer-Key: i=daejun7.park@samsung.com; a=ed25519;
  pk=4yUfDqGRZTIj0Ik43z1GoMZRWCNm/rgX6uJuM9dtNIg=
 X-Endpoint-Received: by B4 Relay for daejun7.park@samsung.com/20261006 with auth_id=1122
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Freeing a realtime inode clears the realtime flag but leaves the extent
-size hint. If the hint is larger than half an AG, log recovery rejects
-the freed inode and the mount fails. Check this for extsize and, with
-realtime reflink, for cowextsize.
+ext4_mark_group_bitmap_corrupted() sets its flags in bb_state with
+ext4_test_and_set_bit(), which is meant for on-disk bitmaps. All other
+users of bb_state use the native helpers, such as test_bit().
 
+On big-endian it sets a bit that no check reads. For example, ext4 keeps
+allocating from a group in which it has found a double free.
+
+On most architectures ext4_test_and_set_bit() is not atomic either. Two
+tasks can both subtract the free count of the same group. Commit
+9af0b3d12577 ("ext4: fix race when setting the bitmap corrupted flag")
+was meant to prevent this. The helper can also undo a concurrent change
+of another flag, such as EXT4_GROUP_INFO_NEED_INIT_BIT.
+
+Use test_and_set_bit().
+
+Fixes: 9af0b3d12577 ("ext4: fix race when setting the bitmap corrupted flag")
+Cc: stable@vger.kernel.org
+Suggested-by: Zhang Yi <yi.zhang@huawei.com>
 Signed-off-by: Daejun Park <daejun7.park@samsung.com>
 ---
-Fails without the kernel fix and passes with it (xfsprogs 7.1.1).
-xfs_repair rejects the same freed inode until libxfs gets the fix, so
-the test reuses the inodes before the final check.
----
- tests/xfs/845     | 55 +++++++++++++++++++++++++++++++++++++++++++++++++++++++
- tests/xfs/845.out |  2 ++
- 2 files changed, 57 insertions(+)
+On s390x under QEMU, 12 ext4 KUnit tests fail without this patch and all
+pass with it. On x86_64 they pass either way. Stress tests on x86_64 with
+4 CPUs hit both races without the patch, and neither with it.
 
-diff --git a/tests/xfs/845 b/tests/xfs/845
-new file mode 100755
-index 0000000..cf33778
---- /dev/null
-+++ b/tests/xfs/845
-@@ -0,0 +1,55 @@
-+#! /bin/bash
-+# SPDX-License-Identifier: GPL-2.0
-+# Copyright (c) 2026 Samsung Electronics Co., Ltd. All Rights Reserved.
-+#
-+# FS QA Test No. 845
-+#
-+# Check that log recovery accepts a freed inode that was a realtime file with an
-+# extent size hint larger than half an AG. Freeing an inode clears the realtime
-+# flag, but the hint stays in the inode.
-+#
-+. ./common/preamble
-+_begin_fstest auto quick realtime shutdown log
-+
-+_fixed_by_kernel_commit xxxxxxxxxxxx \
-+	"xfs: fix extent size hint checks for freed realtime inodes"
-+
-+_require_realtime
-+_require_scratch
-+_require_scratch_shutdown
-+_require_xfs_io_command "extsize"
-+_require_xfs_io_command "cowextsize"
-+_require_xfs_spaceman_command "prealloc"
-+
-+# Keep the AGs small. A hint is limited to 2^21 - 1 blocks and 4 GiB.
-+_scratch_mkfs_sized $((1024 * 1024 * 1024)) >> $seqres.full
-+_scratch_mount
-+
-+# Just over half an AG, rounded up to the rt extent size
-+agblocks=$(_xfs_statfs_field $SCRATCH_MNT geom.agblocks)
-+rextsize=$(_xfs_statfs_field $SCRATCH_MNT geom.rtextsize)
-+blocks=$(( (agblocks / 2 + rextsize) / rextsize * rextsize ))
-+bytes=$((blocks * $(_get_block_size $SCRATCH_MNT)))
-+
-+$XFS_IO_PROG -R -f -c "extsize $bytes" $SCRATCH_MNT/a
-+if _xfs_has_feature $SCRATCH_MNT reflink; then
-+	$XFS_IO_PROG -R -f -c "cowextsize $bytes" $SCRATCH_MNT/b
-+else
-+	echo "no reflink, skip cowextsize" >> $seqres.full
-+fi
-+
-+# Free the inodes. prealloc -s also waits for background inactivation.
-+rm -f $SCRATCH_MNT/a $SCRATCH_MNT/b
-+$XFS_SPACEMAN_PROG -c 'prealloc -s' $SCRATCH_MNT
-+
-+_scratch_shutdown -f
-+_scratch_cycle_mount
-+
-+# xfs_repair has the same check. Reuse the inodes, so that this test only
-+# depends on the kernel.
-+touch $SCRATCH_MNT/a $SCRATCH_MNT/b
-+_scratch_unmount
-+
-+echo "Silence is golden"
-+# success, all done
-+_exit 0
-diff --git a/tests/xfs/845.out b/tests/xfs/845.out
-new file mode 100644
-index 0000000..5e81781
---- /dev/null
-+++ b/tests/xfs/845.out
-@@ -0,0 +1,2 @@
-+QA output created by 845
-+Silence is golden
+Zhang Yi sent the same fix for the free count race in 2018:
+https://lore.kernel.org/1545297741-49408-1-git-send-email-yi.zhang@huawei.com
+---
+ fs/ext4/super.c | 8 ++++----
+ 1 file changed, 4 insertions(+), 4 deletions(-)
+
+diff --git a/fs/ext4/super.c b/fs/ext4/super.c
+index 880f664d6c..434ed50d95 100644
+--- a/fs/ext4/super.c
++++ b/fs/ext4/super.c
+@@ -1167,16 +1167,16 @@ void ext4_mark_group_bitmap_corrupted(struct super_block *sb,
+ 	if (!grp || !gdp)
+ 		return;
+ 	if (flags & EXT4_GROUP_INFO_BBITMAP_CORRUPT) {
+-		ret = ext4_test_and_set_bit(EXT4_GROUP_INFO_BBITMAP_CORRUPT_BIT,
+-					    &grp->bb_state);
++		ret = test_and_set_bit(EXT4_GROUP_INFO_BBITMAP_CORRUPT_BIT,
++				       &grp->bb_state);
+ 		if (!ret)
+ 			percpu_counter_sub(&sbi->s_freeclusters_counter,
+ 					   grp->bb_free);
+ 	}
+ 
+ 	if (flags & EXT4_GROUP_INFO_IBITMAP_CORRUPT) {
+-		ret = ext4_test_and_set_bit(EXT4_GROUP_INFO_IBITMAP_CORRUPT_BIT,
+-					    &grp->bb_state);
++		ret = test_and_set_bit(EXT4_GROUP_INFO_IBITMAP_CORRUPT_BIT,
++				       &grp->bb_state);
+ 		if (!ret && gdp) {
+ 			int count;
+ 
 
 ---
-base-commit: 51346b3cce8c5a8b60b1ad890fa8773b558d0369
-change-id: 20261225-xfs-free-inode-hint-test-e3fd83266427
+base-commit: aceadbccd428fb8e6593b27a3091d961f80225d1
+change-id: 20261224-mb-corrupt-bit-36305d456178
 
 Best regards,
 -- 
