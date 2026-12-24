@@ -1,101 +1,90 @@
-From: Weidong Wang <weidongw@illinois.edu>
-Date: Wed, 23 Dec 2026 23:46:38 -0600
-Subject: [PATCH v3] efi: pstore: Skip variable names that do not fit the
- read buffer
+From: Xianwei Zhao <xianwei.zhao@amlogic.com>
+Subject: [PATCH v8 0/2] thermal: Add support A9
+Date: Thu, 24 Dec 2026 06:40:04 +0000
+Message-Id: <20261224-a9-thermal-v8-0-a29f54d8c6b9@amlogic.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261223-kbug-l2405-v3-1-5c3d9dfe56dc@illinois.edu>
-X-B4-Tracking: v=1; b=H4sIAL2xLGsC/22NywrCMBBFf6VkbSSTPgiu/A9xkcekjpZWkrYop
- f9uUjcqLg/cc+7CIgbCyA7FwgLOFGnoE5S7gtmL7lvk5BIzKWQDEkp+M1PLO1mJmntVo1C2scZ
- YloR7QE+PLXY6vzlO5op2zIW8uFAch/Dc3mbIu7/hGThwbyWA905ri0fqOuoHint0E8vtWX7YE
- r5smWyrXVUp5WvtxY+9rusLR4Mo5PcAAAA=
-X-Change-ID: 20261213-kbug-l2405-f85e08c6cbbc
-To: Ard Biesheuvel <ardb@kernel.org>
-Cc: Kees Cook <kees@kernel.org>, Tony Luck <tony.luck@intel.com>, 
- "Guilherme G. Piccoli" <gpiccoli@igalia.com>, 
- Ilias Apalodimas <ilias.apalodimas@linaro.org>, linux-efi@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Weidong Wang <weidongw@illinois.edu>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798091200; l=2590;
- i=weidongw@illinois.edu; s=20261108; h=from:subject:message-id;
- bh=33SF0/veD90uDe4YETP299mHx8kb4x8jcs6CllDeQpI=;
- b=Gi3E/SQJoeOrkVrCQ5d+YL7wt8Ek1ijy9pl1BnmSNFEoIm16PC64orBExCx9fMcUmmWdk2jT2
- ggJyStq+lOfBXrHmqBoprworSR7Yq4pXqM/mpAQMTcgeY6bgNUPaRlx
-X-Developer-Key: i=weidongw@illinois.edu; a=ed25519;
- pk=DR2S1xPEa5sELrWPfOpvUphJQ2VHC+MDc/wJavE/ifg=
-X-Endpoint-Received: by B4 Relay for weidongw@illinois.edu/20261108 with auth_id=1449
+X-B4-Tracking: v=1; b=H4sIAEW+LGsC/2XRTWrDMBAF4KsEreuiGVl/XfUepQt5NIoFcVzsY
+ FqC7145lMbCyzfwPTSju5h5yjyLt9NdTLzkOY/XEtzLSVAfrmducixZoEQjrVRN8M2t52kIlyY
+ ZJE6Gg4ckCviaOOXvR9nHZ8l9nm/j9PPoXmCb/tUoua9ZoJFNtM5EZakL2r2H4TKeM73SOIita
+ MEndgAVxoJtjKRUB9D5cMRqh7HGqmDJNnRJ+RZYHXG7x7rC7fZsl8g77SkhHrF+Yg/1zrpg5zF
+ a7ywqhiM2/xgQXIXNtjNb5w2nZMgesd1hrD5tsQWTpEDl0kqTr/G6rr8GsSyvFAIAAA==
+X-Change-ID: 20260703-a9-thermal-f62cef6ea91f
+To: Guillaume La Roque <glaroque@baylibre.com>, 
+ "Rafael J. Wysocki" <rafael@kernel.org>, 
+ Daniel Lezcano <daniel.lezcano@kernel.org>, Zhang Rui <rui.zhang@intel.com>, 
+ Lukasz Luba <lukasz.luba@arm.com>, Rob Herring <robh@kernel.org>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>
+Cc: linux-pm@vger.kernel.org, linux-amlogic@lists.infradead.org, 
+ devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Xianwei Zhao <xianwei.zhao@amlogic.com>, 
+ Conor Dooley <conor.dooley@microchip.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798094415; l=2641;
+ i=xianwei.zhao@amlogic.com; s=20251216; h=from:subject:message-id;
+ bh=VovljA2FZd3/eokOi5awY1/XiVJzKVS65Ug4qebqkDg=;
+ b=JihN0DuPtxreHL3cIPRFnJnPde3OmMRP2F5693oXzqG3IbVIv2PrHbDFphDHAxT8n1CRhfvo0
+ a1OJscvV9VlDtGn0+VPhuod/0VBTaVCI/nxviIunIH9zpZSHRehsr4R
+X-Developer-Key: i=xianwei.zhao@amlogic.com; a=ed25519;
+ pk=dWwxtWCxC6FHRurOmxEtr34SuBYU+WJowV/ZmRJ7H+k=
+X-Endpoint-Received: by B4 Relay for xianwei.zhao@amlogic.com/20251216 with auth_id=578
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-efi_pstore_read_func() parses the name from a 66 byte stack buffer. For
-a name that fills the buffer, ucs2_as_utf8() writes no NUL, so sscanf()
-can read past the buffer. Return -ENAMETOOLONG for such names and skip
-them in efi_pstore_read(), so the enumeration continues.
+Document the thermal controller compatibles for the Amlogic A9 SoC
+And add driver support for the Amlogic A9 thermal controller.
 
-Found by a static analysis tool.
-
-Fixes: 5ee9c198a420 ("efi: Add support for using efivars as a pstore backend")
-Fixes: 859748255b43 ("efi: pstore: Omit efivars caching EFI varstore access layer")
-Signed-off-by: Weidong Wang <weidongw@illinois.edu>
+Signed-off-by: Xianwei Zhao <xianwei.zhao@amlogic.com>
 ---
+Changes in v8:
+- Clamp negative and out-of-range temperature codes before applying bit masking, and use reset_temp to check reset configuration.
+- Link to v7: https://lore.kernel.org/r/20261223-a9-thermal-v7-0-c0caca5835c9@amlogic.com
+
+Changes in v7:
+- Remove redundant descriptions "bindings".
+- Reuse existing register definitions and FIELD_PREP() for reboot time configuration.
+- Improve temperature code calculation and ensure hardware reset is disabled safely during thermal sensor setup and teardown.
+- Link to v6: https://lore.kernel.org/r/20261218-a9-thermal-v6-0-7e7896eff6c7@amlogic.com
+
+Changes in v6:
+- Bindings: rebase code, only add compatibles for A9.
+- Driver: rebase code, adapt the exit code, and modify reset_temp only support A9.
+- Link to v5: https://lore.kernel.org/r/20260910-a9-thermal-v5-0-892d798723e1@amlogic.com
+
+Changes in v5:
+- Check enable clock func returns and set the restart time of register separately.
+- Link to v4: https://lore.kernel.org/r/20260825-a9-thermal-v4-0-d8fc9859cf22@amlogic.com
+
+Changes in v4:
+- Fix type error in comit mesage, and set factor valid value. 
+- Link to v3: https://lore.kernel.org/r/20260821-a9-thermal-v3-0-0e7abf3941e3@amlogic.com
+
 Changes in v3:
-- Return -ENAMETOOLONG and skip the name in efi_pstore_read(), so the
-  enumeration continues (Sashiko, Priyank Rathod).
-- v1: https://lore.kernel.org/all/20261213-kbug-l2405-v1-1-fc211ffdaace@illinois.edu/
-- v2: https://lore.kernel.org/all/20261221-kbug-l2405-v2-1-cad4488f5af0@illinois.edu/
+- Binding: add restrictive conditions for clock, and remove remove "amlogic,hw-reset-temp" property.
+- Driver: add private data reset_temp instead of get value from DTS.
+- Link to v2: https://lore.kernel.org/r/20260811-a9-thermal-v2-0-7ddc33b11b9a@amlogic.com
 
-The fix and the changelog were drafted with AI assistance (Claude Code,
-with a second review by OpenAI Codex), then reviewed by the submitter.
-
-Testing:
-- Compile-tested on x86_64 (allmodconfig, W=1):
-  drivers/firmware/efi/efi-pstore.o; no new warnings.
-- checkpatch.pl --strict: no errors or warnings.
----
- drivers/firmware/efi/efi-pstore.c | 10 +++++++++-
- 1 file changed, 9 insertions(+), 1 deletion(-)
-
-diff --git a/drivers/firmware/efi/efi-pstore.c b/drivers/firmware/efi/efi-pstore.c
-index a5db3534f0a6..69c3a7341991 100644
---- a/drivers/firmware/efi/efi-pstore.c
-+++ b/drivers/firmware/efi/efi-pstore.c
-@@ -90,6 +90,11 @@ static int efi_pstore_read_func(struct pstore_record *record,
- 	unsigned int part;
- 	u64 time;
- 
-+	/* Skip names that do not fit in name[] with their NUL */
-+	if (ucs2_strnlen(varname, DUMP_NAME_LEN) == DUMP_NAME_LEN ||
-+	    ucs2_utf8size(varname) >= DUMP_NAME_LEN)
-+		return -ENAMETOOLONG;
-+
- 	ucs2_as_utf8(name, varname, DUMP_NAME_LEN);
- 
- 	if (sscanf(name, "dump-type%u-%u-%d-%llu-%c",
-@@ -162,6 +167,7 @@ static ssize_t efi_pstore_read(struct pstore_record *record)
- 	efi_guid_t guid = LINUX_EFI_CRASH_GUID;
- 	unsigned long varname_size;
- 	efi_status_t status;
-+	int ret;
- 
- 	for (;;) {
- 		/*
-@@ -197,7 +203,9 @@ static ssize_t efi_pstore_read(struct pstore_record *record)
- 		if (efi_guidcmp(guid, LINUX_EFI_CRASH_GUID))
- 			continue;
- 
--		return efi_pstore_read_func(record, varname);
-+		ret = efi_pstore_read_func(record, varname);
-+		if (ret != -ENAMETOOLONG)
-+			return ret;
- 	}
- }
- 
+Changes in v2:
+- Fix the spelling mistakes (clock-names) and reset-temp properties is visible to old chips.
+- Adjust the clock enable sequence in resume func and remove the clock disable in remove func.
+- Add the judgment on the divisor zero.
+- Add description of support for over-temperature reset for old chips in commit message.
+- Link to v1: https://lore.kernel.org/r/20260730-a9-thermal-v1-0-d786d37cba58@amlogic.com
 
 ---
-base-commit: 7c756181175d50200be487affa905e973f6cbaf5
-change-id: 20261213-kbug-l2405-f85e08c6cbbc
+Xianwei Zhao (2):
+      dt-bindings: thermal: amlogic: Add A9 thermal controller
+      thermal: amlogic: Add support for A9 thermal controller
+
+ .../bindings/thermal/amlogic,thermal.yaml          |  5 +-
+ drivers/thermal/amlogic_thermal.c                  | 94 ++++++++++++++++++++++
+ 2 files changed, 98 insertions(+), 1 deletion(-)
+---
+base-commit: 1c7085b7b1c1af7a491a7c8275f02acb853e4045
+change-id: 20260703-a9-thermal-f62cef6ea91f
 
 Best regards,
---  
-Weidong Wang <weidongw@illinois.edu>
+-- 
+Xianwei Zhao <xianwei.zhao@amlogic.com>
 
