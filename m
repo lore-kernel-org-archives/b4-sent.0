@@ -1,362 +1,94 @@
-From: Ahmed Abdelfattah <me@ahmedabdelfattah.dev>
-Date: Thu, 24 Dec 2026 18:06:01 +0200
-Subject: [PATCH v2 5/5] regmap: kunit: Test the cache after failed raw
- writes
+From: Ruiqi Liu <Pnut@vip.qq.com>
+Subject: [PATCH v2 0/3] arm64: dts: rockchip: Add PMU0 GRF and reboot-mode
+ for RK3588
+Date: Fri, 25 Dec 2026 00:19:16 +0800
+Message-Id: <20261225-b4-rk3588-reboot-mode-v2-0-0135b767204d@vip.qq.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261224-regmap-drop-failed-write-v2-5-aa7db536fabd@ahmedabdelfattah.dev>
-References: <20261224-regmap-drop-failed-write-v2-0-aa7db536fabd@ahmedabdelfattah.dev>
-In-Reply-To: <20261224-regmap-drop-failed-write-v2-0-aa7db536fabd@ahmedabdelfattah.dev>
-To: Mark Brown <broonie@kernel.org>, 
- Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
- "Rafael J. Wysocki" <rafael@kernel.org>, Danilo Krummrich <dakr@kernel.org>
-Cc: Johan Hovold <johan@kernel.org>, driver-core@lists.linux.dev, 
- linux-kernel@vger.kernel.org, Ahmed Abdelfattah <me@ahmedabdelfattah.dev>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798128370; l=11884;
- i=me@ahmedabdelfattah.dev; s=20261106; h=from:subject:message-id;
- bh=M4XuF2HMdpEouyy++9Vk7yj7QeqWQT77BM8xwJnbrlc=;
- b=jd1e7kv5NYUdn/jFBFJu6w29VzUtzRlw5iIvlvYIy4Y7jQlQDX71SUnTHDsTHmeGfb3qLdLZL
- y3atrNaPkxjAi0lfjB3AdMCAFVb3oCp7DvYTbJjeOtJXJv7AjPKnY1J
-X-Developer-Key: i=me@ahmedabdelfattah.dev; a=ed25519;
- pk=DHEHKU4PddrkJ/iYMZpwyyXsFyIQ6ySjTttKLrt9YqI=
-X-Endpoint-Received: by B4 Relay for me@ahmedabdelfattah.dev/20261106 with auth_id=1438
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yWMSw7CMAwFr1J5jaViaNVyFdRFPi4NqAmyA0Kqe
+ ncSWM7Tm9lAWQIrXJoNhN9BQ4oF6NCAW0y8MQZfGKil/kjUoT2jPE7dMKCwTSnjmjyjpXlkcr1
+ veYTiPoXn8Pl1r9Of9WXv7HKN1Yc1WjQx0S11Wo1mFtj3L5TpaUWSAAAA
+X-Change-ID: 20261225-b4-rk3588-reboot-mode-b2f9e2c6d0e9
+To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Heiko Stuebner <heiko@sntech.de>
+Cc: devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ linux-rockchip@lists.infradead.org, Ruiqi Liu <Pnut@vip.qq.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798129158; l=3157;
+ i=Pnut@vip.qq.com; s=20261224; h=from:subject:message-id;
+ bh=0Q5E4DvzhTj1Avg6ZqHfq3y0C1EmFlbgXtMaFya+t84=;
+ b=MlD+V72aLGiKlGi9LNeUCL0Wa7vvTtGV1z0VxEAq2Kqp6bpgKsYgR13Q8ldr/voYCfo+L7paT
+ hkkSRz5ZlVtCJi/i8kGy5gfHDufxtkAAQ9VhdGJydRDCWUYZWVi2Hhz
+X-Developer-Key: i=Pnut@vip.qq.com; a=ed25519;
+ pk=CdIoF9l3A1vHgPJXQ58zcWntxB44bGqWSczMOfSm8Xk=
+X-Endpoint-Received: by B4 Relay for Pnut@vip.qq.com/20261224 with auth_id=1990
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Teach the raw RAM regmap to fail writes to a given register and to refuse
-gather writes, like most I2C adapters do. Use this to check that a failed
-raw write drops exactly the registers that did not reach the device:
+Add the RK3588 PMU0 GRF syscon (0xfd588000, size 0x2000), the
+Rockchip BOOT_UMS reboot-mode constant (REBOOT_FLAG + 12, 0x5242c30c),
+and the SoC-level syscon-reboot-mode child at offset 0x80
+(PMU0_GRF_OS_REG0) in rk3588-base.dtsi.
 
-- raw_write_error does single and block writes, with and without gather
-  writes;
+This enables warm-reboot boot-mode selection (including "reboot ums")
+across RK3588 boards using upstream U-Boot's
+CONFIG_ROCKCHIP_BOOT_MODE_REG=0xfd588080.
 
-- raw_ranges_write_error does the same for paged registers. It fails a
-  write in the window, each part of a write that crosses into the next
-  page, and the page selection.
+Changes in v2:
+- Split v1 patch 1/2 into separate patches for adding the
+  "rockchip,rk3588-pmu0-grf" compatible (patch 1/3) and adding
+  BOOT_UMS / mode-ums (patch 2/3) (Heiko Stuebner).
+- Clarified in patch 2/3 why BOOT_UMS uses REBOOT_FLAG + 12 instead of
+  + 10, matching the existing upstream U-Boot Rockchip boot_mode.h ABI
+  (+10 unused, +11 BOOT_CHARGING, +12 BOOT_UMS) (Krzysztof Kozlowski).
+- Removed Testing and tool-assisted development sections from
+  individual commit messages and moved them to this cover letter
+  (Krzysztof Kozlowski).
+- Added a cover letter and switched to b4 web submission to avoid
+  QQ Mail rewriting Message-ID headers and breaking series threading
+  (Heiko Stuebner, Krzysztof Kozlowski).
+- Link to v1:
+  https://patchwork.kernel.org/project/linux-rockchip/patch/tencent_E35C5AB2C2C4E68E1A852560293A9DE6B509@qq.com/
+  https://patchwork.kernel.org/project/linux-rockchip/patch/tencent_BE3BE1E6255C34B25CC4068FEC855B60F709@qq.com/
 
-REGCACHE_FLAT is left out, it cannot drop registers.
+Testing:
+- Static checks: dt_binding_check on soc/rockchip/grf.yaml after
+  patch 1/3 and patch 2/3, plus W=1 CHECK_DTBS=y and dt-validate -m on
+  rk3588-coolpi-cm5-genbook.dtb and rk3588-coolpi-cm5-evb.dtb after
+  patch 3/3 (0 errors, 0 new warnings).
+- Hardware verification (Cool Pi CM5 GenBook RK3588, Armbian
+  7.3.10-edge-rockchip64 via equivalent DT overlay + SPI NOR mainline
+  U-Boot v2025.04): syscon-reboot-mode bound cleanly; "reboot ums"
+  wrote 0x5242c30c to 0xfd588080 and entered U-Boot ums mmc 0 on both
+  USB-C orientations (exposing eMMC to host and cleanly returning to
+  Linux upon eject; companion U-Boot CONFIG_USE_PREBOOT=y patch sent
+  separately).
+- Scope note: Cool Pi CM5 EVB and full rebuilt mainline DTB boot were
+  validated statically only.
 
-Also add raw_ranges_noinc_write, which does a noinc write that has more
-values than there are registers left in the window.
+Tool-assisted development disclosure (per
+Documentation/process/generated-content.rst):
+- Research, binding/DTS drafting, and static validation: Antigravity
+  CLI (Gemini Neon).
+- Independent cross-vendor static and privacy audit: OpenAI Codex
+  (gpt-6.3-astra, medium).
 
-Signed-off-by: Ahmed Abdelfattah <me@ahmedabdelfattah.dev>
+Signed-off-by: Ruiqi Liu <Pnut@vip.qq.com>
 ---
- drivers/base/regmap/internal.h       |   5 +
- drivers/base/regmap/regmap-kunit.c   | 206 +++++++++++++++++++++++++++++++++++
- drivers/base/regmap/regmap-raw-ram.c |  25 ++++-
- 3 files changed, 230 insertions(+), 6 deletions(-)
+Ruiqi Liu (3):
+      dt-bindings: soc: rockchip: grf: Add RK3588 PMU0 GRF
+      dt-bindings: soc: rockchip: grf: Add USB mass storage reboot mode
+      arm64: dts: rockchip: Add PMU0 GRF and reboot-mode for RK3588
 
-diff --git a/drivers/base/regmap/internal.h b/drivers/base/regmap/internal.h
-index 6a7efb10127b..7e377ddc787e 100644
---- a/drivers/base/regmap/internal.h
-+++ b/drivers/base/regmap/internal.h
-@@ -340,6 +340,11 @@ struct regmap_ram_data {
- 	bool *written;
- 	enum regmap_endian reg_endian;
- 	bool (*noinc_reg)(struct regmap_ram_data *data, unsigned int reg);
-+
-+	/* Raw access only */
-+	bool no_gather;			/* Refuse gather writes */
-+	int write_err;			/* Fail writes that start at... */
-+	unsigned int write_err_reg;	/* ...this register */
- };
- 
- /*
-diff --git a/drivers/base/regmap/regmap-kunit.c b/drivers/base/regmap/regmap-kunit.c
-index 03fce20730a6..3705233f225a 100644
---- a/drivers/base/regmap/regmap-kunit.c
-+++ b/drivers/base/regmap/regmap-kunit.c
-@@ -1865,6 +1865,17 @@ static const struct regmap_test_param raw_cache_types_list[] = {
- 
- KUNIT_ARRAY_PARAM(raw_test_cache_types, raw_cache_types_list, param_to_desc);
- 
-+static const struct regmap_test_param raw_sparse_cache_types_list[] = {
-+	{ .cache = REGCACHE_FLAT_S, .val_endian = REGMAP_ENDIAN_LITTLE },
-+	{ .cache = REGCACHE_FLAT_S, .val_endian = REGMAP_ENDIAN_BIG },
-+	{ .cache = REGCACHE_RBTREE, .val_endian = REGMAP_ENDIAN_LITTLE },
-+	{ .cache = REGCACHE_RBTREE, .val_endian = REGMAP_ENDIAN_BIG },
-+	{ .cache = REGCACHE_MAPLE,  .val_endian = REGMAP_ENDIAN_LITTLE },
-+	{ .cache = REGCACHE_MAPLE,  .val_endian = REGMAP_ENDIAN_BIG },
-+};
-+
-+KUNIT_ARRAY_PARAM(raw_test_sparse_cache_types, raw_sparse_cache_types_list, param_to_desc);
-+
- static const struct regmap_config raw_regmap_config = {
- 	.max_register = BLOCK_TEST_SIZE,
- 
-@@ -2168,6 +2179,55 @@ static void raw_noinc_write(struct kunit *test)
- 	KUNIT_ASSERT_EQ(test, val_test, val);
- }
- 
-+static void raw_write_error(struct kunit *test)
-+{
-+	struct regmap *map;
-+	struct regmap_config config;
-+	struct regmap_ram_data *data;
-+	u16 *hw_buf;
-+	u16 val[3];
-+	unsigned int rval;
-+	int count, i;
-+
-+	config = raw_regmap_config;
-+
-+	map = gen_raw_regmap(test, &config, &data);
-+	KUNIT_ASSERT_FALSE(test, IS_ERR(map));
-+	if (IS_ERR(map))
-+		return;
-+
-+	hw_buf = (u16 *)data->vals;
-+	data->write_err_reg = 2;
-+
-+	/* Go through single and block writes, with and without gather */
-+	for (count = 1; count <= ARRAY_SIZE(val); count++) {
-+		for (i = 0; i < 2; i++) {
-+			int reg;
-+
-+			data->no_gather = i;
-+			get_changed_bytes(&hw_buf[2], val, count * sizeof(u16));
-+
-+			data->write_err = -EIO;
-+			KUNIT_EXPECT_EQ(test, -EIO,
-+					regmap_raw_write(map, 2, val,
-+							 count * sizeof(u16)));
-+			data->write_err = 0;
-+
-+			/*
-+			 * We should read back the old values, and only the
-+			 * registers of the failed write should hit the device.
-+			 */
-+			for (reg = 0; reg <= config.max_register; reg++) {
-+				data->read[reg] = false;
-+				KUNIT_EXPECT_EQ(test, 0, regmap_read(map, reg, &rval));
-+				KUNIT_EXPECT_EQ(test, config.reg_defaults[reg].def, rval);
-+				KUNIT_EXPECT_EQ(test, data->read[reg],
-+						reg >= 2 && reg < 2 + count);
-+			}
-+		}
-+	}
-+}
-+
- static void raw_sync(struct kunit *test)
- {
- 	struct regmap *map;
-@@ -2313,6 +2373,149 @@ struct test_init_limits_data {
- 	size_t read_sizes[TEST_INIT_LIMITS_REGS];
- };
- 
-+/* Check whether reads of a block in test_range come from the device */
-+static void expect_range_uncached(struct kunit *test, struct regmap *map,
-+				  struct regmap_ram_data *data,
-+				  unsigned int offset, unsigned int count,
-+				  bool uncached)
-+{
-+	unsigned int hw_reg, val;
-+	unsigned int i;
-+
-+	for (i = offset; i < offset + count; i++) {
-+		hw_reg = test_range.window_start + i % test_range.window_len;
-+
-+		data->read[hw_reg] = false;
-+		KUNIT_EXPECT_EQ(test, 0, regmap_read(map, test_range.range_min + i, &val));
-+		KUNIT_EXPECT_EQ(test, data->read[hw_reg], uncached);
-+	}
-+}
-+
-+static bool test_range_noinc_reg(struct device *dev, unsigned int reg)
-+{
-+	return reg == test_range.range_min + 8;
-+}
-+
-+static bool test_range_noinc_volatile(struct device *dev, unsigned int reg)
-+{
-+	return test_range_noinc_reg(dev, reg) ||
-+		test_range_window_volatile(dev, reg);
-+}
-+
-+static bool ram_range_noinc_reg(struct regmap_ram_data *data, unsigned int reg)
-+{
-+	return reg == test_range.window_start + 8;
-+}
-+
-+static void raw_ranges_noinc_write(struct kunit *test)
-+{
-+	struct regmap *map;
-+	struct regmap_config config;
-+	struct regmap_ram_data *data;
-+	const unsigned int noinc_reg = test_range.range_min + 8;
-+	const unsigned int next_page = test_range.range_min + test_range.window_len;
-+	unsigned int rval, last;
-+	u16 val[4];
-+	int i;
-+
-+	config = raw_regmap_config;
-+	config.volatile_reg = test_range_noinc_volatile;
-+	config.writeable_noinc_reg = test_range_noinc_reg;
-+	config.ranges = &test_range;
-+	config.num_ranges = 1;
-+	config.max_register = test_range.range_max;
-+
-+	map = gen_raw_regmap(test, &config, &data);
-+	KUNIT_ASSERT_FALSE(test, IS_ERR(map));
-+	if (IS_ERR(map))
-+		return;
-+
-+	data->noinc_reg = ram_range_noinc_reg;
-+
-+	for (i = 0; i < ARRAY_SIZE(val); i++)
-+		KUNIT_EXPECT_EQ(test, 0, regmap_write(map, next_page + i, i));
-+
-+	/* Write more values than there are registers left in the window */
-+	get_random_bytes(val, sizeof(val));
-+	KUNIT_EXPECT_EQ(test, 0, regmap_noinc_write(map, noinc_reg, val, sizeof(val)));
-+
-+	/* The registers on the next page should be untouched, */
-+	for (i = 0; i < ARRAY_SIZE(val); i++) {
-+		KUNIT_EXPECT_EQ(test, 0, regmap_read(map, next_page + i, &rval));
-+		KUNIT_EXPECT_EQ(test, i, rval);
-+	}
-+
-+	/* on the device too */
-+	regcache_cache_bypass(map, true);
-+	for (i = 0; i < ARRAY_SIZE(val); i++) {
-+		KUNIT_EXPECT_EQ(test, 0, regmap_read(map, next_page + i, &rval));
-+		KUNIT_EXPECT_EQ(test, i, rval);
-+	}
-+	regcache_cache_bypass(map, false);
-+
-+	/* We should read back the last value written */
-+	if (config.val_format_endian == REGMAP_ENDIAN_BIG)
-+		last = be16_to_cpu(val[ARRAY_SIZE(val) - 1]);
-+	else
-+		last = le16_to_cpu(val[ARRAY_SIZE(val) - 1]);
-+	KUNIT_EXPECT_EQ(test, 0, regmap_read(map, noinc_reg, &rval));
-+	KUNIT_EXPECT_EQ(test, last, rval);
-+}
-+
-+static void raw_ranges_write_error(struct kunit *test)
-+{
-+	struct regmap *map;
-+	struct regmap_config config;
-+	struct regmap_ram_data *data;
-+	u16 val[4];
-+
-+	config = raw_regmap_config;
-+	config.volatile_reg = test_range_window_volatile;
-+	config.ranges = &test_range;
-+	config.num_ranges = 1;
-+	config.max_register = test_range.range_max;
-+
-+	map = gen_raw_regmap(test, &config, &data);
-+	KUNIT_ASSERT_FALSE(test, IS_ERR(map));
-+	if (IS_ERR(map))
-+		return;
-+
-+	get_random_bytes(val, sizeof(val));
-+	data->write_err = -EIO;
-+
-+	/* Fail a write in the window */
-+	data->write_err_reg = test_range.window_start + 2;
-+	KUNIT_EXPECT_EQ(test, -EIO, regmap_raw_write(map, test_range.range_min + 2,
-+						     val, sizeof(val)));
-+	expect_range_uncached(test, map, data, 0, 2, false);
-+	expect_range_uncached(test, map, data, 2, 4, true);
-+	expect_range_uncached(test, map, data, 6, 2, false);
-+
-+	/* Fail the first part of a write that crosses into the next page */
-+	data->write_err_reg = test_range.window_start + 8;
-+	KUNIT_EXPECT_EQ(test, -EIO, regmap_raw_write(map, test_range.range_min + 8,
-+						     val, sizeof(val)));
-+	expect_range_uncached(test, map, data, 8, 4, true);
-+	expect_range_uncached(test, map, data, 12, 2, false);
-+
-+	/* Fail only the second part, the first one did reach the device */
-+	data->write_err_reg = test_range.window_start;
-+	KUNIT_EXPECT_EQ(test, -EIO, regmap_raw_write(map, test_range.range_min + 8,
-+						     val, sizeof(val)));
-+	expect_range_uncached(test, map, data, 8, 2, false);
-+	expect_range_uncached(test, map, data, 10, 2, true);
-+	expect_range_uncached(test, map, data, 12, 2, false);
-+
-+	/* Fail to select the page */
-+	data->write_err_reg = test_range.selector_reg;
-+	KUNIT_EXPECT_EQ(test, -EIO, regmap_raw_write(map, test_range.range_min + 2,
-+						     val, sizeof(val)));
-+	data->write_err = 0;
-+	expect_range_uncached(test, map, data, 0, 2, false);
-+	expect_range_uncached(test, map, data, 2, 4, true);
-+	expect_range_uncached(test, map, data, 6, 2, false);
-+}
-+
- static void test_init_limits_bus_init_limits(void *context,
- 					     const struct regmap_config *config,
- 					     size_t *max_raw_read,
-@@ -2438,8 +2641,11 @@ static struct kunit_case regmap_test_cases[] = {
- 	KUNIT_CASE_PARAM(raw_write_wider_than_val_bits, raw_test_types_gen_params),
- 	KUNIT_CASE_PARAM(raw_write, raw_test_types_gen_params),
- 	KUNIT_CASE_PARAM(raw_noinc_write, raw_test_types_gen_params),
-+	KUNIT_CASE_PARAM(raw_write_error, raw_test_sparse_cache_types_gen_params),
- 	KUNIT_CASE_PARAM(raw_sync, raw_test_cache_types_gen_params),
- 	KUNIT_CASE_PARAM(raw_ranges, raw_test_cache_types_gen_params),
-+	KUNIT_CASE_PARAM(raw_ranges_noinc_write, raw_test_types_gen_params),
-+	KUNIT_CASE_PARAM(raw_ranges_write_error, raw_test_sparse_cache_types_gen_params),
- 	KUNIT_CASE(test_init_limits),
- 	{}
- };
-diff --git a/drivers/base/regmap/regmap-raw-ram.c b/drivers/base/regmap/regmap-raw-ram.c
-index c63c464549f9..7cfac5b8b767 100644
---- a/drivers/base/regmap/regmap-raw-ram.c
-+++ b/drivers/base/regmap/regmap-raw-ram.c
-@@ -29,11 +29,10 @@ static unsigned int decode_reg(struct regmap_ram_data *data, const void *reg)
- 	return decode - data->base_reg;
- }
- 
--static int regmap_raw_ram_gather_write(void *context,
--				       const void *reg, size_t reg_len,
--				       const void *val, size_t val_len)
-+static int regmap_raw_ram_do_write(struct regmap_ram_data *data,
-+				   const void *reg, size_t reg_len,
-+				   const void *val, size_t val_len)
- {
--	struct regmap_ram_data *data = context;
- 	unsigned int r;
- 	u16 *our_buf = (u16 *)data->vals;
- 	int i;
-@@ -44,6 +43,9 @@ static int regmap_raw_ram_gather_write(void *context,
- 		return -EINVAL;
- 
- 	r = decode_reg(data, reg);
-+	if (data->write_err && r == data->write_err_reg)
-+		return data->write_err;
-+
- 	if (data->noinc_reg && data->noinc_reg(data, r)) {
- 		memcpy(&our_buf[r], val + val_len - 2, 2);
- 		data->written[r] = true;
-@@ -57,10 +59,21 @@ static int regmap_raw_ram_gather_write(void *context,
- 	return 0;
- }
- 
-+static int regmap_raw_ram_gather_write(void *context,
-+				       const void *reg, size_t reg_len,
-+				       const void *val, size_t val_len)
-+{
-+	struct regmap_ram_data *data = context;
-+
-+	if (data->no_gather)
-+		return -ENOTSUPP;
-+
-+	return regmap_raw_ram_do_write(data, reg, reg_len, val, val_len);
-+}
-+
- static int regmap_raw_ram_write(void *context, const void *data, size_t count)
- {
--	return regmap_raw_ram_gather_write(context, data, 2,
--					   data + 2, count - 2);
-+	return regmap_raw_ram_do_write(context, data, 2, data + 2, count - 2);
- }
- 
- static int regmap_raw_ram_read(void *context,
+ Documentation/devicetree/bindings/soc/rockchip/grf.yaml |  4 +++-
+ arch/arm64/boot/dts/rockchip/rk3588-base.dtsi           | 17 +++++++++++++++++
+ include/dt-bindings/soc/rockchip,boot-mode.h            |  2 ++
+ 3 files changed, 22 insertions(+), 1 deletion(-)
+---
+base-commit: f0457033b41dc8e59db6532666f1f9024c1b4418
+change-id: 20261225-b4-rk3588-reboot-mode-b2f9e2c6d0e9
 
--- 
-2.55.0
+Best regards,
+--  
+Ruiqi Liu <Pnut@vip.qq.com>
 
