@@ -1,149 +1,65 @@
 From: Nizat Mikayilli <nacht@dxdmail.cc>
-Date: Thu, 24 Dec 2026 22:24:12 +0100
-Subject: [PATCH 2/2] arm64: dts: qcom: sm8550-samsung-gts9wifi: Enable
- display
+Date: Thu, 24 Dec 2026 22:26:14 +0100
+Subject: [PATCH] arm64: dts: qcom: sm8550-samsung-gts9wifi: Reserve secure
+ element GPIOs
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261224-gts9wifi-enable-display-v1-2-59c9ce2acecd@dxdmail.cc>
-References: <20261224-gts9wifi-enable-display-v1-0-59c9ce2acecd@dxdmail.cc>
-In-Reply-To: <20261224-gts9wifi-enable-display-v1-0-59c9ce2acecd@dxdmail.cc>
-To: Neil Armstrong <neil.armstrong@linaro.org>, 
- Jessica Zhang <jesszhan0024@gmail.com>, David Airlie <airlied@gmail.com>, 
- Simona Vetter <simona@ffwll.ch>, 
- Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
- Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
+Message-Id: <20261224-gts9wifi-reserve-gpios-v1-1-5e55770ec641@dxdmail.cc>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x3MQQ5AMBBA0avIrE1iGlVcRSykRs2mpCNIxN01l
+ n/x/gPKSVihLx5IfIrKFnNQWYBfpxgYZc4NpjINGVNjOLS7ZBFMnOnJGHbZFImsb5vZdWQdZLw
+ nXuT+x8P4vh8UWle8aAAAAA==
+X-Change-ID: 20261224-gts9wifi-reserve-gpios-115c86d79157
+To: Bjorn Andersson <andersson@kernel.org>, 
+ Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
  Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>
-Cc: dri-devel@lists.freedesktop.org, devicetree@vger.kernel.org, 
- linux-arm-msm@vger.kernel.org, Nizat Mikayilli <nacht@dxdmail.cc>
+ Conor Dooley <conor+dt@kernel.org>
+Cc: linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org, 
+ Nizat Mikayilli <nacht@dxdmail.cc>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798147453; l=2750;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798147575; l=1332;
  i=nacht@dxdmail.cc; s=20261004; h=from:subject:message-id;
- bh=xLFC0pKQMtsCM4jkiTKIeSkfYnE7ELoQYNEt4Ib7Fmc=;
- b=1V4tmjOJPTILjurG+bqYrfVCGFZyu6Wc89tbGPIL19ZtK1NVBEXSDJCH+VYm7ZYIrWEvLZESJ
- wEDiN+MZd6VA0qkdZV+Un20Sh5j/pgacIsUtwlV+5xAMvfmuOiBjw4p
+ bh=+xzdR6P5cbUMnsnrurF+/yI8hRThruDgtt1jL8cQqz0=;
+ b=loEgpv4DIN7QEUKKn/YdcVCNGfQMjDMczBBb9YlAfkf3rBWPOFcBp08Xov09CzOk2NYjvFw5Q
+ JcOHqicXjyICwTD8YniBL1nCEhvtL+ElhGW5j1NAOuTX2YQGQcrYREa
 X-Developer-Key: i=nacht@dxdmail.cc; a=ed25519;
  pk=Kay3P3pOJq5klUD+0/I8QX8JGOh0CeQXEwRVv7CMm4k=
 X-Endpoint-Received: by B4 Relay for nacht@dxdmail.cc/20261004 with auth_id=1111
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Enable the display controller and describe the Samsung AMSA10FA01
-panel on DSI0.
+GPIOs 64 and 65 are the I2C bus of the secure element, and Samsung's
+Android 17 device tree reserves them.
 
-The panel's vci is switched by GPIO 187. After turning it on, the
-bootloader and the vendor kernel set up a MAX77816 boost over I2C.
-There is no driver for it, so leave vci on.
-
-Drop the dispcc override, which was only needed for simple-framebuffer.
+gpiolib reads the direction of every unreserved pin at boot, which can
+crash the board if the firmware protects the pin. The tablet boots
+without this change on the firmware tested so far (X710XXS5BYA5), so
+this is a precaution for newer firmware.
 
 Signed-off-by: Nizat Mikayilli <nacht@dxdmail.cc>
 ---
- .../boot/dts/qcom/sm8550-samsung-gts9wifi.dts      | 68 ++++++++++++++++++++--
- 1 file changed, 63 insertions(+), 5 deletions(-)
+ arch/arm64/boot/dts/qcom/sm8550-samsung-gts9wifi.dts | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
 
 diff --git a/arch/arm64/boot/dts/qcom/sm8550-samsung-gts9wifi.dts b/arch/arm64/boot/dts/qcom/sm8550-samsung-gts9wifi.dts
-index 4416d481eb76..352ac0b4e20d 100644
+index 4416d481eb76..ee87f2926185 100644
 --- a/arch/arm64/boot/dts/qcom/sm8550-samsung-gts9wifi.dts
 +++ b/arch/arm64/boot/dts/qcom/sm8550-samsung-gts9wifi.dts
-@@ -79,6 +79,16 @@ switch-lid {
- 		};
- 	};
+@@ -874,7 +874,8 @@ &sleep_clk {
  
-+	/* Kept on: the MAX77816 boost has no driver to set it up again. */
-+	panel_vci: regulator-panel-vci {
-+		compatible = "regulator-fixed";
-+		regulator-name = "panel_vci";
-+		gpio = <&tlmm 187 GPIO_ACTIVE_HIGH>;
-+		enable-active-high;
-+		regulator-always-on;
-+		regulator-boot-on;
-+	};
-+
- 	speaker_vdd: regulator-speaker-vdd {
- 		compatible = "regulator-fixed";
- 		regulator-name = "speaker_vdd";
-@@ -473,11 +483,6 @@ vreg_l3g_1p2: ldo3 {
- 	};
- };
+ &tlmm {
+ 	/* GPIO36..39 (QUP1 SE2) are owned by TrustZone, likely for the fingerprint sensor. */
+-	gpio-reserved-ranges = <36 4>;
++	/* GPIO64..65 (QUP2 SE2) are the I2C bus of the secure element. */
++	gpio-reserved-ranges = <36 4>, <64 2>;
  
--/* Keep the bootloader-initialised display clocks for simple-framebuffer. */
--&dispcc {
--	status = "disabled";
--};
--
- &gpi_dma1 {
- 	status = "okay";
- };
-@@ -678,6 +683,45 @@ &lpass_vamacro {
- 	status = "okay";
- };
- 
-+&mdss {
-+	status = "okay";
-+};
-+
-+&mdss_dsi0 {
-+	vdda-supply = <&vreg_l3e_1p2>;
-+
-+	status = "okay";
-+
-+	panel@0 {
-+		compatible = "samsung,amsa10fa01", "anapass,ana38407";
-+		reg = <0>;
-+
-+		pinctrl-0 = <&panel_reset>, <&panel_te>;
-+		pinctrl-names = "default";
-+
-+		vci-supply = <&panel_vci>;
-+
-+		reset-gpios = <&tlmm 125 GPIO_ACTIVE_LOW>;
-+
-+		port {
-+			panel0_in: endpoint {
-+				remote-endpoint = <&mdss_dsi0_out>;
-+			};
-+		};
-+	};
-+};
-+
-+&mdss_dsi0_out {
-+	remote-endpoint = <&panel0_in>;
-+	data-lanes = <0 1 2 3>;
-+};
-+
-+&mdss_dsi0_phy {
-+	vdds-supply = <&vreg_l1e_0p88>;
-+
-+	status = "okay";
-+};
-+
- &pcie0 {
- 	pinctrl-0 = <&pcie0_default_state>;
- 	pinctrl-names = "default";
-@@ -905,6 +949,20 @@ hall_cover_n: hall-cover-n-state {
- 		bias-disable;
- 	};
- 
-+	panel_reset: panel-reset-state {
-+		pins = "gpio125";
-+		function = "gpio";
-+		drive-strength = <8>;
-+		bias-disable;
-+	};
-+
-+	panel_te: panel-te-state {
-+		pins = "gpio86";
-+		function = "mdp_vsync";
-+		drive-strength = <2>;
-+		bias-pull-down;
-+	};
-+
- 	tdm0_clk_active: tdm0-clk-active-state {
- 		pins = "gpio126";
- 		function = "i2s0_sck";
+ 	bt_default: bt-default-state {
+ 		bt-en-pins {
 
+---
+base-commit: 742bc5bf1c12d4ca86de3d45fc3347781332dd54
+change-id: 20261224-gts9wifi-reserve-gpios-115c86d79157
+
+Best regards,
 -- 
-2.56.1
+Nizat Mikayilli <nacht@dxdmail.cc>
 
