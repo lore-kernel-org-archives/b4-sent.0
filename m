@@ -1,15 +1,13 @@
 From: Dawid Czaja <czaja52@gmail.com>
-Subject: [PATCH net v3 0/2] net: phy: air_en8811h: fix CKO gating
-Date: Thu, 24 Dec 2026 02:58:16 +0100
-Message-Id: <20261224-en8811h-cko-v3-0-59f82241dd1b@gmail.com>
+Date: Thu, 24 Dec 2026 02:58:17 +0100
+Subject: [PATCH net v3 1/2] net: phy: air_en8811h: gate CKO in .prepare and
+ .unprepare
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/22NSw6CMBRFt0I6tqY/oThyH8YB/UFVWtNioyHs3
- VInmJg3ujf3nDeDqIPVERyrGQSdbLTe5UB3FZBD53oNrcoZEERqTFANteMc4wHKm4dSNuZAFBa
- GUpCJR9DGvortDJyewOVbxqe4ajmtnnU22Dj58C4/Ey7jv/qEYT5BZaM4k6gVp37s7H0v/VjMi
- WxY3P6yJLPIMKrahimm+JZdluUDbPx92vkAAAA=
-X-Change-ID: 20261206-en8811h-cko-cc7f52d1bf33
+Message-Id: <20261224-en8811h-cko-v3-1-59f82241dd1b@gmail.com>
+References: <20261224-en8811h-cko-v3-0-59f82241dd1b@gmail.com>
+In-Reply-To: <20261224-en8811h-cko-v3-0-59f82241dd1b@gmail.com>
 To: Andrew Lunn <andrew@lunn.ch>, Heiner Kallweit <hkallweit1@gmail.com>, 
  Russell King <linux@armlinux.org.uk>, 
  "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
@@ -18,68 +16,155 @@ Cc: netdev@vger.kernel.org, Lucien Jheng <lucienzx159@gmail.com>,
  =?utf-8?q?Bj=C3=B8rn_Mork?= <bjorn@mork.no>, 
  Lucien Jheng <lucienx123@gmail.com>, Dawid Czaja <czaja52@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798077508; l=2572;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798077508; l=5343;
  i=czaja52@gmail.com; s=20261206; h=from:subject:message-id;
- bh=RIjtXKt/2jpq8OQYVGW6DNem46n02XXHVjdQraaidwo=;
- b=+rVLKf1qmWoKwNnJkbVpFfVa9bm3AHS0mkKDTBrgi2+WO9F/j9sw7xsobP8NLh0a3jKSCaOh5
- V88Nrib2MXfCE5YRBwzfneYdoB9FiDSNRPb/DYjBPTa/dF6MeOfm2SE
+ bh=5sJ43xXZj516WlLyzyOrBT3Boy3+1WJuHHWOZOqh86A=;
+ b=kXzFJgWgNnF5vCAN+++w+OEYmB9AvKD0upABynzwCP4kkOj/OBEk+MNpT1fxFDbES4XBCUgVG
+ 1Ub4zA/HURpArOPJvKlccernxAQ27EkfdNIBZE917KII+X3tDgcMik1
 X-Developer-Key: i=czaja52@gmail.com; a=ed25519;
  pk=qSPf+kCeNzGA4u2826SQnm52MisXwixIIYOVeW2J54w=
 X-Endpoint-Received: by B4 Relay for czaja52@gmail.com/20261206 with auth_id=1763
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The CKO clock provider of the EN8811H and the AN8811HB has two
-problems. Its gate ops reach the MDIO bus mutex but are called with
-enable_lock held, and the clk_save_context()/clk_restore_context()
-calls in the PHY resume and suspend paths gate CKO on the first PHY
-attach. Patch 1 moves the gate to .prepare and .unprepare. Patch 2
-keeps the CKO state per PHY across the MCU restart instead of saving
-and restoring every clock in the system.
+The CKO gate of the EN8811H and the AN8811HB is reached over MDIO:
+air_phy_buckpbus_reg_modify() and air_phy_buckpbus_reg_read() select a
+page and take the MDIO bus mutex. The clock framework calls .enable,
+.disable and .is_enabled with enable_lock held, a spinlock taken with
+interrupts disabled, and clk-provider.h documents that these callbacks
+must not sleep. clk_disable_unused() calls .is_enabled and .disable
+under the same lock.
 
-I reviewed the AI-assisted analysis and changes and ran the tests
-below on my unit.
+Implement the gate as .prepare, .unprepare and .is_prepared instead.
+These run under prepare_lock, a mutex, and are allowed to sleep.
+Consumers have to prepare a clock before they enable it, so
+clk_prepare_enable() keeps turning CKO on and clk_disable_unprepare()
+keeps turning it off.
 
-Tested with this series backported to an OpenWrt 6.18 kernel on a
-Zyxel EE3301-00 (Airoha AN7581, two EN8811H): CKO of both PHYs
-reads as enabled when the clock is registered, after the ports are
-attached and after two link down/up cycles of each port.
-On this tree the series is compile-tested (arm64, W=1, with and
-without COMMON_CLK). AN8811HB is compile-tested only.
+The change was prepared with the help of an AI assistant (Claude,
+Anthropic).
 
+Fixes: ba5560e53dac ("net: phy: air_en8811h: Add clk provider for CKO pin")
+Fixes: 0a55766b7711 ("net: phy: air_en8811h: Add clk provider for an8811hb")
+Signed-off-by: Dawid Czaja <czaja52@gmail.com>
 ---
-Changes in v3:
-- New patch 1: move the CKO gate from .enable/.disable/.is_enabled to
-  .prepare/.unprepare/.is_prepared. The ops take the MDIO bus mutex
-  and must not run under enable_lock (Sashiko review of v2).
-- Patch 2: serialise the ops and the check in .config_init() with a
-  per-PHY mutex, so a concurrent clk_prepare() is not lost (Sashiko).
-- Patch 2: return errors from reading CKO when the clock is registered
-  and from gating it in .config_init() (Sashiko).
-- Patch 2: fix the comment and the changelog. The initial state is
-  read after the firmware load, not left by the bootloader (Sashiko,
-  OpenWrt AI review).
-- Link to v2: https://patch.msgid.link/20261219-en8811h-cko-v2-1-0f43d974d4d8@gmail.com
+ drivers/net/phy/air_en8811h.c | 32 ++++++++++++++++----------------
+ 1 file changed, 16 insertions(+), 16 deletions(-)
 
-Changes in v2:
-- Drop the system-wide clk_save_context()/clk_restore_context() calls
-  and the save_context/restore_context ops. Track the CKO state in the
-  .enable/.disable ops and gate CKO again in .config_init() after the
-  MCU restart, so the state cannot go stale (Sashiko review).
-- New subject, since the patch now changes more than the first attach.
-- Link to v1: https://patch.msgid.link/20261206-en8811h-cko-v1-1-1b3c7d84c09b@gmail.com
+diff --git a/drivers/net/phy/air_en8811h.c b/drivers/net/phy/air_en8811h.c
+index 81aa9df08de..8e856bed88d 100644
+--- a/drivers/net/phy/air_en8811h.c
++++ b/drivers/net/phy/air_en8811h.c
+@@ -890,7 +890,7 @@ static unsigned long an8811hb_clk_recalc_rate(struct clk_hw *hw,
+ 	return (pbus_value & AN8811HB_HWTRAP2_CKO) ? 50000000 : 25000000;
+ }
+ 
+-static int an8811hb_clk_enable(struct clk_hw *hw)
++static int an8811hb_clk_prepare(struct clk_hw *hw)
+ {
+ 	struct en8811h_priv *priv = clk_hw_to_en8811h_priv(hw);
+ 	struct phy_device *phydev = priv->phydev;
+@@ -900,7 +900,7 @@ static int an8811hb_clk_enable(struct clk_hw *hw)
+ 					   AN8811HB_CLK_DRV_CKO_MASK);
+ }
+ 
+-static void an8811hb_clk_disable(struct clk_hw *hw)
++static void an8811hb_clk_unprepare(struct clk_hw *hw)
+ {
+ 	struct en8811h_priv *priv = clk_hw_to_en8811h_priv(hw);
+ 	struct phy_device *phydev = priv->phydev;
+@@ -909,7 +909,7 @@ static void an8811hb_clk_disable(struct clk_hw *hw)
+ 				    AN8811HB_CLK_DRV_CKO_MASK, 0);
+ }
+ 
+-static int an8811hb_clk_is_enabled(struct clk_hw *hw)
++static int an8811hb_clk_is_prepared(struct clk_hw *hw)
+ {
+ 	struct en8811h_priv *priv = clk_hw_to_en8811h_priv(hw);
+ 	struct phy_device *phydev = priv->phydev;
+@@ -927,7 +927,7 @@ static int an8811hb_clk_save_context(struct clk_hw *hw)
+ {
+ 	struct en8811h_priv *priv = clk_hw_to_en8811h_priv(hw);
+ 
+-	priv->cko_is_enabled = an8811hb_clk_is_enabled(hw);
++	priv->cko_is_enabled = an8811hb_clk_is_prepared(hw);
+ 
+ 	return 0;
+ }
+@@ -937,14 +937,14 @@ static void an8811hb_clk_restore_context(struct clk_hw *hw)
+ 	struct en8811h_priv *priv = clk_hw_to_en8811h_priv(hw);
+ 
+ 	if (!priv->cko_is_enabled)
+-		an8811hb_clk_disable(hw);
++		an8811hb_clk_unprepare(hw);
+ }
+ 
+ static const struct clk_ops an8811hb_clk_ops = {
+ 	.recalc_rate		= an8811hb_clk_recalc_rate,
+-	.enable			= an8811hb_clk_enable,
+-	.disable		= an8811hb_clk_disable,
+-	.is_enabled		= an8811hb_clk_is_enabled,
++	.prepare		= an8811hb_clk_prepare,
++	.unprepare		= an8811hb_clk_unprepare,
++	.is_prepared		= an8811hb_clk_is_prepared,
+ 	.save_context		= an8811hb_clk_save_context,
+ 	.restore_context	= an8811hb_clk_restore_context,
+ };
+@@ -989,7 +989,7 @@ static unsigned long en8811h_clk_recalc_rate(struct clk_hw *hw,
+ 	return (pbus_value & EN8811H_HWTRAP1_CKO) ? 50000000 : 25000000;
+ }
+ 
+-static int en8811h_clk_enable(struct clk_hw *hw)
++static int en8811h_clk_prepare(struct clk_hw *hw)
+ {
+ 	struct en8811h_priv *priv = clk_hw_to_en8811h_priv(hw);
+ 	struct phy_device *phydev = priv->phydev;
+@@ -999,7 +999,7 @@ static int en8811h_clk_enable(struct clk_hw *hw)
+ 					   EN8811H_CLK_CGM_CKO);
+ }
+ 
+-static void en8811h_clk_disable(struct clk_hw *hw)
++static void en8811h_clk_unprepare(struct clk_hw *hw)
+ {
+ 	struct en8811h_priv *priv = clk_hw_to_en8811h_priv(hw);
+ 	struct phy_device *phydev = priv->phydev;
+@@ -1008,7 +1008,7 @@ static void en8811h_clk_disable(struct clk_hw *hw)
+ 				    EN8811H_CLK_CGM_CKO, 0);
+ }
+ 
+-static int en8811h_clk_is_enabled(struct clk_hw *hw)
++static int en8811h_clk_is_prepared(struct clk_hw *hw)
+ {
+ 	struct en8811h_priv *priv = clk_hw_to_en8811h_priv(hw);
+ 	struct phy_device *phydev = priv->phydev;
+@@ -1026,7 +1026,7 @@ static int en8811h_clk_save_context(struct clk_hw *hw)
+ {
+ 	struct en8811h_priv *priv = clk_hw_to_en8811h_priv(hw);
+ 
+-	priv->cko_is_enabled = en8811h_clk_is_enabled(hw);
++	priv->cko_is_enabled = en8811h_clk_is_prepared(hw);
+ 
+ 	return 0;
+ }
+@@ -1036,14 +1036,14 @@ static void en8811h_clk_restore_context(struct clk_hw *hw)
+ 	struct en8811h_priv *priv = clk_hw_to_en8811h_priv(hw);
+ 
+ 	if (!priv->cko_is_enabled)
+-		en8811h_clk_disable(hw);
++		en8811h_clk_unprepare(hw);
+ }
+ 
+ static const struct clk_ops en8811h_clk_ops = {
+ 	.recalc_rate		= en8811h_clk_recalc_rate,
+-	.enable			= en8811h_clk_enable,
+-	.disable		= en8811h_clk_disable,
+-	.is_enabled		= en8811h_clk_is_enabled,
++	.prepare		= en8811h_clk_prepare,
++	.unprepare		= en8811h_clk_unprepare,
++	.is_prepared		= en8811h_clk_is_prepared,
+ 	.save_context		= en8811h_clk_save_context,
+ 	.restore_context	= en8811h_clk_restore_context,
+ };
 
----
-Dawid Czaja (2):
-      net: phy: air_en8811h: gate CKO in .prepare and .unprepare
-      net: phy: air_en8811h: keep CKO state per PHY across MCU restart
-
- drivers/net/phy/air_en8811h.c | 190 +++++++++++++++++++++++-------------------
- 1 file changed, 106 insertions(+), 84 deletions(-)
----
-base-commit: eb71efcafb3c9422025a4c79fcb55afabd859e15
-change-id: 20261206-en8811h-cko-cc7f52d1bf33
-
-Best regards,
---  
-Dawid Czaja <czaja52@gmail.com>
+-- 
+Git-157)
 
