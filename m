@@ -1,101 +1,96 @@
-From: James Sawyer <james@jamessawyer.co.uk>
-Date: Thu, 24 Dec 2026 12:50:32 +0000
-Subject: [PATCH rdma-next 2/2] RDMA/siw: Check mpa_len before switching the
- receive context
+From: Thomas Roos <thomas@roosesweb.de>
+Subject: [meta-virtualization][PATCH v2 0/4] libkrun: run containers as
+ small virtual machines
+Date: Thu, 24 Dec 2026 13:53:32 +0100
+Message-Id: <20261224-libkrun-v2-0-011e012753cb@roosesweb.de>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261224-siw-reject-hdr-v1-2-98df58bda6af@jamessawyer.co.uk>
-References: <20261224-siw-reject-hdr-v1-0-98df58bda6af@jamessawyer.co.uk>
-In-Reply-To: <20261224-siw-reject-hdr-v1-0-98df58bda6af@jamessawyer.co.uk>
-To: Bernard Metzler <bernard.metzler@linux.dev>, 
- Jason Gunthorpe <jgg@ziepe.ca>, Leon Romanovsky <leon@kernel.org>
-Cc: Michael Bommarito <michael.bommarito@gmail.com>, 
- linux-rdma@vger.kernel.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org, James Sawyer <james@jamessawyer.co.uk>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/2XNSw6CMBSF4a00d0wNVIHAyH0QBi29lavYmrbUB
+ 2HvBhw6PIPv/AsE9IQBWraAx0SBnIWWiYzBMEp7QU4aWgYiF1UhxIlPpG5+tlxWTd00yuj8mEP
+ G4OHR0Gt/6vrfDrO64hA33t0xSp7Ix1lO9JGRnO03NlKIzr/3fio2/J9KBc+5MSXWqEqjKn32z
+ gUMT1QHjdCv6/oFiFDx5MgAAAA=
+X-Change-ID: 20261224-libkrun-a69799bfd030
+To: meta-virtualization@lists.yoctoproject.org
+Cc: bruce.ashfield@gmail.com
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798116635; l=3089;
- i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
- bh=KcyQoUADkHREuMxZHv6WskfmhxHPYFWIAVip8+rvS6U=;
- b=K847C3/wwjA+Gr6O9oZJwt7bbSvEM+BQzxU2LYdhJ22QrWAe1EzE+pPKo3+XSJ99wxAJkWRbE
- 5Q3tk4ij96kC2B5013DXuJ4gu4QUb9K9QjcBoXSgNMcZLVLEqWRa2EQ
-X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
- pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
-X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798116812; l=3235;
+ i=thomas@roosesweb.de; s=20261222; h=from:subject:message-id;
+ bh=EQ/sFlxCGdV72BXseeWdiw4Abdz8AbohGh4mO5z5CQM=;
+ b=bEUmj3IgGFrNzUydv3RinosSk60USnwdFL/Mpit0NzDy5LxBakDM2EIOJx9vnEE2bSwNS9/sh
+ TWNJNcvNUGVDLeFiuMx1cU/eR0ZmFOX3muE0VAZXEwo46tHPsAjMM3f
+X-Developer-Key: i=thomas@roosesweb.de; a=ed25519;
+ pk=GZwKL/Qvq2KBmk/P/CZ47Z5bSM9Exb7p633PoRhVb8E=
+X-Endpoint-Received: by B4 Relay for thomas@roosesweb.de/20261222 with auth_id=1967
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-siw_get_hdr() rejects a too short mpa_len after set_rx_fpdu_context()
-but before the check for intersecting messages. An unfinished message
-of the same type is then completed with the opcode of the rejected
-header.
+The use case is to run code that nobody has reviewed, for example from AI
+agents: a hole in the kernel of the host must not be enough to get out of the
+container.
 
-A peer can complete one RDMA READ, send two WRITE segments without the
-LAST flag to the sink of another READ, then a READ RESPONSE header with
-a short mpa_len. siw_rdmap_complete() handles the WRITE as a READ and
-completes the stale SQE of the first READ again. With nvmet-rdma this
-is a use-after-free and a double free under KASAN, also with the
-previous patch applied.
+This series lets crun run each container in a small virtual machine with its
+own kernel (krun). It is one option on a normal podman command: rootless, with
+no daemon and no Xen, and images, volumes and commands stay the same. It is
+for hosts that run plain Linux with KVM, as an option next to vxn.
 
-Do the check with the other header checks, before the receive context
-changes. The opcode and mpa_len are already present at that point.
+- linux-yocto-krun: the guest kernel, linux-yocto-tiny with its own metadata
+- libkrunfw: puts this kernel, or another one, into a shared library
+- libkrun: the virtual machine monitor, also a library
+- crun: a PACKAGECONFIG to use them, off by default
 
-This issue was found and the fix written with AI assistance (Claude).
+To try it, enable the option, install podman and crun, and run:
 
-Fixes: 0ce1bc9e46ec ("RDMA/siw: Reject MPA FPDU length underflow before signed receive math")
-Cc: stable@vger.kernel.org
-Signed-off-by: James Sawyer <james@jamessawyer.co.uk>
+  podman run --rm -it --runtime krun --annotation krun.use_passt=1 alpine uname -r
+
+The user needs access to /dev/kvm. Without krun.use_passt=1, crun uses TSI for
+the network, which needs a guest kernel with the patches of libkrun.
+
+crun loads libkrun.so.1, and libkrun 1.x loads libkrunfw.so.5. crun does not
+support libkrun 2 yet, which was released on December 18. The update has to wait
+for crun.
+
+Tested in QEMU on qemux86-64 (nested KVM) and qemuarm64 (emulated), with plain
+oe-core: the ptests of libkrun and libkrunfw, containers with network, volumes
+and exit codes as root, and the start of a container as a normal user. The same
+tests pass on both machines with the patched 6.12 kernel of libkrun, selected
+with LIBKRUNFW_KERNEL, and TSI instead of passt. On x86-64 a kernel file instead of
+libkrunfw works too. Real hardware is not tested.
+
+Signed-off-by: Thomas Roos <thomas@roosesweb.de>
 ---
- drivers/infiniband/sw/siw/siw_qp_rx.c | 29 ++++++++++++++---------------
- 1 file changed, 14 insertions(+), 15 deletions(-)
+Changes in v2:
+- Build the guest kernel from linux-yocto, with the new recipe linux-yocto-krun
+- libkrunfw no longer builds a kernel, the kernel recipe can be selected
+- libkrun only recommends libkrunfw, a kernel file works without it
+- crun recommends passt
+- libkrun-crates.inc is the unchanged output of update_crates
+- Drop riscv64, it is not tested
+- Link to v1: https://patch.msgid.link/20261224-libkrun-v1-0-ff5e7eb5fb6d@roosesweb.de
 
-diff --git a/drivers/infiniband/sw/siw/siw_qp_rx.c b/drivers/infiniband/sw/siw/siw_qp_rx.c
-index d4a680322471..2aba075d70d1 100644
---- a/drivers/infiniband/sw/siw/siw_qp_rx.c
-+++ b/drivers/infiniband/sw/siw/siw_qp_rx.c
-@@ -1072,6 +1072,20 @@ static int siw_get_hdr(struct siw_rx_stream *srx)
- 					   RDMAP_ECODE_OPCODE, 0);
- 			return -EINVAL;
- 		}
-+		/*
-+		 * Peer-controlled mpa_len must not underflow srx->fpdu_part_rem
-+		 * in siw_tcp_rx_data(); a negative value flows as a signed copy
-+		 * length into siw_check_mem() and skb_copy_bits().
-+		 */
-+		if (unlikely(be16_to_cpu(c_hdr->mpa_len) + MPA_HDR_SIZE <
-+			     iwarp_pktinfo[opcode].hdr_len)) {
-+			pr_warn_ratelimited("siw: short mpa_len %u for opcode %u (hdr_len %u)\n",
-+					    be16_to_cpu(c_hdr->mpa_len), opcode,
-+					    iwarp_pktinfo[opcode].hdr_len);
-+			siw_init_terminate(rx_qp(srx), TERM_ERROR_LAYER_LLP,
-+					   LLP_ETYPE_MPA, LLP_ECODE_FPDU_START, 0);
-+			return -EINVAL;
-+		}
- 		siw_dbg_qp(rx_qp(srx), "new header, opcode %u\n", opcode);
- 	} else {
- 		opcode = __rdmap_get_opcode(c_hdr);
-@@ -1099,21 +1113,6 @@ static int siw_get_hdr(struct siw_rx_stream *srx)
- 			return -EAGAIN;
- 	}
- 
--	/*
--	 * Peer-controlled mpa_len must not underflow srx->fpdu_part_rem
--	 * in siw_tcp_rx_data(); a negative value flows as a signed copy
--	 * length into siw_check_mem() and skb_copy_bits().
--	 */
--	if (unlikely(be16_to_cpu(c_hdr->mpa_len) + MPA_HDR_SIZE <
--		     iwarp_pktinfo[opcode].hdr_len)) {
--		pr_warn_ratelimited("siw: short mpa_len %u for opcode %u (hdr_len %u)\n",
--				    be16_to_cpu(c_hdr->mpa_len), opcode,
--				    iwarp_pktinfo[opcode].hdr_len);
--		siw_init_terminate(rx_qp(srx), TERM_ERROR_LAYER_LLP,
--				   LLP_ETYPE_MPA, LLP_ECODE_FPDU_START, 0);
--		return -EINVAL;
--	}
--
- 	/*
- 	 * DDP/RDMAP header receive completed. Check if the current
- 	 * DDP segment starts a new RDMAP message or continues a previously
+---
+Thomas Roos (4):
+      linux-yocto-krun: add recipe
+      libkrunfw: add recipe
+      libkrun: add recipe
+      crun: add PACKAGECONFIG for krun
 
--- 
-2.98.0
+ recipes-containers/crun/crun_git.bb                |   3 +
+ recipes-containers/libkrun/libkrun-crates.inc      | 394 +++++++++++++++++++++
+ recipes-containers/libkrun/libkrun_1.19.8.bb       |  57 +++
+ recipes-containers/libkrunfw/files/run-ptest       |   3 +
+ .../libkrunfw/files/test-libkrunfw.c               |  45 +++
+ recipes-containers/libkrunfw/libkrunfw_5.6.5.bb    |  61 ++++
+ .../krun-kmeta/bsp/krun/krun-arm64-tiny.scc        |   8 +
+ .../krun-kmeta/bsp/krun/krun-x86-tiny.scc          |   9 +
+ .../krun-kmeta/bsp/krun/krun-x86.cfg               |  12 +
+ .../linux-yocto-krun/krun-kmeta/bsp/krun/krun.cfg  | 120 +++++++
+ recipes-kernel/linux/linux-yocto-krun_7.2.bb       |  29 ++
+ 11 files changed, 741 insertions(+)
+---
+base-commit: 7195b76ca5420c47bbeed5b99174c58c5951a0e2
+change-id: 20261224-libkrun-a69799bfd030
+
+Best regards,
+--  
+Thomas Roos <thomas@roosesweb.de>
 
