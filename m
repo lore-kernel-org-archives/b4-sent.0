@@ -1,123 +1,60 @@
-From: Daejun Park <daejun7.park@samsung.com>
-Date: Thu, 24 Dec 2026 21:18:54 +0900
-Subject: [PATCH fstests] xfs: test recovery of an exchange of files with
- different sizes
+From: James Sawyer <james@jamessawyer.co.uk>
+Subject: [PATCH rdma-next 0/2] RDMA/siw: do not complete a READ twice after
+ a rejected header
+Date: Thu, 24 Dec 2026 12:50:30 +0000
+Message-Id: <20261224-siw-reject-hdr-v1-0-98df58bda6af@jamessawyer.co.uk>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261224-xfs-exchmaps-recovery-test-v1-1-e1dd86b3a04d@samsung.com>
-X-B4-Tracking: v=1; b=H4sIAK0NLWsC/x3MQQqDQAxG4atI1g3UIDO1VyldyPSfmkVVEpER8
- e6ddvnB4x3kMIXTvTnIsKnrPFW0l4bSOExvsL6qSa4SWpGOS3ZGSeNnWJwNad5gO6/wlbs+hBh
- uMfdRqA4WQ9bynz8o+69xep7nF9CRBrd1AAAA
-To: Zorro Lang <zlang@kernel.org>, fstests@vger.kernel.org
-Cc: "Darrick J. Wong" <djwong@kernel.org>, Kyuwon Cho <kyuwon.cho@skku.edu>, 
- linux-xfs@vger.kernel.org, pdaejun@gmail.com, 
- Daejun Park <daejun7.park@samsung.com>
-X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798114733; l=3459;
- i=daejun7.park@samsung.com; s=20261006; h=from:subject:message-id;
- bh=2uoh2Fh3LiBhxoP0fzkvU+opNyFax3icigGw9a/YUHY=;
- b=MRNqcV6a01+XqLX6R/hxD+s2hyyqhrUFafhTo+DuZuW3FbJH3VKWGxxgIeh5plpOc8bYauOFl
- kKtjk5szVSoCwxxosv/kdF0Cl3tRQthg1aHx449SvwFsbdFqF4/3err
-X-Developer-Key: i=daejun7.park@samsung.com; a=ed25519;
- pk=4yUfDqGRZTIj0Ik43z1GoMZRWCNm/rgX6uJuM9dtNIg=
-X-Endpoint-Received: by B4 Relay for daejun7.park@samsung.com/20261006 with auth_id=1122
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMzQrCQAwGX6XkbMANVcRXEQ/782kjuEpStVD67
+ m71OAwzMzlM4XTsZjK81fVRG4RNR3mI9QrW0phkK/sg0rPrhw035JGHYhx6SYeEuIshU4uehot
+ Ov+GJrNwjV0wjnf/KX2kt1yEtyxfay+AjfQAAAA==
+X-Change-ID: 20261224-siw-reject-hdr-142b8bea5a1c
+To: Bernard Metzler <bernard.metzler@linux.dev>, 
+ Jason Gunthorpe <jgg@ziepe.ca>, Leon Romanovsky <leon@kernel.org>
+Cc: Michael Bommarito <michael.bommarito@gmail.com>, 
+ linux-rdma@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org, James Sawyer <james@jamessawyer.co.uk>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798116635; l=1354;
+ i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
+ bh=naZjRQLfbK/j/vdV6H2a1eP7hHlyEzY0An71dWp/cTk=;
+ b=zHVCj73eKYXx0F6Dz49059HXZVkSfDhhAp+ldeGdd7N5GaDd9uCAlqCz8cj89mypk3kP1rjm0
+ 0h6TxMMCUWyCwa5JQTINXunR7vnaAEKBjJkZxRrgv+Qq8i6/u/iZVyF
+X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
+ pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
+X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Log recovery of an exchange of two files of different sizes set a wrong
-size on the file that shrank, lost data of the file that grew, or failed
-the mount. Stop such an exchange with an error tag after its first
-mapping, with either file growing, and check both files after recovery.
+A peer can make siw complete one RDMA READ twice by sending a header that
+siw_get_hdr() rejects while another message is unfinished. With nvmet-rdma
+this corrupts memory, and the peer does not need to be an allowed host.
+There are two ways to get there, one per patch.
 
-Signed-off-by: Daejun Park <daejun7.park@samsung.com>
----
-On xfs for-next the mount fails. v7.1-rc5 has none of the three fixes.
-There the mount works, but both files have wrong contents. With only
-patch 1 of the kernel series [1] the mount still fails, and with only
-patch 2 the file that grew loses data. With both patches the test
-passes, also with 1k blocks, an external log, and realtime files with 4k
-and 64k realtime extents.
+Tested on mainline commit 82b2a2eebc with KASAN, using a raw iWARP peer and
+nvmet-rdma on siw. Both cases gave a use-after-free and a double free before
+the series and no reports after it. Complete READs still work.
 
-[1] https://lore.kernel.org/linux-xfs/20261224-xfs-exchmaps-recovery-sizes-v1-0-6a888d5dd4c2@samsung.com/
----
- tests/xfs/851     | 53 +++++++++++++++++++++++++++++++++++++++++++++++++++++
- tests/xfs/851.out |  3 +++
- 2 files changed, 56 insertions(+)
+The first case was also reproduced between two machines on an Ubuntu 7.0
+kernel. There the peer needs a read depth of 1 and two commands, because
+siw_sq_flush() was only called with a pending transmit before commit
+eac80b6c55ca ("RDMA/siw: Flush the ORQ when CLOSING or TERMINATE moves to
+ERROR").
 
-diff --git a/tests/xfs/851 b/tests/xfs/851
-new file mode 100755
-index 0000000..f4baac5
---- /dev/null
-+++ b/tests/xfs/851
-@@ -0,0 +1,53 @@
-+#! /bin/bash
-+# SPDX-License-Identifier: GPL-2.0
-+# Copyright (c) 2026 Samsung Electronics Co., Ltd. All Rights Reserved.
-+#
-+# FS QA Test No. 851
-+#
-+# Test that log recovery finishes an exchange of two files of different sizes,
-+# and that both files have the right size and data afterwards.
-+#
-+. ./common/preamble
-+_begin_fstest auto quick fiexchange log
-+
-+. ./common/inject
-+
-+_fixed_by_kernel_commit b71ae66863e4 \
-+	"xfs: actually recover intended file sizes in xfs_xmi_item_recover_intent"
-+_fixed_by_kernel_commit xxxxxxxxxxxx \
-+	"xfs: set the incore file sizes when recovering a mapping exchange"
-+_fixed_by_kernel_commit xxxxxxxxxxxx \
-+	"xfs: accept exchange intents that start beyond the new EOF"
-+
-+_require_scratch
-+_require_xfs_io_command exchangerange
-+_require_xfs_io_error_injection "bmap_finish_one"
-+
-+_scratch_mkfs >> $seqres.full
-+_scratch_mount
-+_require_xfs_has_feature "$SCRATCH_MNT" exchange
-+
-+# File a ends inside its first block. So after the first mapping, the rest of
-+# the exchange starts beyond the new EOF of the file that shrinks.
-+blksz=$(_get_file_block_size $SCRATCH_MNT)
-+_pwrite_byte 0x61 0 100 $SCRATCH_MNT/a >> $seqres.full
-+_pwrite_byte 0x62 0 $((8 * blksz)) $SCRATCH_MNT/b >> $seqres.full
-+_scratch_sync
-+
-+# File a grows in the first exchange, file b in the second one.
-+for i in 1 2; do
-+	old_a=$(md5sum < $SCRATCH_MNT/a)
-+	old_b=$(md5sum < $SCRATCH_MNT/b)
-+
-+	# Stop after the first mapping, so that log recovery does the rest.
-+	$XFS_IO_PROG -x -c 'inject bmap_finish_one' \
-+		-c "exchangerange $SCRATCH_MNT/b" $SCRATCH_MNT/a
-+	_scratch_cycle_mount
-+
-+	test "$(md5sum < $SCRATCH_MNT/a)" = "$old_b" || \
-+		echo "exchange $i: a does not have the data of b"
-+	test "$(md5sum < $SCRATCH_MNT/b)" = "$old_a" || \
-+		echo "exchange $i: b does not have the data of a"
-+done
-+
-+_exit 0
-diff --git a/tests/xfs/851.out b/tests/xfs/851.out
-new file mode 100644
-index 0000000..ba3aab1
---- /dev/null
-+++ b/tests/xfs/851.out
-@@ -0,0 +1,3 @@
-+QA output created by 851
-+exchangerange: Input/output error
-+exchangerange: Input/output error
+The reproducer is not posted here. I can send it privately to a maintainer.
 
 ---
-base-commit: 51346b3cce8c5a8b60b1ad890fa8773b558d0369
-change-id: 20261224-xfs-exchmaps-recovery-test-49667687f972
+James Sawyer (2):
+      RDMA/siw: Complete the interrupted message, not the rejected header
+      RDMA/siw: Check mpa_len before switching the receive context
+
+ drivers/infiniband/sw/siw/siw_qp_rx.c | 36 ++++++++++++++++++-----------------
+ 1 file changed, 19 insertions(+), 17 deletions(-)
+---
+base-commit: 3e89eb91d933d52e6d160df46d26516103537b7d
+change-id: 20261224-siw-reject-hdr-142b8bea5a1c
 
 Best regards,
--- 
-Daejun Park <daejun7.park@samsung.com>
+--  
+James Sawyer <james@jamessawyer.co.uk>
 
