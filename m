@@ -1,163 +1,264 @@
 From: moongomon <moongomon@proton.me>
-Date: Thu, 24 Dec 2026 22:41:29 -0800
-Subject: [PATCH RFC 1/5] tools/accounting/delaytop: rank tasks beyond the
- first 1000
+Date: Thu, 24 Dec 2026 22:41:30 -0800
+Subject: [PATCH RFC 2/5] tools/accounting/delaytop: check for quit while
+ scanning /proc
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261224-delaytop-full-scan-v1-1-382b64f85d05@proton.me>
+Message-Id: <20261224-delaytop-full-scan-v1-2-382b64f85d05@proton.me>
 References: <20261224-delaytop-full-scan-v1-0-382b64f85d05@proton.me>
 In-Reply-To: <20261224-delaytop-full-scan-v1-0-382b64f85d05@proton.me>
 To: Andrew Morton <akpm@linux-foundation.org>, 
  Wang Yaxin <wang.yaxin@zte.com.cn>, Fan Yu <fan.yu9@zte.com.cn>
 Cc: linux-kernel@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798180889; l=4823;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798180889; l=7456;
  i=moongomon@proton.me; s=moongomon; h=from:subject:message-id;
- bh=VDgT3sbQ5grZhAAUhofcf5lCCx5+WKr824i6qV+H6+U=;
- b=nEwguDHM/l6rAKQWEIPUYuEN9dHGiiEHIt0k8IHo9OKAR+WtU6Vw5Ox/Jes1mENSWLDGBW/uF
- R0krSKelkq0Ce4b1kf0lFj8VL0qz2xl0XJh8SulciI0RBsir5mJUFE2
+ bh=nmgVuVhFEIXPd6wif+DODpKGTN0NTjU4i8qAzqt5508=;
+ b=HGLVyZtQohj2FbkLNc5ZtUUisYdU09ifANqys+/M6Zv6v36XRmacbVragL4/RiPZ+QvwINxkc
+ g1WPYAhxVJMCSFaQk4pniEHJA0nZUkn3EeWcIKoMUF6ADaFho1nKYtC
 X-Developer-Key: i=moongomon@proton.me; a=ed25519;
  pk=i7+pRzIcoe7nyAa7gS+ISDSXTIMydkvbEziZ7A9ZhlY=
 X-Endpoint-Received: by B4 Relay for moongomon@proton.me/moongomon with auth_id=1976
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-delaytop stops reading /proc once it collects 1000 tasks. This can
-hide the task with the highest delay even when only one row was
-requested.
+Scanning all visible processes can leave delaytop busy for a long
+time after the user presses q. In a single-vCPU QEMU TCG guest with
+5000 sleepers, a quit key queued at the first taskstats request
+waited for 5052 queries and one frame of output.
 
-In a single-vCPU Linux 6.17 guest with delay accounting enabled,
-a task started after 2600 sleepers was kept runnable but off the
-CPU for 350 ms. Querying it with delaytop -t cpu -p PID -o showed
-a peak of 355.07 ms. Yet delaytop -t cpu -P 20 -o omitted that PID
-and listed a peak of just 3.92 ms in the last row.
+Poll terminal input with a zero timeout every 128 PIDs until the first
+key is pending. Count candidates before reading comm so that failed
+lookups cannot postpone polling. This adds one select() per 128
+candidates and avoids tying input checks to the display limit.
 
-Keep the 1000-row display cap and scan /proc to the end. Allocate
-space for twice the requested number of rows (N) once at startup.
-When the buffer fills and another candidate arrives, sort it and
-keep the top N. Each discarded task already has N tasks ranked at
-least as high under the same comparator. Reuse the final sort for
-the remaining entries. A single-PID query needs just one entry.
+On q or Q outside the sort menu, close /proc and discard the
+unfinished frame. Defer other keys until after displaying the
+complete results. This keeps the comparison rule fixed for the
+whole scan and lets q select IRQ in the default sort menu.
 
-With the default N of 20 the array takes 14400 bytes on x86-64.
-At N=1000 it takes 720000 bytes. Large systems also incur more
-taskstats requests, which can delay refreshes and interactive input.
+Skip in-scan polling on non-terminal input, single PID queries,
+one-shot output and the last requested iteration. A pending key or
+a blocking operation can still delay a subsequent quit.
 
-The missing task ranked first with -P 1, 20 and 1000 on both Linux
-6.17 and 7.0 guests. Synthetic tests matched a full sort for every
-supported display limit, including ties and failed queries.
+With a pseudo-terminal and the same guest workload, the median
+time from queuing a quit key to exit fell from 1228 ms to 28 ms
+over five trials per build. The interrupted runs issued 127 queries,
+printed no partial ranking and restored the terminal flags.
 
-OpenAI Codex helped identify and reproduce the issue, compare
-algorithms, write and review the fix, run the tests and prepare
-this message.
+OpenAI Codex helped measure the cost of full scans, implement and
+test this change, review input handling and draft this message.
 
-Fixes: 01bda05819b8 ("tools/accounting/delaytop: add delaytop to record top-n task delay")
 Signed-off-by: moongomon <moongomon@proton.me>
 ---
- tools/accounting/delaytop.c | 33 ++++++++++++++++++++++++++-------
- 1 file changed, 26 insertions(+), 7 deletions(-)
+ tools/accounting/delaytop.c | 77 +++++++++++++++++++++++++++------------------
+ 1 file changed, 47 insertions(+), 30 deletions(-)
 
 diff --git a/tools/accounting/delaytop.c b/tools/accounting/delaytop.c
-index c3ef1e30..883cf8a9 100644
+index 883cf8a9..b51da0be 100644
 --- a/tools/accounting/delaytop.c
 +++ b/tools/accounting/delaytop.c
-@@ -59,7 +59,7 @@
- 
+@@ -60,6 +60,7 @@
  #define TASK_COMM_LEN	16
  #define MAX_MSG_SIZE	1024
--#define MAX_TASKS		1000
-+#define MAX_DISPLAY_TASKS	1000
+ #define MAX_DISPLAY_TASKS	1000
++#define PIDS_PER_POLL	128
  #define MAX_BUF_LEN		256
  #define SET_TASK_STAT(task_count, field) tasks[task_count].field = stats.field
  #define BOOL_FPRINT(stream, fmt, ...) \
-@@ -188,7 +188,8 @@ struct config {
- /* Global variables */
- static struct config cfg;
- static struct psi_stats psi;
--static struct task_info tasks[MAX_TASKS];
-+static struct task_info *tasks;
-+static int task_capacity;
+@@ -191,7 +192,6 @@ static struct psi_stats psi;
+ static struct task_info *tasks;
+ static int task_capacity;
  static int task_count;
- static int running = 1;
+-static int running = 1;
  static struct container_stats container_stats;
-@@ -371,10 +372,10 @@ static void parse_args(int argc, char **argv)
- 				fprintf(stderr, "Error: processes must be >= 1.\n");
- 				exit(1);
- 			}
--			if (cfg.max_processes > MAX_TASKS) {
-+			if (cfg.max_processes > MAX_DISPLAY_TASKS) {
- 				fprintf(stderr, "Warning: processes capped to %d.\n",
--					MAX_TASKS);
--				cfg.max_processes = MAX_TASKS;
-+					MAX_DISPLAY_TASKS);
-+				cfg.max_processes = MAX_DISPLAY_TASKS;
- 			}
- 			break;
- 		case 'C':
-@@ -752,7 +753,7 @@ static void fetch_and_fill_task_info(int pid, const char *comm)
- 					if (payload_len > sizeof(stats))
- 						payload_len = sizeof(stats);
- 					memcpy(&stats, NLA_DATA(nested), payload_len);
--					if (task_count < MAX_TASKS) {
-+					if (task_count < task_capacity) {
- 						tasks[task_count].pid = pid;
- 						tasks[task_count].tgid = pid;
- 						strncpy(tasks[task_count].command, comm,
-@@ -806,6 +807,8 @@ static void fetch_and_fill_task_info(int pid, const char *comm)
- 	return;
+ static const struct field_desc sort_fields[] = {
+ 	SORT_FIELD(cpu,		c,	MODE_DEFAULT | MODE_TYPE),
+@@ -808,9 +808,18 @@ static void fetch_and_fill_task_info(int pid, const char *comm)
  }
  
-+static void sort_tasks(void);
-+
- static void get_task_delays(void)
+ static void sort_tasks(void);
++static char check_for_keypress(int timeout);
+ 
+-static void get_task_delays(void)
++static bool quit_requested(char key)
  {
++	/* The sort menu consumes the next key, including 'q' and 'Q'. */
++	return !sort_selected && (key == 'q' || key == 'Q');
++}
++
++static char get_task_delays(bool poll_keys)
++{
++	unsigned int scanned = 0;
++	char key = 0;
  	char comm[TASK_COMM_LEN];
-@@ -826,7 +829,7 @@ static void get_task_delays(void)
- 		return;
+ 	struct dirent *entry;
+ 	DIR *dir;
+@@ -820,13 +829,13 @@ static void get_task_delays(void)
+ 	if (cfg.monitor_pid > 0) {
+ 		if (read_comm(cfg.monitor_pid, comm, sizeof(comm)) == 0)
+ 			fetch_and_fill_task_info(cfg.monitor_pid, comm);
+-		return;
++		return 0;
  	}
  
--	while ((entry = readdir(dir)) != NULL && task_count < MAX_TASKS) {
-+	while ((entry = readdir(dir)) != NULL) {
- 		if (!isdigit(entry->d_name[0]))
- 			continue;
+ 	dir = opendir("/proc");
+ 	if (!dir) {
+ 		fprintf(stderr, "Error opening /proc directory\n");
+-		return;
++		return 0;
+ 	}
+ 
+ 	while ((entry = readdir(dir)) != NULL) {
+@@ -835,6 +844,14 @@ static void get_task_delays(void)
  		pid = atoi(entry->d_name);
-@@ -834,6 +837,12 @@ static void get_task_delays(void)
- 			continue;
- 		if (read_comm(pid, comm, sizeof(comm)) != 0)
+ 		if (pid == 0)
  			continue;
 +
-+		/* Keep the best N tasks seen so far and reuse the rest. */
-+		if (task_count == task_capacity) {
-+			sort_tasks();
-+			task_count = cfg.max_processes;
++		/* Defer sort and mode changes until this ranking is complete. */
++		if (poll_keys && !key && ++scanned % PIDS_PER_POLL == 0) {
++			key = check_for_keypress(0);
++			if (quit_requested(key))
++				break;
 +		}
++
+ 		if (read_comm(pid, comm, sizeof(comm)) != 0)
+ 			continue;
+ 
+@@ -846,6 +863,7 @@ static void get_task_delays(void)
  		fetch_and_fill_task_info(pid, comm);
  	}
  	closedir(dir);
-@@ -1300,6 +1309,15 @@ int main(int argc, char **argv)
- 		exit(1);
++	return key;
+ }
+ 
+ static void field_delay_max_and_ts(const struct task_info *task,
+@@ -1213,21 +1231,20 @@ static void display_results(int psi_ret)
+ 		perror("Error writing to output");
+ }
+ 
+-/* Check for keyboard input with timeout based on cfg.delay */
+-static char check_for_keypress(void)
++/* Check for keyboard input with a timeout in seconds. */
++static char check_for_keypress(int timeout)
+ {
+-	struct timeval tv = {cfg.delay, 0};
++	struct timeval tv = {timeout, 0};
+ 	fd_set readfds;
+-	char ch = 0;
++	char ch;
++	int r;
+ 
+ 	FD_ZERO(&readfds);
+ 	FD_SET(STDIN_FILENO, &readfds);
+-	int r = select(STDIN_FILENO + 1, &readfds, NULL, NULL, &tv);
++	r = select(STDIN_FILENO + 1, &readfds, NULL, NULL, &tv);
+ 
+-	if (r > 0 && FD_ISSET(STDIN_FILENO, &readfds)) {
+-		read(STDIN_FILENO, &ch, 1);
++	if (r > 0 && read(STDIN_FILENO, &ch, 1) == 1)
+ 		return ch;
+-	}
+ 
+ 	return 0;
+ }
+@@ -1242,8 +1259,8 @@ static void toggle_display_mode(void)
+ 	cfg.display_mode = modes[cur_index];
+ }
+ 
+-/* Handle keyboard input: sorting selection, mode toggle, or quit */
+-static void handle_keypress(char ch, int *running)
++/* Apply a sort selection or mode change between scans. */
++static void handle_keypress(char ch)
+ {
+ 	const struct field_desc *field;
+ 
+@@ -1254,7 +1271,7 @@ static void handle_keypress(char ch, int *running)
+ 			cfg.sort_field = field;
+ 
+ 		sort_selected = 0;
+-	/* Handle mode changes or quit */
++	/* Handle mode changes */
+ 	} else {
+ 		switch (ch) {
+ 		case 'o':
+@@ -1273,10 +1290,6 @@ static void handle_keypress(char ch, int *running)
+ 				}
+ 			}
+ 			break;
+-		case 'q':
+-		case 'Q':
+-			*running = 0;
+-			break;
+ 		default:
+ 			break;
+ 		}
+@@ -1287,12 +1300,14 @@ static void handle_keypress(char ch, int *running)
+ int main(int argc, char **argv)
+ {
+ 	const struct field_desc *field;
+-	int iterations = 0;
++	int remaining;
+ 	int psi_ret = 0;
++	bool interactive;
+ 	char keypress;
+ 
+ 	/* Parse command line arguments */
+ 	parse_args(argc, argv);
++	remaining = cfg.output_one_time ? 1 : cfg.iterations;
+ 
+ 	/* Setup netlink socket */
+ 	nl_sd = create_nl_socket();
+@@ -1319,10 +1334,11 @@ int main(int argc, char **argv)
  	}
  
-+	/* Allow another batch of N tasks after keeping the best N. */
-+	task_capacity = cfg.monitor_pid ? 1 : 2 * cfg.max_processes;
-+	tasks = calloc(task_capacity, sizeof(*tasks));
-+	if (!tasks) {
-+		perror("Failed to allocate task buffer");
-+		close(nl_sd);
-+		return 1;
-+	}
-+
  	/* Set terminal to non-canonical mode for interaction */
++	interactive = isatty(STDIN_FILENO);
  	enable_raw_mode();
  
-@@ -1351,6 +1369,7 @@ int main(int argc, char **argv)
+ 	/* Main loop */
+-	while (running) {
++	while (1) {
+ 		/* Auto-switch sort field when not matching display mode */
+ 		if (!(cfg.sort_field->supported_modes & cfg.display_mode)) {
+ 			for (field = sort_fields; field->name != NULL; field++) {
+@@ -1342,7 +1358,9 @@ int main(int argc, char **argv)
+ 			get_container_stats();
  
- 	/* Cleanup */
- 	close(nl_sd);
-+	free(tasks);
- 	if (cfg.container_path)
- 		free(cfg.container_path);
+ 		/* Get task delays */
+-		get_task_delays();
++		keypress = get_task_delays(interactive && remaining != 1);
++		if (quit_requested(keypress))
++			break;
  
+ 		/* Sort tasks */
+ 		sort_tasks();
+@@ -1350,18 +1368,17 @@ int main(int argc, char **argv)
+ 		/* Display results to stdout or log file */
+ 		display_results(psi_ret);
+ 
+-		/* Check for iterations */
+-		if (cfg.iterations > 0 && ++iterations >= cfg.iterations)
+-			break;
+-
+-		/* Exit if output_one_time is set */
+-		if (cfg.output_one_time)
++		/* A zero iteration count means continuous updates. */
++		if (remaining > 0 && --remaining == 0)
+ 			break;
+ 
+ 		/* Keypress for interactive usage */
+-		keypress = check_for_keypress();
++		if (!keypress)
++			keypress = check_for_keypress(cfg.delay);
++		if (quit_requested(keypress))
++			break;
+ 		if (keypress)
+-			handle_keypress(keypress, &running);
++			handle_keypress(keypress);
+ 	}
+ 
+ 	/* Restore terminal mode */
 
 -- 
 2.43.0
