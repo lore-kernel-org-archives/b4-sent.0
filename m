@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Fri, 25 Dec 2026 06:21:39 +0200
-Subject: [PATCH v3 02/16] drm/exynos: dpi: set the panel orientation on the
+Date: Fri, 25 Dec 2026 06:21:40 +0200
+Subject: [PATCH v3 03/16] drm/fsl-dcu: set the panel orientation on the
  connector
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261225-drm-panel-orientation-v3-2-48775405e7c5@oss.qualcomm.com>
+Message-Id: <20261225-drm-panel-orientation-v3-3-48775405e7c5@oss.qualcomm.com>
 References: <20261225-drm-panel-orientation-v3-0-48775405e7c5@oss.qualcomm.com>
 In-Reply-To: <20261225-drm-panel-orientation-v3-0-48775405e7c5@oss.qualcomm.com>
 To: Andrzej Hajda <andrzej.hajda@intel.com>, 
@@ -45,16 +45,16 @@ Cc: dri-devel@lists.freedesktop.org, linux-kernel@vger.kernel.org,
  linux-stm32@st-md-mailman.stormreply.com, linux-sunxi@lists.linux.dev, 
  linux-tegra@vger.kernel.org, Romain TISSERAND <romain.tisserand@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1070;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1064;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=ZWM7kypjWwJw8GCTp1hmRXiiUDsUs9LtVbiztg590W8=;
- b=owGbwMvMwMXYbdNlx6SpcZXxtFoSQ7bu+9hlx878FiiNOv2Ioy4kMkRN+dq7VFazCOW5d7uEP
- rwMv3ipk9GYhYGRi0FWTJHFp6Blasym5LAPO6bWwwxiZQKZwsDFKQATSfnLwbCkd/50tr2n3+wV
- Nk1bmpAXkP5p57ow7dRtTt/Dp69KLP6yvsvjllqTyOzTCtECfnVC8o/1+c8v+v3UycJwy2Ydn/j
- 0SIaz/k36rxba1rk89A0qjlKo/zDnR17R5KgYzxN32xsCd8XJOH1/s/Cet8Zry1vPLR69CUtqdu
- o7zrxKvKE0NXVr/n82RqMlxXcMI4RvzQwsOPzURWb1KfVzE880pxx9t0zbPTOST3ZLZER+qs4Oj
- Xer5hQ0RArkx3FPZA+/1GCluiNU89uv1b1c2gfEdXSkjurLZr/t0Am8+drF7cz3ao0Dfw/e/7Vu
- qcTjprh1vunR/zhW1XCJRfkbq6Z2FHOY+73dwHWGs8AHAA==
+ bh=wRqI/sZJxlRcQK4OQEiiwpbar8A7984+/qHFKmpBrUc=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrLe9e/opRLmXQ8MIlnU5g+48TppnApns1PWNw6
+ To+IXkwfIeJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCay3vXgAKCRCLPIo+Aiko
+ 1UR4B/9Tedr2+tGTloWiaQC2ywBVRasCTPUpVd2vp4SuPFZSNM6CXkfEmPwzfSKy4euNgqJZbR6
+ nHaR0a9Z0LtTuy6BEnvxA9IH03rg/1JkLchUCbVLvqK8TrNk65+Eoj8ZXEq3oDFSLC+iA+riLpX
+ 4TT3W6/PJ0PGAWuE5v1X9P6GnvyFNLAD20JoGwAYWvWxqj8qwsTzDVlp7O187XCuER5fFESCdM2
+ UeyAL7ENGva3WKFr1mJjch4pNKzKBnbwV8vxrIDgXgQy7g82huSt5dk3K5aMW7FZjrI5JT0KfdD
+ 4do9mDWxdixvoxXOKHOriHSeWe+aqHUHaFXFAS5cwLl+SmbO
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
@@ -66,28 +66,27 @@ get_modes() of some panel drivers, which runs too late.
 
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/gpu/drm/exynos/exynos_drm_dpi.c | 8 ++++++++
- 1 file changed, 8 insertions(+)
+ drivers/gpu/drm/fsl-dcu/fsl_dcu_drm_rgb.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
 
-diff --git a/drivers/gpu/drm/exynos/exynos_drm_dpi.c b/drivers/gpu/drm/exynos/exynos_drm_dpi.c
-index 69e945290096..c22304712731 100644
---- a/drivers/gpu/drm/exynos/exynos_drm_dpi.c
-+++ b/drivers/gpu/drm/exynos/exynos_drm_dpi.c
-@@ -109,6 +109,14 @@ static int exynos_dpi_create_connector(struct drm_encoder *encoder)
- 	}
+diff --git a/drivers/gpu/drm/fsl-dcu/fsl_dcu_drm_rgb.c b/drivers/gpu/drm/fsl-dcu/fsl_dcu_drm_rgb.c
+index 9b5ca262d619..3ebbf882a478 100644
+--- a/drivers/gpu/drm/fsl-dcu/fsl_dcu_drm_rgb.c
++++ b/drivers/gpu/drm/fsl-dcu/fsl_dcu_drm_rgb.c
+@@ -96,6 +96,13 @@ static int fsl_dcu_attach_panel(struct fsl_dcu_drm_device *fsl_dev,
+ 		return ret;
  
- 	drm_connector_helper_add(connector, &exynos_dpi_connector_helper_funcs);
+ 	drm_connector_helper_add(connector, &connector_helper_funcs);
 +
-+	ret = drm_connector_set_orientation_from_panel(connector, ctx->panel);
-+	if (ret) {
-+		DRM_DEV_ERROR(ctx->dev, "failed to set panel orientation\n");
-+		drm_connector_cleanup(connector);
-+		return ret;
++	ret = drm_connector_set_orientation_from_panel(connector, panel);
++	if (ret < 0) {
++		dev_err(fsl_dev->dev, "failed to set panel orientation: %d\n", ret);
++		goto err_cleanup;
 +	}
 +
- 	drm_connector_attach_encoder(connector, encoder);
- 
- 	return 0;
+ 	ret = drm_connector_register(connector);
+ 	if (ret < 0)
+ 		goto err_cleanup;
 
 -- 
 2.47.3
