@@ -1,86 +1,94 @@
 From: James Sawyer <james@jamessawyer.co.uk>
-Subject: [PATCH rdma-next v2 0/4] RDMA/siw: complete each READ exactly once
- on error and close
-Date: Fri, 25 Dec 2026 17:34:55 +0000
-Message-Id: <20261225-siw-reject-hdr-v2-0-f1aee2357498@jamessawyer.co.uk>
+Date: Fri, 25 Dec 2026 17:34:56 +0000
+Subject: [PATCH rdma-next v2 1/4] RDMA/siw: Complete the interrupted
+ message, not the rejected header
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WNzQ6CMBCEX4Xs2SW0AYKefA/DYdsuUoxguvyG8
- O4Cnj1OZr75VhAOngVu0QqBRy++a/egLxHYmtono3d7Bp3oXGmdovgJAzdse6xdQJVqUximjJS
- FHfoErvx8Hj4guDdhy3MP5a+SwRzkcXiMay99F5ZTPqoT+ecZFSZ4LVyVFcZRTtW9oTeL0LRwi
- G0XDy8ot237Au32v6jRAAAA
-X-Change-ID: 20261224-siw-reject-hdr-142b8bea5a1c
+Message-Id: <20261225-siw-reject-hdr-v2-1-f1aee2357498@jamessawyer.co.uk>
+References: <20261225-siw-reject-hdr-v2-0-f1aee2357498@jamessawyer.co.uk>
+In-Reply-To: <20261225-siw-reject-hdr-v2-0-f1aee2357498@jamessawyer.co.uk>
 To: Bernard Metzler <bernard.metzler@linux.dev>, 
  Jason Gunthorpe <jgg@ziepe.ca>, Leon Romanovsky <leon@kernel.org>
 Cc: Michael Bommarito <michael.bommarito@gmail.com>, 
  linux-rdma@vger.kernel.org, linux-kernel@vger.kernel.org, 
  stable@vger.kernel.org, James Sawyer <james@jamessawyer.co.uk>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798220098; l=2645;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798220098; l=2797;
  i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
- bh=gV7C4mSNSmf7MZ9SHdecf8WwQLQ1dgAQjmYMRDFktew=;
- b=rMZT3t4X4Rc21+UQWoVG9DUteywtE6BM8gdVgqwiflHEGJPNjiVXibFYhjBm9dgnkfvWHs69k
- 8+dkQuXFVQoAhGq3Be5wwSTl+YlZOKw5OQ1EPBl1ITf1pNBS8OPjpnK
+ bh=5BZcWFPxHzE+D6x/a7l54wzu/sJnPoT15pgvTaImyl8=;
+ b=0YDbe2EfAKVSiie6i+6TkjmsLUpCN8Ijxkmso55z9AE63FNmKAMN39TbaM3wsPZJwyoPMEbG5
+ Wo3pNv52ksZBdzOnw5TnpnNcgD3vSfmAKvDqPzUsH/I/bvJn7RqHOlX
 X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
  pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
 X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-After an error, siw can complete one RDMA READ twice, or leave a READ without
-a completion. With nvmet-rdma the first corrupts memory and the second leaves
-a release worker waiting forever in nvmet_sq_destroy(). A peer can cause both
-before it is accepted as a host.
+When siw_get_hdr() rejects a header while a message with more DDP
+segments is unfinished, siw_tcp_rx_data() calls siw_rdmap_complete() to
+complete that message in error. siw_rdmap_complete() takes the WQE from
+qp->rx_fpdu, which still belongs to the unfinished message, but the
+opcode from srx->hdr, which already holds the rejected header.
 
-Patches 1 and 2 stop the second completion. A peer gets it by sending a
-header that siw_get_hdr() rejects while another message is unfinished.
-Patches 3 and 4 complete the READs that are left behind when an earlier READ
-fails or the connection is closed. Patch 3 needs patch 1.
+A peer can answer an RDMA READ with a first segment without the LAST
+flag, then send a header with opcode SEND and a bad DDP version. The
+READ is then completed through siw_rqe_complete() and its ORQ entry
+stays valid, so siw_sq_flush() completes the same READ again.
 
-Tested on a 7.4 kernel with KASAN, using a raw iWARP peer and nvmet-rdma on
-siw. Without the series, both double completions give a use-after-free and a
-double free. With it there are no reports, and 10 of 10 complete READs still
-work. When the peer fails one READ while a second one is outstanding, this
-many connections left a stuck worker:
+With nvmet-rdma, nvmet_rdma_read_data_done() then runs twice for one
+request. The Connect command data is fetched with a READ, so the peer
+does not need to be an allowed host:
 
-  mainline 82b2a2eebc     3 of 3
-  Ubuntu 7.0.0-56         5 of 5 (no KASAN)
-  patches 1-3             4 of 18
-  all patches             0 of 19
+  WARNING: drivers/nvme/target/rdma.c:766 at nvmet_rdma_read_data_done+0xc3/0x2a0
+  BUG: KASAN: slab-use-after-free in rdma_rw_ctx_destroy+0x93/0x160
+  BUG: KASAN: double-free in rdma_rw_ctx_destroy+0xf5/0x160
 
-The double completion was also reproduced between two machines on an Ubuntu
-7.0 kernel. There the peer needs a read depth of 1 and two commands, because
-siw_sq_flush() was only called with a pending transmit before commit
-eac80b6c55ca ("RDMA/siw: Flush the ORQ when CLOSING or TERMINATE moves to
-ERROR").
+Use srx->rdmap_op, which is only set together with qp->rx_fpdu.
 
-The reproducer is not posted here. I can send it privately to a maintainer.
+The READ is now left to the ORQ flush if the header is rejected after
+its first segment. Drop the reference to the sink memory in that case,
+since nothing else does.
 
+Tested with a raw iWARP peer and nvmet-rdma under KASAN: the reports are
+gone and complete READs still work.
+
+This issue was found and the fix written with AI assistance (Claude).
+
+Fixes: 8b6a361b8c48 ("rdma/siw: receive path")
+Cc: stable@vger.kernel.org
+Signed-off-by: James Sawyer <james@jamessawyer.co.uk>
 ---
-Changes in v2:
-- Merge the series "RDMA/siw: flush all outstanding READs on error and
-  close" as patches 3 and 4. I had called the two series independent; that
-  was wrong, patch 3 needs patch 1 (Sashiko).
-- Patches 3 and 4: update the changelogs for the new order. No code changes.
-- Retest the combined series.
-- v1 of patches 3 and 4: https://patch.msgid.link/20261224-siw-flush-reads-v1-0-b850c41c4194@jamessawyer.co.uk
-- Link to v1: https://patch.msgid.link/20261224-siw-reject-hdr-v1-0-98df58bda6af@jamessawyer.co.uk
+ drivers/infiniband/sw/siw/siw_qp_rx.c | 7 +++++--
+ 1 file changed, 5 insertions(+), 2 deletions(-)
 
----
-James Sawyer (4):
-      RDMA/siw: Complete the interrupted message, not the rejected header
-      RDMA/siw: Check mpa_len before switching the receive context
-      RDMA/siw: Advance the ORQ when a READ completes in error
-      RDMA/siw: Flush outstanding work when closing the connection
+diff --git a/drivers/infiniband/sw/siw/siw_qp_rx.c b/drivers/infiniband/sw/siw/siw_qp_rx.c
+index 92110132ee56..d4a680322471 100644
+--- a/drivers/infiniband/sw/siw/siw_qp_rx.c
++++ b/drivers/infiniband/sw/siw/siw_qp_rx.c
+@@ -1233,7 +1233,8 @@ static int siw_rdmap_complete(struct siw_qp *qp, int error)
+ 	struct siw_rx_stream *srx = &qp->rx_stream;
+ 	struct siw_wqe *wqe = rx_wqe(qp->rx_fpdu);
+ 	enum siw_wc_status wc_status = wqe->wc_status;
+-	u8 opcode = __rdmap_get_opcode(&srx->hdr.ctrl);
++	/* srx->hdr may already hold a rejected header of the next message */
++	u8 opcode = srx->rdmap_op;
+ 	int rv = 0;
+ 
+ 	switch (opcode) {
+@@ -1284,9 +1285,11 @@ static int siw_rdmap_complete(struct siw_qp *qp, int error)
+ 
+ 		if (error != 0) {
+ 			if ((srx->state == SIW_GET_HDR &&
+-			     qp->rx_fpdu->first_ddp_seg) || error == -ENODATA)
++			     qp->rx_fpdu->first_ddp_seg) || error == -ENODATA) {
+ 				/* possible RREQ in ORQ left untouched */
++				siw_wqe_put_mem(wqe, SIW_OP_READ);
+ 				break;
++			}
+ 
+ 			if (wc_status == SIW_WC_SUCCESS)
+ 				wc_status = SIW_WC_GENERAL_ERR;
 
- drivers/infiniband/sw/siw/siw_qp.c    |  4 +++-
- drivers/infiniband/sw/siw/siw_qp_rx.c | 44 +++++++++++++++++++++--------------
- 2 files changed, 29 insertions(+), 19 deletions(-)
----
-base-commit: 3e89eb91d933d52e6d160df46d26516103537b7d
-change-id: 20261224-siw-reject-hdr-142b8bea5a1c
-
-Best regards,
---  
-James Sawyer <james@jamessawyer.co.uk>
+-- 
+2.98.0
 
