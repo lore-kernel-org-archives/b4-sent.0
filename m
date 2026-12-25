@@ -1,93 +1,69 @@
 From: Daejun Park <daejun7.park@samsung.com>
-Date: Fri, 25 Dec 2026 09:17:42 +0900
-Subject: [PATCH 12/12] xfs: compute the rt bitmap inode size in 64 bits in
- growfs
+Subject: [PATCH fstests 0/6] fstests: test growing the realtime section
+Date: Fri, 25 Dec 2026 09:18:17 +0900
+Message-Id: <20261225-xfs-growfs-rt-test-v1-0-8a91d7182578@samsung.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261225-xfs-growfs-rt-fixes-v1-12-57918f3ac3bc@samsung.com>
-References: <20261225-xfs-growfs-rt-fixes-v1-0-57918f3ac3bc@samsung.com>
-In-Reply-To: <20261225-xfs-growfs-rt-fixes-v1-0-57918f3ac3bc@samsung.com>
-To: Carlos Maiolino <cem@kernel.org>
-Cc: linux-xfs@vger.kernel.org, Dave Chinner <dgc@kernel.org>, 
- "Darrick J. Wong" <djwong@kernel.org>, Christoph Hellwig <hch@lst.de>, 
- pdaejun@gmail.com, stable@vger.kernel.org, 
- Daejun Park <daejun7.park@samsung.com>
+X-B4-Tracking: v=1; b=H4sIAEm2LWsC/x2MOwqAQAwFryKpDWjE71XEQtasplFJFhXEu7taD
+ QPz3g3GKmzQJTcoH2KyrVHyNAG3jOvMKFN0oIyqnKjEyxvOup0RGjCwBWwKVzaeWq5dBnG4K3u
+ 5/tMevH2NwfA8L2Z3c1ptAAAA
+To: Zorro Lang <zlang@kernel.org>, fstests@vger.kernel.org
+Cc: linux-xfs@vger.kernel.org, "Darrick J. Wong" <djwong@kernel.org>, 
+ Christoph Hellwig <hch@lst.de>, Dave Chinner <dgc@kernel.org>, 
+ pdaejun@gmail.com, Daejun Park <daejun7.park@samsung.com>
 X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798157850; l=2567;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798157897; l=1911;
  i=daejun7.park@samsung.com; s=20261006; h=from:subject:message-id;
- bh=rAR3u8fRLufmNQhUzY+7FAKaSeeWU7YDMS8XxJ1C7Pc=;
- b=v1oWTKQkeGzJCXsyG1ZO3xgPcAyQcXU/didddLNoKCVipokxljudyght90sD038AujnupnvYG
- YiBXGPOltBJCDLQOB8AprZ6jC02UgkmpbXMQCq3DWAocmoJvixT06av
+ bh=TkGCpCRIBG2MI8xOnnnmNvmmjpoOiBWsEMIN3NT5MS8=;
+ b=r1OUDolag8GHMkuAS0cpguQ+BL/OZZq+wiJ9J4oSFRpAxK09qWoQCbmDOwAk5ev6VbGPDv9Sw
+ Ctmt0qCwZlmBFL38ZxSYqZ2uK8KawDLk2D0yE8UoJ1ZB2ufgk0w5M23
 X-Developer-Key: i=daejun7.park@samsung.com; a=ed25519;
  pk=4yUfDqGRZTIj0Ik43z1GoMZRWCNm/rgX6uJuM9dtNIg=
 X-Endpoint-Received: by B4 Relay for daejun7.park@samsung.com/20261006 with auth_id=1122
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The size of the rt bitmap inode is a product of two 32-bit values, so it
-wraps at 4GiB. Without rtgroups that is 128TiB of 4KiB rt extents. The
-next growfs takes the wrapped size for the old one and zeroes the bitmap
-blocks above it, so the free space in them is lost.
+These tests cover bugs that the kernel series "xfs: fix failure and size
+handling in realtime growfs" [1] fixes. Patch 1 fixes a bug in xfs/185.
+Patch 2 adds helpers for realtime filesystems on loop devices.
 
-Compute the size in 64 bits, also in xfs_rtbitmap_create() for mkfs.
-Take the old block count from the superblock, because the wrapped size
-can already be on disk.
+The tests cover kernel patches 1, 3, 4, 6, 7, 8 and 10. Kernel patches 2
+and 9 need fault injection, and 5 and 11 a race. The size in patch 12
+wraps with a realtime bitmap of 4GiB, which takes too long to write.
 
-Fixes: 1da177e4c3f4 ("Linux-2.6.12-rc2")
-Cc: <stable@vger.kernel.org> # v2.6.12
-Signed-off-by: Daejun Park <daejun7.park@samsung.com>
+Each new test passes with the kernel series and fails if one of its
+kernel patches is reverted. For kernel patch 3, that needs KASAN.
+xfs/848 and xfs/849 can crash an unfixed kernel. All new tests except
+xfs/847 need an mkfs.xfs with metadir support. xfs/843 needs
+SCRATCH_RTDEV.
+
+[1] https://lore.kernel.org/r/20261225-xfs-growfs-rt-fixes-v1-0-57918f3ac3bc@samsung.com
+
 ---
- fs/xfs/libxfs/xfs_rtbitmap.c | 2 +-
- fs/xfs/xfs_rtalloc.c         | 7 ++++---
- 2 files changed, 5 insertions(+), 4 deletions(-)
+Daejun Park (6):
+      xfs/185: fix the device number checks
+      common/xfs: add helpers to mount a realtime filesystem on loop devices
+      xfs: test the superblocks after a realtime growfs
+      xfs: test realtime growfs with realtime groups
+      xfs: test shutdown while growfs adds a realtime group
+      xfs: test realtime growfs with a too large rt extent size
 
-diff --git a/fs/xfs/libxfs/xfs_rtbitmap.c b/fs/xfs/libxfs/xfs_rtbitmap.c
-index 7fbfca2a5e..99f8b1942c 100644
---- a/fs/xfs/libxfs/xfs_rtbitmap.c
-+++ b/fs/xfs/libxfs/xfs_rtbitmap.c
-@@ -1490,7 +1490,7 @@ xfs_rtbitmap_create(
- {
- 	struct xfs_mount	*mp = rtg_mount(rtg);
- 
--	ip->i_disk_size = mp->m_sb.sb_rbmblocks * mp->m_sb.sb_blocksize;
-+	ip->i_disk_size = XFS_FSB_TO_B(mp, mp->m_sb.sb_rbmblocks);
- 	if (init && !xfs_has_rtgroups(mp)) {
- 		ip->i_diflags |= XFS_DIFLAG_NEWRTBM;
- 		inode_set_atime(VFS_I(ip), 0, 0);
-diff --git a/fs/xfs/xfs_rtalloc.c b/fs/xfs/xfs_rtalloc.c
-index 870e0a12f5..fb41f339b9 100644
---- a/fs/xfs/xfs_rtalloc.c
-+++ b/fs/xfs/xfs_rtalloc.c
-@@ -1018,7 +1018,7 @@ xfs_growfs_rt_bmblock(
- 	 * the incore size so that inode inactivation won't punch what it thinks
- 	 * are "posteof" blocks.
- 	 */
--	rbmip->i_disk_size = nmp->m_sb.sb_rbmblocks * nmp->m_sb.sb_blocksize;
-+	rbmip->i_disk_size = XFS_FSB_TO_B(mp, nmp->m_sb.sb_rbmblocks);
- 	i_size_write(VFS_I(rbmip), rbmip->i_disk_size);
- 	xfs_trans_log_inode(args.tp, rbmip, XFS_ILOG_CORE);
- 
-@@ -1171,7 +1171,6 @@ xfs_growfs_rt_alloc_blocks(
- 	xfs_extlen_t		*nrbmblocks)
- {
- 	struct xfs_mount	*mp = rtg_mount(rtg);
--	struct xfs_inode	*rbmip = rtg_bitmap(rtg);
- 	struct xfs_inode	*rsumip = rtg_summary(rtg);
- 	xfs_extlen_t		orbmblocks = 0;
- 	xfs_extlen_t		orsumblocks = 0;
-@@ -1203,8 +1202,10 @@ xfs_growfs_rt_alloc_blocks(
- 		/*
- 		 * Get the old block counts for bitmap and summary inodes.
- 		 * These can't change since other growfs callers are locked out.
-+		 * Older kernels and mkfs can leave a wrapped size in the bitmap
-+		 * inode, so don't rely on it.
- 		 */
--		orbmblocks = XFS_B_TO_FSB(mp, rbmip->i_disk_size);
-+		orbmblocks = mp->m_sb.sb_rbmblocks;
- 		orsumblocks = XFS_B_TO_FSB(mp, rsumip->i_disk_size);
- 	}
- 
+ common/xfs        | 44 ++++++++++++++++++++++++++++
+ tests/xfs/185     | 49 +++++++++++--------------------
+ tests/xfs/843     | 44 ++++++++++++++++++++++++++++
+ tests/xfs/843.out |  2 ++
+ tests/xfs/847     | 53 ++++++++++++++++++++++++++++++++++
+ tests/xfs/847.out |  2 ++
+ tests/xfs/848     | 67 +++++++++++++++++++++++++++++++++++++++++++
+ tests/xfs/848.out |  2 ++
+ tests/xfs/849     | 86 +++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ tests/xfs/849.out |  2 ++
+ 10 files changed, 318 insertions(+), 33 deletions(-)
+---
+base-commit: 51346b3cce8c5a8b60b1ad890fa8773b558d0369
+change-id: 20261225-xfs-growfs-rt-test-83c58f29e7c0
 
+Best regards,
 -- 
-2.43.0
+Daejun Park <daejun7.park@samsung.com>
 
