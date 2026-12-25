@@ -1,11 +1,10 @@
 From: Ricardo Pardini <ricardo@pardini.net>
-Date: Sat, 26 Dec 2026 00:24:32 +0100
-Subject: [PATCH RFC 1/6] rockchip: Keep boot mode register across the
- download mode reset
+Date: Sat, 26 Dec 2026 00:24:33 +0100
+Subject: [PATCH RFC 2/6] rockchip: Reset to BootROM download mode on hang
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261226-rockchip-download-key-v1-1-8820397a9455@pardini.net>
+Message-Id: <20261226-rockchip-download-key-v1-2-8820397a9455@pardini.net>
 References: <20261226-rockchip-download-key-v1-0-8820397a9455@pardini.net>
 In-Reply-To: <20261226-rockchip-download-key-v1-0-8820397a9455@pardini.net>
 To: u-boot@lists.u-boot-project.org
@@ -15,15 +14,15 @@ Cc: Tom Rini <trini@konsulko.com>,
  Jonas Karlman <jonas@kwiboo.se>, Johan Jonker <jbx6244@gmail.com>, 
  Tianling Shen <cnsztl@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=4814; i=ricardo@pardini.net;
- h=from:subject:message-id; bh=zEHdObE4zA54zQYq5avcLMh7LqemM3WTzpQPSMrx6k0=;
- b=owEBbQGS/pANAwAKATteP+Oex+3pAcsmYgBrLvsxionGgdu7tQBzSL4Jy3OywJNsNdwVY/IHu
- MABlV3CZEyJATMEAAEKAB0WIQSsGCMM9q/qytxIiJM7Xj/jnsft6QUCay77MQAKCRA7Xj/jnsft
- 6QtvB/9LfiZ4/EU3zndYtTE8VDDZe3wHr8qHZS0A3k/lnB3ucoulFTfC2wBPW2ScKZ1oWl0Q2u+
- BncoFxmLDubsTK+uWf8IHQs9YyfL1V51+YvS8GejO6g1srPjmfacM2X1IQw6Mi87jWIJoZQDzYc
- /Q0lykxwER0+1sMwYFIEr/G6xzjGukbefR7/nEwBduLw8tqQVrtlAKbbIv39mg4Ly8koWOMTQII
- dMdIkY/5F/bS80ph+FU5yqXVJnfghhYbLktO0HtZLkLG1zMYtmjRmr+jLSZM0AgaejfxPcdWDVu
- fPbUSR3abhi9m3mMcHs3lOP0YlFgWZaFvw4RnM8eEXTyV33P
+X-Developer-Signature: v=1; a=openpgp-sha256; l=5294; i=ricardo@pardini.net;
+ h=from:subject:message-id; bh=3Ar63Jak/L87RR4JQrJ035tfi5GtSZc/DHBuDs+1uOI=;
+ b=owEBbQGS/pANAwAKATteP+Oex+3pAcsmYgBrLvsyhSfwknjY1DO2mVfwGcfkB2nNVuiR+mGfh
+ fcSBa+v3JyJATMEAAEKAB0WIQSsGCMM9q/qytxIiJM7Xj/jnsft6QUCay77MgAKCRA7Xj/jnsft
+ 6VKtCACw6D8pQaQcEcT4d93KJPHNSicH/ISdx8Bd0tD8idj/A+8BjulwNIWLEYmmOED0r1WagcK
+ Un/QChup/w8jAR2/WIHdKTgSJXT2ETasHIgr0y4U+YA/yR36oLTSjo755PjZHCa8WRlKE8lwA9V
+ B3uTcHAqTYvRG/VseMNVgU0QASu3YLOEaDPpUlpA3dLZq0HziUFK2jFnXa1B6CPhn/ilKeZkJf+
+ VRhhsb+7xQpjQn6Q+lf4WK3mvHekW9NSISGs590aQwYRKYF/+jWFOLBafs8z36HN1/LDH0qi5HX
+ dBPreAx5zXzbbnkJ9ak8EsuFHsqtvA1Z32W4gkcCNymHg8Hi
 X-Developer-Key: i=ricardo@pardini.net; a=openpgp;
  fpr=AC18230CF6AFEACADC4888933B5E3FE39EC7EDE9
 X-Endpoint-Received: by B4 Relay for ricardo@pardini.net/default with auth_id=588
@@ -31,142 +30,156 @@ List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
 From: Jonas Karlman <jonas@kwiboo.se>
 
-To enter BootROM download (MaskROM) mode, U-Boot writes
-BOOT_BROM_DOWNLOAD to BOOT_MODE_REG and resets; the first boot stage
-(e.g. a Rockchip DDR init blob) checks for this value very early and
-returns to the BootROM, which then enters download mode.
+Add support to reset to BootROM download mode on hang in U-Boot SPL and
+proper. ROCKCHIP_HANG_TO_BROM can be used to enable this feature.
 
-On RK3568 and RK3588 BOOT_MODE_REG is reset to 0 when the board is
-reset after TF-A has been loaded, so the flag is lost and the board
-just boots again. To fix this the SOC_CON1 reg value is reset prior to
-issuing a global reset.
+Example when SPL cannot load FIT:
 
-Add a weak rockchip_boot_mode_prepare_dnl_reset() hook, called right
-before the flag is written, and implement it for RK3568 and RK3588.
+  U-Boot SPL 2024.04-rc1 (Feb 01 2024 - 23:01:12 +0000)
+  Trying to boot from MMC1
+  mmc_load_image_raw_sector: mmc block read error
+  Trying to boot from MMC2
+  Card did not respond to voltage select! : -110
+  spl: mmc init failed with error: -95
+  Trying to boot from MMC1
+  mmc_load_image_raw_sector: mmc block read error
+  SPL: failed to boot from all boot devices
+  ### ERROR ### Please RESET the board ###
+  entering download mode ...
+  resetting ...
+
+Procedure to start BootROM download mode:
+- U-Boot SPL or proper write 0xEF08A53C to BOOT_MODE_REG and then reset
+- BootROM loads and run boot code (TPL) from e.g. SPI > eMMC > SD-card
+- TPL check for 0xEF08A53C in BOOT_MODE_REG very early, i.e. Rockchip
+  TPL blobs check for this value directly at start
+- TPL return to BootROM with a return value != 0
+- BootROM enter download mode
 
 Signed-off-by: Jonas Karlman <jonas@kwiboo.se>
 Link: https://lore.kernel.org/r/20240202001221.531207-1-jonas@kwiboo.se
-[rpardini: split the SOC_CON1 part out of the RFC, move it to a per-SoC
- hook with named registers]
+[rpardini: rebased, SOC_CON1 part split out, default n and no generic
+ defconfig changes, add Kconfig help]
 Signed-off-by: Ricardo Pardini <ricardo@pardini.net>
 ---
- arch/arm/include/asm/arch-rockchip/boot_mode.h |  7 +++++++
- arch/arm/mach-rockchip/boot_mode.c             |  5 +++++
- arch/arm/mach-rockchip/rk3568/rk3568.c         | 13 +++++++++++++
- arch/arm/mach-rockchip/rk3588/rk3588.c         | 15 +++++++++++++++
- 4 files changed, 40 insertions(+)
+ arch/arm/mach-rockchip/Kconfig     | 21 +++++++++++++++++++++
+ arch/arm/mach-rockchip/Makefile    |  7 +++----
+ arch/arm/mach-rockchip/boot_mode.c | 25 ++++++++++++++++++++-----
+ 3 files changed, 44 insertions(+), 9 deletions(-)
 
-diff --git a/arch/arm/include/asm/arch-rockchip/boot_mode.h b/arch/arm/include/asm/arch-rockchip/boot_mode.h
-index 6b2a610cf4c..e9b7c760e22 100644
---- a/arch/arm/include/asm/arch-rockchip/boot_mode.h
-+++ b/arch/arm/include/asm/arch-rockchip/boot_mode.h
-@@ -20,6 +20,13 @@
+diff --git a/arch/arm/mach-rockchip/Kconfig b/arch/arm/mach-rockchip/Kconfig
+index c1dbcce1e27..5d22af3b3fe 100644
+--- a/arch/arm/mach-rockchip/Kconfig
++++ b/arch/arm/mach-rockchip/Kconfig
+@@ -740,6 +740,27 @@ config TPL_ROCKCHIP_EARLYRETURN_TO_BROM
+ 	  This enables support code in the BOOT0 hook for the TPL stage
+ 	  to allow multiple entries.
  
- #ifndef __ASSEMBLY__
- int setup_boot_mode(void);
++config ROCKCHIP_HANG_TO_BROM
++	bool "Reset to BootROM download mode on hang"
++	select SHOW_BOOT_PROGRESS
++	help
++	  Write BOOT_BROM_DOWNLOAD to the boot mode register and reset when
++	  U-Boot proper reports BOOTSTAGE_ID_NEED_RESET, e.g. on hang(). The
++	  first boot stage then returns to the BootROM, which enters download
++	  (MaskROM) mode, so the board can be recovered over USB.
 +
-+/*
-+ * SoC hook called right before BOOT_BROM_DOWNLOAD is written to the boot
-+ * mode register, to make sure the register keeps its value across the
-+ * reset that follows.
-+ */
-+void rockchip_boot_mode_prepare_dnl_reset(void);
- #endif
++	  This gives low-level access to the board over USB after any
++	  failure, so only enable it where that is acceptable.
++
++config SPL_ROCKCHIP_HANG_TO_BROM
++	bool "Reset to BootROM download mode on hang in SPL"
++	default y if ROCKCHIP_HANG_TO_BROM
++	select SPL_SHOW_BOOT_PROGRESS
++	help
++	  Same as ROCKCHIP_HANG_TO_BROM, for U-Boot SPL: reset to BootROM
++	  download (MaskROM) mode when SPL hangs, e.g. when it cannot load
++	  the next stage from any boot device.
++
+ config SPL_MMC
+ 	default y if !SPL_ROCKCHIP_BACK_TO_BROM
  
- #endif
+diff --git a/arch/arm/mach-rockchip/Makefile b/arch/arm/mach-rockchip/Makefile
+index d3bc0689f89..44a2f3cd531 100644
+--- a/arch/arm/mach-rockchip/Makefile
++++ b/arch/arm/mach-rockchip/Makefile
+@@ -16,16 +16,15 @@ obj-tpl-$(CONFIG_ROCKCHIP_PX30) += px30-board-tpl.o spl_common.o
+ obj-spl-$(CONFIG_ROCKCHIP_RK3036) += rk3036-board-spl.o spl_common.o
+ 
+ ifeq ($(CONFIG_XPL_BUILD)$(CONFIG_TPL_BUILD),)
++obj-$(CONFIG_ROCKCHIP_COMMON_BOARD) += board.o
++endif
+ 
++ifeq ($(CONFIG_TPL_BUILD),)
+ # Always include boot_mode.o, as we bypass it (i.e. turn it off)
+ # inside of boot_mode.c when CONFIG_ROCKCHIP_BOOT_MODE_REG is 0.  This way,
+ # we can have the preprocessor correctly recognise both 0x0 and 0
+ # meaning "turn it off".
+ obj-y += boot_mode.o
+-obj-$(CONFIG_ROCKCHIP_COMMON_BOARD) += board.o
+-endif
+-
+-ifeq ($(CONFIG_TPL_BUILD),)
+ obj-$(CONFIG_DISPLAY_CPUINFO) += cpu-info.o
+ endif
+ 
 diff --git a/arch/arm/mach-rockchip/boot_mode.c b/arch/arm/mach-rockchip/boot_mode.c
-index 55e9456668a..6feda78ce5d 100644
+index 6feda78ce5d..35ee33b3cd8 100644
 --- a/arch/arm/mach-rockchip/boot_mode.c
 +++ b/arch/arm/mach-rockchip/boot_mode.c
-@@ -22,8 +22,13 @@ int setup_boot_mode(void)
+@@ -4,6 +4,7 @@
+  */
  
- #else
- 
-+__weak void rockchip_boot_mode_prepare_dnl_reset(void)
-+{
-+}
-+
- void set_back_to_bootrom_dnl_flag(void)
+ #include <adc.h>
++#include <bootstage.h>
+ #include <command.h>
+ #include <env.h>
+ #include <log.h>
+@@ -26,12 +27,19 @@ __weak void rockchip_boot_mode_prepare_dnl_reset(void)
  {
-+	rockchip_boot_mode_prepare_dnl_reset();
+ }
+ 
+-void set_back_to_bootrom_dnl_flag(void)
++static void set_back_to_bootrom_dnl_flag(void)
+ {
+ 	rockchip_boot_mode_prepare_dnl_reset();
  	writel(BOOT_BROM_DOWNLOAD, CONFIG_ROCKCHIP_BOOT_MODE_REG);
  }
  
-diff --git a/arch/arm/mach-rockchip/rk3568/rk3568.c b/arch/arm/mach-rockchip/rk3568/rk3568.c
-index 2b1eafee37c..cc593ac3224 100644
---- a/arch/arm/mach-rockchip/rk3568/rk3568.c
-+++ b/arch/arm/mach-rockchip/rk3568/rk3568.c
-@@ -8,12 +8,14 @@
- #include <dm.h>
- #include <misc.h>
- #include <asm/armv8/mmu.h>
-+#include <asm/arch-rockchip/boot_mode.h>
- #include <asm/arch-rockchip/bootrom.h>
- #include <asm/arch-rockchip/grf_rk3568.h>
- #include <asm/arch-rockchip/hardware.h>
- #include <dt-bindings/clock/rk3568-cru.h>
- 
- #define PMUGRF_BASE			0xfdc20000
-+#define PMUGRF_SOC_CON1			0x0104
- #define GRF_BASE			0xfdc60000
- #define GRF_GPIO1B_DS_2			0x218
- #define GRF_GPIO1B_DS_3			0x21c
-@@ -114,6 +116,17 @@ void board_debug_uart_init(void)
- 		     GPIO0D0_UART2_RXM0 << GPIO0D0_SHIFT);
++static void rockchip_reset_to_dnl_mode(void)
++{
++	puts("entering download mode ...\n");
++	set_back_to_bootrom_dnl_flag();
++	do_reset(NULL, 0, 0, NULL);
++}
++
+ /*
+  * detect download key status by adc, most rockchip
+  * based boards use adc sample the download key status,
+@@ -79,12 +87,19 @@ __weak int rockchip_dnl_key_pressed(void)
+ #endif
  }
  
-+/*
-+ * TF-A sets PMUGRF_SOC_CON1, which makes the global reset also clear the
-+ * boot mode register: the BOOT_BROM_DOWNLOAD flag is lost and the board
-+ * boots normally instead of entering download (MaskROM) mode. Clear it
-+ * before the download mode reset.
-+ */
-+void rockchip_boot_mode_prepare_dnl_reset(void)
+-void rockchip_dnl_mode_check(void)
++#if CONFIG_IS_ENABLED(ROCKCHIP_HANG_TO_BROM)
++void show_boot_progress(int val)
 +{
-+	writel(0x00040000, PMUGRF_BASE + PMUGRF_SOC_CON1);
++	if (val == -BOOTSTAGE_ID_NEED_RESET)
++		rockchip_reset_to_dnl_mode();
 +}
++#endif
 +
- int arch_cpu_init(void)
++static void rockchip_dnl_mode_check(void)
  {
- #ifdef CONFIG_XPL_BUILD
-diff --git a/arch/arm/mach-rockchip/rk3588/rk3588.c b/arch/arm/mach-rockchip/rk3588/rk3588.c
-index f69792670d0..4a23121bd88 100644
---- a/arch/arm/mach-rockchip/rk3588/rk3588.c
-+++ b/arch/arm/mach-rockchip/rk3588/rk3588.c
-@@ -11,11 +11,15 @@
- #include <misc.h>
- #include <spl.h>
- #include <asm/armv8/mmu.h>
-+#include <asm/arch-rockchip/boot_mode.h>
- #include <asm/arch-rockchip/bootrom.h>
- #include <asm/arch-rockchip/grf_rk3588.h>
- #include <asm/arch-rockchip/hardware.h>
- #include <asm/arch-rockchip/ioc_rk3588.h>
+ 	if (rockchip_dnl_key_pressed()) {
+-		printf("download key pressed, entering download mode...");
+-		set_back_to_bootrom_dnl_flag();
+-		do_reset(NULL, 0, 0, NULL);
++		puts("download key pressed, ");
++		rockchip_reset_to_dnl_mode();
+ 	}
+ }
  
-+#define PMU1GRF_BASE			0xfd58a000
-+#define PMU1GRF_SOC_CON1		0x0004
-+
- #define USB_GRF_BASE			0xfd5ac000
- #define USB3OTG0_CON1			0x001c
- #define USB3OTG1_CON1			0x0034
-@@ -175,6 +179,17 @@ void rockchip_stimer_init(void)
- #endif
- 
- #ifndef CONFIG_TPL_BUILD
-+/*
-+ * TF-A sets PMU1GRF_SOC_CON1, which makes the global reset also clear the
-+ * boot mode register: the BOOT_BROM_DOWNLOAD flag is lost and the board
-+ * boots normally instead of entering download (MaskROM) mode. Clear it
-+ * before the download mode reset.
-+ */
-+void rockchip_boot_mode_prepare_dnl_reset(void)
-+{
-+	writel(0xffff0000, PMU1GRF_BASE + PMU1GRF_SOC_CON1);
-+}
-+
- int arch_cpu_init(void)
- {
- #ifdef CONFIG_XPL_BUILD
 
 -- 
 2.56.1
