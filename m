@@ -1,113 +1,81 @@
-From: Danila Dergachev <dderg@protonmail.com>
-Date: Fri, 25 Dec 2026 00:45:41 +0100
-Subject: [PATCH] drm/nouveau/dp: Skip zero-sized AUX transfers on all
- GSP-RM boards
+From: Daejun Park <daejun7.park@samsung.com>
+Subject: [PATCH 00/12] xfs: fix failure and size handling in realtime
+ growfs
+Date: Fri, 25 Dec 2026 09:17:30 +0900
+Message-Id: <20261225-xfs-growfs-rt-fixes-v1-0-57918f3ac3bc@samsung.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261225-nouveau-edid-segment-v1-1-9101fb741293@protonmail.com>
-X-B4-Tracking: v=1; b=H4sIAKSuLWsC/yXMQQqDQAxG4atI1g1osC68SulCza+N4Fgmjgji3
- Tttl9/ivZMc0eDUFidF7Oa2hozqVtDw6sIENs0mKaWpRO4c1rSjSww1Zce0IGwsCkU9okbZU07
- fEaMdv+3j+benfsawfV90XR+YaqgKeAAAAA==
-X-Change-ID: 20261225-nouveau-edid-segment-2dede4fe4e0b
-To: Lyude Paul <lyude@redhat.com>, Danilo Krummrich <dakr@kernel.org>, 
- Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
- Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>
-Cc: dri-devel@lists.freedesktop.org, nouveau@lists.freedesktop.org, 
- linux-kernel@vger.kernel.org, Danila Dergachev <dderg@protonmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798155964; l=3500;
- i=dderg@protonmail.com; s=20261224; h=from:subject:message-id;
- bh=y+pKHLiqm0yVQJgJqjimI+y2WM4YMdQZPbGbbyqeMBk=;
- b=p5jhSV0JsLNlUZ/+6Bws5JsBZEptL0YSEvg4PzoULIqEN+Zj8BJB0BFDBncO5TaZFBd6XUIM8
- HUBiaexaeefBAeLoBLJoArz45MewVX3BqP9N4YaAZN7vO6J7uW1cos+
-X-Developer-Key: i=dderg@protonmail.com; a=ed25519;
- pk=h+8z5TnHTwRNEhiyJa3w1aPSP921hfFLUwUKWlQQlhM=
-X-Endpoint-Received: by B4 Relay for dderg@protonmail.com/20261224 with auth_id=1992
+X-B4-Tracking: v=1; b=H4sIABq2LWsC/x2LSQqAMAwAvyI5G7DF1uUr4kE0ai4qiWhB/LvB0
+ zAM84CSMCm02QNCFyvvm4nLMxjXYVsIeTIHX/jovA+YZsVF9tsgJ86cSLGppoqiC7EOJdh5CP3
+ Bxq5/3w+UOHUzZQAAAA==
+To: Carlos Maiolino <cem@kernel.org>
+Cc: linux-xfs@vger.kernel.org, Dave Chinner <dgc@kernel.org>, 
+ "Darrick J. Wong" <djwong@kernel.org>, Christoph Hellwig <hch@lst.de>, 
+ pdaejun@gmail.com, stable@vger.kernel.org, 
+ Daejun Park <daejun7.park@samsung.com>
+X-Mailer: b4 0.13.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798157850; l=2460;
+ i=daejun7.park@samsung.com; s=20261006; h=from:subject:message-id;
+ bh=r/xbpAUJUm/MZQ0bPMy46gf53AWF4MzF6F5YvmgohGA=;
+ b=QfUbppVUCUeFOT1ZOcbvDjM9LBqrLEXOYDOts57Go7o+mu/yAbQiBoiSAvO6E2B4d1nwXtXco
+ jwPNR9L13pUCTvPsgjY8folimpc+UFa+y9pCVUoIavw2/Q2225t4qDq
+X-Developer-Key: i=daejun7.park@samsung.com; a=ed25519;
+ pk=4yUfDqGRZTIj0Ik43z1GoMZRWCNm/rgX6uJuM9dtNIg=
+X-Endpoint-Received: by B4 Relay for daejun7.park@samsung.com/20261006 with auth_id=1122
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-EDID blocks 2 and up cannot be read over DisplayPort when GSP-RM drives
-the AUX channel. They come back as copies of blocks 0 and 1, so every
-mode a monitor describes only in those blocks is missing.
+This series fixes problems in growfs of the realtime section with an
+unusual size, a full data device, a failure, a crash right after growfs,
+a parallel allocation, or two growfs calls at once.
 
-A Samsung Odyssey G93SC has three EDID blocks. On an RTX 4090 (AD102,
-RM 570.144) its third block, a DisplayID extension, reads back as the
-base block, which edid-decode reports as
+Please take it after patches 1 to 8 of Dave Chinner's log recovery
+series [1]. With patch 7, recovery sees every finished growfs, and the
+first mount then has the old realtime geometry. After the first growfs,
+that mount fails, or realtime writes fail without reflink. Without
+rtgroups, xfs_scrub reports the summary. A second mount works. With
+Dave's patches none of this happens.
 
-  Block 2, Unknown EDID Extension Block 0x00
+Patch 3 builds on patch 2, and patch 9 on patches 7 and 8.
 
-and none of the monitor's 5120x1440 modes are listed. The kernel log
-also shows GSP rejecting AUX transactions, 16 times during boot on
-this machine:
+All problems reproduce on the base, and none with the series. Patches 2
+and 9 needed fault injection, patch 11 a realtime thread that preempts a
+caller, and patch 12 a patched mkfs.
 
-  gsp: cli:0xc1d00001 obj:0x00730000 ctrl cmd:0x00731341 failed: 0x0000ffff
-  [drm] *ERROR* DP-2: invalid native reply 0x03
+No new failures in fstests -g auto, without a realtime device and with
+rtgroups, or in the growfs tests without rtgroups. xfs/609 fails there
+(known recovery bug).
 
-drm_dp_i2c_xfer() starts every I2C message with a zero-sized,
-address-only transaction that has MOT set. r535_dp_aux_xfer() sends
-every address-only transaction as a write with MOT cleared, which ends
-the I2C transaction instead of starting one. For blocks 2 and up that
-stop comes between the write to the E-DDC segment pointer and the read
-that follows. A sink resets the segment pointer on a stop, so the read
-returns segment 0 again.
+If growfs fails in a new rtgroup, xfs_repair can report its inodes. With
+reflink, adding the first rtgroup can keep failing after a remount, like
+on the base.
 
-Commit f0ddbb1eed18 ("drm/dp: add option to disable zero sized address
-only transactions.") lets a driver leave those transactions out, and
-nouveau asks for that on GB202 and newer. Ask for it whenever GSP-RM is
-in use instead: r535_dp_aux_xfer() is shared by every GSP-RM board.
-
-With this patch, block 2 reads as a DisplayID extension, the 5120x1440
-modes that fit the link without DSC are listed, and the errors above
-are gone. Tested on the hardware above only: no other GPU generation,
-RM version or sink was tried.
-
-This bug was found and this patch, including its changelog, was written
-with an AI coding assistant (Claude Code). It was built and tested on
-real hardware as described.
-
-Fixes: 9e9944449023 ("drm/nouveau/disp/r535: initial support")
-Signed-off-by: Danila Dergachev <dderg@protonmail.com>
----
-I have the hardware described in the patch at hand (RTX 4090 with a
-monitor whose EDID has three blocks) and can test other approaches or
-a narrower condition on it.
----
- drivers/gpu/drm/nouveau/nouveau_connector.c | 8 +++++++-
- 1 file changed, 7 insertions(+), 1 deletion(-)
-
-diff --git a/drivers/gpu/drm/nouveau/nouveau_connector.c b/drivers/gpu/drm/nouveau/nouveau_connector.c
-index ebaa29fcd..0bf762746 100644
---- a/drivers/gpu/drm/nouveau/nouveau_connector.c
-+++ b/drivers/gpu/drm/nouveau/nouveau_connector.c
-@@ -49,6 +49,8 @@
- #include <nvif/class.h>
- #include <nvif/if0011.h>
- 
-+#include <subdev/gsp.h>
-+
- struct drm_display_mode *
- nouveau_conn_native_mode(struct drm_connector *connector)
- {
-@@ -1534,7 +1536,11 @@ nouveau_connector_create(struct drm_device *dev, int index)
- 		nv_connector->aux.drm_dev = dev;
- 		nv_connector->aux.transfer = nouveau_connector_aux_xfer;
- 		nv_connector->aux.name = connector->name;
--		if (disp->disp.object.oclass >= GB202_DISP)
-+		/* r535_dp_aux_xfer() turns every address-only transaction into
-+		 * an I2C stop, which resets the E-DDC segment pointer before
-+		 * EDID blocks 2 and up are read.
-+		 */
-+		if (nvkm_gsp_rm(nvxx_device(drm)->gsp))
- 			nv_connector->aux.no_zero_sized = true;
- 		drm_dp_aux_init(&nv_connector->aux);
- 		break;
+[1] https://lore.kernel.org/r/20261116231707.3625263-1-dgc@kernel.org
 
 ---
-base-commit: 5eb3613c6c87bfb44d8c5758d021aee28320622b
-change-id: 20261225-nouveau-edid-segment-2dede4fe4e0b
+Daejun Park (12):
+      xfs: check the rtgroup size when growfs sets the rt extent size
+      xfs: keep the new rt summary cache when growfs fails
+      xfs: size the rt summary cache for the whole bitmap in growfs
+      xfs: grow the realtime section by whole rt extents
+      xfs: raise rtg_extents under the bitmap lock in growfs
+      xfs: keep an rtgroup that the superblock counts when growfs fails
+      xfs: force the log before rt growfs updates the secondary superblocks
+      xfs: keep the metadata btree reservation if it can't be resized
+      xfs: update the secondary superblocks when rt growfs fails
+      xfs: check the new rtgroup count in 64 bits in growfs
+      xfs: read the rtgroup count under m_growlock in growfs
+      xfs: compute the rt bitmap inode size in 64 bits in growfs
+
+ fs/xfs/libxfs/xfs_metafile.c |  17 ++++--
+ fs/xfs/libxfs/xfs_rtbitmap.c |   2 +-
+ fs/xfs/xfs_rtalloc.c         | 127 +++++++++++++++++++++++++++----------------
+ 3 files changed, 92 insertions(+), 54 deletions(-)
+---
+base-commit: 22d6f14a698a1c2d5cc96be523c466e928016272
+change-id: 20261225-xfs-growfs-rt-fixes-97d7e6156854
 
 Best regards,
---  
-Danila Dergachev <dderg@protonmail.com>
+-- 
+Daejun Park <daejun7.park@samsung.com>
 
