@@ -1,10 +1,11 @@
 From: Daejun Park <daejun7.park@samsung.com>
-Date: Fri, 25 Dec 2026 09:18:21 +0900
-Subject: [PATCH fstests 4/6] xfs: test realtime growfs with realtime groups
+Date: Fri, 25 Dec 2026 09:18:22 +0900
+Subject: [PATCH fstests 5/6] xfs: test shutdown while growfs adds a
+ realtime group
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261225-xfs-growfs-rt-test-v1-4-8a91d7182578@samsung.com>
+Message-Id: <20261225-xfs-growfs-rt-test-v1-5-8a91d7182578@samsung.com>
 References: <20261225-xfs-growfs-rt-test-v1-0-8a91d7182578@samsung.com>
 In-Reply-To: <20261225-xfs-growfs-rt-test-v1-0-8a91d7182578@samsung.com>
 To: Zorro Lang <zlang@kernel.org>, fstests@vger.kernel.org
@@ -12,70 +13,58 @@ Cc: linux-xfs@vger.kernel.org, "Darrick J. Wong" <djwong@kernel.org>,
  Christoph Hellwig <hch@lst.de>, Dave Chinner <dgc@kernel.org>, 
  pdaejun@gmail.com, Daejun Park <daejun7.park@samsung.com>
 X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798157897; l=4667;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798157897; l=3169;
  i=daejun7.park@samsung.com; s=20261006; h=from:subject:message-id;
- bh=zNE0eSNQd85Bv25gXKgeiv9vfKY9OAkpgPQiM97FUBQ=;
- b=nWTJcD23av2F65F3Hvy6JWkj/0l74lUu0k8pBuyzBZryb4OMODkQQBS9F0X+6MsdHS59Xgy4K
- ANjWEunnHrwA5BgUoDVgIJOMpSsCG7Azei58qAcL2cUdu90YO2TBRdj
+ bh=Dni20H9ruvFXiYcKXChg+DHy9T9CbQOk1VV5x7/IaPM=;
+ b=XUOJWZghqWSVCbMGzJL4nobr/DWpo+lSFBuIKT/tiUZ/b6ePwJ9ek6NlO/m+xBrr27i8ZKBU9
+ sNldB0Am9VdCZUi/Tz9mT+vqeglCC+8IOueNRV6n0RDDus3HOWdLhoQ
 X-Developer-Key: i=daejun7.park@samsung.com; a=ed25519;
  pk=4yUfDqGRZTIj0Ik43z1GoMZRWCNm/rgX6uJuM9dtNIg=
 X-Endpoint-Received: by B4 Relay for daejun7.park@samsung.com/20261006 with auth_id=1122
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On a broken kernel, growfs with realtime groups can
+growfs adds a realtime group in many transactions, and the superblock
+counts the group after the first one. Shut down the filesystem after
+that. A broken kernel frees the group anyway. Unmount can then crash.
 
-- return success although the group count does not fit into 32 bits,
-
-- access memory past the end of the rt summary cache, if the new group
-  is smaller than the others (KASAN reports it),
-
-- give up the metadata btree reservation, if there is no space for a
-  larger one,
-
-- add an empty group for less than one rt extent.
-
-Test these four cases.
+The test asks the kernel for the group, because an unmount that skips
+missing groups does not crash.
 
 Signed-off-by: Daejun Park <daejun7.park@samsung.com>
 ---
- tests/xfs/849     | 86 +++++++++++++++++++++++++++++++++++++++++++++++++++++++
- tests/xfs/849.out |  2 ++
- 2 files changed, 88 insertions(+)
+ tests/xfs/848     | 67 +++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ tests/xfs/848.out |  2 ++
+ 2 files changed, 69 insertions(+)
 
-diff --git a/tests/xfs/849 b/tests/xfs/849
+diff --git a/tests/xfs/848 b/tests/xfs/848
 new file mode 100755
-index 0000000..4ce3b88
+index 0000000..3233ce9
 --- /dev/null
-+++ b/tests/xfs/849
-@@ -0,0 +1,86 @@
++++ b/tests/xfs/848
+@@ -0,0 +1,67 @@
 +#! /bin/bash
 +# SPDX-License-Identifier: GPL-2.0
 +# Copyright (c) 2026 Samsung Electronics Co., Ltd. All Rights Reserved.
 +#
-+# FS QA Test No. 849
++# FS QA Test No. 848
 +#
-+# Grow a realtime section that has realtime groups: to 2^32 groups, by a group
-+# that is smaller than the others, with little free space, and by one group and
-+# less than one rt extent.
++# Shut down the filesystem while growfs adds a realtime group. The superblock
++# counts the group after the first of many transactions. A broken kernel frees
++# the group anyway when growfs fails. Unmount can then crash.
 +#
 +. ./common/preamble
-+_begin_fstest auto quick realtime growfs dangerous
++_begin_fstest auto quick realtime growfs shutdown dangerous
 +
 +_cleanup()
 +{
 +	cd /
++	test -n "$growfs_pid" && wait $growfs_pid
 +	_xfs_rtloop_destroy
 +	rm -rf $tmp.*
 +}
 +
 +_fixed_by_kernel_commit xxxxxxxxxxxx \
-+	"xfs: size the rt summary cache for the whole bitmap in growfs"
-+_fixed_by_kernel_commit xxxxxxxxxxxx \
-+	"xfs: grow the realtime section by whole rt extents"
-+_fixed_by_kernel_commit xxxxxxxxxxxx \
-+	"xfs: check the new rtgroup count in 64 bits in growfs"
-+_fixed_by_kernel_commit xxxxxxxxxxxx \
-+	"xfs: keep the metadata btree reservation if it can't be resized"
++	"xfs: keep an rtgroup that the superblock counts when growfs fails"
 +
 +_require_test
 +_require_loop
@@ -84,63 +73,49 @@ index 0000000..4ce3b88
 +
 +echo "Silence is golden"
 +
-+# Grow to 2^32 groups. The group count in the superblock has 32 bits.
-+_xfs_rtloop_mount 1g 32t -b size=4k -m metadir=1 -r size=16k,rgsize=8k || \
-+	_notrun "cannot mount a 32TiB realtime device with realtime groups"
-+$XFS_GROWFS_PROG -R $((1 << 33)) $rtloop_mnt >> $seqres.full 2>&1 && \
-+	echo "growfs to 2^32 groups succeeded"
++_xfs_rtloop_mount 1g 512g -b size=4k -m metadir=1 \
++		-r size=256g,rgsize=256g || \
++	_notrun "cannot mount a filesystem with realtime groups"
 +
-+# Add a group that is smaller than the first one and allocate all of it. The
-+# first allocation of a file starts in the next group each time. The second file
-+# does not fit in the new group, so the allocator looks at every bitmap block
-+# there. A broken kernel accesses memory past the end of the rt summary cache,
-+# which needs a memory checker like KASAN to see. falloc does not work with
-+# reflink if always_cow is set.
-+_xfs_rtloop_mount 1g 4648m -b size=4k -m metadir=1,reflink=0 \
-+		-r size=4g,rgsize=4g || \
-+	_fail "cannot mount the filesystem with a large group"
-+$XFS_GROWFS_PROG -r $rtloop_mnt >> $seqres.full
-+for i in 1 2; do
-+	$XFS_IO_PROG -f -R -c "falloc 0 600m" $rtloop_mnt/$i
++$XFS_GROWFS_PROG -r $rtloop_mnt > $tmp.growfs 2>&1 &
++growfs_pid=$!
++rtblocks=67108864
++while test "$rtblocks" = 67108864 && test -n "$(jobs -r)"; do
++	rtblocks=$(_xfs_statfs_field $rtloop_mnt geom.rtblocks)
 +done
-+# The new group is 552m and starts at sector 8388608.
-+$XFS_IO_PROG -c "bmap" $rtloop_mnt/2 | grep -q ": 8388608\.\.9519103$" || \
-+	echo "the second file did not fill the new group"
 +
-+# Grow when the free space is too small for the larger reservation of the
-+# realtime rmap btrees. A broken kernel then also gives up the old reservation,
-+# and the free space grows.
-+_xfs_rtloop_mount 1g 16g -b size=4k -m metadir=1,reflink=0 \
-+		-r size=1g,rgsize=256m || \
-+	_fail "cannot mount the filesystem with four groups"
-+free=$(stat -f -c %f $rtloop_mnt)
-+$XFS_IO_PROG -f -c "falloc 0 $(((free - 25600) * 4))k" $rtloop_mnt/a
-+before=$(stat -f -c %f $rtloop_mnt)
-+$XFS_GROWFS_PROG -r $rtloop_mnt >> $seqres.full
-+after=$(stat -f -c %f $rtloop_mnt)
-+echo "free blocks: $before before growfs, $after after" >> $seqres.full
-+test $after -le $before || echo "growfs freed $((after - before)) blocks"
++# Check that the kernel still has the new group when growfs has failed. The
++# directory cannot be opened after the shutdown, so the same xfs_io does this.
++# With an unknown terminal, xfs_io can print a complaint of libedit.
++{
++	echo "shutdown"
++	while kill -0 $growfs_pid 2> /dev/null; do sleep 0.1; done
++	echo "rginfo -r 1"
++} | TERM=dumb $XFS_IO_PROG -x $rtloop_mnt >> $seqres.full
++wait $growfs_pid
++cat $tmp.growfs >> $seqres.full
 +
-+# Grow by one group and less than one rt extent. A broken kernel also adds an
-+# empty group, and the superblock counts too many free extents.
-+_xfs_rtloop_mount 1g 2g -b size=4k -m metadir=1 \
-+		-r size=1g,rgsize=512m,extsize=8k || \
-+	_fail "cannot mount the filesystem with small groups"
-+$XFS_GROWFS_PROG -R 393217 $rtloop_mnt 2>&1 >> $seqres.full
-+rtblocks=$(_xfs_statfs_field $rtloop_mnt geom.rtblocks)
-+test "$rtblocks" = 393216 || echo "expected 393216 blocks, found $rtblocks"
++# growfs prints the new size even if it fails. The bug needs a group that is
++# only partly added.
++rtblocks=$(sed -n 's/^realtime blocks changed from 67108864 to //p' $tmp.growfs)
++test "$rtblocks" = 134217728 && \
++	_notrun "growfs added the whole group before the shutdown"
++test -n "$rtblocks" || echo "growfs did not add a group"
++
 +_unmount $rtloop_mnt
-+_check_xfs_filesystem $rtloop_data none $rtloop_rt
++
++# Do not check the filesystem here. After log recovery the superblock might not
++# count the new group although its inodes exist, and xfs_repair reports them.
 +
 +# success, all done
 +_exit 0
-diff --git a/tests/xfs/849.out b/tests/xfs/849.out
+diff --git a/tests/xfs/848.out b/tests/xfs/848.out
 new file mode 100644
-index 0000000..beb08d9
+index 0000000..23f6740
 --- /dev/null
-+++ b/tests/xfs/849.out
++++ b/tests/xfs/848.out
 @@ -0,0 +1,2 @@
-+QA output created by 849
++QA output created by 848
 +Silence is golden
 
 -- 
