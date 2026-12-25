@@ -1,136 +1,174 @@
-From: Daejun Park <daejun7.park@samsung.com>
-Date: Fri, 25 Dec 2026 16:23:20 +0900
-Subject: [PATCH 10/10] xfs: clear all stale log blocks that recovery finds
+From: Chuan Liu <chuan.liu@amlogic.com>
+Date: Fri, 25 Dec 2026 16:21:24 +0800
+Subject: [PATCH] pwm: amlogic: Avoid changing clock rate of enabled PWM
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261225-xfs-log-recovery-fixes-v1-10-7845129e2819@samsung.com>
-References: <20261225-xfs-log-recovery-fixes-v1-0-7845129e2819@samsung.com>
-In-Reply-To: <20261225-xfs-log-recovery-fixes-v1-0-7845129e2819@samsung.com>
-To: Carlos Maiolino <cem@kernel.org>
-Cc: linux-xfs@vger.kernel.org, Brian Foster <bfoster@redhat.com>, 
- Ravi Singh <ravising@redhat.com>, Dave Chinner <dgc@kernel.org>, 
- Christoph Hellwig <hch@lst.de>, "Darrick J. Wong" <djwong@kernel.org>, 
- eadavis@qq.com, alhouseenyousef@gmail.com, 
- syzbot+b7dfbed0c6c2b5e9fd34@syzkaller.appspotmail.com, pdaejun@gmail.com, 
- stable@vger.kernel.org, Daejun Park <daejun7.park@samsung.com>
-X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798183391; l=3692;
- i=daejun7.park@samsung.com; s=20261006; h=from:subject:message-id;
- bh=yhH8RMrHkpjKD2+fHrDale6HrF//2fPZCTbnMGEfI64=;
- b=MptWYZDuCWCeyrbLidxjiWZAw1Vq8/qgaHEUUAJsDQVFmdi8RTl+9pRuxywny5IlGog9dVyNM
- OWDESqPFDrkCrZbn1NVWGZwhHQEFQfvp+S9uMwzminaqKZf64zGWgIe
-X-Developer-Key: i=daejun7.park@samsung.com; a=ed25519;
- pk=4yUfDqGRZTIj0Ik43z1GoMZRWCNm/rgX6uJuM9dtNIg=
-X-Endpoint-Received: by B4 Relay for daejun7.park@samsung.com/20261006 with auth_id=1122
+Message-Id: <20261225-pwm_avoid_changing_clk_rate-v1-1-d762b8e29abb@amlogic.com>
+X-B4-Tracking: v=1; b=H4sIAIMnLmsC/x3M0QqDMAxA0V+RPFtoMlbBXxEpQaMGtUo73KD47
+ ys+Hi7cDEmiSoK2yhDl0qRHKMC6gmHhMIvRsRjIkkOitzm/u+fr0NE/XcPsh231kT9iGsvI8iK
+ 0DqEcziiT/p5719/3H1WV0A9tAAAA
+To: =?utf-8?q?Uwe_Kleine-K=C3=B6nig?= <ukleinek@kernel.org>, 
+ Neil Armstrong <neil.armstrong@linaro.org>, 
+ Kevin Hilman <khilman@baylibre.com>, Jerome Brunet <jbrunet@baylibre.com>, 
+ Martin Blumenstingl <martin.blumenstingl@googlemail.com>
+Cc: linux-pwm@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ linux-amlogic@lists.infradead.org, linux-kernel@vger.kernel.org, 
+ Xianwei Zhao <xianwei.zhao@amlogic.com>, 
+ Junyi Zhao <junyi.zhao@amlogic.com>, Chuan Liu <chuan.liu@amlogic.com>
+X-Mailer: b4 0.14.1
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798186906; l=5180;
+ i=chuan.liu@amlogic.com; s=20240902; h=from:subject:message-id;
+ bh=e+x9RM20afgS5RoorQ43JatLZT8uSh6fukRPnGoT9wg=;
+ b=5kEITyFnI5z2xigmyVLV4m3dbPblMIvaa5+P7iQzrx43vGByi7zj3zEVmYERAUr+ncXBMazcJ
+ 23XwFfXYWaLDybzT29DBzMxX737FyyVGHrsX+EcxjQvonqQW2M919l/
+X-Developer-Key: i=chuan.liu@amlogic.com; a=ed25519;
+ pk=fnKDB+81SoWGKW2GJNFkKy/ULvsDmJZRGBE7pR5Xcpo=
+X-Endpoint-Received: by B4 Relay for chuan.liu@amlogic.com/20240902 with auth_id=203
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Recovery clears the blocks past the head, so that another recovery never
-replays the newer records there. It stops after 2 MiB or at the old
-tail, even if it has moved the tail forward.
+The Amlogic PWM driver may change the input clock rate when configuring a
+channel that is already enabled.
 
-Clear all stale blocks that the tail check found. Look for them past a
-clean log, too, because a crash soon after a mount can leave them there.
+This can disturb a PWM output that was configured by the bootloader and
+is still driving a consumer, such as a pwm-regulator.
 
-Cc: <stable@vger.kernel.org> # v4.14
-Fixes: 4a4f66eac468 ("xfs: fix log recovery corruption error due to tail overwrite")
-Fixes: eef983ffeae7 ("xfs: journal IO cache flush reductions")
-Signed-off-by: Daejun Park <daejun7.park@samsung.com>
+Use the current input clock rate when calculating the parameters for an
+enabled channel, and avoid changing its clock rate when applying an
+enabled state. Preserve the clock-rate setup needed for the special
+inverted-disabled state.
+
+Signed-off-by: Junyi Zhao <junyi.zhao@amlogic.com>
+Signed-off-by: Chuan Liu <chuan.liu@amlogic.com>
 ---
- fs/xfs/xfs_log_recover.c | 34 +++++++++++++++++++++++-----------
- 1 file changed, 23 insertions(+), 11 deletions(-)
+The Amlogic PWM driver unconditionally calls clk_set_rate() when
+configuring a PWM channel, even if the channel is already enabled.
 
-diff --git a/fs/xfs/xfs_log_recover.c b/fs/xfs/xfs_log_recover.c
-index 91ef765e63..9341da860e 100644
---- a/fs/xfs/xfs_log_recover.c
-+++ b/fs/xfs/xfs_log_recover.c
-@@ -38,7 +38,8 @@ xlog_find_zeroed(
- STATIC int
- xlog_clear_stale_blocks(
- 	struct xlog	*,
--	xfs_lsn_t);
-+	xfs_lsn_t,
-+	int);
- STATIC int
- xlog_do_recovery_pass(
-         struct xlog *, xfs_daddr_t, xfs_daddr_t, int, xfs_daddr_t *);
-@@ -1424,6 +1425,14 @@ xlog_find_tail(
- 	if (error)
- 		goto done;
+This can cause unexpected changes to the PWM output waveform when Linux
+takes over a PWM channel that was configured and enabled by the
+bootloader.
+
+A typical example is pwm-regulator with regulator-boot-on and
+regulator-always-on. During initialization, pwm-regulator may apply a
+new PWM state while the PWM is already driving the regulator output.
+
+Changing the input clock rate in this situation can cause voltage
+fluctuations. This is particularly critical when the regulator supplies
+the CPU, as it may lead to system instability or even a system crash.
+
+This patch checks the hardware enable state before changing the input
+clock rate. For an already enabled PWM channel, the current input clock
+rate is used to calculate the PWM parameters, and the clock rate is left
+unchanged.
+
+The existing clock configuration behavior is retained for disabled
+channels, including the special inverted-disabled state.
+---
+ drivers/pwm/pwm-meson.c | 47 ++++++++++++++++++++++++++++++++++++-----------
+ 1 file changed, 36 insertions(+), 11 deletions(-)
+
+diff --git a/drivers/pwm/pwm-meson.c b/drivers/pwm/pwm-meson.c
+index 20e6cd07127c..8b673caea8c1 100644
+--- a/drivers/pwm/pwm-meson.c
++++ b/drivers/pwm/pwm-meson.c
+@@ -156,6 +156,22 @@ static void meson_pwm_free(struct pwm_chip *chip, struct pwm_device *pwm)
+ 	clk_disable_unprepare(channel->clk);
+ }
  
-+	/*
-+	 * Look for stale blocks when the in-core head is set, because that
-+	 * tells which blocks are stale.
-+	 */
-+	error = xlog_find_stale_blocks(log, *head_blk, &stale_blks);
-+	if (error)
-+		goto done;
++static bool meson_pwm_is_enabled(struct pwm_chip *chip, struct pwm_device *pwm)
++{
++	struct meson_pwm *meson = to_meson_pwm(chip);
++	struct meson_pwm_channel_data *channel_data;
++	unsigned long flags;
++	u32 value;
 +
- 	/*
- 	 * Verify the log head if the log is not clean (e.g., we have anything
- 	 * but an unmount record at the head). This uses CRC verification to
-@@ -1437,10 +1446,6 @@ xlog_find_tail(
- 	if (!clean) {
- 		xfs_daddr_t	orig_head = *head_blk;
- 
--		error = xlog_find_stale_blocks(log, *head_blk, &stale_blks);
--		if (error)
--			goto done;
--
- 		/* keep the head check out of the stale blocks */
- 		error = xlog_skip_stale_blocks(log, *head_blk, tail_blk,
- 					       stale_blks);
-@@ -1504,7 +1509,7 @@ xlog_find_tail(
- 	 * We can't recover this device anyway, so it won't matter.
- 	 */
- 	if (!xfs_readonly_buftarg(log->l_targ))
--		error = xlog_clear_stale_blocks(log, tail_lsn);
-+		error = xlog_clear_stale_blocks(log, tail_lsn, stale_blks);
- 
- done:
- 	kvfree(buffer);
-@@ -1662,11 +1667,13 @@ xlog_write_log_records(
- 
- 	/*
- 	 * Greedily allocate a buffer big enough to handle the full
--	 * range of basic blocks to be written.  If that fails, try
--	 * a smaller size.  We need to be able to write at least a
--	 * log sector, or we're out of luck.
-+	 * range of basic blocks to be written, but not more than for
-+	 * max iclog bufs. If that fails, try a smaller size. We need
-+	 * to be able to write at least a log sector, or we're out of
-+	 * luck.
- 	 */
--	bufblks = roundup_pow_of_two(blocks);
-+	bufblks = roundup_pow_of_two(min_t(int, blocks,
-+					   XLOG_TOTAL_REC_SHIFT(log)));
- 	while (bufblks > log->l_logBBsize)
- 		bufblks >>= 1;
- 	while (!(buffer = xlog_alloc_buffer(log, bufblks))) {
-@@ -1731,7 +1738,8 @@ xlog_write_log_records(
- STATIC int
- xlog_clear_stale_blocks(
- 	struct xlog	*log,
--	xfs_lsn_t	tail_lsn)
-+	xfs_lsn_t	tail_lsn,
-+	int		stale_blks)
++	channel_data = &meson_pwm_per_channel_data[pwm->hwpwm];
++
++	spin_lock_irqsave(&meson->lock, flags);
++	value = readl(meson->base + REG_MISC_AB);
++	spin_unlock_irqrestore(&meson->lock, flags);
++
++	return value & channel_data->pwm_en_mask;
++}
++
+ static int meson_pwm_calc(struct pwm_chip *chip, struct pwm_device *pwm,
+ 			  const struct pwm_state *state)
  {
- 	int		tail_cycle, head_cycle;
- 	int		tail_block, head_block;
-@@ -1792,8 +1800,12 @@ xlog_clear_stale_blocks(
- 	 * We take the smaller so that we don't overwrite the tail and
- 	 * we don't waste all day writing from the head to the tail
- 	 * for no reason.
-+	 *
-+	 * But clear all stale blocks that were found. If they reach over this
-+	 * tail, recovery starts past them.
- 	 */
- 	max_distance = min(max_distance, tail_distance);
-+	max_distance = max(max_distance, stale_blks);
+@@ -177,14 +193,19 @@ static int meson_pwm_calc(struct pwm_chip *chip, struct pwm_device *pwm,
+ 	if (state->polarity == PWM_POLARITY_INVERSED && !meson->data->has_polarity)
+ 		duty = period - duty;
  
- 	if ((head_block + max_distance) <= log->l_logBBsize) {
- 		/*
+-	freq = div64_u64(NSEC_PER_SEC * 0xffffULL, period);
+-	if (freq > ULONG_MAX)
+-		freq = ULONG_MAX;
++	if (meson_pwm_is_enabled(chip, pwm)) {
++		fin_freq = clk_get_rate(channel->clk);
++	} else {
++		freq = div64_u64(NSEC_PER_SEC * 0xffffULL, period);
++		if (freq > ULONG_MAX)
++			freq = ULONG_MAX;
++
++		fin_freq = clk_round_rate(channel->clk, freq);
++	}
+ 
+-	fin_freq = clk_round_rate(channel->clk, freq);
+ 	if (fin_freq <= 0) {
+ 		dev_err(pwmchip_parent(chip),
+-			"invalid source clock frequency %llu\n", freq);
++			"invalid source clock frequency %lu\n", fin_freq);
+ 		return fin_freq ? fin_freq : -EINVAL;
+ 	}
+ 
+@@ -221,7 +242,8 @@ static int meson_pwm_calc(struct pwm_chip *chip, struct pwm_device *pwm,
+ 	return 0;
+ }
+ 
+-static void meson_pwm_enable(struct pwm_chip *chip, struct pwm_device *pwm)
++static void meson_pwm_enable(struct pwm_chip *chip, struct pwm_device *pwm,
++			     bool force_rate)
+ {
+ 	struct meson_pwm *meson = to_meson_pwm(chip);
+ 	struct meson_pwm_channel *channel = &meson->channels[pwm->hwpwm];
+@@ -232,9 +254,12 @@ static void meson_pwm_enable(struct pwm_chip *chip, struct pwm_device *pwm)
+ 
+ 	channel_data = &meson_pwm_per_channel_data[pwm->hwpwm];
+ 
+-	err = clk_set_rate(channel->clk, channel->rate);
+-	if (err)
+-		dev_err(pwmchip_parent(chip), "setting clock rate failed\n");
++	if (force_rate || !meson_pwm_is_enabled(chip, pwm)) {
++		err = clk_set_rate(channel->clk, channel->rate);
++		if (err)
++			dev_err(pwmchip_parent(chip),
++				"setting clock rate failed\n");
++	}
+ 
+ 	spin_lock_irqsave(&meson->lock, flags);
+ 
+@@ -316,7 +341,7 @@ static int meson_pwm_apply(struct pwm_chip *chip, struct pwm_device *pwm,
+ 			channel->lo = 0;
+ 			channel->constant = true;
+ 
+-			meson_pwm_enable(chip, pwm);
++			meson_pwm_enable(chip, pwm, true);
+ 		} else {
+ 			meson_pwm_disable(chip, pwm);
+ 		}
+@@ -325,7 +350,7 @@ static int meson_pwm_apply(struct pwm_chip *chip, struct pwm_device *pwm,
+ 		if (err < 0)
+ 			return err;
+ 
+-		meson_pwm_enable(chip, pwm);
++		meson_pwm_enable(chip, pwm, false);
+ 	}
+ 
+ 	return 0;
 
+---
+base-commit: 706f2c822c2e65b77d2be43618f8ad38e89ae495
+change-id: 20261225-pwm_avoid_changing_clk_rate-70a1ae321061
+
+Best regards,
 -- 
-2.43.0
+Chuan Liu <chuan.liu@amlogic.com>
 
