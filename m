@@ -1,150 +1,81 @@
-From: Gleb Pesin <dormancygrace@gmail.com>
-Date: Fri, 25 Dec 2026 17:39:19 +0000
-Subject: [PATCH net] net: ethernet: mtk_eth_soc: look up offloaded flows
- under RCU
+From: Haipeng Lin <jimmie.lin@gmail.com>
+Date: Fri, 25 Dec 2026 13:14:20 -0500
+Subject: [PATCH] power: supply: mm8013: fix current_now sign
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261225-mt7620-rcu-net-1225-v1-1-a97796ac6030@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMSw7CMAxEr1J5jUUa0Q9cpWLhpC4NEgHZKUKqe
- vcmZTfzNPNWUJbACrdqBeFv0PCOudSnCvxM8cEYxtzBGtvW1jb4Sl1rDYpfMHLCg9H1Mva+MzT
- 1DPn5EZ7C77AOkFdw/0Nd3JN9Kr4yc6SMTij6uSDHOZw1kaSih23bAeAQlJmeAAAA
-X-Change-ID: 20261225-mt7620-rcu-net-1225-a94d8c70af8e
-To: Felix Fietkau <nbd@nbd.name>, Lorenzo Bianconi <lorenzo@kernel.org>, 
- Andrew Lunn <andrew+netdev@lunn.ch>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Matthias Brugger <matthias.bgg@gmail.com>, 
- AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
- Pablo Neira Ayuso <pablo@netfilter.org>, 
- Ilya Lipnitskiy <ilya.lipnitskiy@gmail.com>
-Cc: netdev@vger.kernel.org, linux-kernel@vger.kernel.org, 
- linux-arm-kernel@lists.infradead.org, linux-mediatek@lists.infradead.org, 
- Gleb Pesin <dormancygrace@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798220360; l=4811;
- i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
- bh=8DbfZOzGt3Y6UXJkR3mp7knjSISs8u6FMSuBWZ/5BfQ=;
- b=LkC9Sj/KhluPOFhn9SznDjTU4wMcxkskYSFcEYxT0yLDVkrulNZ6l0KMCsxiBxS6sUmDfMWUQ
- 4EewNHCMoK0D7OL8+VmFOdiBEFiDLOHtfn6RmMTeUN+JTNiJQv3sF2Q
-X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
- pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
-X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
+Message-Id: <20261225-b4-mm8013-current-sign-v1-1-2755761a917b@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x3MQQ5AMBBA0avIrE1iqkRcRSxaBrNQMkUk4u4ay
+ 7f4/4HIKhyhzR5QviTKFhIoz2BYXJgZZUwGU5iajKnQW1zXpqASh1OVw4FR5oCls7Ym5z1bghT
+ vypPc/7jr3/cDrCoCr2gAAAA=
+X-Change-ID: 20261225-b4-mm8013-current-sign-3a4461abbe41
+To: Konrad Dybcio <konradybcio@kernel.org>, 
+ Sebastian Reichel <sre@kernel.org>
+Cc: Sebastian Reichel <sebastian.reichel@collabora.com>, 
+ linux-pm@vger.kernel.org, Haipeng Lin <jimmie.lin@gmail.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798222470; l=2082;
+ i=jimmie.lin@gmail.com; s=20261011; h=from:subject:message-id;
+ bh=nuK0p+FiK00suKZ3/S2ik4ZUKgBAYIpgBp5sgQA2xxo=;
+ b=WdCPxRn3C3MGZfAKKAcJ8ECEE42o5hlcLjbGQrqGiqR/KaO6tsiBU7/igg3KVexHZP482KBIe
+ lEZRcMXFChdDXlhYVMG8T4uTSvrZ2t3mB9IVX0r7G4d12wJ7EHSXZb6
+X-Developer-Key: i=jimmie.lin@gmail.com; a=ed25519;
+ pk=3KDRF1RQ/9A7ZUVTdRVEZnVrGltdmq1bRocsOYeXezI=
+X-Endpoint-Received: by B4 Relay for jimmie.lin@gmail.com/20261011 with auth_id=1164
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-mtk_flow_offload_replace(), mtk_flow_offload_destroy() and
-mtk_flow_offload_stats() call rhashtable_lookup() without holding the
-RCU read lock. With PROVE_RCU the first offloaded flow reports:
+The MM8013 driver has the wrong current_now convention instead of using
+negative values while discharging and positive values while charging
+(per Documentation/ABI/testing/sysfs-class-power)
 
-  WARNING: suspicious RCU usage
-  include/linux/rhashtable.h:638 suspicious rcu_dereference_check() usage!
-   lockdep_rcu_suspicious
-   mtk_flow_offload_replace
-   mtk_flow_offload_cmd
+This was likely carried over from the Qualcomm downstream Android
+driver it was adapted from.
 
-mtk_flow_offload_mutex serializes the driver's own users of the table,
-but not its resizing. The rhashtable worker can replace the bucket table
-and free the old one after an RCU grace period. The callers run in
-preemptible context, so with preemptible RCU a lookup may still be
-walking the old table when it is freed.
+The MM8013's AverageCurrent register 0x14 already uses the right sign
+convention, so drop the negation in the driver when reporting
+POWER_SUPPLY_PROP_CURRENT_NOW.
 
-Use rhashtable_lookup_fast(), which takes the RCU read lock around the
-lookup. The returned entry stays valid after that, since entries are only
-removed and freed under mtk_flow_offload_mutex.
+Tested on Moto Pad 2026 where 0x14 read -179 mA while discharging.
 
-I saw the warning on a WE826-T2 (MT7620A) while testing PPE cleanup
-fixes with lock debugging. Claude analysed it and helped write
-and test this change.
-
-On the board I forwarded TCP between two DSA user ports bound to an
-nftables flowtable with hardware offload, using iperf3 with four
-parallel bidirectional streams. Without this patch each of two boots
-logged four warnings, at rhashtable.h lines 638, 390, 661 and 646, all
-from mtk_flow_offload_replace() and starting with the first offloaded
-flow. With it, one boot with 82 successful FLOW_CLS_REPLACE calls logged
-none. Offload, five driver unbind/rebind cycles and kmemleak showed no
-change in behaviour. The kernel used PROVE_RCU, TINY_RCU and
-PREEMPT_VOLUNTARY.
-
-The board kernel was a local net-next based stack with MT7620 frame
-engine, DSA and PPE support and other pending fixes. None of them change
-these three lookups.
-
-No warning was seen for the destroy and stats lookups. The checks in
-rhashtable.h warn only once and replace runs first. A local KUnit test
-under QEMU (x86_64, PREEMPT, PROVE_LOCKING) on the net tree calls all
-three paths. It logged three warnings without this patch and none with
-it.
-
-The use after free itself was found by inspection and was not
-reproduced. It cannot happen with the board's TINY_RCU. I did not test
-other SoCs. On the net tree this patch was only built and run under
-KUnit.
-
-Fixes: 502e84e2382d ("net: ethernet: mtk_eth_soc: add flow offloading support")
-Fixes: e68daf61ed13 ("net: ethernet: mtk_eth_soc: avoid creating duplicate offload entries")
-Signed-off-by: Gleb Pesin <dormancygrace@gmail.com>
+Fixes: c75f4bf6800b ("power: supply: Introduce MM8013 fuel gauge driver")
+Signed-off-by: Haipeng Lin <jimmie.lin@gmail.com>
 ---
-Steps used on the WE826-T2 (addresses are examples):
+The MM8013 driver appears to have a wrong negation for AverageCurrent
+that may have been carried from the downstream Android driver that it
+was adapted from, leading to current_now reporting positive while
+discharging and negative while charging, because userspace e.g. UPower
+treats a negative current_now on a non-full battery as discharging
+regardless of the status property.
 
-  echo 1 > /proc/sys/net/ipv4/ip_forward
-  nft -f - <<EOF
-  table inet t {
-   flowtable f { hook ingress priority 0; devices = { lan1, wan }; flags offload; }
-   chain transit { type filter hook forward priority 0; policy accept; meta l4proto tcp flow add @f; }
-  }
-  EOF
-  # behind wan:  iperf3 -s -1 -B 192.0.2.2 -p 5301
-  # behind lan1: iperf3 -B 198.51.100.2 -c 192.0.2.2 -p 5301 -P 4 --bidir -b 10M
-  cat /sys/kernel/debug/ppe0/bind            # 16 BND entries
-  dmesg | grep "suspicious RCU"
+Drop the negation when reporting POWER_SUPPLY_PROP_CURRENT_NOW. 
 
-The warning appears during the iperf3 step.
+POWER_SUPPLY_PROP_CURRENT_MAX does not need a fix, as MaxLoadCurrent 
+(0x1e) records a discharge current and reads negative.
+
+Tested on Moto Pad 2026 on a downstream kernel based on 7.4.0-rc1.
 ---
- drivers/net/ethernet/mediatek/mtk_ppe_offload.c | 10 +++++-----
- 1 file changed, 5 insertions(+), 5 deletions(-)
+ drivers/power/supply/mm8013.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/drivers/net/ethernet/mediatek/mtk_ppe_offload.c b/drivers/net/ethernet/mediatek/mtk_ppe_offload.c
-index 8ca694bb5e1b..816fd1cfdc1e 100644
---- a/drivers/net/ethernet/mediatek/mtk_ppe_offload.c
-+++ b/drivers/net/ethernet/mediatek/mtk_ppe_offload.c
-@@ -289,7 +289,7 @@ mtk_flow_offload_replace(struct mtk_eth *eth, struct flow_cls_offload *f,
- 	int err = 0;
- 	int i;
+diff --git a/drivers/power/supply/mm8013.c b/drivers/power/supply/mm8013.c
+index a8d4416e857f..0358f5c25df2 100644
+--- a/drivers/power/supply/mm8013.c
++++ b/drivers/power/supply/mm8013.c
+@@ -135,7 +135,7 @@ static int mm8013_get_property(struct power_supply *psy,
+ 		if (ret < 0)
+ 			return ret;
  
--	if (rhashtable_lookup(&eth->flow_table, &f->cookie, mtk_flow_ht_params))
-+	if (rhashtable_lookup_fast(&eth->flow_table, &f->cookie, mtk_flow_ht_params))
- 		return -EEXIST;
- 
- 	if (flow_rule_match_key(rule, FLOW_DISSECTOR_KEY_META)) {
-@@ -549,8 +549,8 @@ mtk_flow_offload_destroy(struct mtk_eth *eth, struct flow_cls_offload *f)
- {
- 	struct mtk_flow_entry *entry;
- 
--	entry = rhashtable_lookup(&eth->flow_table, &f->cookie,
--				  mtk_flow_ht_params);
-+	entry = rhashtable_lookup_fast(&eth->flow_table, &f->cookie,
-+				       mtk_flow_ht_params);
- 	if (!entry)
- 		return -ENOENT;
- 
-@@ -571,8 +571,8 @@ mtk_flow_offload_stats(struct mtk_eth *eth, struct flow_cls_offload *f)
- {
- 	struct mtk_flow_entry *entry;
- 
--	entry = rhashtable_lookup(&eth->flow_table, &f->cookie,
--				  mtk_flow_ht_params);
-+	entry = rhashtable_lookup_fast(&eth->flow_table, &f->cookie,
-+				       mtk_flow_ht_params);
- 	if (!entry)
- 		return -ENOENT;
- 
+-		val->intval = -1000 * (s16)regval;
++		val->intval = 1000 * (s16)regval;
+ 		break;
+ 	case POWER_SUPPLY_PROP_CYCLE_COUNT:
+ 		ret = regmap_read(chip->regmap, REG_CYCLE_COUNT, &regval);
 
 ---
-base-commit: 1652daa01848c9abdb134ff73fcaa2b8dff9e647
-change-id: 20261225-mt7620-rcu-net-1225-a94d8c70af8e
+base-commit: 87b69755cfd30f028f8f8822a7f1ea88036f7d88
+change-id: 20261225-b4-mm8013-current-sign-3a4461abbe41
 
 Best regards,
---  
-Gleb Pesin <dormancygrace@gmail.com>
+-- 
+Haipeng Lin <jimmie.lin@gmail.com>
 
