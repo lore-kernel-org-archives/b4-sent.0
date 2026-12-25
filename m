@@ -1,11 +1,11 @@
 From: Xiubo Li <xiubo.li@clyso.com>
-Date: Fri, 25 Dec 2026 12:55:28 +0100
-Subject: [PATCH 02/11] cachefiles: lower read_limit when the backing file
- is shortened
+Date: Fri, 25 Dec 2026 12:55:29 +0100
+Subject: [PATCH 03/11] cachefiles: reset the state of an object when it is
+ invalidated
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261225-cachefiles-state-v1-2-583240f65562@clyso.com>
+Message-Id: <20261225-cachefiles-state-v1-3-583240f65562@clyso.com>
 References: <20261225-cachefiles-state-v1-0-583240f65562@clyso.com>
 In-Reply-To: <20261225-cachefiles-state-v1-0-583240f65562@clyso.com>
 To: David Howells <dhowells@redhat.com>, Paulo Alcantara <pc@manguebit.org>, 
@@ -14,44 +14,141 @@ Cc: netfs@lists.linux.dev, linux-fsdevel@vger.kernel.org,
  ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Xiubo Li <xiubo.li@clyso.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798199734; l=1211;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798199734; l=5044;
  i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
- bh=Gxr2Xom3J2t09NpQyP7+RC6IEToKJvU4MDZ17aLjS7g=;
- b=g1VaBAxOmwhpKjvwslGiNHkmB+HfzWZ8ajTjGC7EE5c2p0kegWpSlnlo+AQK9FVGfv1thzOhY
- jlqkgVaSFvLCq0543oqbdJu872zxecDrKMuy0HDsUkx6hGEf9batFCy
+ bh=dJBwhmzGaBhYhM9GWOh3SUgFFbfk7sDkLipDj1gCu1o=;
+ b=3T35iLHUu3q3OSe41IwjHGOImPMsCGN4+hpkkEMFvXfCs1kI84Ljhtp2nB7jFv5EeU5WDSwcF
+ lh8SsXlrXsTBZSaP2Ar6bG9nhs6XJRAHL4MGcBYjYchDngd7MHpwsiN
 X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
  pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
 X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-read_limit says up to where an object with CACHEFILES_CONTENT_ALL has
-data.  It isn't lowered when the file is truncated.  When the file grows
-again, the part that was cut off is still taken for cached, but reading it
-from the backing file hits the EOF, and the read fails:
+An invalidation gives the object a new, empty backing file, but
+object_size, read_limit and CACHEFILES_OBJECT_UNCOLLECTED keep describing
+the old one.  Requests that were started before also go on with the old
+file, and when they are collected, their data is accounted to the new
+file, which doesn't have it.
 
-  - ceph mount with "fsc", read a file of 1M, drop the page cache
-  - ftruncate() to 102405, write 200k there: ENODATA
+Reset the state under size_lock when the file is replaced, and ignore
+collection, legacy writes and resizing for a file that is no longer that
+of the object.
 
-Lower read_limit together with the size of the backing file.
+Also don't let cachefiles_create_tmpfile() set content_info.  That claimed
+CACHEFILES_CONTENT_ALL for the old file, even if no new one could be
+created.  Set it when a new object gets its file.
+
+Tested together with the next patch, see there.
 
 Fixes: c990057233d1 ("cachefiles: Don't rely on backing fs storage map for most use cases")
 Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
 ---
- fs/cachefiles/interface.c | 3 +++
- 1 file changed, 3 insertions(+)
+ fs/cachefiles/interface.c | 11 +++++++++++
+ fs/cachefiles/io.c        | 17 +++++++++++++----
+ fs/cachefiles/namei.c     |  2 +-
+ 3 files changed, 25 insertions(+), 5 deletions(-)
 
 diff --git a/fs/cachefiles/interface.c b/fs/cachefiles/interface.c
-index 0fbf305bd1dd..6013047001c2 100644
+index 6013047001c2..5e291f845d89 100644
 --- a/fs/cachefiles/interface.c
 +++ b/fs/cachefiles/interface.c
-@@ -198,6 +198,9 @@ static bool cachefiles_shorten_object(struct cachefiles_object *object,
- 		}
- 	}
+@@ -227,6 +227,12 @@ static void cachefiles_resize_cookie(struct netfs_cache_resources *cres,
+ 	nofs_flags = memalloc_nofs_save();
+ 	mutex_lock(&object->size_lock);
  
-+	/* What was cut off isn't cached any more, even if the file grows. */
-+	if (atomic64_read(&object->read_limit) > dio_size)
-+		atomic64_set(&object->read_limit, dio_size);
- 	object->object_size = new_size;
++	/* The file was replaced by an invalidation: it has no old data. */
++	if (file != READ_ONCE(object->file)) {
++		cookie->object_size = new_size;
++		goto out_unlock;
++	}
++
+ 	i_size = i_size_read(file_inode(file));
+ 
+ 	/* If the file shrank, we need to downsize the backing file and clear
+@@ -362,15 +368,20 @@ static bool cachefiles_invalidate_cookie(struct fscache_cookie *cookie)
+ 
+ 	/* Substitute the VFS target */
+ 	_debug("sub");
++	mutex_lock(&object->size_lock);
+ 	spin_lock(&object->lock);
+ 
+ 	old_file = object->file;
+ 	object->file = new_file;
++	object->object_size = 0;
++	atomic64_set(&object->read_limit, 0);
+ 	object->content_info = CACHEFILES_CONTENT_NO_DATA;
++	clear_bit(CACHEFILES_OBJECT_UNCOLLECTED, &object->flags);
+ 	set_bit(CACHEFILES_OBJECT_USING_TMPFILE, &object->flags);
+ 	set_bit(FSCACHE_COOKIE_NEEDS_UPDATE, &object->cookie->flags);
+ 
+ 	spin_unlock(&object->lock);
++	mutex_unlock(&object->size_lock);
+ 	_debug("subbed");
+ 
+ 	/* Allow I/O to take place again */
+diff --git a/fs/cachefiles/io.c b/fs/cachefiles/io.c
+index 6e3aae6645cc..a8c93d59ece2 100644
+--- a/fs/cachefiles/io.c
++++ b/fs/cachefiles/io.c
+@@ -503,12 +503,16 @@ int __cachefiles_prepare_write(struct cachefiles_object *object,
+  * after the EOF.
+  */
+ static void cachefiles_note_uncollected_write(struct cachefiles_object *object,
++					      struct file *file,
+ 					      uoff_t end, uoff_t i_size)
+ {
+ 	mutex_lock(&object->size_lock);
+-	set_bit(CACHEFILES_OBJECT_UNCOLLECTED, &object->flags);
+-	object->content_info = CACHEFILES_CONTENT_BACKFS_MAP;
+-	object->object_size = umax(object->object_size, umin(end, i_size));
++	/* Nothing to note if an invalidation has replaced the file. */
++	if (file == READ_ONCE(object->file)) {
++		set_bit(CACHEFILES_OBJECT_UNCOLLECTED, &object->flags);
++		object->content_info = CACHEFILES_CONTENT_BACKFS_MAP;
++		object->object_size = umax(object->object_size, umin(end, i_size));
++	}
+ 	mutex_unlock(&object->size_lock);
+ }
+ 
+@@ -537,7 +541,8 @@ static int cachefiles_prepare_write(struct netfs_cache_resources *cres,
+ 					 no_space_allocated_yet);
+ 	cachefiles_end_secure(cache, saved_cred);
+ 	if (ret == 0)
+-		cachefiles_note_uncollected_write(object, *_start + *_len, i_size);
++		cachefiles_note_uncollected_write(object, cachefiles_cres_file(cres),
++						  *_start + *_len, i_size);
+ 	return ret;
+ }
+ 
+@@ -690,6 +695,10 @@ static void cachefiles_collect_write(struct netfs_io_request *wreq,
+ 	nofs_flags = memalloc_nofs_save();
+ 	mutex_lock(&object->size_lock);
+ 
++	/* What went to a file that was replaced by an invalidation is lost. */
++	if (file != READ_ONCE(object->file))
++		goto out_unlock;
++
+ 	data_to = object->object_size;
+ 	uncollected = test_bit(CACHEFILES_OBJECT_UNCOLLECTED, &object->flags);
+ 	inode = file_inode(file);
+diff --git a/fs/cachefiles/namei.c b/fs/cachefiles/namei.c
+index 9acb97692056..be63db390811 100644
+--- a/fs/cachefiles/namei.c
++++ b/fs/cachefiles/namei.c
+@@ -473,7 +473,6 @@ struct file *cachefiles_create_tmpfile(struct cachefiles_object *object)
+ 		goto err_unuse;
+ out:
+ 	cachefiles_end_secure(cache, saved_cred);
+-	object->content_info = CACHEFILES_CONTENT_ALL;
+ 	return file;
+ 
+ err_unuse:
+@@ -507,6 +506,7 @@ static bool cachefiles_create_file(struct cachefiles_object *object)
+ 	set_bit(FSCACHE_COOKIE_NEEDS_UPDATE, &object->cookie->flags);
+ 	set_bit(CACHEFILES_OBJECT_USING_TMPFILE, &object->flags);
+ 	_debug("create -> %pD{ino=%llu}", file, file_inode(file)->i_ino);
++	object->content_info = CACHEFILES_CONTENT_ALL;
+ 	object->file = file;
  	return true;
  }
 
