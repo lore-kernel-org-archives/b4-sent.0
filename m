@@ -1,81 +1,91 @@
-From: David Heidelberg <david@ixit.cz>
-Date: Fri, 25 Dec 2026 20:28:56 +0100
-Subject: [PATCH v2 4/4] arm64: dts: qcom: pmi8998: Add DCIN plugin
- interrupt to the charger
+From: Sidharth Saha <ssaha2000@gmail.com>
+Subject: [PATCH v3 0/3] drm/vkms: Add KUnit tests for packed RGB format
+ conversions
+Date: Fri, 25 Dec 2026 16:16:29 -0700
+Message-Id: <20261225-rgb565-test-v3-0-9415d61c3173@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261225-smbx-dcin-v2-4-fc07f2c9d1ab@ixit.cz>
-References: <20261225-smbx-dcin-v2-0-fc07f2c9d1ab@ixit.cz>
-In-Reply-To: <20261225-smbx-dcin-v2-0-fc07f2c9d1ab@ixit.cz>
-To: Casey Connolly <casey.connolly@linaro.org>, 
- Sebastian Reichel <sre@kernel.org>, Rob Herring <robh@kernel.org>, 
- Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>
-Cc: linux-arm-msm@vger.kernel.org, linux-pm@vger.kernel.org, 
- devicetree@vger.kernel.org, phone-devel@vger.kernel.org, 
- David Heidelberg <david@ixit.cz>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/22NQQ6CMBQFr0K6tob+QqWuvIdxUcovNBHQtjYaw
+ t0tuEATl/OSmTcRj86iJ8dsIg6j9XYcEvBdRnSnhhapbRITyEEwxgR1bV2Kkgb0gfKmMlJzLWu
+ OJBk3h8Y+19r58mGH90eKhm3srA+je62PkS3r/3hkNKdwMIXUTCkhi1PbK3vd67EnSyfC5gKwX
+ xeSa0QFAkvQwlTf7jzPb0A2Pp/3AAAA
+X-Change-ID: 20261116-rgb565-test-3d8f9c3c9b3e
+To: Louis Chauvet <louis.chauvet@bootlin.com>, 
+ Haneen Mohammed <hamohammed.sa@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
+ Melissa Wen <melissa.srw@gmail.com>, Oarora Etimis <oaroraetimis@gmail.com>, 
+ Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
+ Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
+ David Airlie <airlied@gmail.com>
+Cc: dri-devel@lists.freedesktop.org, linux-kernel@vger.kernel.org, 
+ Sidharth Saha <ssaha2000@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1367; i=david@ixit.cz;
- h=from:subject:message-id; bh=DYRzzNODB46rAK/Cw5BUHZnjMBd5GIhehrvvpEp7DT0=;
- b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrLsP43fcnouEhoj4M377VFtMjbdd6IeJpFQhHw
- j3h/ImTu4yJAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCay7D+AAKCRBgAj/E00kg
- cnhMEACVsz7yPO1+5i2Oh5JkkOYUmfgzSCmVpYo0WMM91jsEjfwDQXNzFAKH5Z20giEqVqZygYq
- 4hhn9UhgUisHflzCIQ6uV9NPW0XqiStqJxl6ZiOeRj47jqQex8dHojEpXPS2vdwePXhGmhWfs7H
- A9Sf1LFfa53TlXt00ySavrMSEI2wJj9ieltGNigZzubuUPr8h0n02Yz9RRsloXj3dEdp6eMlYgA
- 7BwWX2vZ4oGoADy5qxs/acK6nVZD3ecJ0zX8uLCJqitcg+MK7dzna2rlmUhQHpi1sPbOvDS6q0L
- NYCqAsOGol4COWu4uWqFOqIfy/9x/Ox1NeBEpdp9oHHBza63dj43xdtkd2U0mJ7wOknGH7v15ix
- RxgMcD3lu+pSzEq5lUbVDGR6942u5fbGrwDlKgkqvXLghq/rzUu6hISGW7HX7U3VBu2p7f6nusV
- AFHWRjgypSVqD4rpJ0xpjZU0YOpdXlix6nj8x6jDGu40hdlyyGVMbP+MFvR0a1uNwMGVziznqvK
- qEIXnBDJ/uNCEgmsdD3qoQsTgVitn4pxmsBkAKrJp5ntbH9IsN0drvK9TvR6zYA/k4lydX2W/h1
- 6fsDWF+4TXOv9GuVt0V/o6aF7qG7DA3wTcA4RTcA1a0B/zWzxYt3ygxm0wq8SgM7VDHCpQZD51b
- Ln7FiRZi8TQwq7g==
-X-Developer-Key: i=david@ixit.cz; a=openpgp;
- fpr=D77A09CFEEDC2BBD53A7047460023FC4D3492072
-X-Endpoint-Received: by B4 Relay for david@ixit.cz/default with auth_id=355
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798240609; l=2742;
+ i=ssaha2000@gmail.com; s=20261116; h=from:subject:message-id;
+ bh=DZyPl0QmUm/rl3/x6I6nWQKw21yoowGBX3qvMtoV2lY=;
+ b=+4evcwjzQRp8NykWyfLmIkdsNXm7W8xzp8oduZK6oQ2dRrz6l/NGMyuVQuwWWVtWuESyhHf3X
+ q9afJFJvm3zDyGuVZDLlBTT3h96S9yazSTAqrVOm6hz0sPcgm4GyraP
+X-Developer-Key: i=ssaha2000@gmail.com; a=ed25519;
+ pk=wMWW9xOklVZkO7Yh4yIXvhVVRs/3ROsqgjTt8XBGybI=
+X-Endpoint-Received: by B4 Relay for ssaha2000@gmail.com/20261116 with auth_id=1541
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Describe the DCIN plug-in interrupt so the charger driver can react to
-supplies on the DCIN input, such as a wireless power receiver.
+This series adds KUnit tests for the packed RGB pixel format conversions
+touched by Matheus's series "drm/vkms: support more formats and fix
+RGB565 regression", now in drm-misc-next as 13d8b253a899..9d3951739d71.
 
-Signed-off-by: David Heidelberg <david@ixit.cz>
+The RGB565 writeback rounding restored by 13d8b253a899 ("drm/vkms: make
+argb_u16_to_RGB565 round resulting values") was lost once before in a
+refactor. These tests are meant to keep it, and the new RGB332, BGR233
+and BGR565 conversions, from regressing.
+
+There is one table-driven test per converter signature: packed write,
+u8 read and __le16 read. Each row names its converter, so a new format
+only needs new rows. Expected values are computed by hand. All cases
+pass on drm-misc-next, and the suite builds and passes after each patch.
+
+An AI assistant (Claude Code) helped prepare v3: converting the v2 test
+values into the new tables, splitting and rebasing the series, fixing
+whitespace, and drafting the commit messages and this cover letter. I
+wrote the test structures and functions.
+
+Signed-off-by: Sidharth Saha <ssaha2000@gmail.com>
 ---
- arch/arm64/boot/dts/qcom/pmi8998.dtsi | 6 ++++--
- 1 file changed, 4 insertions(+), 2 deletions(-)
+Changes in v3:
+- Restructure the tests as suggested by Oarora: one table-driven test
+  per converter signature, with the converter in each row and the
+  format in the case name (e.g. "RGB565/red-only").
+- Use KUNIT_ARRAY_PARAM_DESC() instead of per-table description
+  functions.
+- Fold the five patches into three, one per signature.
+- Rebase onto current drm-misc-next.
+- Link to v2: https://patch.msgid.link/20261221-rgb565-test-v2-0-f6826e52c6f8@gmail.com
 
-diff --git a/arch/arm64/boot/dts/qcom/pmi8998.dtsi b/arch/arm64/boot/dts/qcom/pmi8998.dtsi
-index c2e09179b1770..c08568af0e30d 100644
---- a/arch/arm64/boot/dts/qcom/pmi8998.dtsi
-+++ b/arch/arm64/boot/dts/qcom/pmi8998.dtsi
-@@ -12,22 +12,24 @@ pmi8998_lsid0: pmic@2 {
- 		pmi8998_charger: charger@1000 {
- 			compatible = "qcom,pmi8998-charger";
- 			reg = <0x1000>;
- 
- 			interrupts = <0x2 0x13 0x4 IRQ_TYPE_EDGE_BOTH>,
- 				     <0x2 0x12 0x2 IRQ_TYPE_EDGE_BOTH>,
- 				     <0x2 0x16 0x1 IRQ_TYPE_EDGE_RISING>,
- 				     <0x2 0x13 0x6 IRQ_TYPE_EDGE_RISING>,
--				     <0x2 0x10 0x1 IRQ_TYPE_EDGE_RISING>;
-+				     <0x2 0x10 0x1 IRQ_TYPE_EDGE_RISING>,
-+				     <0x2 0x14 0x4 IRQ_TYPE_EDGE_BOTH>;
- 			interrupt-names = "usb-plugin",
- 					  "bat-ov",
- 					  "wdog-bark",
- 					  "usbin-icl-change",
--					  "chg-state-change";
-+					  "chg-state-change",
-+					  "dcin-plugin";
- 
- 			io-channels = <&pmi8998_rradc 3>,
- 				      <&pmi8998_rradc 4>;
- 			io-channel-names = "usbin_i", "usbin_v";
- 
- 			status = "disabled";
- 		};
- 
+Changes in v2:
+- Rebase onto drm-misc-next now that Matheus's series is merged, and
+  drop the dependency on it.
+- Fix the Signed-off-by address, which was a GitHub noreply address.
+- Patch 1: keep the {} terminator in vkms_format_test_cases[], so
+  patches 1-4 no longer read past the end of the array (Sashiko).
+- Patch 3: drop the duplicate argb_u16_to_RGB565() and
+  argb_u16_to_BGR565() prototypes in vkms_formats.h (Sashiko).
+- Link to v1: https://patch.msgid.link/20261116-rgb565-test-v1-0-27f49c1aa694@gmail.com
 
--- 
-2.55.0
+---
+Sidharth Saha (3):
+      drm/vkms: Add KUnit tests for packed RGB writeback conversions
+      drm/vkms: Add KUnit tests for RGB332 and BGR233 read conversions
+      drm/vkms: Add KUnit tests for RGB565 and BGR565 read conversions
+
+ drivers/gpu/drm/vkms/tests/vkms_format_test.c | 170 ++++++++++++++++++++++++++
+ drivers/gpu/drm/vkms/vkms_formats.c           |  24 ++--
+ drivers/gpu/drm/vkms/vkms_formats.h           |   8 ++
+ 3 files changed, 194 insertions(+), 8 deletions(-)
+---
+base-commit: 5eb3613c6c87bfb44d8c5758d021aee28320622b
+change-id: 20261116-rgb565-test-3d8f9c3c9b3e
+
+Best regards,
+--  
+Sidharth Saha <ssaha2000@gmail.com>
 
