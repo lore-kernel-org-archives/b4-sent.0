@@ -1,182 +1,107 @@
 From: moongomon <moongomon@proton.me>
-Date: Thu, 24 Dec 2026 22:41:31 -0800
-Subject: [PATCH RFC 3/5] tools/accounting/delaytop: skip comm lookups below
- the top N
+Date: Thu, 24 Dec 2026 22:41:32 -0800
+Subject: [PATCH RFC 4/5] tools/accounting/delaytop: read comm without a
+ stdio stream
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261224-delaytop-full-scan-v1-3-382b64f85d05@proton.me>
+Message-Id: <20261224-delaytop-full-scan-v1-4-382b64f85d05@proton.me>
 References: <20261224-delaytop-full-scan-v1-0-382b64f85d05@proton.me>
 In-Reply-To: <20261224-delaytop-full-scan-v1-0-382b64f85d05@proton.me>
 To: Andrew Morton <akpm@linux-foundation.org>, 
  Wang Yaxin <wang.yaxin@zte.com.cn>, Fan Yu <fan.yu9@zte.com.cn>
 Cc: linux-kernel@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798180889; l=5388;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798180889; l=2261;
  i=moongomon@proton.me; s=moongomon; h=from:subject:message-id;
- bh=Hw+032cf7tKVHDgG8dwA4z4x5M8zRxDewzih8/FJbHc=;
- b=cwi4V78yoogx3C6FZpnp7P+kkxxPlqGFlbS44meCEZ6zX6/tVk80mnAat8VVa6zd6hyNT8Nk5
- VhEyhWBKD97DMV8pJ7Z6BsDVcDMukiOgFSupaQREMy3ON/jDx54/c1A
+ bh=WZ2BWP7unzpcghgSXavylBPv7cyF9OVRObwDKGH1XsQ=;
+ b=fq2cCaIF1HdpKAZM1IIGHdhAIX/aQbl+8satQ1X4gagXTI4nsh2Vr0jDdcLgvOTYboo9VT4ai
+ j4Rd1jxLGJNAuTEuUo7ZX8L7J+Ib8TuC2/s1lJQNh6SpG1o5zdhhpCh
 X-Developer-Key: i=moongomon@proton.me; a=ed25519;
  pk=i7+pRzIcoe7nyAa7gS+ISDSXTIMydkvbEziZ7A9ZhlY=
 X-Endpoint-Received: by B4 Relay for moongomon@proton.me/moongomon with auth_id=1976
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Reading /proc/PID/comm for every PID accounted for roughly half
-of the time spent scanning 5000 sleepers in a single-vCPU QEMU
-TCG guest. The name is needed for display but not for comparison.
+When successive tasks keep improving on the cutoff, delaytop
+still opens a comm file for each one. On glibc 2.39, reading
+one short name with fgets() also cost a file status query for
+each stream.
 
-After compacting a full batch, use the last retained task as a
-cutoff. There are already N tasks with readable names and scores
-at least that high. Query taskstats first and skip the name if the
-new score is no better. The retained entries stay in place until
-the next sort. A stale cutoff can cause extra reads but cannot
-exclude a higher score. Ties have no guaranteed PID order.
+Use open() and read() to get at most TASK_COMM_LEN - 1 bytes.
+Stop at the first newline as before, including a newline at the
+start of the name. Continue after short reads and close the file
+on both success and failure.
 
-Count a new entry only after both lookups succeed. After a lookup
-failure, check names first again until the next compaction. This
-avoids repeated requests for high-scoring tasks with inaccessible
-names. Keep the original order for a single PID as well.
+On x86-64 with glibc 2.39, 20000 reads of the same process's
+comm took 112 ms of CPU time with stdio and 88 ms with read()
+(medians of 11 runs per build). This isolates the name lookup
+and does not measure a full refresh. Tests covered empty, long
+and multiline names.
 
-With 5052 synthetic samples and -P 20, descending or all-zero
-scores needed 40 name lookups instead of 5052. Increasing scores
-still needed all 5052. Results matched a full sort with injected
-lookup failures. The new ordering can change which failures are
-reported and which tasks are sampled as processes exit or change
-names. A low-scoring PID with an unreadable name can still incur
-a taskstats request without triggering the fallback.
-
-OpenAI Codex was asked to reduce full-scan cost. It profiled the
-scan, developed and reviewed the change, ran the tests and drafted
-this message.
+OpenAI Codex investigated the cost of reading names, drafted and
+reviewed this change, tested it and prepared this message.
 
 Signed-off-by: moongomon <moongomon@proton.me>
 ---
- tools/accounting/delaytop.c | 50 +++++++++++++++++++++++++++++++--------------
- 1 file changed, 35 insertions(+), 15 deletions(-)
+ tools/accounting/delaytop.c | 37 +++++++++++++++++++++++++------------
+ 1 file changed, 25 insertions(+), 12 deletions(-)
 
 diff --git a/tools/accounting/delaytop.c b/tools/accounting/delaytop.c
-index b51da0be..c584e70e 100644
+index c584e70e..58cc4dc7 100644
 --- a/tools/accounting/delaytop.c
 +++ b/tools/accounting/delaytop.c
-@@ -710,7 +710,7 @@ static int read_comm(int pid, char *comm_buf, size_t buf_size)
+@@ -687,26 +687,39 @@ static int read_psi_stats(void)
+ static int read_comm(int pid, char *comm_buf, size_t buf_size)
+ {
+ 	char path[64];
++	size_t used = 0;
+ 	int ret = -1;
+-	size_t len;
+-	FILE *fp;
++	int fd;
+ 
+ 	snprintf(path, sizeof(path), "/proc/%d/comm", pid);
+-	fp = fopen(path, "r");
+-	if (!fp) {
++	fd = open(path, O_RDONLY);
++	if (fd < 0) {
+ 		fprintf(stderr, "Failed to open comm file /proc/%d/comm\n", pid);
+-		return ret;
++		return -1;
+ 	}
+ 
+-	if (fgets(comm_buf, buf_size, fp)) {
+-		len = strlen(comm_buf);
+-		if (len > 0 && comm_buf[len - 1] == '\n')
+-			comm_buf[len - 1] = '\0';
++	while (used < buf_size - 1) {
++		ssize_t n = read(fd, comm_buf + used, buf_size - 1 - used);
++		char *newline;
++
++		if (n < 0)
++			goto out;
++		if (!n)
++			break;
++		newline = memchr(comm_buf + used, '\n', n);
++		if (newline) {
++			*newline = '\0';
++			ret = 0;
++			goto out;
++		}
++		used += n;
++	}
++	if (used) {
++		comm_buf[used] = '\0';
+ 		ret = 0;
+ 	}
+-
+-	fclose(fp);
+-
++out:
++	close(fd);
  	return ret;
  }
  
--static void fetch_and_fill_task_info(int pid, const char *comm)
-+static bool fetch_and_fill_task_info(int pid)
- {
- 	struct {
- 		struct nlmsghdr n;
-@@ -728,14 +728,14 @@ static void fetch_and_fill_task_info(int pid, const char *comm)
- 	if (send_cmd(nl_sd, family_id, getpid(), TASKSTATS_CMD_GET,
- 				 TASKSTATS_CMD_ATTR_PID, &pid, sizeof(pid)) < 0) {
- 		fprintf(stderr, "Failed to send request for task stats\n");
--		return;
-+		return false;
- 	}
- 
- 	/* Receive response */
- 	rc = recv(nl_sd, &resp, sizeof(resp), 0);
- 	if (rc < 0 || resp.n.nlmsg_type == NLMSG_ERROR) {
- 		fprintf(stderr, "Failed to receive response for task stats\n");
--		return;
-+		return false;
- 	}
- 
- 	/* Parse response */
-@@ -756,9 +756,6 @@ static void fetch_and_fill_task_info(int pid, const char *comm)
- 					if (task_count < task_capacity) {
- 						tasks[task_count].pid = pid;
- 						tasks[task_count].tgid = pid;
--						strncpy(tasks[task_count].command, comm,
--							TASK_COMM_LEN - 1);
--						tasks[task_count].command[TASK_COMM_LEN - 1] = '\0';
- 						SET_TASK_STAT(task_count, cpu_count);
- 						SET_TASK_STAT(task_count, cpu_delay_total);
- 						SET_TASK_STAT(task_count, cpu_delay_max);
-@@ -793,7 +790,7 @@ static void fetch_and_fill_task_info(int pid, const char *comm)
- 						SET_TASK_STAT(task_count, irq_delay_max_ts);
- 						set_mem_count(&tasks[task_count]);
- 						set_mem_delay_total(&tasks[task_count]);
--						task_count++;
-+						return true;
- 					}
- 					break;
- 				}
-@@ -804,7 +801,31 @@ static void fetch_and_fill_task_info(int pid, const char *comm)
- 		nl_len -= NLA_ALIGN(na->nla_len);
- 		na = NLA_NEXT(na);
- 	}
--	return;
-+	return false;
-+}
-+
-+static int compare_tasks(const void *a, const void *b);
-+
-+/* A task below the cutoff is a successful sample, even if discarded. */
-+static bool collect_task(int pid, const struct task_info *cutoff)
-+{
-+	struct task_info *task = &tasks[task_count];
-+
-+	if (cutoff) {
-+		if (!fetch_and_fill_task_info(pid))
-+			return false;
-+		/* Already have N named tasks that rank at least as high. */
-+		if (compare_tasks(task, cutoff) >= 0)
-+			return true;
-+	}
-+
-+	if (read_comm(pid, task->command, sizeof(task->command)))
-+		return false;
-+	if (!cutoff && !fetch_and_fill_task_info(pid))
-+		return false;
-+
-+	task_count++;
-+	return true;
- }
- 
- static void sort_tasks(void);
-@@ -818,17 +839,16 @@ static bool quit_requested(char key)
- 
- static char get_task_delays(bool poll_keys)
- {
-+	const struct task_info *cutoff = NULL;
- 	unsigned int scanned = 0;
- 	char key = 0;
--	char comm[TASK_COMM_LEN];
- 	struct dirent *entry;
- 	DIR *dir;
- 	int pid;
- 
- 	task_count = 0;
- 	if (cfg.monitor_pid > 0) {
--		if (read_comm(cfg.monitor_pid, comm, sizeof(comm)) == 0)
--			fetch_and_fill_task_info(cfg.monitor_pid, comm);
-+		collect_task(cfg.monitor_pid, NULL);
- 		return 0;
- 	}
- 
-@@ -852,15 +872,15 @@ static char get_task_delays(bool poll_keys)
- 				break;
- 		}
- 
--		if (read_comm(pid, comm, sizeof(comm)) != 0)
--			continue;
--
- 		/* Keep the best N tasks seen so far and reuse the rest. */
- 		if (task_count == task_capacity) {
- 			sort_tasks();
- 			task_count = cfg.max_processes;
-+			cutoff = &tasks[task_count - 1];
- 		}
--		fetch_and_fill_task_info(pid, comm);
-+		/* On failure, check names first again until the next batch. */
-+		if (!collect_task(pid, cutoff))
-+			cutoff = NULL;
- 	}
- 	closedir(dir);
- 	return key;
 
 -- 
 2.43.0
