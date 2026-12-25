@@ -1,112 +1,148 @@
 From: Gleb Pesin <dormancygrace@gmail.com>
-Date: Fri, 25 Dec 2026 17:38:55 +0000
-Subject: [PATCH net] net: dsa: mt7530: keep the filter ID when removing a
- VLAN member
+Date: Fri, 25 Dec 2026 17:39:19 +0000
+Subject: [PATCH net] net: ethernet: mtk_eth_soc: look up offloaded flows
+ under RCU
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261225-mt7620-fid-net-1225-v1-1-47799c0c0c3f@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWM2wrCQAxEf6Xk2WB3oS36K+LDXlIbwVU2qwil/
- 25S32YOM2cFocokcO5WqPRh4WfR4g4dpCWUGyFn7eB7PzrvB3y0afQ9zpyxUMOdTS4PFiicEuj
- zVWnm7269gK7g+ofyjndKzXw2i0EIYw0lLYYiaThKC7WZHrbtB+XMELeeAAAA
-X-Change-ID: 20261225-mt7620-fid-net-1225-71d51225ea9c
-To: "Chester A. Unal" <chester.a.unal@arinc9.com>, 
- Daniel Golle <daniel@makrotopia.org>, Andrew Lunn <andrew@lunn.ch>, 
- Vladimir Oltean <olteanv@gmail.com>, 
+Message-Id: <20261225-mt7620-rcu-net-1225-v1-1-a97796ac6030@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMSw7CMAxEr1J5jUUa0Q9cpWLhpC4NEgHZKUKqe
+ vcmZTfzNPNWUJbACrdqBeFv0PCOudSnCvxM8cEYxtzBGtvW1jb4Sl1rDYpfMHLCg9H1Mva+MzT
+ 1DPn5EZ7C77AOkFdw/0Nd3JN9Kr4yc6SMTij6uSDHOZw1kaSih23bAeAQlJmeAAAA
+X-Change-ID: 20261225-mt7620-rcu-net-1225-a94d8c70af8e
+To: Felix Fietkau <nbd@nbd.name>, Lorenzo Bianconi <lorenzo@kernel.org>, 
+ Andrew Lunn <andrew+netdev@lunn.ch>, 
  "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
  Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
  Matthias Brugger <matthias.bgg@gmail.com>, 
  AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
- DENG Qingfang <dqfext@gmail.com>
+ Pablo Neira Ayuso <pablo@netfilter.org>, 
+ Ilya Lipnitskiy <ilya.lipnitskiy@gmail.com>
 Cc: netdev@vger.kernel.org, linux-kernel@vger.kernel.org, 
  linux-arm-kernel@lists.infradead.org, linux-mediatek@lists.infradead.org, 
  Gleb Pesin <dormancygrace@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798220336; l=3249;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798220360; l=4811;
  i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
- bh=SGZI7wrTLdzME45oxGuukYpOoYFxPW63C6ptxGl5NDw=;
- b=WVlkLjwJYcRWUW38AbiWY8bLcW/tOsAADRVBrwMOfdpbdKwxnDYlXyjwuuaUKP4gYZjuVr1CN
- bevmktlmk4jBu63a5fgGXnIj1JC2ARI21U0V7yUIOEJFISHKHdBSD2F
+ bh=8DbfZOzGt3Y6UXJkR3mp7knjSISs8u6FMSuBWZ/5BfQ=;
+ b=LkC9Sj/KhluPOFhn9SznDjTU4wMcxkskYSFcEYxT0yLDVkrulNZ6l0KMCsxiBxS6sUmDfMWUQ
+ 4EewNHCMoK0D7OL8+VmFOdiBEFiDLOHtfn6RmMTeUN+JTNiJQv3sF2Q
 X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
  pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
 X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-All VLAN table entries use FID_BRIDGED, the filter ID for which
-mt7530_stp_state_set() programs the port state. When a port is removed
-from a VLAN that still has other members, mt7530_hw_vlan_del() rebuilds
-the entry without the filter ID, so it falls back to FID_STANDALONE.
-The STP state of the remaining ports no longer applies to that VLAN,
-and a blocking port starts to forward its traffic.
+mtk_flow_offload_replace(), mtk_flow_offload_destroy() and
+mtk_flow_offload_stats() call rhashtable_lookup() without holding the
+RCU read lock. With PROVE_RCU the first offloaded flow reports:
 
-Write FID_BRIDGED when updating the member list, as is done when adding
-a port. mt7530_hw_vlan_del() is common to all switches supported by the
-driver.
+  WARNING: suspicious RCU usage
+  include/linux/rhashtable.h:638 suspicious rcu_dereference_check() usage!
+   lockdep_rcu_suspicious
+   mtk_flow_offload_replace
+   mtk_flow_offload_cmd
 
-The issue was discovered by an AI coding assistant, Claude,
-while reviewing a series that adds MT7620 support to this driver. It
-also wrote the fix and drafted this changelog.
+mtk_flow_offload_mutex serializes the driver's own users of the table,
+but not its resizing. The rhashtable worker can replace the bucket table
+and free the old one after an RCU grace period. The callers run in
+preemptible context, so with preemptible RCU a lookup may still be
+walking the old table when it is freed.
 
-The issue was then reproduced on a ZBT WE826-T2 (MT7620A), with
-userspace STP (a stub /sbin/bridge-stp) so that port states can be set
-by hand:
+Use rhashtable_lookup_fast(), which takes the RCU read lock around the
+lookup. The returned entry stays valid after that, since entries are only
+removed and freed under mtk_flow_offload_mutex.
 
-  ip link add br0 type bridge vlan_filtering 1 vlan_default_pvid 0
-  ip link set br0 type bridge stp_state 1
-  ip link set br0 up
-  for p in lan1 wan lan2; do
-          ip link set $p master br0
-          bridge vlan add dev $p vid 100
-          bridge link set dev $p state 3
-  done
-  bridge link set dev lan1 state 4
-  bridge vlan del dev lan2 vid 100
+I saw the warning on a WE826-T2 (MT7620A) while testing PPE cleanup
+fixes with lock debugging. Claude analysed it and helped write
+and test this change.
 
-lan2 had no link, so its state change was rejected. Two hosts behind
-lan1 and wan ping each other in VLAN 100. Before the last command none
-of 4 pings passed. After it all 4 passed, and the filter ID of the VLAN
-table entry had changed from 1 to 0. With the fix the filter ID stays 1
-and none of 4 pings pass. All 4 pass once lan1 is set to forwarding
-again.
+On the board I forwarded TCP between two DSA user ports bound to an
+nftables flowtable with hardware offload, using iperf3 with four
+parallel bidirectional streams. Without this patch each of two boots
+logged four warnings, at rhashtable.h lines 638, 390, 661 and 646, all
+from mtk_flow_offload_replace() and starting with the first offloaded
+flow. With it, one boot with 82 successful FLOW_CLS_REPLACE calls logged
+none. Offload, five driver unbind/rebind cycles and kmemleak showed no
+change in behaviour. The kernel used PROVE_RCU, TINY_RCU and
+PREEMPT_VOLUNTARY.
 
-MT7620 is not supported in mainline, so the test kernel carried the
-out-of-tree switch, Ethernet and board support. That support does not
-change the logic fixed here. No error injection was used. The fix was
-not tested on the switches supported in mainline, and kernel selftests
-were not run.
+The board kernel was a local net-next based stack with MT7620 frame
+engine, DSA and PPE support and other pending fixes. None of them change
+these three lookups.
 
-Fixes: 6087175b7991 ("net: dsa: mt7530: use independent VLAN learning on VLAN-unaware bridges")
+No warning was seen for the destroy and stats lookups. The checks in
+rhashtable.h warn only once and replace runs first. A local KUnit test
+under QEMU (x86_64, PREEMPT, PROVE_LOCKING) on the net tree calls all
+three paths. It logged three warnings without this patch and none with
+it.
+
+The use after free itself was found by inspection and was not
+reproduced. It cannot happen with the board's TINY_RCU. I did not test
+other SoCs. On the net tree this patch was only built and run under
+KUnit.
+
+Fixes: 502e84e2382d ("net: ethernet: mtk_eth_soc: add flow offloading support")
+Fixes: e68daf61ed13 ("net: ethernet: mtk_eth_soc: avoid creating duplicate offload entries")
 Signed-off-by: Gleb Pesin <dormancygrace@gmail.com>
 ---
-The library conversion in Christian Marangi's v25 [1] would keep the
-filter ID as a side effect of using regmap fields. It has not been
-merged, and this fix is suitable for stable.
+Steps used on the WE826-T2 (addresses are examples):
 
-The MT7620 series is posted as an RFC [2].
+  echo 1 > /proc/sys/net/ipv4/ip_forward
+  nft -f - <<EOF
+  table inet t {
+   flowtable f { hook ingress priority 0; devices = { lan1, wan }; flags offload; }
+   chain transit { type filter hook forward priority 0; policy accept; meta l4proto tcp flow add @f; }
+  }
+  EOF
+  # behind wan:  iperf3 -s -1 -B 192.0.2.2 -p 5301
+  # behind lan1: iperf3 -B 198.51.100.2 -c 192.0.2.2 -p 5301 -P 4 --bidir -b 10M
+  cat /sys/kernel/debug/ppe0/bind            # 16 BND entries
+  dmesg | grep "suspicious RCU"
 
-[1] https://lore.kernel.org/netdev/20261009161102.38961-1-ansuelsmth@gmail.com/
-[2] https://lore.kernel.org/r/20261213-mt7620-dsa-rfc-draft-20261208-v5-0-04f79bebed10@gmail.com
+The warning appears during the iperf3 step.
 ---
- drivers/net/dsa/mt7530.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+ drivers/net/ethernet/mediatek/mtk_ppe_offload.c | 10 +++++-----
+ 1 file changed, 5 insertions(+), 5 deletions(-)
 
-diff --git a/drivers/net/dsa/mt7530.c b/drivers/net/dsa/mt7530.c
-index f07b93afbde1..75a5fbfe2ca2 100644
---- a/drivers/net/dsa/mt7530.c
-+++ b/drivers/net/dsa/mt7530.c
-@@ -1933,7 +1933,7 @@ mt7530_hw_vlan_del(struct mt7530_priv *priv,
+diff --git a/drivers/net/ethernet/mediatek/mtk_ppe_offload.c b/drivers/net/ethernet/mediatek/mtk_ppe_offload.c
+index 8ca694bb5e1b..816fd1cfdc1e 100644
+--- a/drivers/net/ethernet/mediatek/mtk_ppe_offload.c
++++ b/drivers/net/ethernet/mediatek/mtk_ppe_offload.c
+@@ -289,7 +289,7 @@ mtk_flow_offload_replace(struct mtk_eth *eth, struct flow_cls_offload *f,
+ 	int err = 0;
+ 	int i;
  
- 	if (new_members) {
- 		val = IVL_MAC | VTAG_EN | PORT_MEM(new_members) |
--		      VLAN_VALID;
-+		      FID(FID_BRIDGED) | VLAN_VALID;
- 		regmap_write(priv->regmap, MT7530_VAWD1, val);
- 	} else {
- 		regmap_write(priv->regmap, MT7530_VAWD1, 0);
+-	if (rhashtable_lookup(&eth->flow_table, &f->cookie, mtk_flow_ht_params))
++	if (rhashtable_lookup_fast(&eth->flow_table, &f->cookie, mtk_flow_ht_params))
+ 		return -EEXIST;
+ 
+ 	if (flow_rule_match_key(rule, FLOW_DISSECTOR_KEY_META)) {
+@@ -549,8 +549,8 @@ mtk_flow_offload_destroy(struct mtk_eth *eth, struct flow_cls_offload *f)
+ {
+ 	struct mtk_flow_entry *entry;
+ 
+-	entry = rhashtable_lookup(&eth->flow_table, &f->cookie,
+-				  mtk_flow_ht_params);
++	entry = rhashtable_lookup_fast(&eth->flow_table, &f->cookie,
++				       mtk_flow_ht_params);
+ 	if (!entry)
+ 		return -ENOENT;
+ 
+@@ -571,8 +571,8 @@ mtk_flow_offload_stats(struct mtk_eth *eth, struct flow_cls_offload *f)
+ {
+ 	struct mtk_flow_entry *entry;
+ 
+-	entry = rhashtable_lookup(&eth->flow_table, &f->cookie,
+-				  mtk_flow_ht_params);
++	entry = rhashtable_lookup_fast(&eth->flow_table, &f->cookie,
++				       mtk_flow_ht_params);
+ 	if (!entry)
+ 		return -ENOENT;
+ 
 
 ---
 base-commit: 1652daa01848c9abdb134ff73fcaa2b8dff9e647
-change-id: 20261225-mt7620-fid-net-1225-71d51225ea9c
+change-id: 20261225-mt7620-rcu-net-1225-a94d8c70af8e
 
 Best regards,
 --  
