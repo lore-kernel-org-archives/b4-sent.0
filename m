@@ -1,11 +1,11 @@
 From: James Sawyer <james@jamessawyer.co.uk>
-Date: Fri, 25 Dec 2026 17:34:56 +0000
-Subject: [PATCH rdma-next v2 1/4] RDMA/siw: Complete the interrupted
- message, not the rejected header
+Date: Fri, 25 Dec 2026 17:34:57 +0000
+Subject: [PATCH rdma-next v2 2/4] RDMA/siw: Check mpa_len before switching
+ the receive context
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261225-siw-reject-hdr-v2-1-f1aee2357498@jamessawyer.co.uk>
+Message-Id: <20261225-siw-reject-hdr-v2-2-f1aee2357498@jamessawyer.co.uk>
 References: <20261225-siw-reject-hdr-v2-0-f1aee2357498@jamessawyer.co.uk>
 In-Reply-To: <20261225-siw-reject-hdr-v2-0-f1aee2357498@jamessawyer.co.uk>
 To: Bernard Metzler <bernard.metzler@linux.dev>, 
@@ -14,80 +14,87 @@ Cc: Michael Bommarito <michael.bommarito@gmail.com>,
  linux-rdma@vger.kernel.org, linux-kernel@vger.kernel.org, 
  stable@vger.kernel.org, James Sawyer <james@jamessawyer.co.uk>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798220098; l=2797;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798220098; l=3089;
  i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
- bh=5BZcWFPxHzE+D6x/a7l54wzu/sJnPoT15pgvTaImyl8=;
- b=0YDbe2EfAKVSiie6i+6TkjmsLUpCN8Ijxkmso55z9AE63FNmKAMN39TbaM3wsPZJwyoPMEbG5
- Wo3pNv52ksZBdzOnw5TnpnNcgD3vSfmAKvDqPzUsH/I/bvJn7RqHOlX
+ bh=KcyQoUADkHREuMxZHv6WskfmhxHPYFWIAVip8+rvS6U=;
+ b=epDLeip8AfFG1kBb3/prmP79ghv+r5b86ZIKaBQA586U4u+SZwOOLCXo0Ig3sBIqobVHhv38r
+ UG7DAZ2cGOaCkHAWJLGf9cnaSbmNhWwOWU1j/6xkMUGXJwuRBGBUox5
 X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
  pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
 X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When siw_get_hdr() rejects a header while a message with more DDP
-segments is unfinished, siw_tcp_rx_data() calls siw_rdmap_complete() to
-complete that message in error. siw_rdmap_complete() takes the WQE from
-qp->rx_fpdu, which still belongs to the unfinished message, but the
-opcode from srx->hdr, which already holds the rejected header.
+siw_get_hdr() rejects a too short mpa_len after set_rx_fpdu_context()
+but before the check for intersecting messages. An unfinished message
+of the same type is then completed with the opcode of the rejected
+header.
 
-A peer can answer an RDMA READ with a first segment without the LAST
-flag, then send a header with opcode SEND and a bad DDP version. The
-READ is then completed through siw_rqe_complete() and its ORQ entry
-stays valid, so siw_sq_flush() completes the same READ again.
+A peer can complete one RDMA READ, send two WRITE segments without the
+LAST flag to the sink of another READ, then a READ RESPONSE header with
+a short mpa_len. siw_rdmap_complete() handles the WRITE as a READ and
+completes the stale SQE of the first READ again. With nvmet-rdma this
+is a use-after-free and a double free under KASAN, also with the
+previous patch applied.
 
-With nvmet-rdma, nvmet_rdma_read_data_done() then runs twice for one
-request. The Connect command data is fetched with a READ, so the peer
-does not need to be an allowed host:
-
-  WARNING: drivers/nvme/target/rdma.c:766 at nvmet_rdma_read_data_done+0xc3/0x2a0
-  BUG: KASAN: slab-use-after-free in rdma_rw_ctx_destroy+0x93/0x160
-  BUG: KASAN: double-free in rdma_rw_ctx_destroy+0xf5/0x160
-
-Use srx->rdmap_op, which is only set together with qp->rx_fpdu.
-
-The READ is now left to the ORQ flush if the header is rejected after
-its first segment. Drop the reference to the sink memory in that case,
-since nothing else does.
-
-Tested with a raw iWARP peer and nvmet-rdma under KASAN: the reports are
-gone and complete READs still work.
+Do the check with the other header checks, before the receive context
+changes. The opcode and mpa_len are already present at that point.
 
 This issue was found and the fix written with AI assistance (Claude).
 
-Fixes: 8b6a361b8c48 ("rdma/siw: receive path")
+Fixes: 0ce1bc9e46ec ("RDMA/siw: Reject MPA FPDU length underflow before signed receive math")
 Cc: stable@vger.kernel.org
 Signed-off-by: James Sawyer <james@jamessawyer.co.uk>
 ---
- drivers/infiniband/sw/siw/siw_qp_rx.c | 7 +++++--
- 1 file changed, 5 insertions(+), 2 deletions(-)
+ drivers/infiniband/sw/siw/siw_qp_rx.c | 29 ++++++++++++++---------------
+ 1 file changed, 14 insertions(+), 15 deletions(-)
 
 diff --git a/drivers/infiniband/sw/siw/siw_qp_rx.c b/drivers/infiniband/sw/siw/siw_qp_rx.c
-index 92110132ee56..d4a680322471 100644
+index d4a680322471..2aba075d70d1 100644
 --- a/drivers/infiniband/sw/siw/siw_qp_rx.c
 +++ b/drivers/infiniband/sw/siw/siw_qp_rx.c
-@@ -1233,7 +1233,8 @@ static int siw_rdmap_complete(struct siw_qp *qp, int error)
- 	struct siw_rx_stream *srx = &qp->rx_stream;
- 	struct siw_wqe *wqe = rx_wqe(qp->rx_fpdu);
- 	enum siw_wc_status wc_status = wqe->wc_status;
--	u8 opcode = __rdmap_get_opcode(&srx->hdr.ctrl);
-+	/* srx->hdr may already hold a rejected header of the next message */
-+	u8 opcode = srx->rdmap_op;
- 	int rv = 0;
+@@ -1072,6 +1072,20 @@ static int siw_get_hdr(struct siw_rx_stream *srx)
+ 					   RDMAP_ECODE_OPCODE, 0);
+ 			return -EINVAL;
+ 		}
++		/*
++		 * Peer-controlled mpa_len must not underflow srx->fpdu_part_rem
++		 * in siw_tcp_rx_data(); a negative value flows as a signed copy
++		 * length into siw_check_mem() and skb_copy_bits().
++		 */
++		if (unlikely(be16_to_cpu(c_hdr->mpa_len) + MPA_HDR_SIZE <
++			     iwarp_pktinfo[opcode].hdr_len)) {
++			pr_warn_ratelimited("siw: short mpa_len %u for opcode %u (hdr_len %u)\n",
++					    be16_to_cpu(c_hdr->mpa_len), opcode,
++					    iwarp_pktinfo[opcode].hdr_len);
++			siw_init_terminate(rx_qp(srx), TERM_ERROR_LAYER_LLP,
++					   LLP_ETYPE_MPA, LLP_ECODE_FPDU_START, 0);
++			return -EINVAL;
++		}
+ 		siw_dbg_qp(rx_qp(srx), "new header, opcode %u\n", opcode);
+ 	} else {
+ 		opcode = __rdmap_get_opcode(c_hdr);
+@@ -1099,21 +1113,6 @@ static int siw_get_hdr(struct siw_rx_stream *srx)
+ 			return -EAGAIN;
+ 	}
  
- 	switch (opcode) {
-@@ -1284,9 +1285,11 @@ static int siw_rdmap_complete(struct siw_qp *qp, int error)
- 
- 		if (error != 0) {
- 			if ((srx->state == SIW_GET_HDR &&
--			     qp->rx_fpdu->first_ddp_seg) || error == -ENODATA)
-+			     qp->rx_fpdu->first_ddp_seg) || error == -ENODATA) {
- 				/* possible RREQ in ORQ left untouched */
-+				siw_wqe_put_mem(wqe, SIW_OP_READ);
- 				break;
-+			}
- 
- 			if (wc_status == SIW_WC_SUCCESS)
- 				wc_status = SIW_WC_GENERAL_ERR;
+-	/*
+-	 * Peer-controlled mpa_len must not underflow srx->fpdu_part_rem
+-	 * in siw_tcp_rx_data(); a negative value flows as a signed copy
+-	 * length into siw_check_mem() and skb_copy_bits().
+-	 */
+-	if (unlikely(be16_to_cpu(c_hdr->mpa_len) + MPA_HDR_SIZE <
+-		     iwarp_pktinfo[opcode].hdr_len)) {
+-		pr_warn_ratelimited("siw: short mpa_len %u for opcode %u (hdr_len %u)\n",
+-				    be16_to_cpu(c_hdr->mpa_len), opcode,
+-				    iwarp_pktinfo[opcode].hdr_len);
+-		siw_init_terminate(rx_qp(srx), TERM_ERROR_LAYER_LLP,
+-				   LLP_ETYPE_MPA, LLP_ECODE_FPDU_START, 0);
+-		return -EINVAL;
+-	}
+-
+ 	/*
+ 	 * DDP/RDMAP header receive completed. Check if the current
+ 	 * DDP segment starts a new RDMAP message or continues a previously
 
 -- 
 2.98.0
