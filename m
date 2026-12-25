@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Fri, 25 Dec 2026 06:21:47 +0200
-Subject: [PATCH v3 10/16] drm/panel: let the bridges set up the panel
+Date: Fri, 25 Dec 2026 06:21:48 +0200
+Subject: [PATCH v3 11/16] drm/bridge: tc358767: let the bridges set up the
  connector
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261225-drm-panel-orientation-v3-10-48775405e7c5@oss.qualcomm.com>
+Message-Id: <20261225-drm-panel-orientation-v3-11-48775405e7c5@oss.qualcomm.com>
 References: <20261225-drm-panel-orientation-v3-0-48775405e7c5@oss.qualcomm.com>
 In-Reply-To: <20261225-drm-panel-orientation-v3-0-48775405e7c5@oss.qualcomm.com>
 To: Andrzej Hajda <andrzej.hajda@intel.com>, 
@@ -45,47 +45,54 @@ Cc: dri-devel@lists.freedesktop.org, linux-kernel@vger.kernel.org,
  linux-stm32@st-md-mailman.stormreply.com, linux-sunxi@lists.linux.dev, 
  linux-tegra@vger.kernel.org, Romain TISSERAND <romain.tisserand@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=916;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1296;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=rceBK6uc4DEBB3YhvIXsZeA2913GIulLH5bfA6J/vSg=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrLe9jEvBNy7oqxnpc4pYnCj5zRBz4J3Zr3WvuF
- lZjfpkIPymJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCay3vYwAKCRCLPIo+Aiko
- 1VT4B/wNni42wDzWHCEgr5J1UvL423eqLLxfCmmMtnu1PbUZYfF+dRl3s5nkc393LAvbL34zUpL
- 4z+B+87l0wrEn2VE6du4lAoqjqVdHEC2pQ70vOO4wwBfoU6qe72U/DzSNbbvT41oXTi1WyrjpZG
- EedV1IjTghqOn2z4f2YvQg/6sTOGYNVbbDp7Qsooih3fbfweox0W64JahlucVpnT2lX0rpJL19E
- Ymvb5GQuPIYO7pnPfR5zQlC1Re8rek+uE+ZWciA2cLxgnoBu7hHMxKwVTrkEYlTaZsYPV9rip8n
- rfYk/2AIWvM+JoAA7cD+UPRzBjHVL7pusHwEHOvC6zd0Az5K
+ bh=iT/OfkIGSoVoOEmowVuTZOyh3CrIVGkYYxplpoWqqKk=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrLe9kUkuiYz2T3e1cYL32U5sItVe/CM8gImaUe
+ L3TPGiNv4eJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCay3vZAAKCRCLPIo+Aiko
+ 1Rp2B/9fO2Sa8yrykEdklMT+zjFEAyRruamBpmb5nSakFQ1caHUfR6qxy48HZNXkgszIhywgIgY
+ sYnp3qF4t2PRyw+meU6LRs6Tzxf45CRbjGS21hb0OeAhK9Ktx97jy/GEZ5zfe9Nl/n4lxyit2Im
+ kDahvK3Jkn0ctRralJ6Y3kK8snyS8IRWh/1Ck+hyDzwweDO9NS2gnEjWVUqpoRPuAfVUrZw9Ixj
+ b6kXjurfnO7FRVw/VnRwNXNbWwRA6eoeCJ1KYoOtmqcNSCLlzJoVQqMmLkaL9vaD71k9UApxa02
+ pVMWr/TvG1IehDZuswZQHseS0QuyGemH4iHp1bSr71zjGd7R
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The connector created by the panel bridge for the display drivers not
-using DRM_BRIDGE_ATTACH_NO_CONNECTOR is a connector for the bridge chain
-like any other. Call drm_bridge_chain_connector_init() for it too.
+Without DRM_BRIDGE_ATTACH_NO_CONNECTOR the eDP bridge creates its own
+connector. It is a connector for the bridge chain like any other, but
+the next bridge is attached with the flag set, so the bridges behind
+tc358767 never get to set it up. Call drm_bridge_chain_connector_init()
+for it too.
+
+The panel orientation needs this: the only thing setting it on this
+connector is the workaround in the get_modes() of panel-edp and
+panel-simple, which is going away.
 
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/gpu/drm/drm_panel.c | 6 ++++++
- 1 file changed, 6 insertions(+)
+ drivers/gpu/drm/bridge/tc358767.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
 
-diff --git a/drivers/gpu/drm/drm_panel.c b/drivers/gpu/drm/drm_panel.c
-index 26d9378563f5..ba5c55544492 100644
---- a/drivers/gpu/drm/drm_panel.c
-+++ b/drivers/gpu/drm/drm_panel.c
-@@ -92,6 +92,12 @@ static int panel_bridge_attach(struct drm_bridge *bridge,
- 		return ret;
- 	}
- 
-+	ret = drm_bridge_chain_connector_init(encoder, connector);
+diff --git a/drivers/gpu/drm/bridge/tc358767.c b/drivers/gpu/drm/bridge/tc358767.c
+index 3735e8db9e82..1e552ea6b5da 100644
+--- a/drivers/gpu/drm/bridge/tc358767.c
++++ b/drivers/gpu/drm/bridge/tc358767.c
+@@ -1860,6 +1860,13 @@ static int tc_edp_bridge_attach(struct drm_bridge *bridge,
+ 		DRM_BUS_FLAG_DE_HIGH |
+ 		DRM_BUS_FLAG_PIXDATA_DRIVE_NEGEDGE |
+ 		DRM_BUS_FLAG_SYNC_DRIVE_NEGEDGE;
++
++	ret = drm_bridge_chain_connector_init(tc->bridge.encoder, &tc->connector);
 +	if (ret) {
-+		drm_connector_cleanup(connector);
-+		return ret;
++		drm_connector_cleanup(&tc->connector);
++		goto aux_unregister;
 +	}
 +
- 	drm_panel_bridge_set_orientation(connector, bridge);
+ 	drm_connector_attach_encoder(&tc->connector, tc->bridge.encoder);
  
- 	drm_connector_attach_encoder(connector, encoder);
+ 	return 0;
 
 -- 
 2.47.3
