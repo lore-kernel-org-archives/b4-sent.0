@@ -1,11 +1,10 @@
 From: Nizat Mikayilli <nacht@dxdmail.cc>
-Date: Fri, 25 Dec 2026 13:26:42 +0100
-Subject: [PATCH v2 1/4] dt-bindings: display: panel: anapass,ana38407: Drop
- vddio-supply
+Date: Fri, 25 Dec 2026 13:26:43 +0100
+Subject: [PATCH v2 2/4] drm/panel: anapass-ana38407: Drop vddio supply
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261225-gts9wifi-enable-display-v2-1-9753842637b4@dxdmail.cc>
+Message-Id: <20261225-gts9wifi-enable-display-v2-2-9753842637b4@dxdmail.cc>
 References: <20261225-gts9wifi-enable-display-v2-0-9753842637b4@dxdmail.cc>
 In-Reply-To: <20261225-gts9wifi-enable-display-v2-0-9753842637b4@dxdmail.cc>
 To: Neil Armstrong <neil.armstrong@linaro.org>, 
@@ -20,11 +19,11 @@ Cc: dri-devel@lists.freedesktop.org, devicetree@vger.kernel.org,
  linux-arm-msm@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Nizat Mikayilli <nacht@dxdmail.cc>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798201602; l=1428;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798201602; l=2972;
  i=nacht@dxdmail.cc; s=20261004; h=from:subject:message-id;
- bh=2uiXVSzCig/kCtEgKtTSqJjl5WbolnE2MRnZBOF+OmY=;
- b=Gu/Ls1n1AlaLHVQF7neiHEDI7qKAj3J+A+WDq7D9rtyECIU+gdzwuoyXJY4Xk/S0vKoS9xqft
- gXWuLFkYvdYA82OUlLTLUIi704ofrqGCqL9VlXqG6EogimBTJAW1lJ8
+ bh=r8Kpq0FyYjr4WPPibpoKhUuaFQ6FF3a4URdtu2Z1elw=;
+ b=Z6Bj9NjfB01DGc1rbCvzqq5G0cx1D4xWvmb/PNbOKWqG2ga9etLGbYznbNeaCIod87PL0HZR7
+ XM2GGF1X2NdCD6dx2gRgXc23pP8zn6yIadbYVk9yLKiNktYdh0g3kRg
 X-Developer-Key: i=nacht@dxdmail.cc; a=ed25519;
  pk=Kay3P3pOJq5klUD+0/I8QX8JGOh0CeQXEwRVv7CMm4k=
 X-Endpoint-Received: by B4 Relay for nacht@dxdmail.cc/20261004 with auth_id=1111
@@ -32,44 +31,85 @@ List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
 The panel node in the vendor device tree of the Galaxy Tab S9 Wi-Fi lists
 only one supply, which the binding describes as vci. The panel also works
-with L12B, the vddio-supply in the example, turned off.
+with L12B turned off. The binding example used it as vddio-supply.
 
-Drop vddio-supply. The binding is new in 7.5 and no device tree uses it
-yet.
+vddio-supply is gone from the binding, so the driver would only get a
+dummy regulator and a warning. Request just vci, as a single regulator.
 
-Fixes: 175aac4cfd77 ("dt-bindings: display: panel: Document Anapass ANA38407 DDIC")
+Fixes: ca92eaa7e716 ("drm/panel: Add driver for Anapass ANA38407 DDIC")
 Signed-off-by: Nizat Mikayilli <nacht@dxdmail.cc>
 ---
- .../devicetree/bindings/display/panel/anapass,ana38407.yaml          | 5 -----
- 1 file changed, 5 deletions(-)
+ drivers/gpu/drm/panel/panel-anapass-ana38407.c | 25 +++++++++++--------------
+ 1 file changed, 11 insertions(+), 14 deletions(-)
 
-diff --git a/Documentation/devicetree/bindings/display/panel/anapass,ana38407.yaml b/Documentation/devicetree/bindings/display/panel/anapass,ana38407.yaml
-index 7811ea355026..a5903cdbc5c0 100644
---- a/Documentation/devicetree/bindings/display/panel/anapass,ana38407.yaml
-+++ b/Documentation/devicetree/bindings/display/panel/anapass,ana38407.yaml
-@@ -29,14 +29,10 @@ properties:
-   vci-supply:
-     description: Analog voltage rail
+diff --git a/drivers/gpu/drm/panel/panel-anapass-ana38407.c b/drivers/gpu/drm/panel/panel-anapass-ana38407.c
+index dbacdc658495..859608650e42 100644
+--- a/drivers/gpu/drm/panel/panel-anapass-ana38407.c
++++ b/drivers/gpu/drm/panel/panel-anapass-ana38407.c
+@@ -23,15 +23,10 @@ struct ana38407 {
+ 	struct drm_panel panel;
+ 	struct mipi_dsi_device *dsi;
+ 	struct drm_dsc_config dsc;
+-	struct regulator_bulk_data *supplies;
++	struct regulator *vci;
+ 	struct gpio_desc *reset_gpio;
+ };
  
--  vddio-supply:
--    description: I/O voltage rail
+-static const struct regulator_bulk_data ana38407_supplies[] = {
+-	{ .supply = "vddio" },
+-	{ .supply = "vci" },
+-};
 -
- required:
-   - compatible
-   - reg
-   - vci-supply
--  - vddio-supply
-   - reset-gpios
+ static inline struct ana38407 *to_ana38407(struct drm_panel *panel)
+ {
+ 	return container_of(panel, struct ana38407, panel);
+@@ -142,9 +137,11 @@ static int ana38407_prepare(struct drm_panel *panel)
+ 	struct ana38407 *ctx = to_ana38407(panel);
+ 	int ret;
  
- unevaluatedProperties: false
-@@ -55,7 +51,6 @@ examples:
+-	ret = regulator_bulk_enable(ARRAY_SIZE(ana38407_supplies), ctx->supplies);
+-	if (ret < 0)
++	ret = regulator_enable(ctx->vci);
++	if (ret < 0) {
++		dev_err(panel->dev, "Failed to enable vci: %d\n", ret);
+ 		return ret;
++	}
  
-             reset-gpios = <&tlmm 125 GPIO_ACTIVE_LOW>;
-             vci-supply = <&panel_vci>;
--            vddio-supply = <&vreg_l12b_1p8>;
+ 	usleep_range(11000, 12000);
+ 	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
+@@ -157,7 +154,7 @@ static int ana38407_prepare(struct drm_panel *panel)
+ 	if (ret < 0) {
+ 		gpiod_set_value_cansleep(ctx->reset_gpio, 1);
+ 		usleep_range(15000, 16000);
+-		regulator_bulk_disable(ARRAY_SIZE(ana38407_supplies), ctx->supplies);
++		regulator_disable(ctx->vci);
+ 	}
  
-             port {
-                 panel_in: endpoint {
+ 	return ret;
+@@ -186,7 +183,7 @@ static int ana38407_unprepare(struct drm_panel *panel)
+ 
+ 	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
+ 	usleep_range(15000, 16000);
+-	regulator_bulk_disable(ARRAY_SIZE(ana38407_supplies), ctx->supplies);
++	regulator_disable(ctx->vci);
+ 
+ 	return 0;
+ }
+@@ -257,10 +254,10 @@ static int ana38407_probe(struct mipi_dsi_device *dsi)
+ 	if (IS_ERR(ctx))
+ 		return PTR_ERR(ctx);
+ 
+-	ret = devm_regulator_bulk_get_const(dev, ARRAY_SIZE(ana38407_supplies),
+-					    ana38407_supplies, &ctx->supplies);
+-	if (ret < 0)
+-		return ret;
++	ctx->vci = devm_regulator_get(dev, "vci");
++	if (IS_ERR(ctx->vci))
++		return dev_err_probe(dev, PTR_ERR(ctx->vci),
++				     "Failed to get vci-supply\n");
+ 
+ 	ctx->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_LOW);
+ 	if (IS_ERR(ctx->reset_gpio))
 
 -- 
 2.56.1
