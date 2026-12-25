@@ -1,11 +1,11 @@
 From: Ricardo Pardini <ricardo@pardini.net>
-Date: Sat, 26 Dec 2026 00:24:35 +0100
-Subject: [PATCH RFC 4/6] rockchip: boot_mode: Add opt-in SARADC download
- key
+Date: Sat, 26 Dec 2026 00:24:36 +0100
+Subject: [PATCH RFC 5/6] rockchip: boot_mode: Support a recovery button in
+ /options/u-boot
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261226-rockchip-download-key-v1-4-8820397a9455@pardini.net>
+Message-Id: <20261226-rockchip-download-key-v1-5-8820397a9455@pardini.net>
 References: <20261226-rockchip-download-key-v1-0-8820397a9455@pardini.net>
 In-Reply-To: <20261226-rockchip-download-key-v1-0-8820397a9455@pardini.net>
 To: u-boot@lists.u-boot-project.org
@@ -15,176 +15,191 @@ Cc: Tom Rini <trini@konsulko.com>,
  Jonas Karlman <jonas@kwiboo.se>, Johan Jonker <jbx6244@gmail.com>, 
  Tianling Shen <cnsztl@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=5699; i=ricardo@pardini.net;
- h=from:subject:message-id; bh=/rmEG8wV7vhLMkF35g2sV3mcuKeaNJDFLc6uDTa9fkM=;
- b=owEBbQGS/pANAwAKATteP+Oex+3pAcsmYgBrLvsy3TC/ESewVt6gDd/5fITdLJ5ovKhp3BET9
- myUCynVIQuJATMEAAEKAB0WIQSsGCMM9q/qytxIiJM7Xj/jnsft6QUCay77MgAKCRA7Xj/jnsft
- 6afxB/4lMUlOaGa7DXDAHODl9KBHSnmzu+KR4zuSfxsKyJv0fQgh5wSNP74XGDjZ7rPsRdWeUDR
- s2gnY990I9lSqjfcGGWJm8kKQdBneX+g90WNxsLHRw5c4obaoqqcN18c/fE3XyGvU4lzip/HaP9
- XxhsVMke6I8ooUJ6emSf6gsILJvQHYh+gteOBzQBv7yWGIQGgSW7SaPAU9OmIrZhHFcgyYF4bc6
- qJ84MDFBCqV3ojZDkW9zgiqF/zspd34r5gcBm+gm8EMuaZR/BglI9dOR71Qn6umpJnk35iHU5QL
- px7XLXgVOakxDOcFIJkxOgF90a3VAgYEu0lswwW6q4Ya4xsl
+X-Developer-Signature: v=1; a=openpgp-sha256; l=5557; i=ricardo@pardini.net;
+ h=from:subject:message-id; bh=XXeUWeZuYkzsjP/Ir3o+t/Ccwdl4Wrhve/1oQHbf1XU=;
+ b=owEBbQGS/pANAwAKATteP+Oex+3pAcsmYgBrLvszMt7RR6bTNpDw8SGfVRuVh4HHJm/oI2zYT
+ Qcqd7Q2e3SJATMEAAEKAB0WIQSsGCMM9q/qytxIiJM7Xj/jnsft6QUCay77MwAKCRA7Xj/jnsft
+ 6emtCACEV9gyiCmILwwYOOBPVxkYH/GHzxw2mgoL14xzIYladxcR4F9Xykoe+OBJYQj3rOd1ZVF
+ Tln6bAefAqGJS5wzrPMU8+OHPwUol75aQ/OOFt9TcP07pgM6z/6uxKoToQXNKlro2gYEwgpuEQN
+ 2X3UXNldEwgfaAo0TtJOwanENZT4PaeZxP6ysUr6CbiNgJGL8LGqAMrc3zjlqxtwTAaH1b5i8U7
+ vJI7vX7Dya1mwxXPfCpfLjIZRaB0O34g2GQStDs3wyqpfa8G627A3j7mcetkGpVjpquemM4BKPi
+ YdbfD9hqVLzhst9LOrE8wTU/IyTgdcyBICw1ah4l/KFnbxgK
 X-Developer-Key: i=ricardo@pardini.net; a=openpgp;
  fpr=AC18230CF6AFEACADC4888933B5E3FE39EC7EDE9
 X-Endpoint-Received: by B4 Relay for ricardo@pardini.net/default with auth_id=588
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-rockchip_dnl_key_pressed() reads channel 1 of an ADC device whose name
-starts with "saradc" and treats a raw value of 0-30 as pressed.
+Which ADC channel (or GPIO) the download key is on, and what a pressed
+key reads, is board specific. The device tree already describes such
+keys as buttons, e.g. an adc-keys node with a press-threshold-microvolt,
+so let a board point at one instead.
 
-Two things keep this from working on newer SoCs:
+Read the download key from the button referenced by the recovery-button
+property of /options/u-boot, using the button uclass, before the ADC
+paths. A board -u-boot.dtsi can reference a button from the upstream
+DTS by path, so no label is needed:
 
-- The SARADC node is named "adc@..." in newer device trees, so no
-  device is found and the key is silently ignored.
-- KEY_DOWN_MAX_VAL was written for a 10-bit SARADC (about 3% of full
-  scale). The SARADC is 10-bit on e.g. RK3399, RK3568, RK3528 and
-  RK3562, but 12-bit on RK3576 and RK3588 and 13-bit on RV1126B and
-  RK3538, so a pressed key reads well above 30 there. With the key
-  pressed:
+  / {
+  	options {
+  		u-boot {
+  			recovery-button = <&{/adc-keys/button-recovery}>;
+  		};
+  	};
+  };
 
-    Mekotronics R58X-Pro (RK3588, 12-bit): 42 (4088 released)
-    Mekotronics R35 (RK3539, 13-bit):      91 (8190 released)
+The optional recovery-action ("bootrom", "ums" or "rockusb") and
+recovery-action-args properties override the Kconfig action and its
+arguments.
 
-Simply matching any Rockchip SARADC would start sampling channel 1 on
-boards where it was never read before, and channel 1 is not a key on
-every board. So keep the existing behavior as the default, and add an
-opt-in instead:
+Boards without a recovery-button keep the current behavior.
 
-- ROCKCHIP_RECOVERY_ADC: find the SARADC by driver, read
-  ROCKCHIP_RECOVERY_ADC_CHANNEL (default 1).
-- ROCKCHIP_RECOVERY_ADC_MAX_MV: pressed if the channel reads at most
-  this many mV; the default 0 scales KEY_DOWN_MAX_VAL to the resolution
-  of the SARADC instead (0-30 for 10-bit, 0-120 for 12-bit, 0-240 for
-  13-bit).
-
-With ROCKCHIP_RECOVERY_ADC, the reading and the pressed range are
-printed on every boot, so a key that is not detected is easy to debug:
-
-  download key: adc@fec10000 channel 1 = 4088 (pressed if 0-120)
-
+Suggested-by: Jonas Karlman <jonas@kwiboo.se>
+Suggested-by: Tianling Shen <cnsztl@gmail.com>
+Link: https://lore.kernel.org/r/20260610030154.173455-1-cnsztl@gmail.com
 Signed-off-by: Ricardo Pardini <ricardo@pardini.net>
 ---
- arch/arm/mach-rockchip/Kconfig     | 28 ++++++++++++++++
- arch/arm/mach-rockchip/boot_mode.c | 65 +++++++++++++++++++++++++++++++++++++-
- 2 files changed, 92 insertions(+), 1 deletion(-)
+ arch/arm/mach-rockchip/Kconfig     | 11 ++++--
+ arch/arm/mach-rockchip/boot_mode.c | 71 ++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 79 insertions(+), 3 deletions(-)
 
 diff --git a/arch/arm/mach-rockchip/Kconfig b/arch/arm/mach-rockchip/Kconfig
-index 13b53fdac2a..25a59f45be9 100644
+index 25a59f45be9..c11b6405327 100644
 --- a/arch/arm/mach-rockchip/Kconfig
 +++ b/arch/arm/mach-rockchip/Kconfig
-@@ -695,6 +695,34 @@ config ROCKCHIP_RECOVERY_ACTION_ARGS
- 	  The "<devtype> <dev>" arguments passed to ums or rockusb by the
- 	  ums and rockusb recovery actions, e.g. "mmc 0".
+@@ -665,6 +665,10 @@ choice
+ 	  What U-Boot proper does when it finds the download (recovery) key
+ 	  pressed at boot.
  
-+config ROCKCHIP_RECOVERY_ADC
-+	bool "Read the download key from a configurable SARADC channel"
-+	depends on ADC && SARADC_ROCKCHIP
-+	help
-+	  Read the download key from the Rockchip SARADC channel set in
-+	  ROCKCHIP_RECOVERY_ADC_CHANNEL, with a threshold that works for
-+	  any SARADC resolution (10, 12 or 13 bits).
++	  The recovery-action ("bootrom", "ums" or "rockusb") and
++	  recovery-action-args properties of /options/u-boot in the device
++	  tree override this and ROCKCHIP_RECOVERY_ACTION_ARGS.
 +
-+	  When disabled, the download key is read as before: only from an
-+	  ADC device named "saradc*", channel 1, pressed if the raw value
-+	  is 0-30.
-+
-+config ROCKCHIP_RECOVERY_ADC_CHANNEL
-+	int "SARADC channel of the download key"
-+	depends on ROCKCHIP_RECOVERY_ADC
-+	default 1
-+
-+config ROCKCHIP_RECOVERY_ADC_MAX_MV
-+	int "Highest SARADC voltage (mV) for a pressed download key"
-+	depends on ROCKCHIP_RECOVERY_ADC
-+	default 0
-+	help
-+	  The download key is pressed when the channel reads at most this
-+	  many mV. This needs the SARADC reference voltage (vref-supply or
-+	  vdd-microvolts in the device tree). 0 uses 30/1024 of the full
-+	  scale instead (raw 0-30 on a 10-bit SARADC, 0-120 on 12-bit,
-+	  0-240 on 13-bit), which needs no reference voltage.
-+
- config ROCKCHIP_RK8XX_DISABLE_BOOT_ON_POWERON
- 	bool "Disable device boot on power plug-in"
- 	depends on PMIC_RK8XX
+ config ROCKCHIP_RECOVERY_ACTION_BOOTROM
+ 	bool "Reset to BootROM download (MaskROM) mode"
+ 	help
+@@ -703,9 +707,10 @@ config ROCKCHIP_RECOVERY_ADC
+ 	  ROCKCHIP_RECOVERY_ADC_CHANNEL, with a threshold that works for
+ 	  any SARADC resolution (10, 12 or 13 bits).
+ 
+-	  When disabled, the download key is read as before: only from an
+-	  ADC device named "saradc*", channel 1, pressed if the raw value
+-	  is 0-30.
++	  A recovery-button in /options/u-boot in the device tree takes
++	  precedence. When neither is set, the download key is read as
++	  before: only from an ADC device named "saradc*", channel 1,
++	  pressed if the raw value is 0-30.
+ 
+ config ROCKCHIP_RECOVERY_ADC_CHANNEL
+ 	int "SARADC channel of the download key"
 diff --git a/arch/arm/mach-rockchip/boot_mode.c b/arch/arm/mach-rockchip/boot_mode.c
-index 60e11ec0863..4b53b1ebf69 100644
+index 4b53b1ebf69..231e77339f1 100644
 --- a/arch/arm/mach-rockchip/boot_mode.c
 +++ b/arch/arm/mach-rockchip/boot_mode.c
-@@ -51,9 +51,72 @@ static void rockchip_reset_to_dnl_mode(void)
- #define KEY_DOWN_MIN_VAL	0
- #define KEY_DOWN_MAX_VAL	30
+@@ -5,6 +5,7 @@
  
-+#if CONFIG_IS_ENABLED(ROCKCHIP_RECOVERY_ADC)
+ #include <adc.h>
+ #include <bootstage.h>
++#include <button.h>
+ #include <cli.h>
+ #include <command.h>
+ #include <env.h>
+@@ -12,6 +13,7 @@
+ #include <asm/io.h>
+ #include <asm/arch-rockchip/boot_mode.h>
+ #include <dm/device.h>
++#include <dm/ofnode.h>
+ #include <dm/uclass.h>
+ #include <linux/printk.h>
+ 
+@@ -112,8 +114,53 @@ static int rockchip_dnl_key_adc_pressed(void)
+ }
+ #endif
+ 
 +/*
-+ * KEY_DOWN_MAX_VAL was written for a 10-bit SARADC. Newer SARADCs have a
-+ * 12-bit (e.g. RK3576, RK3588) or 13-bit (e.g. RV1126B, RK3538) resolution,
-+ * so scale it to the resolution of the device, or use a voltage threshold.
++ * Read the download key from the button referenced by the recovery-button
++ * property of /options/u-boot, e.g. in a board -u-boot.dtsi:
++ *
++ *	/ {
++ *		options {
++ *			u-boot {
++ *				recovery-button = <&{/adc-keys/button-recovery}>;
++ *			};
++ *		};
++ *	};
++ *
++ * Return: 1 if pressed, 0 if not, -ENOENT if no recovery-button is set.
 + */
-+static int rockchip_dnl_key_adc_pressed(void)
++static int rockchip_dnl_key_button_pressed(void)
 +{
-+	const int channel = CONFIG_ROCKCHIP_RECOVERY_ADC_CHANNEL;
-+	const int max_mv = CONFIG_ROCKCHIP_RECOVERY_ADC_MAX_MV;
-+	unsigned int val, mask, max;
 +	struct udevice *dev;
-+	struct uclass *uc;
-+	int ret, uv;
++	enum button_state_t state;
++	ofnode node;
++	int ret;
 +
-+	ret = uclass_get(UCLASS_ADC, &uc);
-+	if (ret)
-+		return false;
++	if (!CONFIG_IS_ENABLED(BUTTON) ||
++	    ofnode_options_get_by_phandle("recovery-button", &node))
++		return -ENOENT;
 +
-+	ret = -ENODEV;
-+	uclass_foreach_dev(dev, uc) {
-+		if (!strcmp(dev->driver->name, "rockchip_saradc")) {
-+			ret = adc_channel_single_shot(dev->name, channel, &val);
-+			break;
-+		}
++	ret = uclass_get_device_by_ofnode(UCLASS_BUTTON, node, &dev);
++	if (ret) {
++		pr_err("%s: recovery-button %s is not a button: %d\n",
++		       __func__, ofnode_get_name(node), ret);
++		return 0;
 +	}
 +
-+	if (ret == -ENODEV) {
-+		pr_warn("%s: no saradc device found\n", __func__);
-+		return false;
-+	} else if (ret) {
-+		pr_err("%s: %s channel %d read failed: %d\n", __func__,
-+		       dev->name, channel, ret);
-+		return false;
-+	}
++	state = button_get_state(dev);
++	printf("download key: %s %s\n", dev->name,
++	       state == BUTTON_ON ? "pressed" : "released");
 +
-+	if (max_mv > 0) {
-+		ret = adc_raw_to_uV(dev, val, &uv);
-+		if (ret) {
-+			pr_err("%s: %s: no reference voltage: %d\n", __func__,
-+			       dev->name, ret);
-+			return false;
-+		}
-+
-+		printf("download key: %s channel %d = %d mV (pressed if <= %d mV)\n",
-+		       dev->name, channel, uv / 1000, max_mv);
-+
-+		return uv <= max_mv * 1000;
-+	}
-+
-+	max = KEY_DOWN_MAX_VAL;
-+	if (!adc_data_mask(dev, &mask) && mask > 0x3ff)
-+		max = KEY_DOWN_MAX_VAL * (mask + 1) / 1024;
-+
-+	printf("download key: %s channel %d = %u (pressed if %u-%u)\n",
-+	       dev->name, channel, val, KEY_DOWN_MIN_VAL, max);
-+
-+	return val <= max;
++	return state == BUTTON_ON;
 +}
-+#endif
 +
  __weak int rockchip_dnl_key_pressed(void)
  {
--#if CONFIG_IS_ENABLED(ADC)
-+#if CONFIG_IS_ENABLED(ROCKCHIP_RECOVERY_ADC)
-+	return rockchip_dnl_key_adc_pressed();
-+#elif CONFIG_IS_ENABLED(ADC)
- 	unsigned int val;
- 	struct udevice *dev;
- 	struct uclass *uc;
++	int pressed;
++
++	pressed = rockchip_dnl_key_button_pressed();
++	if (pressed >= 0)
++		return pressed;
++
+ #if CONFIG_IS_ENABLED(ROCKCHIP_RECOVERY_ADC)
+ 	return rockchip_dnl_key_adc_pressed();
+ #elif CONFIG_IS_ENABLED(ADC)
+@@ -157,10 +204,34 @@ enum rockchip_recovery_action {
+ 	RECOVERY_ACTION_ROCKUSB,
+ };
+ 
++/*
++ * The recovery-action and recovery-action-args properties of
++ * /options/u-boot override the Kconfig action and arguments.
++ */
+ static enum rockchip_recovery_action rockchip_recovery_action(const char **args)
+ {
++	const char *action, *dt_args;
++
+ 	*args = CONFIG_ROCKCHIP_RECOVERY_ACTION_ARGS;
+ 
++	dt_args = ofnode_options_read_str("recovery-action-args");
++	if (dt_args)
++		*args = dt_args;
++
++	action = ofnode_options_read_str("recovery-action");
++	if (action) {
++		if (!strcmp(action, "bootrom"))
++			return RECOVERY_ACTION_BOOTROM;
++		if (!strcmp(action, "ums") &&
++		    IS_ENABLED(CONFIG_CMD_USB_MASS_STORAGE))
++			return RECOVERY_ACTION_UMS;
++		if (!strcmp(action, "rockusb") && IS_ENABLED(CONFIG_CMD_ROCKUSB))
++			return RECOVERY_ACTION_ROCKUSB;
++
++		pr_warn("%s: recovery-action \"%s\" not supported\n",
++			__func__, action);
++	}
++
+ 	if (IS_ENABLED(CONFIG_ROCKCHIP_RECOVERY_ACTION_UMS))
+ 		return RECOVERY_ACTION_UMS;
+ 	if (IS_ENABLED(CONFIG_ROCKCHIP_RECOVERY_ACTION_ROCKUSB))
 
 -- 
 2.56.1
