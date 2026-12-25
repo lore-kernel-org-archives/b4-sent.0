@@ -1,10 +1,11 @@
 From: Nizat Mikayilli <nacht@dxdmail.cc>
-Date: Fri, 25 Dec 2026 13:26:43 +0100
-Subject: [PATCH v2 2/4] drm/panel: anapass-ana38407: Drop vddio supply
+Date: Fri, 25 Dec 2026 13:26:44 +0100
+Subject: [PATCH v2 3/4] arm64: dts: qcom: sm8550-samsung-gts9wifi: Enable
+ display
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261225-gts9wifi-enable-display-v2-2-9753842637b4@dxdmail.cc>
+Message-Id: <20261225-gts9wifi-enable-display-v2-3-9753842637b4@dxdmail.cc>
 References: <20261225-gts9wifi-enable-display-v2-0-9753842637b4@dxdmail.cc>
 In-Reply-To: <20261225-gts9wifi-enable-display-v2-0-9753842637b4@dxdmail.cc>
 To: Neil Armstrong <neil.armstrong@linaro.org>, 
@@ -19,97 +20,130 @@ Cc: dri-devel@lists.freedesktop.org, devicetree@vger.kernel.org,
  linux-arm-msm@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Nizat Mikayilli <nacht@dxdmail.cc>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798201602; l=2972;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798201602; l=2750;
  i=nacht@dxdmail.cc; s=20261004; h=from:subject:message-id;
- bh=r8Kpq0FyYjr4WPPibpoKhUuaFQ6FF3a4URdtu2Z1elw=;
- b=Z6Bj9NjfB01DGc1rbCvzqq5G0cx1D4xWvmb/PNbOKWqG2ga9etLGbYznbNeaCIod87PL0HZR7
- XM2GGF1X2NdCD6dx2gRgXc23pP8zn6yIadbYVk9yLKiNktYdh0g3kRg
+ bh=xLFC0pKQMtsCM4jkiTKIeSkfYnE7ELoQYNEt4Ib7Fmc=;
+ b=zYxR9vW4mf2eq3Go1lg4DKmo5PUqID3qRQh+9pTvZ0gKBAfjbXhhN3poLmuvFaQBintbJTZ/2
+ 9yXH/SdXf5nDozO6bP5Ei9UQWxDoCoGjUPMkYv6eUniX+7B5MpBkMj6
 X-Developer-Key: i=nacht@dxdmail.cc; a=ed25519;
  pk=Kay3P3pOJq5klUD+0/I8QX8JGOh0CeQXEwRVv7CMm4k=
 X-Endpoint-Received: by B4 Relay for nacht@dxdmail.cc/20261004 with auth_id=1111
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The panel node in the vendor device tree of the Galaxy Tab S9 Wi-Fi lists
-only one supply, which the binding describes as vci. The panel also works
-with L12B turned off. The binding example used it as vddio-supply.
+Enable the display controller and describe the Samsung AMSA10FA01
+panel on DSI0.
 
-vddio-supply is gone from the binding, so the driver would only get a
-dummy regulator and a warning. Request just vci, as a single regulator.
+The panel's vci is switched by GPIO 187. After turning it on, the
+bootloader and the vendor kernel set up a MAX77816 boost over I2C.
+There is no driver for it, so leave vci on.
 
-Fixes: ca92eaa7e716 ("drm/panel: Add driver for Anapass ANA38407 DDIC")
+Drop the dispcc override, which was only needed for simple-framebuffer.
+
 Signed-off-by: Nizat Mikayilli <nacht@dxdmail.cc>
 ---
- drivers/gpu/drm/panel/panel-anapass-ana38407.c | 25 +++++++++++--------------
- 1 file changed, 11 insertions(+), 14 deletions(-)
+ .../boot/dts/qcom/sm8550-samsung-gts9wifi.dts      | 68 ++++++++++++++++++++--
+ 1 file changed, 63 insertions(+), 5 deletions(-)
 
-diff --git a/drivers/gpu/drm/panel/panel-anapass-ana38407.c b/drivers/gpu/drm/panel/panel-anapass-ana38407.c
-index dbacdc658495..859608650e42 100644
---- a/drivers/gpu/drm/panel/panel-anapass-ana38407.c
-+++ b/drivers/gpu/drm/panel/panel-anapass-ana38407.c
-@@ -23,15 +23,10 @@ struct ana38407 {
- 	struct drm_panel panel;
- 	struct mipi_dsi_device *dsi;
- 	struct drm_dsc_config dsc;
--	struct regulator_bulk_data *supplies;
-+	struct regulator *vci;
- 	struct gpio_desc *reset_gpio;
+diff --git a/arch/arm64/boot/dts/qcom/sm8550-samsung-gts9wifi.dts b/arch/arm64/boot/dts/qcom/sm8550-samsung-gts9wifi.dts
+index 4416d481eb76..352ac0b4e20d 100644
+--- a/arch/arm64/boot/dts/qcom/sm8550-samsung-gts9wifi.dts
++++ b/arch/arm64/boot/dts/qcom/sm8550-samsung-gts9wifi.dts
+@@ -79,6 +79,16 @@ switch-lid {
+ 		};
+ 	};
+ 
++	/* Kept on: the MAX77816 boost has no driver to set it up again. */
++	panel_vci: regulator-panel-vci {
++		compatible = "regulator-fixed";
++		regulator-name = "panel_vci";
++		gpio = <&tlmm 187 GPIO_ACTIVE_HIGH>;
++		enable-active-high;
++		regulator-always-on;
++		regulator-boot-on;
++	};
++
+ 	speaker_vdd: regulator-speaker-vdd {
+ 		compatible = "regulator-fixed";
+ 		regulator-name = "speaker_vdd";
+@@ -473,11 +483,6 @@ vreg_l3g_1p2: ldo3 {
+ 	};
  };
  
--static const struct regulator_bulk_data ana38407_supplies[] = {
--	{ .supply = "vddio" },
--	{ .supply = "vci" },
+-/* Keep the bootloader-initialised display clocks for simple-framebuffer. */
+-&dispcc {
+-	status = "disabled";
 -};
 -
- static inline struct ana38407 *to_ana38407(struct drm_panel *panel)
- {
- 	return container_of(panel, struct ana38407, panel);
-@@ -142,9 +137,11 @@ static int ana38407_prepare(struct drm_panel *panel)
- 	struct ana38407 *ctx = to_ana38407(panel);
- 	int ret;
+ &gpi_dma1 {
+ 	status = "okay";
+ };
+@@ -678,6 +683,45 @@ &lpass_vamacro {
+ 	status = "okay";
+ };
  
--	ret = regulator_bulk_enable(ARRAY_SIZE(ana38407_supplies), ctx->supplies);
--	if (ret < 0)
-+	ret = regulator_enable(ctx->vci);
-+	if (ret < 0) {
-+		dev_err(panel->dev, "Failed to enable vci: %d\n", ret);
- 		return ret;
-+	}
++&mdss {
++	status = "okay";
++};
++
++&mdss_dsi0 {
++	vdda-supply = <&vreg_l3e_1p2>;
++
++	status = "okay";
++
++	panel@0 {
++		compatible = "samsung,amsa10fa01", "anapass,ana38407";
++		reg = <0>;
++
++		pinctrl-0 = <&panel_reset>, <&panel_te>;
++		pinctrl-names = "default";
++
++		vci-supply = <&panel_vci>;
++
++		reset-gpios = <&tlmm 125 GPIO_ACTIVE_LOW>;
++
++		port {
++			panel0_in: endpoint {
++				remote-endpoint = <&mdss_dsi0_out>;
++			};
++		};
++	};
++};
++
++&mdss_dsi0_out {
++	remote-endpoint = <&panel0_in>;
++	data-lanes = <0 1 2 3>;
++};
++
++&mdss_dsi0_phy {
++	vdds-supply = <&vreg_l1e_0p88>;
++
++	status = "okay";
++};
++
+ &pcie0 {
+ 	pinctrl-0 = <&pcie0_default_state>;
+ 	pinctrl-names = "default";
+@@ -905,6 +949,20 @@ hall_cover_n: hall-cover-n-state {
+ 		bias-disable;
+ 	};
  
- 	usleep_range(11000, 12000);
- 	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
-@@ -157,7 +154,7 @@ static int ana38407_prepare(struct drm_panel *panel)
- 	if (ret < 0) {
- 		gpiod_set_value_cansleep(ctx->reset_gpio, 1);
- 		usleep_range(15000, 16000);
--		regulator_bulk_disable(ARRAY_SIZE(ana38407_supplies), ctx->supplies);
-+		regulator_disable(ctx->vci);
- 	}
- 
- 	return ret;
-@@ -186,7 +183,7 @@ static int ana38407_unprepare(struct drm_panel *panel)
- 
- 	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
- 	usleep_range(15000, 16000);
--	regulator_bulk_disable(ARRAY_SIZE(ana38407_supplies), ctx->supplies);
-+	regulator_disable(ctx->vci);
- 
- 	return 0;
- }
-@@ -257,10 +254,10 @@ static int ana38407_probe(struct mipi_dsi_device *dsi)
- 	if (IS_ERR(ctx))
- 		return PTR_ERR(ctx);
- 
--	ret = devm_regulator_bulk_get_const(dev, ARRAY_SIZE(ana38407_supplies),
--					    ana38407_supplies, &ctx->supplies);
--	if (ret < 0)
--		return ret;
-+	ctx->vci = devm_regulator_get(dev, "vci");
-+	if (IS_ERR(ctx->vci))
-+		return dev_err_probe(dev, PTR_ERR(ctx->vci),
-+				     "Failed to get vci-supply\n");
- 
- 	ctx->reset_gpio = devm_gpiod_get(dev, "reset", GPIOD_OUT_LOW);
- 	if (IS_ERR(ctx->reset_gpio))
++	panel_reset: panel-reset-state {
++		pins = "gpio125";
++		function = "gpio";
++		drive-strength = <8>;
++		bias-disable;
++	};
++
++	panel_te: panel-te-state {
++		pins = "gpio86";
++		function = "mdp_vsync";
++		drive-strength = <2>;
++		bias-pull-down;
++	};
++
+ 	tdm0_clk_active: tdm0-clk-active-state {
+ 		pins = "gpio126";
+ 		function = "i2s0_sck";
 
 -- 
 2.56.1
