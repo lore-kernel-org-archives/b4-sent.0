@@ -1,10 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Fri, 25 Dec 2026 06:21:45 +0200
-Subject: [PATCH v3 08/16] drm/bridge: add the connector_init callback
+Date: Fri, 25 Dec 2026 06:21:46 +0200
+Subject: [PATCH v3 09/16] drm/bridge-connector: let the bridges set up the
+ connector
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261225-drm-panel-orientation-v3-8-48775405e7c5@oss.qualcomm.com>
+Message-Id: <20261225-drm-panel-orientation-v3-9-48775405e7c5@oss.qualcomm.com>
 References: <20261225-drm-panel-orientation-v3-0-48775405e7c5@oss.qualcomm.com>
 In-Reply-To: <20261225-drm-panel-orientation-v3-0-48775405e7c5@oss.qualcomm.com>
 To: Andrzej Hajda <andrzej.hajda@intel.com>, 
@@ -44,126 +45,49 @@ Cc: dri-devel@lists.freedesktop.org, linux-kernel@vger.kernel.org,
  linux-stm32@st-md-mailman.stormreply.com, linux-sunxi@lists.linux.dev, 
  linux-tegra@vger.kernel.org, Romain TISSERAND <romain.tisserand@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=4116;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1156;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=beb8rxYYbsq5OV5sJEjulwiJZDNCsWewUCNXvb6WWvo=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrLe9ilLSsxjyVmgU9PHnR8HbZYloZ0l1rRvBtl
- OKO+uNjt86JATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCay3vYgAKCRCLPIo+Aiko
- 1X0VCACEP0/LyFZ4we95OEJWYsSqmOjzG116w8Wg65n5U0bval/AUg+A9e2yTU/ebOEAvw2tUM0
- bsqTDF/yabTtcruhWRtCc91GKi694MNXCM6EGfQaasAP0af+iJlHZomgMKLI4/hvIw/xJn8NJ1Z
- pDNNX3WvH+/crCns9p749N5bfiTHI27FkHpwaeC0SoGPUYJIX92oYnBd1Z22FbJ1WUBWyPf9Wpp
- h41VY6a8RAw/HnVyTM4h7xqdLBqSIlNb/mXtVKbNncVbxwdIaAJguogPZar26HIrfxXIrXOZfHA
- RVWpqEpuf2dQxbnoZ4n5tWn0A5hW7Jz88e8fCR3Xt+At/hBT
+ bh=ZqNLQOypfD97eQ4xHWw+IpQ8jnt/9fa8GFLH+ULGUws=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrLe9jY3/20/B66C/w6deXUJtQHATsDaEpTWdzf
+ diUaUdWDLmJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCay3vYwAKCRCLPIo+Aiko
+ 1WhoB/9iBeCs2+kg45AixF9r+6Eky6FVanUzzHE0PE9uHskDQhMgQMWP+2VO9iXy/ENsX/4DhQJ
+ pzMe4ucdJ0lmQlY5W5fiPPCccLH/V9fzjdhDN+fTewE16CN8bF4aEE9Stsmm+6/kJQsvIw2HU4x
+ Gq/wWcXUpzPzq7cEpy1wmMU8jUsshPZipQKE8Gkqbujk+U9HRjWj5DAfwKgU5VjgKbtOMbnavAO
+ NVYdT8piZztNJFFnmvjx4YnlO7ySXthsfH/RFCpWjYePRvMt6CuIdoa9nthY+j3MB7xQbzAdM6/
+ op3IMVn9bic83qqJdzOAA3X0Q4fB9sebUwsJ7aCTHJZrHnMR
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A bridge has no way to take part in setting up the connector created for
-its chain. Whatever a bridge needs on the connector ends up special-cased
-in the code creating it: drm_bridge_connector looks for a panel bridge in
-order to set the panel orientation and checks the dedicated
-drm_bridge.support_hdcp flag to attach the content protection property,
-the msm DP driver attaches the DP subconnector property after creating
-the bridge connector. A DP bridge which is not a part of the display
-driver cannot get the DP properties attached at all.
+Call drm_bridge_chain_connector_init() once the connector is initialized,
+so that the bridges implementing the connector_init callback get to set
+up their part of it.
 
-Add an optional callback for that and a function calling it for the
-whole chain. The function is separate from drm_bridge_connector, so that
-the drivers creating the connector on their own can use it too.
-
-Only the panel orientation is going to be converted for now,
-support_hdcp and the DP properties are left for later.
+The panel bridge is the first user: it is going to set the panel
+orientation from connector_init, replacing the panel-specific code in
+drm_bridge_connector.
 
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/gpu/drm/drm_bridge.c | 31 +++++++++++++++++++++++++++++++
- include/drm/drm_bridge.h     | 23 +++++++++++++++++++++++
- 2 files changed, 54 insertions(+)
+ drivers/gpu/drm/display/drm_bridge_connector.c | 4 ++++
+ 1 file changed, 4 insertions(+)
 
-diff --git a/drivers/gpu/drm/drm_bridge.c b/drivers/gpu/drm/drm_bridge.c
-index b6cdbc172f68..3d145059439f 100644
---- a/drivers/gpu/drm/drm_bridge.c
-+++ b/drivers/gpu/drm/drm_bridge.c
-@@ -874,6 +874,37 @@ void drm_bridge_chain_mode_set(struct drm_bridge *first_bridge,
- }
- EXPORT_SYMBOL(drm_bridge_chain_mode_set);
+diff --git a/drivers/gpu/drm/display/drm_bridge_connector.c b/drivers/gpu/drm/display/drm_bridge_connector.c
+index 2202e6044444..924a25d1f460 100644
+--- a/drivers/gpu/drm/display/drm_bridge_connector.c
++++ b/drivers/gpu/drm/display/drm_bridge_connector.c
+@@ -1141,6 +1141,10 @@ struct drm_connector *drm_bridge_connector_init(struct drm_device *drm,
+ 		connector->polled = DRM_CONNECTOR_POLL_CONNECT
+ 				  | DRM_CONNECTOR_POLL_DISCONNECT;
  
-+/**
-+ * drm_bridge_chain_connector_init - let the bridges set up a connector
-+ * @encoder: encoder the connector has been created for
-+ * @connector: the connector
-+ *
-+ * Calls &drm_bridge_funcs.connector_init for all the bridges in the encoder
-+ * chain, starting from the first bridge to the last. It should be called by
-+ * the code creating a connector for the chain, after the connector has been
-+ * initialized and before it is registered.
-+ *
-+ * RETURNS:
-+ * 0 on success, a negative error code on failure
-+ */
-+int drm_bridge_chain_connector_init(struct drm_encoder *encoder,
-+				    struct drm_connector *connector)
-+{
-+	drm_for_each_bridge_in_chain(encoder, bridge) {
-+		int ret;
++	ret = drm_bridge_chain_connector_init(encoder, connector);
++	if (ret)
++		return ERR_PTR(ret);
 +
-+		if (!bridge->funcs->connector_init)
-+			continue;
-+
-+		ret = bridge->funcs->connector_init(bridge, connector);
-+		if (ret)
-+			return ret;
-+	}
-+
-+	return 0;
-+}
-+EXPORT_SYMBOL(drm_bridge_chain_connector_init);
-+
- /**
-  * drm_atomic_bridge_chain_disable - disables all bridges in the encoder chain
-  * @bridge: bridge control structure
-diff --git a/include/drm/drm_bridge.h b/include/drm/drm_bridge.h
-index a22a0bdf3251..8e29961e20ef 100644
---- a/include/drm/drm_bridge.h
-+++ b/include/drm/drm_bridge.h
-@@ -881,6 +881,27 @@ struct drm_bridge_funcs {
- 				    struct drm_connector *connector,
- 				    bool enable, int direction);
+ 	if (panel_bridge)
+ 		drm_panel_bridge_set_orientation(connector, panel_bridge);
  
-+	/**
-+	 * @connector_init:
-+	 *
-+	 * Called when a connector is created for the encoder chain containing
-+	 * this bridge, before the connector is registered. This lets the bridge
-+	 * set up the parts of the connector it knows about, e.g. attach
-+	 * properties.
-+	 *
-+	 * The callback is invoked through drm_bridge_chain_connector_init(),
-+	 * it is not tied to the bridge being the last one in the chain or to
-+	 * the &drm_bridge.ops of the bridge. The bridge chain is locked while
-+	 * it runs, so it must not attach or detach bridges.
-+	 *
-+	 * This callback is optional.
-+	 *
-+	 * Returns:
-+	 * 0 on success, a negative error code otherwise
-+	 */
-+	int (*connector_init)(struct drm_bridge *bridge,
-+			      struct drm_connector *connector);
-+
- 	/**
- 	 * @debugfs_init:
- 	 *
-@@ -1488,6 +1509,8 @@ enum drm_mode_status
- drm_bridge_chain_mode_valid(struct drm_bridge *bridge,
- 			    const struct drm_display_info *info,
- 			    const struct drm_display_mode *mode);
-+int drm_bridge_chain_connector_init(struct drm_encoder *encoder,
-+				    struct drm_connector *connector);
- void drm_bridge_chain_mode_set(struct drm_bridge *bridge,
- 			       const struct drm_display_mode *mode,
- 			       const struct drm_display_mode *adjusted_mode);
 
 -- 
 2.47.3
