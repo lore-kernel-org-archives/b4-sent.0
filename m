@@ -1,11 +1,10 @@
 From: Ricardo Pardini <ricardo@pardini.net>
-Date: Sat, 26 Dec 2026 00:24:36 +0100
-Subject: [PATCH RFC 5/6] rockchip: boot_mode: Support a recovery button in
- /options/u-boot
+Date: Sat, 26 Dec 2026 00:24:37 +0100
+Subject: [PATCH RFC 6/6] doc: rockchip: Document the download key options
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261226-rockchip-download-key-v1-5-8820397a9455@pardini.net>
+Message-Id: <20261226-rockchip-download-key-v1-6-8820397a9455@pardini.net>
 References: <20261226-rockchip-download-key-v1-0-8820397a9455@pardini.net>
 In-Reply-To: <20261226-rockchip-download-key-v1-0-8820397a9455@pardini.net>
 To: u-boot@lists.u-boot-project.org
@@ -15,191 +14,81 @@ Cc: Tom Rini <trini@konsulko.com>,
  Jonas Karlman <jonas@kwiboo.se>, Johan Jonker <jbx6244@gmail.com>, 
  Tianling Shen <cnsztl@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=5557; i=ricardo@pardini.net;
- h=from:subject:message-id; bh=XXeUWeZuYkzsjP/Ir3o+t/Ccwdl4Wrhve/1oQHbf1XU=;
- b=owEBbQGS/pANAwAKATteP+Oex+3pAcsmYgBrLvszMt7RR6bTNpDw8SGfVRuVh4HHJm/oI2zYT
- Qcqd7Q2e3SJATMEAAEKAB0WIQSsGCMM9q/qytxIiJM7Xj/jnsft6QUCay77MwAKCRA7Xj/jnsft
- 6emtCACEV9gyiCmILwwYOOBPVxkYH/GHzxw2mgoL14xzIYladxcR4F9Xykoe+OBJYQj3rOd1ZVF
- Tln6bAefAqGJS5wzrPMU8+OHPwUol75aQ/OOFt9TcP07pgM6z/6uxKoToQXNKlro2gYEwgpuEQN
- 2X3UXNldEwgfaAo0TtJOwanENZT4PaeZxP6ysUr6CbiNgJGL8LGqAMrc3zjlqxtwTAaH1b5i8U7
- vJI7vX7Dya1mwxXPfCpfLjIZRaB0O34g2GQStDs3wyqpfa8G627A3j7mcetkGpVjpquemM4BKPi
- YdbfD9hqVLzhst9LOrE8wTU/IyTgdcyBICw1ah4l/KFnbxgK
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2589; i=ricardo@pardini.net;
+ h=from:subject:message-id; bh=0wIqbt+e7nT9Rl1BFtAQ8KAfRcTdjmNXHwBhrQ6oxFQ=;
+ b=owEBbQGS/pANAwAKATteP+Oex+3pAcsmYgBrLvszmTfIFRlqCa8Us0jbwvHFDRbZuIr/Z4Vx6
+ 8SD/PJdmbeJATMEAAEKAB0WIQSsGCMM9q/qytxIiJM7Xj/jnsft6QUCay77MwAKCRA7Xj/jnsft
+ 6WCbB/9iPGh39VhA0rDXfe7hfGW772XrFjWjXgadDdLJ2sB5DCd58/oFuwnmkOlCbgBAk+GyDmp
+ KLYp0YvTgyeeERsd39lRBWPqTBC+aOfwSlOfWz6EsO/Sobpd1ZzcNqzaph64Yw7xSnkJm5IHU9/
+ A2gz03WO8kFQIO2c3gfr4GzfNdSTEbajIOZKu1DBT/vaEUGHNEjqWNiqNsTX617s8TLBKZwlEun
+ JG1S8OtOWGOU9NNCIMJrLr4pj7iEeuZbvEE4/4V9tMC32TTgNyczEWKysNXupmXCeQsr/3CAYCw
+ 25L/VowRatrvzaPPePtaQg4LBWtsYrat3EaoU/2ELd2jQT1x
 X-Developer-Key: i=ricardo@pardini.net; a=openpgp;
  fpr=AC18230CF6AFEACADC4888933B5E3FE39EC7EDE9
 X-Endpoint-Received: by B4 Relay for ricardo@pardini.net/default with auth_id=588
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Which ADC channel (or GPIO) the download key is on, and what a pressed
-key reads, is board specific. The device tree already describes such
-keys as buttons, e.g. an adc-keys node with a press-threshold-microvolt,
-so let a board point at one instead.
+Describe how the download key enters MaskROM mode, the recovery-button
+in /options/u-boot, the SARADC Kconfig options, the ums and rockusb
+actions and the reset to MaskROM mode on hang.
 
-Read the download key from the button referenced by the recovery-button
-property of /options/u-boot, using the button uclass, before the ADC
-paths. A board -u-boot.dtsi can reference a button from the upstream
-DTS by path, so no label is needed:
-
-  / {
-  	options {
-  		u-boot {
-  			recovery-button = <&{/adc-keys/button-recovery}>;
-  		};
-  	};
-  };
-
-The optional recovery-action ("bootrom", "ums" or "rockusb") and
-recovery-action-args properties override the Kconfig action and its
-arguments.
-
-Boards without a recovery-button keep the current behavior.
-
-Suggested-by: Jonas Karlman <jonas@kwiboo.se>
-Suggested-by: Tianling Shen <cnsztl@gmail.com>
-Link: https://lore.kernel.org/r/20260610030154.173455-1-cnsztl@gmail.com
 Signed-off-by: Ricardo Pardini <ricardo@pardini.net>
 ---
- arch/arm/mach-rockchip/Kconfig     | 11 ++++--
- arch/arm/mach-rockchip/boot_mode.c | 71 ++++++++++++++++++++++++++++++++++++++
- 2 files changed, 79 insertions(+), 3 deletions(-)
+ doc/board/rockchip/rockchip.rst | 41 +++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 41 insertions(+)
 
-diff --git a/arch/arm/mach-rockchip/Kconfig b/arch/arm/mach-rockchip/Kconfig
-index 25a59f45be9..c11b6405327 100644
---- a/arch/arm/mach-rockchip/Kconfig
-+++ b/arch/arm/mach-rockchip/Kconfig
-@@ -665,6 +665,10 @@ choice
- 	  What U-Boot proper does when it finds the download (recovery) key
- 	  pressed at boot.
+diff --git a/doc/board/rockchip/rockchip.rst b/doc/board/rockchip/rockchip.rst
+index dd53a651c62..5a8c918a347 100644
+--- a/doc/board/rockchip/rockchip.rst
++++ b/doc/board/rockchip/rockchip.rst
+@@ -357,6 +357,47 @@ cannot locate any boot firmware and falls back into Mask ROM mode:
+ * NAND: connect pin 8 and 9 of the NAND flash with a needle.
+ * eMMC: connect the clock line to ground.
  
-+	  The recovery-action ("bootrom", "ums" or "rockusb") and
-+	  recovery-action-args properties of /options/u-boot in the device
-+	  tree override this and ROCKCHIP_RECOVERY_ACTION_ARGS.
++Download key
++^^^^^^^^^^^^
 +
- config ROCKCHIP_RECOVERY_ACTION_BOOTROM
- 	bool "Reset to BootROM download (MaskROM) mode"
- 	help
-@@ -703,9 +707,10 @@ config ROCKCHIP_RECOVERY_ADC
- 	  ROCKCHIP_RECOVERY_ADC_CHANNEL, with a threshold that works for
- 	  any SARADC resolution (10, 12 or 13 bits).
++When U-Boot proper finds the download (recovery) key pressed at boot, it
++writes BOOT_BROM_DOWNLOAD to the boot mode register and resets. The first
++boot stage (e.g. the Rockchip DDR init blob) finds the flag and returns to
++the BootROM, which then enters MaskROM mode.
++
++By default the key is read from channel 1 of an ADC device named
++``saradc*``, and is pressed if the raw value is 0-30. A board can instead
++point at a button from its device tree, in its ``-u-boot.dtsi``:
++
++.. code-block:: dts
++
++        / {
++                options {
++                        u-boot {
++                                recovery-button = <&{/adc-keys/button-recovery}>;
++                        };
++                };
++        };
++
++or read the key from another SARADC channel, with a threshold that works
++for 10, 12 and 13-bit SARADCs, with ``CONFIG_ROCKCHIP_RECOVERY_ADC``,
++``CONFIG_ROCKCHIP_RECOVERY_ADC_CHANNEL`` and
++``CONFIG_ROCKCHIP_RECOVERY_ADC_MAX_MV``.
++
++Instead of resetting to MaskROM mode, the key can also export a block
++device over USB, with ``CONFIG_ROCKCHIP_RECOVERY_ACTION_UMS`` (``ums``) or
++``CONFIG_ROCKCHIP_RECOVERY_ACTION_ROCKUSB`` (``rockusb``, for rkdeveloptool)
++and the device in ``CONFIG_ROCKCHIP_RECOVERY_ACTION_ARGS`` (default
++``mmc 0``). The ``recovery-action`` (``bootrom``, ``ums`` or ``rockusb``)
++and ``recovery-action-args`` properties of ``/options/u-boot`` override
++these per board.
++
++With ``CONFIG_ROCKCHIP_HANG_TO_BROM`` and
++``CONFIG_SPL_ROCKCHIP_HANG_TO_BROM``, U-Boot proper and SPL also reset to
++MaskROM mode when they hang, e.g. when SPL cannot load the next stage.
++This gives low-level access to the board over USB after any failure, so it
++is disabled by default.
++
+ Flashing
+ --------
  
--	  When disabled, the download key is read as before: only from an
--	  ADC device named "saradc*", channel 1, pressed if the raw value
--	  is 0-30.
-+	  A recovery-button in /options/u-boot in the device tree takes
-+	  precedence. When neither is set, the download key is read as
-+	  before: only from an ADC device named "saradc*", channel 1,
-+	  pressed if the raw value is 0-30.
- 
- config ROCKCHIP_RECOVERY_ADC_CHANNEL
- 	int "SARADC channel of the download key"
-diff --git a/arch/arm/mach-rockchip/boot_mode.c b/arch/arm/mach-rockchip/boot_mode.c
-index 4b53b1ebf69..231e77339f1 100644
---- a/arch/arm/mach-rockchip/boot_mode.c
-+++ b/arch/arm/mach-rockchip/boot_mode.c
-@@ -5,6 +5,7 @@
- 
- #include <adc.h>
- #include <bootstage.h>
-+#include <button.h>
- #include <cli.h>
- #include <command.h>
- #include <env.h>
-@@ -12,6 +13,7 @@
- #include <asm/io.h>
- #include <asm/arch-rockchip/boot_mode.h>
- #include <dm/device.h>
-+#include <dm/ofnode.h>
- #include <dm/uclass.h>
- #include <linux/printk.h>
- 
-@@ -112,8 +114,53 @@ static int rockchip_dnl_key_adc_pressed(void)
- }
- #endif
- 
-+/*
-+ * Read the download key from the button referenced by the recovery-button
-+ * property of /options/u-boot, e.g. in a board -u-boot.dtsi:
-+ *
-+ *	/ {
-+ *		options {
-+ *			u-boot {
-+ *				recovery-button = <&{/adc-keys/button-recovery}>;
-+ *			};
-+ *		};
-+ *	};
-+ *
-+ * Return: 1 if pressed, 0 if not, -ENOENT if no recovery-button is set.
-+ */
-+static int rockchip_dnl_key_button_pressed(void)
-+{
-+	struct udevice *dev;
-+	enum button_state_t state;
-+	ofnode node;
-+	int ret;
-+
-+	if (!CONFIG_IS_ENABLED(BUTTON) ||
-+	    ofnode_options_get_by_phandle("recovery-button", &node))
-+		return -ENOENT;
-+
-+	ret = uclass_get_device_by_ofnode(UCLASS_BUTTON, node, &dev);
-+	if (ret) {
-+		pr_err("%s: recovery-button %s is not a button: %d\n",
-+		       __func__, ofnode_get_name(node), ret);
-+		return 0;
-+	}
-+
-+	state = button_get_state(dev);
-+	printf("download key: %s %s\n", dev->name,
-+	       state == BUTTON_ON ? "pressed" : "released");
-+
-+	return state == BUTTON_ON;
-+}
-+
- __weak int rockchip_dnl_key_pressed(void)
- {
-+	int pressed;
-+
-+	pressed = rockchip_dnl_key_button_pressed();
-+	if (pressed >= 0)
-+		return pressed;
-+
- #if CONFIG_IS_ENABLED(ROCKCHIP_RECOVERY_ADC)
- 	return rockchip_dnl_key_adc_pressed();
- #elif CONFIG_IS_ENABLED(ADC)
-@@ -157,10 +204,34 @@ enum rockchip_recovery_action {
- 	RECOVERY_ACTION_ROCKUSB,
- };
- 
-+/*
-+ * The recovery-action and recovery-action-args properties of
-+ * /options/u-boot override the Kconfig action and arguments.
-+ */
- static enum rockchip_recovery_action rockchip_recovery_action(const char **args)
- {
-+	const char *action, *dt_args;
-+
- 	*args = CONFIG_ROCKCHIP_RECOVERY_ACTION_ARGS;
- 
-+	dt_args = ofnode_options_read_str("recovery-action-args");
-+	if (dt_args)
-+		*args = dt_args;
-+
-+	action = ofnode_options_read_str("recovery-action");
-+	if (action) {
-+		if (!strcmp(action, "bootrom"))
-+			return RECOVERY_ACTION_BOOTROM;
-+		if (!strcmp(action, "ums") &&
-+		    IS_ENABLED(CONFIG_CMD_USB_MASS_STORAGE))
-+			return RECOVERY_ACTION_UMS;
-+		if (!strcmp(action, "rockusb") && IS_ENABLED(CONFIG_CMD_ROCKUSB))
-+			return RECOVERY_ACTION_ROCKUSB;
-+
-+		pr_warn("%s: recovery-action \"%s\" not supported\n",
-+			__func__, action);
-+	}
-+
- 	if (IS_ENABLED(CONFIG_ROCKCHIP_RECOVERY_ACTION_UMS))
- 		return RECOVERY_ACTION_UMS;
- 	if (IS_ENABLED(CONFIG_ROCKCHIP_RECOVERY_ACTION_ROCKUSB))
 
 -- 
 2.56.1
