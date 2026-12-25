@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Fri, 25 Dec 2026 06:21:42 +0200
-Subject: [PATCH v3 05/16] drm/stm: lvds: set the panel orientation on the
+Date: Fri, 25 Dec 2026 06:21:43 +0200
+Subject: [PATCH v3 06/16] drm/sun4i: set the panel orientation on the
  connector
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261225-drm-panel-orientation-v3-5-48775405e7c5@oss.qualcomm.com>
+Message-Id: <20261225-drm-panel-orientation-v3-6-48775405e7c5@oss.qualcomm.com>
 References: <20261225-drm-panel-orientation-v3-0-48775405e7c5@oss.qualcomm.com>
 In-Reply-To: <20261225-drm-panel-orientation-v3-0-48775405e7c5@oss.qualcomm.com>
 To: Andrzej Hajda <andrzej.hajda@intel.com>, 
@@ -45,16 +45,16 @@ Cc: dri-devel@lists.freedesktop.org, linux-kernel@vger.kernel.org,
  linux-stm32@st-md-mailman.stormreply.com, linux-sunxi@lists.linux.dev, 
  linux-tegra@vger.kernel.org, Romain TISSERAND <romain.tisserand@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1143;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1851;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=t3EXLB7udPcX/lTY8omjUMkFlxwCBDDvwvVqGz4CjoE=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrLe9fT0+iA7p86lIvdCN8OcY4cUpEIvcch4z8C
- ng6Vx5fuhuJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCay3vXwAKCRCLPIo+Aiko
- 1YjAB/9rEZGWBbWF5JSKeFZAHS0YRlDdFGcngG4ssSZYUcYlL2jT/0MA1kQnV0RivRQ3QtTCw3j
- pD97SEMlThWj0K82Cmflp84z2BLWeuk1xrXCp2aSlQin22DsW5T6zavft89i3h/thU9VeQUbGkb
- ZYO74razBUi+/ddB1Q4rp7iY98ZcmN78lPEvZE/POmPcFq70oORYHgVOTqUz7R2/p+957vptQUQ
- UlwSQlHihA4+LCOxs+BqGoAMsBQYlzEZqWpL9YyBJVS155ZHBDe5Zp+Qh+Uevt0toptoai6dbDS
- CrKWHoGrbiGLQ5GmeICTxcnEOb1TykqICy6JI2ZnLlEts46o
+ bh=kPzkKBGGRUqhZ85L9V8mo7KF9Xk7XFXDnbVRACZ+UaY=;
+ b=owGbwMvMwMXYbdNlx6SpcZXxtFoSQ7bu+4RcVxNt1mWRB0K+5QU965Vxb4oLqVbfP0eK2XQpH
+ 2dM175ORmMWBkYuBlkxRRafgpapMZuSwz7smFoPM4iVCWQKAxenAEzk11n2f9rVXXYVd6fc+h2b
+ snKpoX2Da03zkp8+bM9vyb5aYVr9Qf8Vm/rVX1O0vCO8eKPfTRC79lg51EvZp/esCo9ZqY/bi7Y
+ /q0MLhE/L/LpWlxR8YGkIx8+kIGFG1znzrk2yy06R1lzlE7lk/kdefoMA3dvm7sfOL547V6+K/c
+ tN6Y/3ZswVdfnE2zL5426fEt9fxUpC19g/rtmwhfVK+KUlWyKZZ4qz1cbOdVn+1WptvdryS1vDG
+ +UKLYVeWjKusNz22kPJq0zpe9L7jK4b2kX95+al6cdoPNeVrOi/Fppq0dc4+0ZT4vS8NZV3byWc
+ ms9SLKl3RSprudmHEzFFTSrNMS5Ox9rvfStZ9PIYM2sBAA==
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
@@ -64,32 +64,51 @@ The panel is used directly, without the panel bridge, so nothing sets
 its orientation on the connector apart from the workaround in the
 get_modes() of some panel drivers, which runs too late.
 
-The existing drm_connector_attach_encoder() error path leaves the
-connector on the list as well; that is a separate fix.
-
+Acked-by: Chen-Yu Tsai <wens@kernel.org>
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/gpu/drm/stm/lvds.c | 7 +++++++
- 1 file changed, 7 insertions(+)
+ drivers/gpu/drm/sun4i/sun4i_lvds.c | 8 ++++++++
+ drivers/gpu/drm/sun4i/sun4i_rgb.c  | 8 ++++++++
+ 2 files changed, 16 insertions(+)
 
-diff --git a/drivers/gpu/drm/stm/lvds.c b/drivers/gpu/drm/stm/lvds.c
-index e72a64f14f47..a5fe398eeaac 100644
---- a/drivers/gpu/drm/stm/lvds.c
-+++ b/drivers/gpu/drm/stm/lvds.c
-@@ -975,6 +975,13 @@ static int lvds_attach(struct drm_bridge *bridge, struct drm_encoder *encoder,
+diff --git a/drivers/gpu/drm/sun4i/sun4i_lvds.c b/drivers/gpu/drm/sun4i/sun4i_lvds.c
+index d4c391532bfb..8e525fb13609 100644
+--- a/drivers/gpu/drm/sun4i/sun4i_lvds.c
++++ b/drivers/gpu/drm/sun4i/sun4i_lvds.c
+@@ -153,6 +153,14 @@ int sun4i_lvds_init(struct drm_device *drm, struct sun4i_tcon *tcon)
+ 			goto err_cleanup_connector;
+ 		}
  
- 	drm_connector_helper_add(connector, &lvds_conn_helper_funcs);
- 
-+	ret = drm_connector_set_orientation_from_panel(connector, lvds->panel);
-+	if (ret < 0) {
-+		drm_err(bridge->dev, "Failed to set panel orientation: %d\n", ret);
-+		drm_connector_cleanup(connector);
-+		return ret;
-+	}
++		ret = drm_connector_set_orientation_from_panel(&lvds->connector,
++							       lvds->panel);
++		if (ret) {
++			dev_err(drm->dev, "Couldn't set the lvds panel orientation\n");
++			drm_connector_cleanup(&lvds->connector);
++			goto err_cleanup_connector;
++		}
 +
- 	ret = drm_connector_attach_encoder(connector, encoder);
+ 		drm_connector_attach_encoder(&lvds->connector,
+ 						  &lvds->encoder);
+ 	}
+diff --git a/drivers/gpu/drm/sun4i/sun4i_rgb.c b/drivers/gpu/drm/sun4i/sun4i_rgb.c
+index 0376ea158107..ba5979b5050f 100644
+--- a/drivers/gpu/drm/sun4i/sun4i_rgb.c
++++ b/drivers/gpu/drm/sun4i/sun4i_rgb.c
+@@ -245,6 +245,14 @@ int sun4i_rgb_init(struct drm_device *drm, struct sun4i_tcon *tcon)
+ 			goto err_cleanup_connector;
+ 		}
  
- 	return ret;
++		ret = drm_connector_set_orientation_from_panel(&rgb->connector,
++							       rgb->panel);
++		if (ret) {
++			dev_err(drm->dev, "Couldn't set the rgb panel orientation\n");
++			drm_connector_cleanup(&rgb->connector);
++			goto err_cleanup_connector;
++		}
++
+ 		drm_connector_attach_encoder(&rgb->connector,
+ 						  &rgb->encoder);
+ 	}
 
 -- 
 2.47.3
