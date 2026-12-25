@@ -1,98 +1,75 @@
-From: Xiubo Li <xiubo.li@clyso.com>
-Date: Fri, 25 Dec 2026 12:55:37 +0100
-Subject: [PATCH 11/11] cachefiles: don't trace a write request that was
- freed
+From: Nizat Mikayilli <nacht@dxdmail.cc>
+Subject: [PATCH v2 0/4] arm64: dts: qcom: sm8550-samsung-gts9wifi: Enable
+ display
+Date: Fri, 25 Dec 2026 13:26:41 +0100
+Message-Id: <20261225-gts9wifi-enable-display-v2-0-9753842637b4@dxdmail.cc>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261225-cachefiles-state-v1-11-583240f65562@clyso.com>
-References: <20261225-cachefiles-state-v1-0-583240f65562@clyso.com>
-In-Reply-To: <20261225-cachefiles-state-v1-0-583240f65562@clyso.com>
-To: David Howells <dhowells@redhat.com>, Paulo Alcantara <pc@manguebit.org>, 
- "Christian Brauner (Amutable)" <brauner@kernel.org>
-Cc: netfs@lists.linux.dev, linux-fsdevel@vger.kernel.org, 
- ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Xiubo Li <xiubo.li@clyso.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798199734; l=2587;
- i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
- bh=6IjwuruVkwYyZ4J7WaK3Bri1m4Zfs4NIkZQmfNRz35g=;
- b=eFe1OIm49cEDaxlodIzFqj3XEH/l+QkKirJoBEzitqS1t7fzUOggbLSpwfMQrylVQev8KE5qA
- s9SF/CtnXdqCDOMj5TBPMBPju1ljB+U7DyIlgK/hvmJvtV+uDfEJg1n
-X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
- pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
-X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4WNQQ6CQAxFr0K6tgYKSsYV9zAsxk6BJghkhiCEc
+ HdHLuDyveS/v0MQrxLgkezgZdGg4xCBLglwZ4dWUF1koJTuGVGB7RzMRxtFGeyrF3Qapt5umKd
+ FyVSaIheGuJ68NLqe5WcdudMwj347j5bsZ/83lwxTvBk2LGRZ2FVudW+r/ZUZ6uM4vlDBxC2/A
+ AAA
+X-Change-ID: 20261224-gts9wifi-enable-display-3047c27943ec
+To: Neil Armstrong <neil.armstrong@linaro.org>, 
+ Jessica Zhang <jesszhan0024@gmail.com>, 
+ Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
+ Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Bjorn Andersson <andersson@kernel.org>, 
+ Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>
+Cc: dri-devel@lists.freedesktop.org, devicetree@vger.kernel.org, 
+ linux-arm-msm@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Nizat Mikayilli <nacht@dxdmail.cc>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798201602; l=1737;
+ i=nacht@dxdmail.cc; s=20261004; h=from:subject:message-id;
+ bh=5UkHyANnH9u4FyRLHjMIuW+oULHLFXO/pk32i6grwUU=;
+ b=YFAHNgnxhWV1Tn24zHdLSxJi7HPK1su5Ks9qr65NAZRByMc8+pVUCNh7E3on4q9qcdh1SGsk1
+ HZSpmiXitPrBySmvYIK6jNC7tZbKFs9qj7u0nSTGajRnxQHY/mYr+T/
+X-Developer-Key: i=nacht@dxdmail.cc; a=ed25519;
+ pk=Kay3P3pOJq5klUD+0/I8QX8JGOh0CeQXEwRVv7CMm4k=
+X-Endpoint-Received: by B4 Relay for nacht@dxdmail.cc/20261004 with auth_id=1111
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-If the cache is no longer usable, cachefiles_write() calls ->term_func()
-and then passes term_func_priv to trace_netfs_sreq().  That is wrong in
-two ways: the termination function may have freed what term_func_priv
-points to, and that isn't a netfs_io_subrequest if the write was started
-by fscache_write_to_cache(), but a struct fscache_write_request.
+This enables the display of the Samsung Galaxy Tab S9 Wi-Fi. The panel
+binding and driver are new in 7.5, so patches 1 and 2 are fixes for
+drm-misc. Patches 3 and 4 are for the qcom tree. Without patch 1,
+dtbs_check warns about the missing vddio-supply in patch 3.
 
-With the netfs_sreq tracepoint enabled, a CephFS mount with "-o fsc" and
-the cache being withdrawn, KASAN reports:
+The microphone series changes the lines next to patch 3. If that goes in
+first, there is a small conflict and only the dispcc node has to go:
+https://lore.kernel.org/r/20261225-gts9wifi-microphones-v1-0-eb9857ca21d5@dxdmail.cc
 
-  BUG: KASAN: slab-use-after-free in trace_event_raw_event_netfs_sreq
-  Call Trace:
-   cachefiles_write
-   __fscache_write_to_cache
-   ceph_submit_write
-   ceph_writepages_start
-  Freed by task 9717:
-   kfree
-   cachefiles_write
-   __fscache_write_to_cache
+The driver and device tree changes are tested on the tablet, including
+suspend and resume.
 
-followed by a general protection fault in the same function.
-
-To hit this reliably, a delay of 20 ms was added before the write, and
-cachefilesd was restarted about every second while 14 processes were
-writing.  That crashed within 30 seconds without this patch, and it ran
-through with it (58736 writes, no reports).
-
-Only cachefiles_issue_write() has a subrequest, so check the state of the
-cache and trace the failure there, before the subrequest is terminated.
-
-Fixes: bcb33f79e15d ("cachefiles: Add some subrequest tracepoints")
-Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
+Signed-off-by: Nizat Mikayilli <nacht@dxdmail.cc>
 ---
- fs/cachefiles/io.c | 13 +++++++++----
- 1 file changed, 9 insertions(+), 4 deletions(-)
+Changes in v2:
+- Drop vddio-supply instead of making it optional (Sashiko)
+- New patch 2: stop requesting vddio in the panel driver
+- New patch 4: enable the panel driver in the arm64 defconfig
+- Link to v1: https://lore.kernel.org/r/20261224-gts9wifi-enable-display-v1-0-59c9ce2acecd@dxdmail.cc
 
-diff --git a/fs/cachefiles/io.c b/fs/cachefiles/io.c
-index f96e5e6e04e2..0474e274485b 100644
---- a/fs/cachefiles/io.c
-+++ b/fs/cachefiles/io.c
-@@ -388,7 +388,6 @@ static int cachefiles_write(struct netfs_cache_resources *cres,
- 	if (!fscache_wait_for_operation(cres, FSCACHE_WANT_WRITE)) {
- 		if (term_func)
- 			term_func(term_func_priv, -ENOBUFS);
--		trace_netfs_sreq(term_func_priv, netfs_sreq_trace_cache_nowrite);
- 		return -ENOBUFS;
- 	}
- 
-@@ -634,10 +633,16 @@ static void cachefiles_issue_write(struct netfs_io_subrequest *subreq)
- 		return;
- 	}
- 
-+	if (!fscache_wait_for_operation(cres, FSCACHE_WANT_WRITE)) {
-+		trace_netfs_sreq(subreq, netfs_sreq_trace_cache_nowrite);
-+		netfs_write_subrequest_terminated(subreq, -ENOBUFS);
-+		return;
-+	}
-+
- 	trace_netfs_sreq(subreq, netfs_sreq_trace_cache_write);
--	cachefiles_write(&subreq->rreq->cache_resources,
--			 subreq->start, &subreq->io_iter,
--			 netfs_write_subrequest_terminated, subreq);
-+	__cachefiles_write(object, cachefiles_cres_file(cres),
-+			   subreq->start, &subreq->io_iter,
-+			   netfs_write_subrequest_terminated, subreq);
- }
- 
- /*
+---
+Nizat Mikayilli (4):
+      dt-bindings: display: panel: anapass,ana38407: Drop vddio-supply
+      drm/panel: anapass-ana38407: Drop vddio supply
+      arm64: dts: qcom: sm8550-samsung-gts9wifi: Enable display
+      arm64: defconfig: Enable Anapass ANA38407 panel driver
 
+ .../bindings/display/panel/anapass,ana38407.yaml   |  5 --
+ .../boot/dts/qcom/sm8550-samsung-gts9wifi.dts      | 68 ++++++++++++++++++++--
+ arch/arm64/configs/defconfig                       |  1 +
+ drivers/gpu/drm/panel/panel-anapass-ana38407.c     | 25 ++++----
+ 4 files changed, 75 insertions(+), 24 deletions(-)
+---
+base-commit: 742bc5bf1c12d4ca86de3d45fc3347781332dd54
+change-id: 20261224-gts9wifi-enable-display-3047c27943ec
+
+Best regards,
 -- 
-2.53.0
+Nizat Mikayilli <nacht@dxdmail.cc>
 
