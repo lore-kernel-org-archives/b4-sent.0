@@ -1,77 +1,91 @@
-From: Suyuan Wang <shyckless@gmail.com>
-Date: Fri, 25 Dec 2026 04:22:23 +0000
-Subject: [PATCH] drm/msm: Reject copy-on-write mappings of native GEM
- objects
+From: Bin Luo <luob87709@gmail.com>
+Subject: [PATCH] scsi: target: iscsi: Read sk_user_data and orig_data_ready
+ under sk_callback_lock
+Date: Fri, 25 Dec 2026 12:51:14 +0800
+To: "Martin K. Petersen" <mkp@kernel.org>
+Cc: Mike Christie <michael.christie@oracle.com>, 
+ Dmitry Bogdanov <d.bogdanov@yadro.com>, target-devel@vger.kernel.org, 
+ linux-scsi@vger.kernel.org, stable@vger.kernel.org
+Message-Id: <20261225045114.375-1-luob87709@gmail.com>
+X-Mailer: b4 0.16.0
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261225-msm-cow-v1-1-dc374c7bf8e5@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAH7vLWsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
- vPSU3UzU4B8JSMDIzNDIyNT3dziXN3k/HLdJFNjgzRLY8sUS4M0JaDqgqLUtMwKsEnRsRB+cWl
- SVmpyCUi7Um0tAG7ay+1rAAAA
-X-Change-ID: 20261225-msm-cow-b530f939d90f
-To: lumag@kernel.org, robin.clark@oss.qualcomm.com
-Cc: konradybcio@kernel.org, jesszhan0024@gmail.com, 
- freedreno@lists.freedesktop.org, linux-arm-msm@vger.kernel.org, 
- abhinav.kumar@linux.dev, linux-kernel@vger.kernel.org, 
- dri-devel@lists.freedesktop.org, akhilpo@oss.qualcomm.com, simona@ffwll.ch, 
- marijn.suijten@somainline.org, airlied@gmail.com, sean@poorly.run
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798172543; l=1582;
- i=shyckless@gmail.com; s=default; h=from:subject:message-id;
- bh=CbBPEtm/qNRKeArhYWagU2Qbn9hjm+lF3ZnOzBLguEI=;
- b=PxrJhblZ988B4dEk69PVHRSrKnewzipG1PBu3NhRpShcxnOB7OMow4AmOSPewoYvDK2RelBOO
- U1nxFqhHzp0CCINT/+JGui/lmW1H3HBdIwSMRDDpmHFQTnBSh9vmavh
-X-Developer-Key: i=shyckless@gmail.com; a=ed25519;
- pk=pMtccVGiWES3bV+7YBFuBclkvq2n2HBHQ5azaBrK2lY=
-X-Endpoint-Received: by B4 Relay for shyckless@gmail.com/default with auth_id=1498
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798174274; l=2621;
+ i=luob87709@gmail.com; h=from:subject:message-id;
+ bh=tUEq5kyIDURXg7FWGan8WE8fNPuXO1ExV3P62GM0vfE=;
+ b=WBOW/SF6QsubXW3FaWh0KjlPumymKHGvSUZ1nwmbE5MAU8vQ8p8H8wpeVS7P0I9BWChMCh1GI
+ PacIyxmKL27BrulWhqrvvGXidvawz2i93rcqSXZtdpXq2R/7RSil0dM
+X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
+ pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
+X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Suyuan Wang <stevewong@hust.edu.cn>
+iscsi_target_sk_data_ready() has two lock-ordering bugs against concurrent
+socket callback setup and teardown:
 
-msm_gem_object_mmap() sets VM_PFNMAP, and msm_gem_fault() inserts
-PFNs with vmf_insert_pfn(). However, the mmap callback does not
-reject copy-on-write mappings, which vmf_insert_pfn_prot() does not
-support with VM_PFNMAP:
+First, it reads conn = sk->sk_user_data before acquiring sk_callback_lock,
+then checks sk->sk_user_data instead of conn under the lock. If
+iscsi_target_set_sock_callbacks() installs sk->sk_user_data concurrently,
+conn can remain NULL and be dereferenced when testing conn->login_flags.
 
-	BUG_ON((vma->vm_flags & VM_PFNMAP) && vma_is_cow_mapping(vma));
+Second, when LOGIN_FLAGS_READ_ACTIVE is already set, it releases
+sk_callback_lock before reading and invoking conn->orig_data_ready. Once
+the lock is dropped, iscsi_target_do_login_rx() on its error path can
+restore the socket callbacks, clear sk->sk_user_data, and free conn,
+leaving iscsi_target_sk_data_ready() to dereference a freed iscsit_conn.
 
-So a page fault on a private mapping of a native GEM object can hit
-this BUG_ON().
+Match iscsi_target_sk_state_change() by reading sk->sk_user_data and
+caching conn->orig_data_ready while holding sk_callback_lock, then calling
+the cached callback after releasing the lock.
 
-Reject copy-on-write mappings with -EINVAL before setting VM_PFNMAP,
-as drm_gem_shmem_mmap() does since commit 39bc27bd6880
-("drm/shmem-helper: Fix BUG_ON() on mmap(PROT_WRITE, MAP_PRIVATE)").
-Imported dma-bufs are not affected, as they are mapped by the
-exporter.
-
-Found with a static analysis tool and checked by hand.
-
-Fixes: 8246913a2e30 ("drm/msm: Switch to pfn mappings")
+Fixes: d381a8010a05 ("iscsi-target: Add login negotiation multi-plexing support")
+Fixes: 1c130ae00b76 ("iscsi-target: make sure to wake up sleeping login worker")
 Cc: stable@vger.kernel.org
-Reported-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
-Signed-off-by: Suyuan Wang <stevewong@hust.edu.cn>
+Signed-off-by: Bin Luo <luob87709@gmail.com>
 ---
-Compile tested only (arm64, W=1). I don't have the hardware, so I have
-not run it.
----
- drivers/gpu/drm/msm/msm_gem.c | 3 +++
- 1 file changed, 3 insertions(+)
+ drivers/target/iscsi/iscsi_target_nego.c | 12 ++++++++----
+ 1 file changed, 8 insertions(+), 4 deletions(-)
 
-diff --git a/drivers/gpu/drm/msm/msm_gem.c b/drivers/gpu/drm/msm/msm_gem.c
-index 6ee0e7d14615..e9af767eb567 100644
---- a/drivers/gpu/drm/msm/msm_gem.c
-+++ b/drivers/gpu/drm/msm/msm_gem.c
-@@ -1143,6 +1143,9 @@ static int msm_gem_object_mmap(struct drm_gem_object *obj, struct vm_area_struct
- 		return ret;
+--- a/drivers/target/iscsi/iscsi_target_nego.c
++++ b/drivers/target/iscsi/iscsi_target_nego.c
+@@ -382,17 +382,21 @@
+ 
+ static void iscsi_target_sk_data_ready(struct sock *sk)
+ {
+-	struct iscsit_conn *conn = sk->sk_user_data;
++	struct iscsit_conn *conn;
++	void (*orig_data_ready)(struct sock *sk);
+ 	bool rc;
+ 
+ 	trace_sk_data_ready(sk);
+-	pr_debug("Entering iscsi_target_sk_data_ready: conn: %p\n", conn);
+ 
+ 	write_lock_bh(&sk->sk_callback_lock);
+-	if (!sk->sk_user_data) {
++	conn = sk->sk_user_data;
++	if (!conn) {
+ 		write_unlock_bh(&sk->sk_callback_lock);
+ 		return;
+ 	}
++	pr_debug("Entering iscsi_target_sk_data_ready: conn: %p\n", conn);
++	orig_data_ready = conn->orig_data_ready;
++
+ 	if (!test_bit(LOGIN_FLAGS_READY, &conn->login_flags)) {
+ 		write_unlock_bh(&sk->sk_callback_lock);
+ 		pr_debug("Got LOGIN_FLAGS_READY=0, conn: %p >>>>\n", conn);
+@@ -406,9 +410,9 @@
+ 	if (test_and_set_bit(LOGIN_FLAGS_READ_ACTIVE, &conn->login_flags)) {
+ 		write_unlock_bh(&sk->sk_callback_lock);
+ 		pr_debug("Got LOGIN_FLAGS_READ_ACTIVE=1, conn: %p >>>>\n", conn);
+-		if (iscsi_target_sk_data_ready == conn->orig_data_ready)
++		if (iscsi_target_sk_data_ready == orig_data_ready)
+ 			return;
+-		conn->orig_data_ready(sk);
++		orig_data_ready(sk);
+ 		return;
  	}
  
-+	if (vma_is_cow_mapping(vma))
-+		return -EINVAL;
-+
- 	vm_flags_set(vma, VM_PFNMAP | VM_DONTEXPAND | VM_DONTDUMP);
- 	vma->vm_page_prot = msm_gem_pgprot(msm_obj, vma_get_page_prot(vma));
- 
-
-
+-- 
+2.43.0
 
