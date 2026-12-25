@@ -1,99 +1,117 @@
-From: Zacrain <zacryon@proton.me>
-Date: Fri, 25 Dec 2026 04:20:50 +0100
-Subject: [PATCH] ALSA: hda/realtek: Enable headset mic on Acer Helios ZPD
+From: Bin Luo <luob87709@gmail.com>
+Subject: [PATCH] media: vidtv: fix teardown order and feed_lock lifecycle
+ in vidtv_bridge_remove()
+Date: Fri, 25 Dec 2026 12:11:13 +0800
+To: "Daniel W. S. Almeida" <dwlsalmeida@gmail.com>, 
+ Mauro Carvalho Chehab <mchehab@kernel.org>
+Cc: linux-media@vger.kernel.org, stable@vger.kernel.org
+Message-Id: <20261225041113.392-1-luob87709@gmail.com>
+X-Mailer: b4 0.16.0
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261225-acer-ph18-headset-mic-v1-1-ee66434c45f6@proton.me>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQrCMBBG4auUWTvQBBqjVxEXcfJrRrCWTCtC6
- d2NuvwW761kqAqjY7dSxUtNn2OD23UkJY03sOZm8r0PzvuBk6DyVFzkgpQNMz9U2A0xH9CHGGR
- PrZ0qrvr+fU/nv2253CHzd0bb9gGwSLlOeQAAAA==
-X-Change-ID: 20261225-acer-ph18-headset-mic-158d9e0686c7
-To: Takashi Iwai <tiwai@suse.com>, Jaroslav Kysela <perex@perex.cz>
-Cc: linux-sound@vger.kernel.org, 
- Stefan Binding <sbinding@opensource.cirrus.com>, 
- Zacrain <zacryon@proton.me>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798168851; l=3225;
- i=zacryon@proton.me; s=20261225; h=from:subject:message-id;
- bh=phfeWSWx10lzUZPmDqcMarGDnC7pcUIMDSGEGTVsw/M=;
- b=wmoORHzKuUIJfzq/wfbGkCR2u/APnHpHEA+2ds/dzUNR3mtQ9QCreaVgbKhEg+1v/rzmXpDCk
- CzxWcEfAtVeBb/HJ2ijSkgf4y0kMPzbvqUKy0Nefd4Fj5kZkqu6kaVO
-X-Developer-Key: i=zacryon@proton.me; a=ed25519;
- pk=SbPP//yvw495NXope/OmMV2QneJ55agumRSn28lRHa0=
-X-Endpoint-Received: by B4 Relay for zacryon@proton.me/20261225 with auth_id=1993
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798171873; l=3302;
+ i=luob87709@gmail.com; h=from:subject:message-id;
+ bh=HpkGuNMH11MYoERbxfeTAL/vjNSpOTXm3y5vPjhjg0s=;
+ b=QySr393SGlngWgpC58ttTiZVucKvYwWnTA8k0oJAPuQg0SEJFIqLSyj4LjaKZTzKG+ipIHgQz
+ +Zut4Bg0OBACZx64Jb/2K/v6rETbS2SoWEWRItKEyI3PDiqqk1lM9py
+X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
+ pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
+X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The Acer Predator PH18-73 (Acer Helios ZPD, SSID 1025:182c)
-uses an ALC245 codec and two CS35L41 amplifiers. The existing
-speaker fixup does not enable the analog headset microphone.
+vidtv_bridge_remove() destroys dvb->feed_lock, calls
+vidtv_stop_streaming() without holding it, and tears down the frontend,
+tuner, and demodulator before dvb_dmxdev_release() stops userspace
+demux access.
 
-The firmware marks pin 0x19 as unconnected (0x411111f0).
+While a demux file descriptor is still open during unbind, closing it
+invokes vidtv_stop_feed() and locks the already destroyed feed_lock
+(triggering DEBUG_LOCKS_WARN_ON(lock->magic != lock)).  Starting a feed
+on the open demux descriptor after the demodulator has been released
+restarts the mux worker against the freed dvb->fe[0] and causes a
+slab-use-after-free in vidtv_bridge_on_new_pkts_avail().
 
-Chain alc2xx_fixup_headset_mic with the existing Predator
-speaker fixup to enable headset microphone capture while
-preserving the speaker and amplifier configuration.
+Release dmx_dev first, stop any remaining stream under dvb->feed_lock,
+then tear down the demux, frontends, media device, DVB adapter, and I2C
+adapter before destroying dvb->feed_lock.  Also initialize feed_lock
+before vidtv_bridge_dvb_init() exposes the demux device in
+vidtv_bridge_probe() and destroy it on the error path.
 
-Tested on physical hardware with multiple locally patched
-CachyOS kernel releases over several months, including
-7.4.0-3. Headset capture, jack detection, automatic device
-switching and playback work.
-
-Compile-tested alc269.o against the sound for-next tree using
-Clang. No runtime test on that tree has been performed.
-
-The fix was collaboratively developed by the submitter with
-ChatGPT assistance. The submitter participated in code
-development, review, kernel builds and hardware testing.
-ChatGPT assisted with codec analysis, troubleshooting,
-implementation and preparation of the commit message.
-
-Fixes: d64cbb5ed922 ("ALSA: hda/realtek: Add support for Acer Helios Laptops using CS35L41 HDA")
-Signed-off-by: Zacrain <zacryon@proton.me>
+Fixes: f90cf6079bf6 ("media: vidtv: add a bridge driver")
+Fixes: 2af02ccd048b ("media: vidtv: fix uaf in vidtv_bridge_on_new_pkts_avail")
+Cc: stable@vger.kernel.org
+Signed-off-by: Bin Luo <luob87709@gmail.com>
 ---
- sound/hda/codecs/realtek/alc269.c | 9 ++++++++-
- 1 file changed, 8 insertions(+), 1 deletion(-)
+ .../media/test-drivers/vidtv/vidtv_bridge.c   | 26 ++++++++++++-------
+ 1 file changed, 16 insertions(+), 10 deletions(-)
 
-diff --git a/sound/hda/codecs/realtek/alc269.c b/sound/hda/codecs/realtek/alc269.c
-index 4914343ea..83b8f0afa 100644
---- a/sound/hda/codecs/realtek/alc269.c
-+++ b/sound/hda/codecs/realtek/alc269.c
-@@ -4759,6 +4759,7 @@ enum {
- 	ALC294_FIXUP_ASUS_CS35L41_SPI_2,
- 	ALC274_FIXUP_HP_AIO_BIND_DACS,
- 	ALC287_FIXUP_PREDATOR_SPK_CS35L41_I2C_2,
-+	ALC245_FIXUP_ACER_HELIOS_ZPD_HEADSET_MIC,
- 	ALC285_FIXUP_ASUS_GA605K_HEADSET_MIC,
- 	ALC269_FIXUP_POSITIVO_P15X_HEADSET_MIC,
- 	ALC289_FIXUP_ASUS_ZEPHYRUS_DUAL_SPK,
-@@ -6294,6 +6295,12 @@ static const struct hda_fixup alc269_fixups[] = {
- 		.chained = true,
- 		.chain_id = ALC255_FIXUP_PREDATOR_SUBWOOFER
- 	},
-+	[ALC245_FIXUP_ACER_HELIOS_ZPD_HEADSET_MIC] = {
-+		.type = HDA_FIXUP_FUNC,
-+		.v.func = alc2xx_fixup_headset_mic,
-+		.chained = true,
-+		.chain_id = ALC287_FIXUP_PREDATOR_SPK_CS35L41_I2C_2
-+	},
- 	[ALC256_FIXUP_MEDION_HEADSET_NO_PRESENCE] = {
- 		.type = HDA_FIXUP_PINS,
- 		.v.pins = (const struct hda_pintbl[]) {
-@@ -7848,7 +7855,7 @@ static const struct hda_quirk alc269_fixup_tbl[] = {
- 	SND_PCI_QUIRK(0x1025, 0x173b, "Acer Swift SFG16-72", ALC245_FIXUP_ACER_MICMUTE_LED),
- 	SND_PCI_QUIRK(0x1025, 0x1758, "Acer Nitro ANV15-41", ALC245_FIXUP_ACER_MICMUTE_LED),
- 	SND_PCI_QUIRK(0x1025, 0x1826, "Acer Helios ZPC", ALC287_FIXUP_PREDATOR_SPK_CS35L41_I2C_2),
--	SND_PCI_QUIRK(0x1025, 0x182c, "Acer Helios ZPD", ALC287_FIXUP_PREDATOR_SPK_CS35L41_I2C_2),
-+	SND_PCI_QUIRK(0x1025, 0x182c, "Acer Helios ZPD", ALC245_FIXUP_ACER_HELIOS_ZPD_HEADSET_MIC),
- 	SND_PCI_QUIRK(0x1025, 0x1844, "Acer Helios ZPS", ALC287_FIXUP_PREDATOR_SPK_CS35L41_I2C_2),
- 	SND_PCI_QUIRK(0x1025, 0x1909, "Acer Nitro ANV16-42", ALC2XX_FIXUP_HEADSET_MIC),
- 	SND_PCI_QUIRK(0x1028, 0x0470, "Dell M101z", ALC269_FIXUP_DELL_M101Z),
+diff --git a/drivers/media/test-drivers/vidtv/vidtv_bridge.c b/drivers/media/test-drivers/vidtv/vidtv_bridge.c
+index 4c98dfb..138995f 100644
+--- a/drivers/media/test-drivers/vidtv/vidtv_bridge.c
++++ b/drivers/media/test-drivers/vidtv/vidtv_bridge.c
+@@ -577,12 +577,12 @@ static int vidtv_bridge_probe(struct platform_device *pdev)
+ 	media_device_init(&dvb->mdev);
+ #endif
+ 
++	mutex_init(&dvb->feed_lock);
++
+ 	ret = vidtv_bridge_dvb_init(dvb);
+ 	if (ret < 0)
+ 		goto err_dvb;
+ 
+-	mutex_init(&dvb->feed_lock);
+-
+ 	platform_set_drvdata(pdev, dvb);
+ 
+ #ifdef CONFIG_MEDIA_CONTROLLER_DVB
+@@ -602,6 +602,7 @@ err_media_device_register:
+ 	media_device_cleanup(&dvb->mdev);
+ #endif /* CONFIG_MEDIA_CONTROLLER_DVB */
+ err_dvb:
++	mutex_destroy(&dvb->feed_lock);
+ 	kfree(dvb);
+ 	return ret;
+ }
+@@ -613,14 +614,14 @@ static void vidtv_bridge_remove(struct platform_device *pdev)
+ 
+ 	dvb = platform_get_drvdata(pdev);
+ 
+-#ifdef CONFIG_MEDIA_CONTROLLER_DVB
+-	media_device_unregister(&dvb->mdev);
+-	media_device_cleanup(&dvb->mdev);
+-#endif /* CONFIG_MEDIA_CONTROLLER_DVB */
++	dvb_dmxdev_release(&dvb->dmx_dev);
+ 
+-	mutex_destroy(&dvb->feed_lock);
++	mutex_lock(&dvb->feed_lock);
++	if (dvb->streaming)
++		vidtv_stop_streaming(dvb);
++	mutex_unlock(&dvb->feed_lock);
+ 
+-	vidtv_stop_streaming(dvb);
++	dvb_dmx_release(&dvb->demux);
+ 
+ 	for (i = 0; i < NUM_FE; ++i) {
+ 		dvb_unregister_frontend(dvb->fe[i]);
+@@ -629,9 +630,14 @@ static void vidtv_bridge_remove(struct platform_device *pdev)
+ 		dvb_module_release(dvb->i2c_client_demod[i]);
+ 	}
+ 
+-	dvb_dmxdev_release(&dvb->dmx_dev);
+-	dvb_dmx_release(&dvb->demux);
++#ifdef CONFIG_MEDIA_CONTROLLER_DVB
++	media_device_unregister(&dvb->mdev);
++	media_device_cleanup(&dvb->mdev);
++#endif /* CONFIG_MEDIA_CONTROLLER_DVB */
++
+ 	dvb_unregister_adapter(&dvb->adapter);
++	i2c_del_adapter(&dvb->i2c_adapter);
++	mutex_destroy(&dvb->feed_lock);
+ 	dev_info(&pdev->dev, "Successfully removed vidtv\n");
+ }
+ 
+-- 
+2.43.0
 
----
-base-commit: e98de5351ed1f153c653cd434b09554201607764
-change-id: 20261225-acer-ph18-headset-mic-158d9e0686c7
-
-Best regards,
---  
-Zacrain <zacryon@proton.me>
 
