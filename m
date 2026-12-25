@@ -1,135 +1,92 @@
-From: Alexandre Hamamdjian <azkali.limited@gmail.com>
-Date: Fri, 25 Dec 2026 13:34:04 +0700
-Subject: [PATCH v3] usb: chipidea: host: Bounce pre-mapped URBs properly
+From: moongomon <moongomon@proton.me>
+Subject: [PATCH RFC 0/5] delaytop: rank tasks across the full /proc scan
+Date: Thu, 24 Dec 2026 22:41:28 -0800
+Message-Id: <20261224-delaytop-full-scan-v1-0-382b64f85d05@proton.me>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261225-chipidea-premapped-urb-v3-1-3feb5d62db16@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4WNQQ6CMBBFr0K6toa2oaAr72FctNMWxog0LTQaw
- t2luGFjXL7Mn/dmEm1AG8m5mEmwCSMOzxXEoSDQqWdrKZqVCS+5ZJw1FDr0aKyiPtheeW8NnYK
- mWgIoUQrDHZD1eb06fG3i6+3LcdJ3C2O25UWHcRzCeysnlnd/I4lRRsGBZJWoedlUl7ZX+DjC0
- JMcSXyvOf3U8KypNVPOSSEN32uWZfkA2Ms3jBUBAAA=
-X-Change-ID: 20261218-chipidea-premapped-urb-b6cca303d2fc
-To: Xu Yang <xu.yang_2@nxp.com>, Peter Chen <peter.chen@kernel.org>, 
- Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
- Dmitry Osipenko <digetx@gmail.com>, Thierry Reding <treding@nvidia.com>, 
- Peter Geis <pgwipeout@gmail.com>
-Cc: =?utf-8?q?Micha=C5=82_Miros=C5=82aw?= <mirq-linux@rere.qmqm.pl>, 
- Xu Yang <xu.yang_2@oss.nxp.com>, linux-usb@vger.kernel.org, 
- linux-tegra@vger.kernel.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org, Alexandre Hamamdjian <azkali.limited@gmail.com>
+X-B4-Tracking: v=1; b=H4sIABgQLmsC/yWMQQrCMBBFr1Jm7YAdJKBbwQO4lS4mydRGYloyq
+ Sild7fR5Xv8/xZQyUEUTs0CWV5Bw5g2aHcNuIHTXTD4jYH2ZFqiA3qJ/CnjhP0cI6rjhIYMH70
+ nMtbAdpyy9OH9i97gejlD95c624e4UnN1ZlkFbebkhqqerEUyrOsXKCasVJQAAAA=
+X-Change-ID: 20261224-delaytop-full-scan-626a9dd226b6
+To: Andrew Morton <akpm@linux-foundation.org>, 
+ Wang Yaxin <wang.yaxin@zte.com.cn>, Fan Yu <fan.yu9@zte.com.cn>
+Cc: linux-kernel@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798180443; l=4069;
- i=azkali.limited@gmail.com; s=20260510; h=from:subject:message-id;
- bh=Obq03Jq/tT2AReG1NCtVZW54PEVFLHiKUZMPEbaRB0A=;
- b=LKfdmhNb1xzC8+D6YeOxE1RHAW42zco4l4BJ+3wvpc//lz/n8qewBAJ5gkshovvVBV8jFlGRn
- HY4oWaKCdcdD5JZpFavSWa2BYbm5Q/Zkw453rANTVRUwDPyjCz5yf9P
-X-Developer-Key: i=azkali.limited@gmail.com; a=ed25519;
- pk=I0Z0IdCdQJqNGX+FQUnXhrHg950u3cM6Xzz3YT6JOyQ=
-X-Endpoint-Received: by B4 Relay for azkali.limited@gmail.com/20260510 with auth_id=774
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798180889; l=3086;
+ i=moongomon@proton.me; s=moongomon; h=from:subject:message-id;
+ bh=uQJx/Vf4QBkaDOXnDRHqdDbBrHYv4bfFAtETbZ2FB8Q=;
+ b=/S9At72PplyjJ/ngPR2q4XogYzl0my1Hzn88NuF4BUnX/A0/vc+cxDE7GhufWJQL2Y+tvGY9A
+ o6YWZ3aHtMeC/P+u+H+V5ncPWK6i4XY4pIuo1UqfCwTg8TZ8+MasGW+
+X-Developer-Key: i=moongomon@proton.me; a=ed25519;
+ pk=i7+pRzIcoe7nyAa7gS+ISDSXTIMydkvbEziZ7A9ZhlY=
+X-Endpoint-Received: by B4 Relay for moongomon@proton.me/moongomon with auth_id=1976
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-With URB_NO_TRANSFER_DMA_MAP the controller uses urb->transfer_dma, so
-replacing urb->transfer_buffer with a bounce buffer changes nothing: the
-transfer still goes to the original buffer, and for IN the untouched
-bounce buffer is then copied over the received data.
+delaytop stops at the first 1000 successful samples even though -P
+limits the displayed rows. This can hide the busiest task for the
+chosen delay metric.
 
-This breaks the SHIELD Portable (Tegra114) gamepad: its 14-byte HID
-reports never change.
+Patch 1 scans all visible PIDs in bounded space. Patch 2 checks
+for quit during a terminal scan. These can be reviewed separately
+from the optimizations in patches 3-5. I would welcome feedback
+on the cost of the full scan, and in particular on the lookup
+order in patch 3.
 
-Check the alignment of transfer_dma for these URBs and drop the flag
-while the bounce buffer is in place, so the core maps it. transfer_dma
-and the flag are restored afterwards. Pre-mapped URBs without a CPU
-address or with an sg table are left alone.
+For -P 20 with 5000 sleepers in a single-vCPU Linux 7.0.13 QEMU
+TCG guest, the median times in milliseconds were:
 
-Fixes: fc53d5279094 ("usb: chipidea: tegra: Support host mode")
-Cc: stable@vger.kernel.org
-Signed-off-by: Alexandre Hamamdjian <azkali.limited@gmail.com>
----
-Tested on the NVIDIA SHIELD Portable (Tegra114, roth) on v7.4-rc7:
-the built-in gamepad reports stick and button state again.
+                    PID queries   comm opens    Scan    Quit
+  Before                   1000         1000     273     232
+  Patches 1-2              5052         5052    1120      29
+  Patches 1-5              5052          162     408      18
 
-I wrote v1. The v2 rework and v3 review updates were drafted with an AI
-assistant; I reviewed them and tested them on the device.
----
-Changes in v3:
-- Rename original_flags to no_dma_map_flag since only
-  URB_NO_TRANSFER_DMA_MAP is saved.
-- Restore urb->transfer_dma and URB_NO_TRANSFER_DMA_MAP unconditionally
-  in ci_hdrc_free_dma_aligned_buffer().
-- Link to v2: https://patch.msgid.link/20261219-chipidea-premapped-urb-v2-1-c7b1aff636d2@gmail.com
+The builds ran in rotating order for six two-scan trials. Scan
+time is measured from opendir() to closedir(), excluding final
+sorting and output. Quit time covers six separate trials from
+queuing q or Q on a pseudo-terminal just before the first PID
+query to process exit. Output went to a file. With 500 sleepers,
+the corresponding scan times were 143, 135 and 60 ms.
 
-Changes in v2:
-- Bounce unaligned pre-mapped URBs instead of skipping all of them
-- Fixes tag points at the commit that added the bounce code
-- New subject, was "Do not bounce pre-mapped URBs"
-- Link to v1: https://patch.msgid.link/20261218-chipidea-premapped-urb-v1-1-cfc615372085@gmail.com
----
- drivers/usb/chipidea/host.c | 20 ++++++++++++++++++--
- 1 file changed, 18 insertions(+), 2 deletions(-)
+A separate end-to-end test used -P 1000 -o with 5000 sleepers.
+Median elapsed times over six runs after warm-up were 344 ms
+before the series, 1495 ms with patches 1-2 and 1349 ms with
+patches 1-5. These timings include startup, sorting, output to
+/dev/null and exit. The original stops at 1000 successful samples.
 
-diff --git a/drivers/usb/chipidea/host.c b/drivers/usb/chipidea/host.c
-index 3862aebccb23..746c4ba13f1f 100644
---- a/drivers/usb/chipidea/host.c
-+++ b/drivers/usb/chipidea/host.c
-@@ -32,6 +32,8 @@ struct ehci_ci_priv {
- 
- struct ci_hdrc_dma_aligned_buffer {
- 	void *original_buffer;
-+	dma_addr_t original_dma;
-+	unsigned int no_dma_map_flag;
- 	u8 data[];
- };
- 
-@@ -397,6 +399,8 @@ static void ci_hdrc_free_dma_aligned_buffer(struct urb *urb, bool copy_back)
- 	temp = container_of(urb->transfer_buffer,
- 			    struct ci_hdrc_dma_aligned_buffer, data);
- 	urb->transfer_buffer = temp->original_buffer;
-+	urb->transfer_dma = temp->original_dma;
-+	urb->transfer_flags |= temp->no_dma_map_flag;
- 
- 	if (copy_back && usb_urb_dir_in(urb)) {
- 		size_t length;
-@@ -415,11 +419,20 @@ static void ci_hdrc_free_dma_aligned_buffer(struct urb *urb, bool copy_back)
- static int ci_hdrc_alloc_dma_aligned_buffer(struct urb *urb, gfp_t mem_flags)
- {
- 	struct ci_hdrc_dma_aligned_buffer *temp;
-+	bool aligned;
- 
- 	if (urb->num_sgs || urb->sg || urb->transfer_buffer_length == 0)
- 		return 0;
--	if (IS_ALIGNED((uintptr_t)urb->transfer_buffer, 4)
--	    && IS_ALIGNED(urb->transfer_buffer_length, 4))
-+
-+	if (urb->transfer_flags & URB_NO_TRANSFER_DMA_MAP) {
-+		if (!urb->transfer_buffer || urb->sgt)
-+			return 0;
-+		aligned = IS_ALIGNED(urb->transfer_dma, 4);
-+	} else {
-+		aligned = IS_ALIGNED((uintptr_t)urb->transfer_buffer, 4);
-+	}
-+
-+	if (aligned && IS_ALIGNED(urb->transfer_buffer_length, 4))
- 		return 0;
- 
- 	temp = kmalloc(sizeof(*temp) + ALIGN(urb->transfer_buffer_length, 4), mem_flags);
-@@ -431,7 +444,10 @@ static int ci_hdrc_alloc_dma_aligned_buffer(struct urb *urb, gfp_t mem_flags)
- 		       urb->transfer_buffer_length);
- 
- 	temp->original_buffer = urb->transfer_buffer;
-+	temp->original_dma = urb->transfer_dma;
-+	temp->no_dma_map_flag = urb->transfer_flags & URB_NO_TRANSFER_DMA_MAP;
- 	urb->transfer_buffer = temp->data;
-+	urb->transfer_flags &= ~URB_NO_TRANSFER_DMA_MAP;
- 	urb->transfer_flags |= URB_ALIGNED_TEMP_BUFFER;
- 
- 	return 0;
+The complete ranking still takes more time on large systems than
+stopping early. Skipping comm reads saves nothing if every score
+improves on the cutoff. Opening comm after the taskstats request
+can also affect sampling and diagnostics as processes exit. A PID
+whose name is inaccessible may still cost a request even if its
+score is too low to try reading the name.
+
+Guest tests recovered late tasks sorted by average CPU delay on
+Linux 6.12 and by peak CPU delay on Linux 6.17 and 7.0. Tests also
+included full-sort comparisons, simulated failures, short reads,
+and interactive input. The figures above are emulated timings.
+Bare-metal full scans were not tested.
+
+OpenAI Codex was asked to investigate missing results, compare
+ranking methods, reduce scan and quit latency, and review the
+changes. It wrote the code, tests and messages, ran the experiments
+and reviewed the results.
 
 ---
-base-commit: 4ec6bc80cce1534fe02ad10f031a47952b7affa7
-change-id: 20261218-chipidea-premapped-urb-b6cca303d2fc
+moongomon (5):
+      tools/accounting/delaytop: rank tasks beyond the first 1000
+      tools/accounting/delaytop: check for quit while scanning /proc
+      tools/accounting/delaytop: skip comm lookups below the top N
+      tools/accounting/delaytop: read comm without a stdio stream
+      tools/accounting/delaytop: reuse the sender PID for netlink requests
+
+ tools/accounting/delaytop.c | 218 +++++++++++++++++++++++++++++---------------
+ 1 file changed, 144 insertions(+), 74 deletions(-)
+---
+base-commit: 19ccdec18fd37b0d8444f1eccf231f2e344450a2
+change-id: 20261224-delaytop-full-scan-626a9dd226b6
 
 Best regards,
 --  
-Alexandre Hamamdjian <azkali.limited@gmail.com>
+moongomon <moongomon@proton.me>
 
