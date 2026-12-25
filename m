@@ -1,11 +1,11 @@
 From: Xiubo Li <xiubo.li@clyso.com>
-Date: Fri, 25 Dec 2026 12:55:34 +0100
-Subject: [PATCH 08/11] netfs: read from the server if the cache can't be
- queried
+Date: Fri, 25 Dec 2026 12:55:35 +0100
+Subject: [PATCH 09/11] cachefiles: drop the old file if an invalidation
+ fails
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261225-cachefiles-state-v1-8-583240f65562@clyso.com>
+Message-Id: <20261225-cachefiles-state-v1-9-583240f65562@clyso.com>
 References: <20261225-cachefiles-state-v1-0-583240f65562@clyso.com>
 In-Reply-To: <20261225-cachefiles-state-v1-0-583240f65562@clyso.com>
 To: David Howells <dhowells@redhat.com>, Paulo Alcantara <pc@manguebit.org>, 
@@ -14,61 +14,75 @@ Cc: netfs@lists.linux.dev, linux-fsdevel@vger.kernel.org,
  ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Xiubo Li <xiubo.li@clyso.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798199734; l=1700;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798199734; l=2683;
  i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
- bh=6CD7T4v2zNsf9kHETL8YSkVJDEyDv1+Qm+w5NXRVL1A=;
- b=am2FwjfqFVIfzBg8hyAmiUwTRQuxrUtCOShxb6PVZxCtbHM4WwAwfHpiv90sWbuH2DkkfaadH
- FvAQmP02CehDjvviENS3zK3BGjY51ES1kzNR6SHfczXOy0ZuuO5hnm6
+ bh=DM6BYGe2fPzi1BsLIn4UnaDb6vpjNX5VVgh6VWKOfnM=;
+ b=6OryS/dCq8gam7qjgKVHipxWq1rzmB19i6LVf7RP2KhMdoW1r0MBPWKWtSkzytgQLkG6/IXcn
+ wUuT6SdcOXXAp9He7dDlVEilN0xkX6J7AJbcS6YIDXTpV/J63LHn1YY
 X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
  pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
 X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-netfs_read_to_pagecache() asks the cache what data it has.  If that fails,
-the error is returned to the application.  For example, the lookup of the
-cookie is still running when the read starts, and fails because the cache
-has no space for a new file.  A read, or a write to a part of a page, then
-fails with ENOBUFS, although the server could be read.
+cachefiles_invalidate_cookie() replaces the backing file with a new one.
+If that can't be created, for example because the cache has no space, the
+object keeps the old file.  fscache doesn't use it any more, but when the
+object is withdrawn, cachefiles_commit_object() still updates the xattr of
+that file.  The cookie has the state of the new data by then, so the old
+data becomes valid.
 
-Read from the server in that case.
+On ceph, this happens if the file is still open when cachefilesd is
+restarted.  Without the restart, the version of the file has changed again
+until the xattr is checked.
 
-Found with random I/O on ceph while the cache was running out of space.
-With the query made to fail, on a KASAN and lockdep kernel:
+Mark such an object, and delete its file when it is withdrawn.
 
-                                    before      after
-  write to a part of a page
-    fails with ENOBUFS              24 of 24    0 of 24
-  read fails with ENOBUFS           9 of 9      0 of 13
+With the creation of the file made to fail, on a KASAN and lockdep kernel,
+files with old data after another client wrote to them and cachefilesd was
+restarted: 12 of 18 before, 0 of 18 with this series.
 
-Fixes: c990057233d1 ("cachefiles: Don't rely on backing fs storage map for most use cases")
+Fixes: 1f08c925e7a3 ("cachefiles: Implement backing file wrangling")
 Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
 ---
- fs/netfs/buffered_read.c | 12 +++++++++---
- 1 file changed, 9 insertions(+), 3 deletions(-)
+ fs/cachefiles/interface.c | 5 ++++-
+ fs/cachefiles/internal.h  | 1 +
+ 2 files changed, 5 insertions(+), 1 deletion(-)
 
-diff --git a/fs/netfs/buffered_read.c b/fs/netfs/buffered_read.c
-index d229e797ef23..d91785b5c5da 100644
---- a/fs/netfs/buffered_read.c
-+++ b/fs/netfs/buffered_read.c
-@@ -319,9 +319,15 @@ static void netfs_read_to_pagecache(struct netfs_io_request *rreq)
- 				continue;
+diff --git a/fs/cachefiles/interface.c b/fs/cachefiles/interface.c
+index 5e291f845d89..49429cc324d3 100644
+--- a/fs/cachefiles/interface.c
++++ b/fs/cachefiles/interface.c
+@@ -289,7 +289,8 @@ static void cachefiles_clean_up_object(struct cachefiles_object *object,
+ {
+ 	struct file *file;
  
- 			/* Get new extents */
--			ret = netfs_read_query_cache(rreq, occ);
--			if (ret < 0)
--				break;
-+			if (netfs_read_query_cache(rreq, occ) < 0) {
-+				/* The cache isn't usable (any more), so read
-+				 * the rest from the server.
-+				 */
-+				for (i = 0; i < ARRAY_SIZE(occ->cached_from); i++) {
-+					occ->cached_from[i] = ULLONG_MAX;
-+					occ->cached_to[i]   = ULLONG_MAX;
-+				}
-+			}
- 			continue;
- 		}
+-	if (test_bit(FSCACHE_COOKIE_RETIRED, &object->cookie->flags)) {
++	if (test_bit(FSCACHE_COOKIE_RETIRED, &object->cookie->flags) ||
++	    test_bit(CACHEFILES_OBJECT_STALE, &object->flags)) {
+ 		if (!test_bit(CACHEFILES_OBJECT_USING_TMPFILE, &object->flags)) {
+ 			cachefiles_see_object(object, cachefiles_obj_see_clean_delete);
+ 			_debug("- inval object OBJ%x", object->debug_id);
+@@ -409,6 +410,8 @@ static bool cachefiles_invalidate_cookie(struct fscache_cookie *cookie)
+ 	return true;
  
+ failed:
++	/* Don't commit the old file with the state of the new data. */
++	set_bit(CACHEFILES_OBJECT_STALE, &object->flags);
+ 	_leave(" = f");
+ 	return false;
+ }
+diff --git a/fs/cachefiles/internal.h b/fs/cachefiles/internal.h
+index 3ad20b26f022..de94595b0a09 100644
+--- a/fs/cachefiles/internal.h
++++ b/fs/cachefiles/internal.h
+@@ -52,6 +52,7 @@ struct cachefiles_object {
+ 	unsigned long			flags;
+ #define CACHEFILES_OBJECT_USING_TMPFILE	0		/* Have an unlinked tmpfile */
+ #define CACHEFILES_OBJECT_UNCOLLECTED	1		/* Written by fscache_write_to_cache() */
++#define CACHEFILES_OBJECT_STALE		2		/* Failed to invalidate */
+ 	uoff_t				object_size;	/* Size of the object stored
+ 							 * (independent of cookie->object_size for
+ 							 * coherency reasons)
 
 -- 
 2.53.0
