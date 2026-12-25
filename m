@@ -1,11 +1,11 @@
 From: David Heidelberg <david@ixit.cz>
-Date: Fri, 25 Dec 2026 20:28:53 +0100
-Subject: [PATCH v2 1/4] dt-bindings: power: supply: qcom,pmi8998-charger:
- Add DCIN plugin interrupt
+Date: Fri, 25 Dec 2026 20:28:54 +0100
+Subject: [PATCH v2 2/4] power: supply: qcom_smbx: Factor out
+ smb_init_regs() helper
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261225-smbx-dcin-v2-1-fc07f2c9d1ab@ixit.cz>
+Message-Id: <20261225-smbx-dcin-v2-2-fc07f2c9d1ab@ixit.cz>
 References: <20261225-smbx-dcin-v2-0-fc07f2c9d1ab@ixit.cz>
 In-Reply-To: <20261225-smbx-dcin-v2-0-fc07f2c9d1ab@ixit.cz>
 To: Casey Connolly <casey.connolly@linaro.org>, 
@@ -15,71 +15,99 @@ To: Casey Connolly <casey.connolly@linaro.org>,
  Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>
 Cc: linux-arm-msm@vger.kernel.org, linux-pm@vger.kernel.org, 
  devicetree@vger.kernel.org, phone-devel@vger.kernel.org, 
- David Heidelberg <david@ixit.cz>, 
- Krzysztof Kozlowski <krzysztof.kozlowski@oss.qualcomm.com>
+ David Heidelberg <david@ixit.cz>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1391; i=david@ixit.cz;
- h=from:subject:message-id; bh=FEqewDOaNvZJbbR4j/1cfI9axsDj/53PqpWIcf59rUs=;
- b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrLsP375jhZObnpgk8vdIUqv6n+YJRtPx8eHH4C
- od089ZY8HiJAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCay7D9wAKCRBgAj/E00kg
- cjLXD/4lyuy4PGrWeidUqIKkEm/5xepEvBnKGIBOrfBkTAUjKesD/fLf5Bo/Ce2mXozXS8YrPG3
- svuxqNG5dcoJMU5UpI9XQqZXMDm7489t63MEb+NGIQ0+tEvVz+QwBtujH96SRo85BtRRsP7/Pd/
- OXuJbhz5UA6lWP8gajDCQOaZ+byYR0ZYDxHrZuUNL4JJglY/3FLUMG3T0jmBYXA78vI5crM3VTR
- pmLnv2vVrz/u+Pu74js1eY2oBOO61eP0u0iD0FNOBEkUZHbL26DKQHg+xfu/kv9UgbouWDqLzYK
- FhcuflICWIWvKBD8oGQCTM7ostdrOzLk7O7Uo55dN4K4UZV75aZbXJsMpeH4ub7yhp3obKdLEOV
- o9TFKsVuzAqBzBdJuktaVy2Ao/vxXSuuvafYaPkRjgMiCnuKKnq1DiKvARc/D9enLN8fOGAwGob
- FeUjSJptMGVdoeQX3vcC5wYAKZ7g1rgkdTM+fCIqzBKc9BAGe7XQhuHoc+FXD/2C2IF+k/eD2z7
- rOaENafijJ0z6Yk1eP3heVknfT9IhRMTuYya9JRRMg6hGpu3uEKeQH6yoOn3ERD+ggWr4ki02rE
- 0mPW+T/e5SNvYyT/d+KB2dmpXEO3nPANrQ2aCUBkQK1vI9ZrGjnzCXNLUUMa79Kdq+KA11rZFKU
- M5mM81XSVP+PZbg==
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2315; i=david@ixit.cz;
+ h=from:subject:message-id; bh=dJTIRtnmSOh+L8K0RfgHLpk17ZzJ1FvnK1D0cIshr18=;
+ b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrLsP3ywek38DxWw2QHcS5lUTX/4Zh1+8a7rULn
+ t2i2aMAeAGJAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCay7D9wAKCRBgAj/E00kg
+ cu5XD/4yCp5AjJjKd4Ci0Mpy9lOdNJnBLlr2uZBaN7N+a+yt7JUSBpG6pCzRqOfSeN29n0i1BI0
+ xlegqGgCMIsFsXIObgW9bhhf9GVCOaGo61mZHKIFJBMfuuFZLzKNMrnfCtIRDBs17gzhp+mKpRO
+ dga8tvoS8KnAE1DlX37LeeO2rwy7s/QPdyU9zyqSZGJ+93JGUB6OAz2BpNR8SpJG18SapH/+nYm
+ Vhdf+RWlPmEWLZpo4K3JiNkKfvMGAeGp/mlLvUbnDWMuyakxf8bKn6/t6OJ5PQV43cLBGadFJ3o
+ 7WnSZQd74A0/Fifmk8a9+n1sDWdUKYgVWyFOXPeuXlJUnRHCwcr4pgaxizYsp9XPUhlLT5Tp3AF
+ Jw2CDq9msp44AmVtb2v3Zem5IwWRqQR95rOXhD4N4N3A+oXOHInlAce5lx+Exgq5gpDfPnFV7G0
+ mwei9xaMAjmq31pNOaXOvut2HsoTgGcN6dsbE3Vdob91YA+BWU2BVsIVF08jb+bPfl2kQdbYads
+ TDpHTOLy2A+cNRDy9a8KYQDdQ7rLLFqHn97jaKiqVasPlX8Z/jKjX5lu3l5KWDewKAJc8k6jZRK
+ 1K1DQkQ/X6PuEjppc9bTZaSKL44grr+vP1jOiyUkaCnNBE+JK2wYb+EQ/BDXXaIB2NMIQ5iIr5Y
+ SkRiw8DcIRKCxwQ==
 X-Developer-Key: i=david@ixit.cz; a=openpgp;
  fpr=D77A09CFEEDC2BBD53A7047460023FC4D3492072
 X-Endpoint-Received: by B4 Relay for david@ixit.cz/default with auth_id=355
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The SMB2 charger has a second DCIN input, which boards with a wireless
-power receiver use. Allow describing its plug-in interrupt so the
-driver can react to it.
+Extract the register-sequence loop from smb_init_hw() into a generic
+smb_init_regs() helper so subsequent changes can conditionally apply
+additional register sequences (such as DCIN configuration) without
+duplicating the write loop.
 
-Reviewed-by: Krzysztof Kozlowski <krzysztof.kozlowski@oss.qualcomm.com>
 Signed-off-by: David Heidelberg <david@ixit.cz>
 ---
- .../devicetree/bindings/power/supply/qcom,pmi8998-charger.yaml         | 3 ++-
- 1 file changed, 2 insertions(+), 1 deletion(-)
+ drivers/power/supply/qcom_smbx.c | 31 +++++++++++++++++++++----------
+ 1 file changed, 21 insertions(+), 10 deletions(-)
 
-diff --git a/Documentation/devicetree/bindings/power/supply/qcom,pmi8998-charger.yaml b/Documentation/devicetree/bindings/power/supply/qcom,pmi8998-charger.yaml
-index 7dfb0823ccbb3..8823117dc2ec4 100644
---- a/Documentation/devicetree/bindings/power/supply/qcom,pmi8998-charger.yaml
-+++ b/Documentation/devicetree/bindings/power/supply/qcom,pmi8998-charger.yaml
-@@ -15,26 +15,27 @@ properties:
-       - qcom,pmi8998-charger
-       - qcom,pm660-charger
+diff --git a/drivers/power/supply/qcom_smbx.c b/drivers/power/supply/qcom_smbx.c
+index a4f5ffd3cd6e5..fb6370cff1398 100644
+--- a/drivers/power/supply/qcom_smbx.c
++++ b/drivers/power/supply/qcom_smbx.c
+@@ -885,36 +885,47 @@ static const struct smb_init_register smb_init_seq[] = {
+ 	 * and prevents the device from pulling more than ~1A. This is done
+ 	 * to minimise potential fire hazard risks.
+ 	 */
+ 	{ .addr = FAST_CHARGE_CURRENT_CFG,
+ 	  .mask = FAST_CHARGE_CURRENT_SETTING_MASK,
+ 	  .val = 1000000 / CURRENT_SCALE_FACTOR },
+ };
  
-   reg:
-     maxItems: 1
+-static int smb_init_hw(struct smb_chip *chip)
++static int smb_init_regs(struct smb_chip *chip,
++			 const struct smb_init_register *regs, size_t count)
+ {
+-	int rc, i;
++	int rc;
  
-   interrupts:
-     minItems: 4
--    maxItems: 5
-+    maxItems: 6
+-	for (i = 0; i < ARRAY_SIZE(smb_init_seq); i++) {
+-		dev_dbg(chip->dev, "%d: Writing 0x%02x to 0x%02x\n", i,
+-			smb_init_seq[i].val, smb_init_seq[i].addr);
++	for (size_t i = 0; i < count; i++) {
++		dev_dbg(chip->dev, "%zu: Writing 0x%02x to 0x%02x\n", i,
++			regs[i].val, regs[i].addr);
+ 		rc = regmap_update_bits(chip->regmap,
+-					chip->base + smb_init_seq[i].addr,
+-					smb_init_seq[i].mask,
+-					smb_init_seq[i].val);
++					chip->base + regs[i].addr,
++					regs[i].mask, regs[i].val);
+ 		if (rc < 0)
+ 			return dev_err_probe(chip->dev, rc,
+-					     "%s: init command %d failed\n",
+-					     __func__, i);
++					     "init command %zu (0x%03x) failed\n",
++					     i, regs[i].addr);
+ 	}
  
-   interrupt-names:
-     minItems: 4
-     items:
-       - const: usb-plugin
-       - const: bat-ov
-       - const: wdog-bark
-       - const: usbin-icl-change
-       - const: chg-state-change
-+      - const: dcin-plugin
+ 	return 0;
+ }
  
-   io-channels:
-     items:
-       - description: USB in current in uA
-       - description: USB in voltage in uV
++static int smb_init_hw(struct smb_chip *chip)
++{
++	int rc;
++
++	rc = smb_init_regs(chip, smb_init_seq, ARRAY_SIZE(smb_init_seq));
++	if (rc < 0)
++		return rc;
++
++	return 0;
++}
++
+ static void smb_restore_charge_enable(void *data)
+ {
+ 	struct smb_chip *chip = data;
+ 	int rc;
  
-   io-channel-names:
-     items:
+ 	rc = regmap_update_bits(chip->regmap,
+ 				chip->base + CHARGING_ENABLE_CMD,
+ 				CHARGING_ENABLE_CMD_BIT,
 
 -- 
 2.55.0
