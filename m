@@ -1,14 +1,13 @@
 From: David Heidelberg <david@ixit.cz>
-Subject: [PATCH 0/3] power: supply: qcom_smbx: Add DCIN input
-Date: Fri, 25 Dec 2026 06:07:07 +0100
-Message-Id: <20261225-smbx-dcin-v1-0-c20bc0c253cd@ixit.cz>
+Date: Fri, 25 Dec 2026 06:07:08 +0100
+Subject: [PATCH 1/3] dt-bindings: power: supply: qcom,pmi8998-charger: Add
+ DCIN plugin interrupt
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
- vPSU3UzU4B8JSMDIzNDIyNT3eLcpArdlOTMPN3U5DSj5BQjw2QLS0sloPqCotS0zAqwWdGxEH5
- xaVJWanIJyACl2loA4d9jj20AAAA=
-X-Change-ID: 20261225-smbx-dcin-ecf2cd21c899
+Message-Id: <20261225-smbx-dcin-v1-1-c20bc0c253cd@ixit.cz>
+References: <20261225-smbx-dcin-v1-0-c20bc0c253cd@ixit.cz>
+In-Reply-To: <20261225-smbx-dcin-v1-0-c20bc0c253cd@ixit.cz>
 To: Casey Connolly <casey.connolly@linaro.org>, 
  Sebastian Reichel <sre@kernel.org>, Rob Herring <robh@kernel.org>, 
  Krzysztof Kozlowski <krzk+dt@kernel.org>, 
@@ -18,45 +17,68 @@ Cc: linux-arm-msm@vger.kernel.org, linux-pm@vger.kernel.org,
  devicetree@vger.kernel.org, phone-devel@vger.kernel.org, 
  David Heidelberg <david@ixit.cz>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=927; i=david@ixit.cz;
- h=from:subject:message-id; bh=DwLWvcwcGKduH8qH2OoBoEJQ63Nv1L7Xs4+oAyHreWY=;
- b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrLfn+SbFLAXmWSOj3ZaNRPGAD/e7bMl21vbHGY
- BtLN/FYKaaJAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCay35/gAKCRBgAj/E00kg
- cm79D/9B1gXu8s1waUlWVxIlG/iG39lHBl6WC5advk3gEwl4+uultxDonm78ClJurmsay0LmNnG
- 32uqRzcKaULOP7fldqJ/K0McvzlzoXhiWInO0bHj+28mbj5oqt6Ry8xEPAk2sRaXfc9tD4ZiN8k
- U4rEnKeGfZbnPWZjlJqr1jsTBDuprcqIvmAuSFeaDrkDhcueeAS9Qh3iv+3jt2abwowoMcvyoic
- wxQK2ztKIEHNmE8zBB+Im1F8li5a776KXFtjjmScEPrsSDCm1/bGiGHCDEseBH3Utbbxe24jnju
- daKguCLyuWGiyZvNF+iFuRtpiIBmHfurcDUVnhm7zMjxJ5AOmzj1QMw2oTi8shG2YOgMmU2irum
- AsIic6h10gVeMTeCAWfNNxSro+UpTFcjj3AgGHiyYwjgIU/465C5EKaTcHoDxa6W6kDzwwXccra
- vrH5vEHCgdIf63KgeyUG5QPkddvLvg8QEDry6dKaSXNQriBVtGjPvme3Ww2+ZO3/5t81SQKge/p
- Mou4Dd5TMvBOZFDOrDTrX6ZiVmxmHS82MOIBClZhEy/l4en0hDxfeWHaMzX+HrEh7aiU5sbVW+L
- MVhc2/nW0YY3bZG9B0SLH/LA47WlbQHug1RcN94PMMij3Pgdbn577x3q9aHIVCgn+OTXcYFMOVI
- qqIJuGezeKfKzgg==
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1318; i=david@ixit.cz;
+ h=from:subject:message-id; bh=YKHDpOtDD1HzMkv0T3kkbG3W5kivG37qyK8g/D8fos8=;
+ b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrLfn+DccR4l55wmMSzl+1HUY7e9v6+ivSYJvpt
+ yVq5MvdYDmJAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCay35/gAKCRBgAj/E00kg
+ cg2kD/0RYedWsy3hx0SXLn+m6w+ECQsjU1kZH0fuHzCtC0vlWoR6hI4qpKCtH0+5Gk+I7RAUN+D
+ TKLy3HBNUGO2lQCKfEu/OpY/+kkjylo10qY3WYZdW4+IFyUqYC/bFK6SEtjPnOfyhTV1cA6HmN9
+ 9d2wcQl2SKwjUZNCMIiIy1uH80ecHfr8nFGZPIDTqtus4/D43t4uZQO43bvjE9AsacRts0F98VH
+ E0vE95ZVicKfLJVbPkSHwnB3y1tm9nVOzxI8oIwP0ArbUYHuoL5x/CLjsZn1U3TlhSa14PrXzXW
+ uM1D385PsxQHbKwtq2hTPQKKN7JTKeCQ47ImLd3qTw2AIG+9uw8M5J95hOpWzBALijp8c1SuZiy
+ 9YkOF+c/N1OZU7rC3fdYO4KSUlp85WTyUmMIAqTvaowObIcQ60dGdv2340O9YfJ4vJjyeNoS5iQ
+ y2Z4lvGF7aOlyU1SnEVjheV7zMD2CYgnQxHUm+sfk7RRJEzRAVEISC0QHQea8kelk7Cnh0yUrAV
+ bml17YI6Al9AsTYCEMv9DxbLRbYUk331Tndh3XAUZMD92JKxqQ4Iwfa9BCm6YlQOhw3fsFiVE72
+ OK4eqlK0K+fQuHFI6Wtd3U0w1Ca2s64GvD6Z2HW62r8ke8Tu6UVnxmWva4zg0SMsT2ekiTBj25A
+ BjrQ6LL0Y7wc1gg==
 X-Developer-Key: i=david@ixit.cz; a=openpgp;
  fpr=D77A09CFEEDC2BBD53A7047460023FC4D3492072
 X-Endpoint-Received: by B4 Relay for david@ixit.cz/default with auth_id=355
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Teach the Qualcomm SMB2 charger driver about the secondary DCIN input.
-Will get useful for Pixel 3 / 3 XL wireless charging, but now mostly
-prequisite for POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR which is essential.
+The SMB2 charger has a second DCIN input, which boards with a wireless
+power receiver use. Allow describing its plug-in interrupt so the
+driver can react to it.
 
 Signed-off-by: David Heidelberg <david@ixit.cz>
 ---
-David Heidelberg (3):
-      dt-bindings: power: supply: qcom,pmi8998-charger: Add DCIN plugin interrupt
-      power: supply: qcom_smbx: Configure the DCIN input
-      arm64: dts: qcom: pmi8998: Add DCIN plugin interrupt to the charger
+ .../devicetree/bindings/power/supply/qcom,pmi8998-charger.yaml         | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
 
- .../power/supply/qcom,pmi8998-charger.yaml         |  3 +-
- arch/arm64/boot/dts/qcom/pmi8998.dtsi              |  6 +-
- drivers/power/supply/qcom_smbx.c                   | 99 ++++++++++++++++++++--
- 3 files changed, 97 insertions(+), 11 deletions(-)
----
-base-commit: 742bc5bf1c12d4ca86de3d45fc3347781332dd54
-change-id: 20261225-smbx-dcin-ecf2cd21c899
+diff --git a/Documentation/devicetree/bindings/power/supply/qcom,pmi8998-charger.yaml b/Documentation/devicetree/bindings/power/supply/qcom,pmi8998-charger.yaml
+index 7dfb0823ccbb3..8823117dc2ec4 100644
+--- a/Documentation/devicetree/bindings/power/supply/qcom,pmi8998-charger.yaml
++++ b/Documentation/devicetree/bindings/power/supply/qcom,pmi8998-charger.yaml
+@@ -15,26 +15,27 @@ properties:
+       - qcom,pmi8998-charger
+       - qcom,pm660-charger
+ 
+   reg:
+     maxItems: 1
+ 
+   interrupts:
+     minItems: 4
+-    maxItems: 5
++    maxItems: 6
+ 
+   interrupt-names:
+     minItems: 4
+     items:
+       - const: usb-plugin
+       - const: bat-ov
+       - const: wdog-bark
+       - const: usbin-icl-change
+       - const: chg-state-change
++      - const: dcin-plugin
+ 
+   io-channels:
+     items:
+       - description: USB in current in uA
+       - description: USB in voltage in uV
+ 
+   io-channel-names:
+     items:
 
-Best regards,
---  
-David Heidelberg <david@ixit.cz>
+-- 
+2.55.0
 
