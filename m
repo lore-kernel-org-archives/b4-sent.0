@@ -1,170 +1,114 @@
-From: Ruiqi Liu <Pnut@vip.qq.com>
-Date: Sat, 26 Dec 2026 01:36:22 +0800
-Subject: [PATCH] drm/rockchip: vop2: Preserve LAYERSEL_REGDONE_SEL on
- unchanged VPs
+From: Gleb Pesin <dormancygrace@gmail.com>
+Date: Fri, 25 Dec 2026 17:38:55 +0000
+Subject: [PATCH net] net: dsa: mt7530: keep the filter ID when removing a
+ VLAN member
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261226-b4-vop2-layersel-regdone-sel-v1-1-da94304db9cb@vip.qq.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yWM2wqCQBRFf0XOcwfGSYT6lehhLjudsFHOUSnEf
- 8+pt702i7WRQhKUrtVGgjVpGvMB9ami0LvcgVM8mKyxbW1ty77hdZwsD+4DUQws6OKYwWXHpml
- NgDUXc6YjMQke6f3L3+5/1sU/EebSLIZ3CvbicujL9XI6Q2jfv45q8syZAAAA
-X-Change-ID: 20261226-b4-vop2-layersel-regdone-sel-d4460ce20903
-To: Sandy Huang <hjc@rock-chips.com>, Heiko Stuebner <heiko@sntech.de>, 
- Andy Yan <andyshrk@163.com>, 
- Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
- Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>
-Cc: Chaoyi Chen <chaoyi.chen@rock-chips.com>, 
- Damon Ding <damon.ding@rock-chips.com>, 
- Cristian Ciocaltea <cristian.ciocaltea@collabora.com>, 
- dri-devel@lists.freedesktop.org, linux-rockchip@lists.infradead.org, 
- linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org, Ruiqi Liu <Pnut@vip.qq.com>
+Message-Id: <20261225-mt7620-fid-net-1225-v1-1-47799c0c0c3f@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWM2wrCQAxEf6Xk2WB3oS36K+LDXlIbwVU2qwil/
+ 25S32YOM2cFocokcO5WqPRh4WfR4g4dpCWUGyFn7eB7PzrvB3y0afQ9zpyxUMOdTS4PFiicEuj
+ zVWnm7269gK7g+ofyjndKzXw2i0EIYw0lLYYiaThKC7WZHrbtB+XMELeeAAAA
+X-Change-ID: 20261225-mt7620-fid-net-1225-71d51225ea9c
+To: "Chester A. Unal" <chester.a.unal@arinc9.com>, 
+ Daniel Golle <daniel@makrotopia.org>, Andrew Lunn <andrew@lunn.ch>, 
+ Vladimir Oltean <olteanv@gmail.com>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
+ Matthias Brugger <matthias.bgg@gmail.com>, 
+ AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
+ DENG Qingfang <dqfext@gmail.com>
+Cc: netdev@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ linux-arm-kernel@lists.infradead.org, linux-mediatek@lists.infradead.org, 
+ Gleb Pesin <dormancygrace@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798220184; l=6386;
- i=Pnut@vip.qq.com; s=20261224; h=from:subject:message-id;
- bh=3w2wPYe+wpHWQGR3cLX3SlJEsgMOWwkRb2YerDlQf7w=;
- b=ozEKwNmmH5jn7bQyE1MXd+i6F6rsrmD2qDd/kGDE1EsuX1wvQqSZfGLnQY5Y5L2J2rA4ASlmp
- +yBsON+OCpRA6UWEskr7rljnZcCkhwMV5jiOJ6KrQoQXnnn6UG217tE
-X-Developer-Key: i=Pnut@vip.qq.com; a=ed25519;
- pk=CdIoF9l3A1vHgPJXQ58zcWntxB44bGqWSczMOfSm8Xk=
-X-Endpoint-Received: by B4 Relay for Pnut@vip.qq.com/20261224 with auth_id=1990
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798220336; l=3249;
+ i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
+ bh=SGZI7wrTLdzME45oxGuukYpOoYFxPW63C6ptxGl5NDw=;
+ b=WVlkLjwJYcRWUW38AbiWY8bLcW/tOsAADRVBrwMOfdpbdKwxnDYlXyjwuuaUKP4gYZjuVr1CN
+ bevmktlmk4jBu63a5fgGXnIj1JC2ARI21U0V7yUIOEJFISHKHdBSD2F
+X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
+ pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
+X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-In rk3568_vop2_setup_layer_mixer(), RK3568_OVL_CTRL__LAYERSEL_REGDONE_SEL
-is cleared unconditionally to 0 (VP0) near the start of the function,
-while FIELD_PREP(RK3568_OVL_CTRL__LAYERSEL_REGDONE_SEL, vp->id) is only
-applied when layer_sel or port_sel changes, and ovl_ctrl is then written
-back unconditionally.
+All VLAN table entries use FID_BRIDGED, the filter ID for which
+mt7530_stp_state_set() programs the port state. When a port is removed
+from a VLAN that still has other members, mt7530_hw_vlan_del() rebuilds
+the entry without the filter ID, so it falls back to FID_STANDALONE.
+The STP state of the remaining ports no longer applies to that VLAN,
+and a blocking port starts to forward its traffic.
 
-As a result, whenever another video port runs setup_layer_mixer() with
-unchanged layer_sel and port_sel before a pending RK3568_OVL_LAYER_SEL
-update has latched on its owning VP's VSYNC -- for instance during
-.atomic_begin() of a second active CRTC in the same multi-CRTC atomic
-commit before .atomic_flush() runs on the first, or on a subsequent page
-flip on another CRTC -- it overwrites LAYERSEL_REGDONE_SEL back to VP0.
+Write FID_BRIDGED when updating the member list, as is done when adding
+a port. mt7530_hw_vlan_del() is common to all switches supported by the
+driver.
 
-When VP0 is disabled (no VSYNC or REG_CFG_DONE), the pending
-RK3568_OVL_LAYER_SEL configuration never latches into active hardware and
-stays stuck at its prior value (such as the reset value 0x76543210), while
-vop2->old_layer_sel already records the new value. Every subsequent frame
-then sees layer_sel == vop2->old_layer_sel and never re-arms
-LAYERSEL_REGDONE_SEL, leaving the newly enabled VP outputting only its
-black background indefinitely (seen on RK3588 with eDP active on VP2,
-VP0 disabled, and DP hot-plugged on VP1). Even when VP0 is active, the
-pending latch is misdirected to VP0's VSYNC instead of the owning VP.
+The issue was discovered by an AI coding assistant, Claude,
+while reviewing a series that adds MT7620 support to this driver. It
+also wrote the fix and drafted this changelog.
 
-Only clear and update RK3568_OVL_CTRL__LAYERSEL_REGDONE_SEL when
-layer_sel or port_sel actually changes, wait for any pending
-RK3568_OVL_LAYER_SEL latch from another VP before switching
-LAYERSEL_REGDONE_SEL on either change, and skip the redundant
-RK3568_OVL_LAYER_SEL write when layer_sel is unchanged.
+The issue was then reproduced on a ZBT WE826-T2 (MT7620A), with
+userspace STP (a stub /sbin/bridge-stp) so that port states can be set
+by hand:
 
-Fixes: 3e89a8c68354 ("drm/rockchip: vop2: Fix the update of LAYER/PORT select registers when there are multi display output on rk3588/rk3568")
-Cc: stable@vger.kernel.org
-Signed-off-by: Ruiqi Liu <Pnut@vip.qq.com>
+  ip link add br0 type bridge vlan_filtering 1 vlan_default_pvid 0
+  ip link set br0 type bridge stp_state 1
+  ip link set br0 up
+  for p in lan1 wan lan2; do
+          ip link set $p master br0
+          bridge vlan add dev $p vid 100
+          bridge link set dev $p state 3
+  done
+  bridge link set dev lan1 state 4
+  bridge vlan del dev lan2 vid 100
+
+lan2 had no link, so its state change was rejected. Two hosts behind
+lan1 and wan ping each other in VLAN 100. Before the last command none
+of 4 pings passed. After it all 4 passed, and the filter ID of the VLAN
+table entry had changed from 1 to 0. With the fix the filter ID stays 1
+and none of 4 pings pass. All 4 pass once lan1 is set to forwarding
+again.
+
+MT7620 is not supported in mainline, so the test kernel carried the
+out-of-tree switch, Ethernet and board support. That support does not
+change the logic fixed here. No error injection was used. The fix was
+not tested on the switches supported in mainline, and kernel selftests
+were not run.
+
+Fixes: 6087175b7991 ("net: dsa: mt7530: use independent VLAN learning on VLAN-unaware bridges")
+Signed-off-by: Gleb Pesin <dormancygrace@gmail.com>
 ---
-Testing (Cool Pi CM5 GenBook, RK3588):
-- Static / compile:
-  * scripts/checkpatch.pl --strict: 0 errors, 0 style warnings, 0 checks
-    (1 shallow-clone UNKNOWN_COMMIT_ID warning on Fixes: 3e89a8c68354).
-  * make ARCH=arm64 W=1 drivers/gpu/drm/rockchip/rockchip_vop2_reg.o
-    (GCC 14.2.0): 0 warnings, 0 errors.
-  * patch --dry-run --fuzz=0 verified clean against live drm-misc-next
-    (0 hunk drift).
-- Live physical hardware verification (Armbian 7.3.10-edge-rockchip64,
-  VP0 disabled, VP2 driving eDP-1 1920x1080@60, VP1 driving DP-1 over
-  USB-C DP Alt-Mode to 1920x1080@60 monitor, stock dw-dp.ko):
-  * Before fix (stock rockchipdrm.ko): DP-1 trained and active at
-    1920x1080@60 with OVL_PORT_SEL=0xa0647531, yet OVL_LAYER_SEL
-    remained stuck at hardware reset 0x76543210 (Cluster1 routed to
-    disabled VP0's mixer stage) and external monitor displayed solid
-    black; manually latching OVL_LAYER_SEL to 0x76543120 immediately
-    illuminated the external monitor.
-  * After fix (patched rockchipdrm.ko loaded from initramfs with
-    unmodified stock dw-dp.ko): clean boot + hot-plug + 180-degree
-    USB-C hot-flip across both orientations (reverse and normal)
-    automatically latched OVL_CTRL=0x40000000, OVL_LAYER_SEL=0x76543120,
-    and OVL_PORT_SEL=0xa0647531 with RGB101010_1X30 on DP-1 and
-    output_mode=0xf (10-bit) + XR30 AFBC on both displays, 0 wait
-    layer/port_mux timeouts in dmesg, and visual
-    confirmation of immediate desktop illumination on both orientations.
+The library conversion in Christian Marangi's v25 [1] would keep the
+filter ID as a side effect of using regmap fields. It has not been
+merged, and this fix is suitable for stable.
 
-Tool-assisted development disclosure (per
-Documentation/process/generated-content.rst):
-- Hardware register diffing, root-cause analysis, patch authoring,
-  static/compile checks, and live RK3588 HIL verification:
-  Antigravity CLI (Gemini Neon).
-- Independent blind pre-submission audit:
-  Antigravity CLI (Gemini Carbon).
+The MT7620 series is posted as an RFC [2].
+
+[1] https://lore.kernel.org/netdev/20261009161102.38961-1-ansuelsmth@gmail.com/
+[2] https://lore.kernel.org/r/20261213-mt7620-dsa-rfc-draft-20261208-v5-0-04f79bebed10@gmail.com
 ---
- drivers/gpu/drm/rockchip/rockchip_vop2_reg.c | 17 ++++++++++++-----
- 1 file changed, 12 insertions(+), 5 deletions(-)
+ drivers/net/dsa/mt7530.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/drivers/gpu/drm/rockchip/rockchip_vop2_reg.c b/drivers/gpu/drm/rockchip/rockchip_vop2_reg.c
-index c44648e1b..e138c6e1b 100644
---- a/drivers/gpu/drm/rockchip/rockchip_vop2_reg.c
-+++ b/drivers/gpu/drm/rockchip/rockchip_vop2_reg.c
-@@ -2142,6 +2142,7 @@ static void rk3568_vop2_setup_layer_mixer(struct vop2_video_port *vp)
- 	unsigned int ofs;
- 	u32 ovl_ctrl;
- 	u32 cfg_done;
-+	bool ovl_sel_changed;
- 	int i;
- 	struct vop2_video_port *vp0 = &vop2->vps[0];
- 	struct vop2_video_port *vp1 = &vop2->vps[1];
-@@ -2151,7 +2152,6 @@ static void rk3568_vop2_setup_layer_mixer(struct vop2_video_port *vp)
- 	mutex_lock(&vop2->ovl_lock);
- 	ovl_ctrl = vop2_readl(vop2, RK3568_OVL_CTRL);
- 	ovl_ctrl &= ~RK3568_OVL_CTRL__LAYERSEL_REGDONE_IMD;
--	ovl_ctrl &= ~RK3568_OVL_CTRL__LAYERSEL_REGDONE_SEL;
+diff --git a/drivers/net/dsa/mt7530.c b/drivers/net/dsa/mt7530.c
+index f07b93afbde1..75a5fbfe2ca2 100644
+--- a/drivers/net/dsa/mt7530.c
++++ b/drivers/net/dsa/mt7530.c
+@@ -1933,7 +1933,7 @@ mt7530_hw_vlan_del(struct mt7530_priv *priv,
  
- 	if (vcstate->yuv_overlay)
- 		ovl_ctrl |= RK3568_OVL_CTRL__YUV_MODE(vp->id);
-@@ -2283,7 +2283,10 @@ static void rk3568_vop2_setup_layer_mixer(struct vop2_video_port *vp)
- 	 *    of the new VP.
- 	 */
- 
--	if (layer_sel != vop2->old_layer_sel && atv_layer_sel != vop2->old_layer_sel) {
-+	ovl_sel_changed = layer_sel != vop2->old_layer_sel ||
-+			  port_sel != vop2->old_port_sel;
-+
-+	if (ovl_sel_changed && atv_layer_sel != vop2->old_layer_sel) {
- 		cfg_done = vop2_readl(vop2, RK3568_REG_CFG_DONE);
- 		cfg_done &= (BIT(vop2->data->nr_vps) - 1);
- 		cfg_done &= ~BIT(vp->id);
-@@ -2294,8 +2297,10 @@ static void rk3568_vop2_setup_layer_mixer(struct vop2_video_port *vp)
- 			rk3568_vop2_wait_for_layer_cfg_done(vop2);
- 	}
- 
--	if (layer_sel != vop2->old_layer_sel || port_sel != vop2->old_port_sel)
-+	if (ovl_sel_changed) {
-+		ovl_ctrl &= ~RK3568_OVL_CTRL__LAYERSEL_REGDONE_SEL;
- 		ovl_ctrl |= FIELD_PREP(RK3568_OVL_CTRL__LAYERSEL_REGDONE_SEL, vp->id);
-+	}
- 	vop2_writel(vop2, RK3568_OVL_CTRL, ovl_ctrl);
- 
- 	if (port_sel != vop2->old_port_sel) {
-@@ -2305,8 +2310,10 @@ static void rk3568_vop2_setup_layer_mixer(struct vop2_video_port *vp)
- 		rk3568_vop2_wait_for_port_mux_done(vop2);
- 	}
- 
--	vop2->old_layer_sel = layer_sel;
--	vop2_writel(vop2, RK3568_OVL_LAYER_SEL, layer_sel);
-+	if (layer_sel != vop2->old_layer_sel) {
-+		vop2->old_layer_sel = layer_sel;
-+		vop2_writel(vop2, RK3568_OVL_LAYER_SEL, layer_sel);
-+	}
- 
- 	mutex_unlock(&vop2->ovl_lock);
- }
+ 	if (new_members) {
+ 		val = IVL_MAC | VTAG_EN | PORT_MEM(new_members) |
+-		      VLAN_VALID;
++		      FID(FID_BRIDGED) | VLAN_VALID;
+ 		regmap_write(priv->regmap, MT7530_VAWD1, val);
+ 	} else {
+ 		regmap_write(priv->regmap, MT7530_VAWD1, 0);
 
 ---
-base-commit: f0457033b41dc8e59db6532666f1f9024c1b4418
-change-id: 20261226-b4-vop2-layersel-regdone-sel-d4460ce20903
+base-commit: 1652daa01848c9abdb134ff73fcaa2b8dff9e647
+change-id: 20261225-mt7620-fid-net-1225-71d51225ea9c
 
 Best regards,
 --  
-Ruiqi Liu <Pnut@vip.qq.com>
+Gleb Pesin <dormancygrace@gmail.com>
 
