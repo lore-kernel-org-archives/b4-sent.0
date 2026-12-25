@@ -1,91 +1,88 @@
-From: Bin Luo <luob87709@gmail.com>
-Subject: [PATCH] scsi: target: iscsi: Read sk_user_data and orig_data_ready
- under sk_callback_lock
-Date: Fri, 25 Dec 2026 12:51:14 +0800
-To: "Martin K. Petersen" <mkp@kernel.org>
-Cc: Mike Christie <michael.christie@oracle.com>, 
- Dmitry Bogdanov <d.bogdanov@yadro.com>, target-devel@vger.kernel.org, 
- linux-scsi@vger.kernel.org, stable@vger.kernel.org
-Message-Id: <20261225045114.375-1-luob87709@gmail.com>
-X-Mailer: b4 0.16.0
+From: Xiubo Li <xiubo.li@clyso.com>
+Subject: [PATCH 0/3] ceph: fix garbage and lost data when a file grows
+Date: Fri, 25 Dec 2026 05:54:49 +0100
+Message-Id: <20261225-ceph-eof-page-v1-0-67834e1d1060@clyso.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798174274; l=2621;
- i=luob87709@gmail.com; h=from:subject:message-id;
- bh=tUEq5kyIDURXg7FWGan8WE8fNPuXO1ExV3P62GM0vfE=;
- b=WBOW/SF6QsubXW3FaWh0KjlPumymKHGvSUZ1nwmbE5MAU8vQ8p8H8wpeVS7P0I9BWChMCh1GI
- PacIyxmKL27BrulWhqrvvGXidvawz2i93rcqSXZtdpXq2R/7RSil0dM
-X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
- pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
-X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQ5AMBSE4avIW2tCU5SriAU1eBY0LSIRd1csv
+ 0zmv8jDMTxV0UUOB3tel4A0jshM7TJCcB9MMpF5KqUSBnYSWAdh2zBqo7OiKFWvNCh8rMPA59e
+ rm99+72aY7Y3QfT9i3eUZcQAAAA==
+X-Change-ID: 20261224-ceph-eof-page-8c857794d48e
+To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
+ Viacheslav Dubeyko <slava@dubeyko.com>
+Cc: Max Kellermann <max.kellermann@ionos.com>, 
+ David Howells <dhowells@redhat.com>, ceph-devel@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, Xiubo Li <xiubo.li@clyso.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798174496; l=2907;
+ i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
+ bh=QVitB9HobTkM832CwZDJHTwsbVHTI+0DJG5OSbJMbgM=;
+ b=e9/CoxcP4Pjn5M0zHBvvVNGKo2WEpK2R9dB9Ylfks8Y0MwEHVskePSXwRx+qgijz6CSuEbnG4
+ MGI5aeNS6/4B+NJuFM3ogjvU1htkc7aJkpcp11RIjvIBUD1kJL5Wh4s
+X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
+ pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
+X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-iscsi_target_sk_data_ready() has two lock-ordering bugs against concurrent
-socket callback setup and teardown:
+An application can store something after the EOF through a shared mapping.
+ceph never cleans that up, so when the file grows, garbage appears in it
+instead of zeros, also on the OSDs.  With a snapshot, data that is stored
+after the file has grown can get lost.  This doesn't need "fsc".
 
-First, it reads conn = sk->sk_user_data before acquiring sk_callback_lock,
-then checks sk->sk_user_data instead of conn under the lock. If
-iscsi_target_set_sock_callbacks() installs sk->sk_user_data concurrently,
-conn can remain NULL and be dereferenced when testing conn->login_flags.
+- Patch 1 cleans up the page at the old EOF when the file grows.  It also
+  fixes copy_file_range() making a file shorter that somebody else has
+  extended meanwhile.
+- Patch 2 clears what is after the EOF when the page is written back.  It
+  needs patch 1.
+- Patch 3 fixes old data being read from the cache ("fsc") after a file was
+  truncated.
 
-Second, when LOGIN_FLAGS_READ_ACTIVE is already set, it releases
-sk_callback_lock before reading and invoking conn->orig_data_ready. Once
-the lock is dropped, iscsi_target_do_login_rx() on its error path can
-restore the socket callbacks, clear sk->sk_user_data, and free conn,
-leaving iscsi_target_sk_data_ready() to dereference a freed iscsit_conn.
+Test results on a KASAN and lockdep kernel, failures of the total number of
+files tested, without and with this series:
 
-Match iscsi_target_sk_state_change() by reading sk->sk_user_data and
-caching conn->orig_data_ready while holding sk_callback_lock, then calling
-the cached callback after releasing the lock.
++-------+------------------------------------------+----------+---------+
+| patch | test                                     | before   | after   |
++-------+------------------------------------------+----------+---------+
+| 1     | store after the EOF, then grow the file  | 42 of 42 | 0 of 42 |
+| 1     | same, with writeback at that time        | 18 of 18 | 0 of 18 |
+| 1     | store after a snapshot and growing: lost | 20 of 20 | 0 of 20 |
+| 1     | write during copy_file_range(): lost     | 8 of 8   | 0 of 8  |
+| 1     | xfstests fsx -e 1 (as generic/363)       | 5 of 5   | 0 of 5  |
+| 1     | same, mounted with "copyfrom"            | 5 of 5   | 0 of 5  |
+| 2     | store after the EOF, fsync, then grow    | 16 of 16 | 0 of 16 |
+| 2     | same, encrypted file without "fsc"       | 8 of 8   | 0 of 8  |
+| 3     | truncate to 0 right after a read, grow   | 16 of 16 | 0 of 32 |
++-------+------------------------------------------+----------+---------+
 
-Fixes: d381a8010a05 ("iscsi-target: Add login negotiation multi-plexing support")
-Fixes: 1c130ae00b76 ("iscsi-target: make sure to wake up sleeping login worker")
-Cc: stable@vger.kernel.org
-Signed-off-by: Bin Luo <luob87709@gmail.com>
+Random I/O with truncates and mmap showed no wrong data without "fsc" (84
+runs, and 40 on encrypted files), and KASAN and lockdep are quiet.  fsx
+with O_DIRECT passes as before.
+
+With "fsc", reads can still return wrong data or fail with ENODATA because
+of bugs in cachefiles and fscache.  These are fixed by a separate series,
+"cachefiles, fscache, netfs: fix wrong data read back from the cache".  It
+needs patch 2, so this one should go in first.
+
+Based on ceph-client/testing.
+
+Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
 ---
- drivers/target/iscsi/iscsi_target_nego.c | 12 ++++++++----
- 1 file changed, 8 insertions(+), 4 deletions(-)
+Xiubo Li (3):
+      ceph: clean up the page at the old EOF when a file grows
+      ceph: clear the page after the EOF before writing it back
+      ceph: truncate the page cache before resizing the fscache cookie
 
---- a/drivers/target/iscsi/iscsi_target_nego.c
-+++ b/drivers/target/iscsi/iscsi_target_nego.c
-@@ -382,17 +382,21 @@
- 
- static void iscsi_target_sk_data_ready(struct sock *sk)
- {
--	struct iscsit_conn *conn = sk->sk_user_data;
-+	struct iscsit_conn *conn;
-+	void (*orig_data_ready)(struct sock *sk);
- 	bool rc;
- 
- 	trace_sk_data_ready(sk);
--	pr_debug("Entering iscsi_target_sk_data_ready: conn: %p\n", conn);
- 
- 	write_lock_bh(&sk->sk_callback_lock);
--	if (!sk->sk_user_data) {
-+	conn = sk->sk_user_data;
-+	if (!conn) {
- 		write_unlock_bh(&sk->sk_callback_lock);
- 		return;
- 	}
-+	pr_debug("Entering iscsi_target_sk_data_ready: conn: %p\n", conn);
-+	orig_data_ready = conn->orig_data_ready;
-+
- 	if (!test_bit(LOGIN_FLAGS_READY, &conn->login_flags)) {
- 		write_unlock_bh(&sk->sk_callback_lock);
- 		pr_debug("Got LOGIN_FLAGS_READY=0, conn: %p >>>>\n", conn);
-@@ -406,9 +410,9 @@
- 	if (test_and_set_bit(LOGIN_FLAGS_READ_ACTIVE, &conn->login_flags)) {
- 		write_unlock_bh(&sk->sk_callback_lock);
- 		pr_debug("Got LOGIN_FLAGS_READ_ACTIVE=1, conn: %p >>>>\n", conn);
--		if (iscsi_target_sk_data_ready == conn->orig_data_ready)
-+		if (iscsi_target_sk_data_ready == orig_data_ready)
- 			return;
--		conn->orig_data_ready(sk);
-+		orig_data_ready(sk);
- 		return;
- 	}
- 
--- 
-2.43.0
+ fs/ceph/addr.c  | 104 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ fs/ceph/file.c  |  27 ++++++++++++---
+ fs/ceph/inode.c |  12 ++++++-
+ fs/ceph/super.h |   2 ++
+ 4 files changed, 139 insertions(+), 6 deletions(-)
+---
+base-commit: 44e42d117715711c86ac37ede5a11e52dc819903
+change-id: 20261224-ceph-eof-page-8c857794d48e
+
+Best regards,
+--  
+Xiubo Li <xiubo.li@clyso.com>
 
