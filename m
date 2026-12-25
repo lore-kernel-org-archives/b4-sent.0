@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Fri, 25 Dec 2026 06:21:48 +0200
-Subject: [PATCH v3 11/16] drm/bridge: tc358767: let the bridges set up the
- connector
+Date: Fri, 25 Dec 2026 06:21:49 +0200
+Subject: [PATCH v3 12/16] drm/panel: set the orientation from the
+ connector_init callback
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261225-drm-panel-orientation-v3-11-48775405e7c5@oss.qualcomm.com>
+Message-Id: <20261225-drm-panel-orientation-v3-12-48775405e7c5@oss.qualcomm.com>
 References: <20261225-drm-panel-orientation-v3-0-48775405e7c5@oss.qualcomm.com>
 In-Reply-To: <20261225-drm-panel-orientation-v3-0-48775405e7c5@oss.qualcomm.com>
 To: Andrzej Hajda <andrzej.hajda@intel.com>, 
@@ -45,54 +45,170 @@ Cc: dri-devel@lists.freedesktop.org, linux-kernel@vger.kernel.org,
  linux-stm32@st-md-mailman.stormreply.com, linux-sunxi@lists.linux.dev, 
  linux-tegra@vger.kernel.org, Romain TISSERAND <romain.tisserand@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1296;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=5941;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=iT/OfkIGSoVoOEmowVuTZOyh3CrIVGkYYxplpoWqqKk=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrLe9kUkuiYz2T3e1cYL32U5sItVe/CM8gImaUe
- L3TPGiNv4eJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCay3vZAAKCRCLPIo+Aiko
- 1Rp2B/9fO2Sa8yrykEdklMT+zjFEAyRruamBpmb5nSakFQ1caHUfR6qxy48HZNXkgszIhywgIgY
- sYnp3qF4t2PRyw+meU6LRs6Tzxf45CRbjGS21hb0OeAhK9Ktx97jy/GEZ5zfe9Nl/n4lxyit2Im
- kDahvK3Jkn0ctRralJ6Y3kK8snyS8IRWh/1Ck+hyDzwweDO9NS2gnEjWVUqpoRPuAfVUrZw9Ixj
- b6kXjurfnO7FRVw/VnRwNXNbWwRA6eoeCJ1KYoOtmqcNSCLlzJoVQqMmLkaL9vaD71k9UApxa02
- pVMWr/TvG1IehDZuswZQHseS0QuyGemH4iHp1bSr71zjGd7R
+ bh=CZzFhLEGDcrAZ7iee7y1Qu94e+sTfCj7JSoPv4JjB4Y=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrLe9lO9VTdGS141QuzR79e/TcAjsRAIQSHUu9H
+ ZJ9G362aX2JATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCay3vZQAKCRCLPIo+Aiko
+ 1UbEB/93O8fh3uflQm+cFl7aaem1RcYPK/iJRiOQXAfp1yyrklu/KopZQc1eHpc9Lxa5aPQOW3x
+ Qm9elZ1qA203nK8ZWQKXrFx30W41WgEvDbjyf8t/oAGt0hwdHfyxtmRQEtk4xyjhQ5sH9Ptkiza
+ iwyxrvz9k63FDGHb03/vs9I2o0KMATRxTthdfRSrb86ckjz3aNI7dYGrtxYBrSxLgIOuBsbI85e
+ tHcJ+YjK5puEKHT9lUYenoVbxzBGXa5+5o93U44Fg6ZvhAg0juCEk3N4fvL9ejI1sF5MoRQwyac
+ FxsbFMgLXquAOxWAtGgEl63EKxQHxhXd5qDg+SBBjkJdEp5A
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Without DRM_BRIDGE_ATTACH_NO_CONNECTOR the eDP bridge creates its own
-connector. It is a connector for the bridge chain like any other, but
-the next bridge is attached with the flag set, so the bridges behind
-tc358767 never get to set it up. Call drm_bridge_chain_connector_init()
-for it too.
+drm_bridge_connector has to find the panel bridge in the chain just to
+set the panel orientation on the connector, the panel bridge sets it
+separately for its own connector, and the connectors created by other
+bridges, like tc358767, only get it from the workaround in the
+get_modes() of some panel drivers.
 
-The panel orientation needs this: the only thing setting it on this
-connector is the workaround in the get_modes() of panel-edp and
-panel-simple, which is going away.
+Let the panel bridge do it from connector_init, which covers all of them
+and frees drm_bridge_connector from knowing about panels. A failure to
+set the orientation used to be ignored, now it fails the connector
+creation.
+
+drm_panel_bridge_set_orientation() has no users left and goes away, the
+panel orientation is only set by the panel bridge now.
 
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/gpu/drm/bridge/tc358767.c | 7 +++++++
- 1 file changed, 7 insertions(+)
+ drivers/gpu/drm/display/drm_bridge_connector.c | 10 ---------
+ drivers/gpu/drm/drm_panel.c                    | 29 ++++++++------------------
+ include/drm/drm_panel.h                        |  7 -------
+ 3 files changed, 9 insertions(+), 37 deletions(-)
 
-diff --git a/drivers/gpu/drm/bridge/tc358767.c b/drivers/gpu/drm/bridge/tc358767.c
-index 3735e8db9e82..1e552ea6b5da 100644
---- a/drivers/gpu/drm/bridge/tc358767.c
-+++ b/drivers/gpu/drm/bridge/tc358767.c
-@@ -1860,6 +1860,13 @@ static int tc_edp_bridge_attach(struct drm_bridge *bridge,
- 		DRM_BUS_FLAG_DE_HIGH |
- 		DRM_BUS_FLAG_PIXDATA_DRIVE_NEGEDGE |
- 		DRM_BUS_FLAG_SYNC_DRIVE_NEGEDGE;
-+
-+	ret = drm_bridge_chain_connector_init(tc->bridge.encoder, &tc->connector);
-+	if (ret) {
-+		drm_connector_cleanup(&tc->connector);
-+		goto aux_unregister;
-+	}
-+
- 	drm_connector_attach_encoder(&tc->connector, tc->bridge.encoder);
+diff --git a/drivers/gpu/drm/display/drm_bridge_connector.c b/drivers/gpu/drm/display/drm_bridge_connector.c
+index 924a25d1f460..0f2156e77b6d 100644
+--- a/drivers/gpu/drm/display/drm_bridge_connector.c
++++ b/drivers/gpu/drm/display/drm_bridge_connector.c
+@@ -18,7 +18,6 @@
+ #include <drm/drm_edid.h>
+ #include <drm/drm_managed.h>
+ #include <drm/drm_modeset_helper_vtables.h>
+-#include <drm/drm_panel.h>
+ #include <drm/drm_print.h>
+ #include <drm/drm_probe_helper.h>
+ #include <drm/display/drm_hdcp_helper.h>
+@@ -860,7 +859,6 @@ struct drm_connector *drm_bridge_connector_init(struct drm_device *drm,
+ 	struct drm_bridge_connector *bridge_connector;
+ 	struct drm_connector *connector;
+ 	struct i2c_adapter *ddc = NULL;
+-	struct drm_bridge *panel_bridge __free(drm_bridge_put) = NULL;
+ 	bool support_hdcp = false;
+ 	int connector_type;
+ 	int ret;
+@@ -1016,11 +1014,6 @@ struct drm_connector *drm_bridge_connector_init(struct drm_device *drm,
+ 		if (bridge->ddc)
+ 			ddc = bridge->ddc;
  
- 	return 0;
+-		if (drm_bridge_is_panel(bridge)) {
+-			drm_bridge_put(panel_bridge);
+-			panel_bridge = drm_bridge_get(bridge);
+-		}
+-
+ 		if (bridge->support_hdcp)
+ 			support_hdcp = true;
+ 	}
+@@ -1145,9 +1138,6 @@ struct drm_connector *drm_bridge_connector_init(struct drm_device *drm,
+ 	if (ret)
+ 		return ERR_PTR(ret);
+ 
+-	if (panel_bridge)
+-		drm_panel_bridge_set_orientation(connector, panel_bridge);
+-
+ 	if (support_hdcp && IS_REACHABLE(CONFIG_DRM_DISPLAY_HELPER) &&
+ 	    IS_ENABLED(CONFIG_DRM_DISPLAY_HDCP_HELPER))
+ 		drm_connector_attach_content_protection_property(connector, true);
+diff --git a/drivers/gpu/drm/drm_panel.c b/drivers/gpu/drm/drm_panel.c
+index ba5c55544492..dd18fba39f09 100644
+--- a/drivers/gpu/drm/drm_panel.c
++++ b/drivers/gpu/drm/drm_panel.c
+@@ -98,8 +98,6 @@ static int panel_bridge_attach(struct drm_bridge *bridge,
+ 		return ret;
+ 	}
+ 
+-	drm_panel_bridge_set_orientation(connector, bridge);
+-
+ 	drm_connector_attach_encoder(connector, encoder);
+ 
+ 	if (bridge->dev->registered) {
+@@ -215,6 +213,14 @@ static int panel_bridge_get_modes(struct drm_bridge *bridge,
+ 	return drm_panel_get_modes(panel, connector);
+ }
+ 
++static int panel_bridge_connector_init(struct drm_bridge *bridge,
++				       struct drm_connector *connector)
++{
++	struct drm_panel *panel = drm_bridge_to_panel(bridge);
++
++	return drm_connector_set_orientation_from_panel(connector, panel);
++}
++
+ static void panel_bridge_debugfs_init(struct drm_bridge *bridge,
+ 				      struct dentry *root)
+ {
+@@ -237,6 +243,7 @@ static const struct drm_bridge_funcs panel_bridge_bridge_funcs = {
+ 	.atomic_duplicate_state = drm_atomic_helper_bridge_duplicate_state,
+ 	.atomic_destroy_state = drm_atomic_helper_bridge_destroy_state,
+ 	.atomic_get_input_bus_fmts = drm_atomic_helper_bridge_propagate_bus_fmt,
++	.connector_init = panel_bridge_connector_init,
+ 	.debugfs_init = panel_bridge_debugfs_init,
+ };
+ 
+@@ -314,24 +321,6 @@ void drm_panel_bridge_remove(struct drm_bridge *bridge)
+ }
+ EXPORT_SYMBOL(drm_panel_bridge_remove);
+ 
+-/**
+- * drm_panel_bridge_set_orientation - Set the connector's panel orientation
+- * from the bridge that can be transformed to panel bridge.
+- *
+- * @connector: The connector to be set panel orientation.
+- * @bridge: The drm_bridge whose orientation should be set.
+- *
+- * Returns 0 on success, negative errno on failure.
+- */
+-int drm_panel_bridge_set_orientation(struct drm_connector *connector,
+-				     struct drm_bridge *bridge)
+-{
+-	struct drm_panel *panel = drm_bridge_to_panel(bridge);
+-
+-	return drm_connector_set_orientation_from_panel(connector, panel);
+-}
+-EXPORT_SYMBOL(drm_panel_bridge_set_orientation);
+-
+ static void devm_drm_panel_bridge_release(struct device *dev, void *res)
+ {
+ 	struct drm_bridge *bridge = *(struct drm_bridge **)res;
+diff --git a/include/drm/drm_panel.h b/include/drm/drm_panel.h
+index d9059a9606fc..989e7bcdd51e 100644
+--- a/include/drm/drm_panel.h
++++ b/include/drm/drm_panel.h
+@@ -385,8 +385,6 @@ static inline int drm_panel_of_backlight(struct drm_panel *panel)
+ bool drm_bridge_is_panel(const struct drm_bridge *bridge);
+ struct drm_bridge *drm_panel_bridge_add(struct drm_panel *panel);
+ void drm_panel_bridge_remove(struct drm_bridge *bridge);
+-int drm_panel_bridge_set_orientation(struct drm_connector *connector,
+-				     struct drm_bridge *bridge);
+ struct drm_bridge *devm_drm_panel_bridge_add(struct device *dev,
+ 					     struct drm_panel *panel);
+ struct drm_bridge *drmm_panel_bridge_add(struct drm_device *drm,
+@@ -398,11 +396,6 @@ static inline bool drm_bridge_is_panel(const struct drm_bridge *bridge)
+ 	return false;
+ }
+ 
+-static inline int drm_panel_bridge_set_orientation(struct drm_connector *connector,
+-						   struct drm_bridge *bridge)
+-{
+-	return -EINVAL;
+-}
+ #endif
+ 
+ #if defined(CONFIG_OF) && defined(CONFIG_DRM_PANEL_BRIDGE)
 
 -- 
 2.47.3
