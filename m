@@ -1,84 +1,62 @@
-From: Xiubo Li <xiubo.li@clyso.com>
-Date: Fri, 25 Dec 2026 05:54:52 +0100
-Subject: [PATCH 3/3] ceph: truncate the page cache before resizing the
- fscache cookie
+From: David Heidelberg <david@ixit.cz>
+Subject: [PATCH 0/3] power: supply: qcom_smbx: Add DCIN input
+Date: Fri, 25 Dec 2026 06:07:07 +0100
+Message-Id: <20261225-smbx-dcin-v1-0-c20bc0c253cd@ixit.cz>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261225-ceph-eof-page-v1-3-67834e1d1060@clyso.com>
-References: <20261225-ceph-eof-page-v1-0-67834e1d1060@clyso.com>
-In-Reply-To: <20261225-ceph-eof-page-v1-0-67834e1d1060@clyso.com>
-To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
- Viacheslav Dubeyko <slava@dubeyko.com>
-Cc: Max Kellermann <max.kellermann@ionos.com>, 
- David Howells <dhowells@redhat.com>, ceph-devel@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Xiubo Li <xiubo.li@clyso.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798174496; l=2087;
- i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
- bh=h5Cri0PldOUGZI8EGHHjee2bX7q/xpVHtJys1vJadw0=;
- b=O6ygdqEP1QROIktj+Au+142ecg1ZcxSRshKeeFhUn3GMRpwoBzepA/sUNnBHsCKdiBDvYpo71
- IR9hkEnar4SC+qsepWEQK7Af5D3E1pY2a4ecYJ1dwgqy84GaBOr6ZHM
-X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
- pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
-X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDIyNT3eLcpArdlOTMPN3U5DSj5BQjw2QLS0sloPqCotS0zAqwWdGxEH5
+ xaVJWanIJyACl2loA4d9jj20AAAA=
+X-Change-ID: 20261225-smbx-dcin-ecf2cd21c899
+To: Casey Connolly <casey.connolly@linaro.org>, 
+ Sebastian Reichel <sre@kernel.org>, Rob Herring <robh@kernel.org>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Bjorn Andersson <andersson@kernel.org>, 
+ Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>
+Cc: linux-arm-msm@vger.kernel.org, linux-pm@vger.kernel.org, 
+ devicetree@vger.kernel.org, phone-devel@vger.kernel.org, 
+ David Heidelberg <david@ixit.cz>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=openpgp-sha256; l=927; i=david@ixit.cz;
+ h=from:subject:message-id; bh=DwLWvcwcGKduH8qH2OoBoEJQ63Nv1L7Xs4+oAyHreWY=;
+ b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrLfn+SbFLAXmWSOj3ZaNRPGAD/e7bMl21vbHGY
+ BtLN/FYKaaJAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCay35/gAKCRBgAj/E00kg
+ cm79D/9B1gXu8s1waUlWVxIlG/iG39lHBl6WC5advk3gEwl4+uultxDonm78ClJurmsay0LmNnG
+ 32uqRzcKaULOP7fldqJ/K0McvzlzoXhiWInO0bHj+28mbj5oqt6Ry8xEPAk2sRaXfc9tD4ZiN8k
+ U4rEnKeGfZbnPWZjlJqr1jsTBDuprcqIvmAuSFeaDrkDhcueeAS9Qh3iv+3jt2abwowoMcvyoic
+ wxQK2ztKIEHNmE8zBB+Im1F8li5a776KXFtjjmScEPrsSDCm1/bGiGHCDEseBH3Utbbxe24jnju
+ daKguCLyuWGiyZvNF+iFuRtpiIBmHfurcDUVnhm7zMjxJ5AOmzj1QMw2oTi8shG2YOgMmU2irum
+ AsIic6h10gVeMTeCAWfNNxSro+UpTFcjj3AgGHiyYwjgIU/465C5EKaTcHoDxa6W6kDzwwXccra
+ vrH5vEHCgdIf63KgeyUG5QPkddvLvg8QEDry6dKaSXNQriBVtGjPvme3Ww2+ZO3/5t81SQKge/p
+ Mou4Dd5TMvBOZFDOrDTrX6ZiVmxmHS82MOIBClZhEy/l4en0hDxfeWHaMzX+HrEh7aiU5sbVW+L
+ MVhc2/nW0YY3bZG9B0SLH/LA47WlbQHug1RcN94PMMij3Pgdbn577x3q9aHIVCgn+OTXcYFMOVI
+ qqIJuGezeKfKzgg==
+X-Developer-Key: i=david@ixit.cz; a=openpgp;
+ fpr=D77A09CFEEDC2BBD53A7047460023FC4D3492072
+X-Endpoint-Received: by B4 Relay for david@ixit.cz/default with auth_id=355
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-__ceph_do_pending_vmtruncate() shortens the file in the cache first and
-truncates the page cache after that.  Folios that are being copied to the
-cache at that time, after a read or by writeback, get there after the file
-was shortened.  When the file grows again, the old data is read back from
-the cache:
+Teach the Qualcomm SMB2 charger driver about the secondary DCIN input.
+Will get useful for Pixel 3 / 3 XL wireless charging, but now mostly
+prequisite for POWER_SUPPLY_PROP_CHARGE_BEHAVIOUR which is essential.
 
-  - read 64k at 0 of a file that isn't cached yet
-  - ftruncate() to 0, write 64k at 1M, drop the page cache
-  - ftruncate() to 2M, read 64k at 0: the data from before the truncate
-
-Truncate the page cache first.  That waits for the copies of the folios
-that go away.  Also wait for that of the folio which is cut in the middle.
-
-The above, on a KASAN and lockdep kernel, returned the old data for 16 of
-16 files before, and for 0 of 32 with this series.
-
-Fixes: 400e1286c0ec ("ceph: conversion to new fscache API")
-Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
+Signed-off-by: David Heidelberg <david@ixit.cz>
 ---
- fs/ceph/addr.c  | 2 ++
- fs/ceph/inode.c | 6 +++++-
- 2 files changed, 7 insertions(+), 1 deletion(-)
+David Heidelberg (3):
+      dt-bindings: power: supply: qcom,pmi8998-charger: Add DCIN plugin interrupt
+      power: supply: qcom_smbx: Configure the DCIN input
+      arm64: dts: qcom: pmi8998: Add DCIN plugin interrupt to the charger
 
-diff --git a/fs/ceph/addr.c b/fs/ceph/addr.c
-index 37b1c34d77af..44307999c4c4 100644
---- a/fs/ceph/addr.c
-+++ b/fs/ceph/addr.c
-@@ -325,6 +325,8 @@ static void ceph_invalidate_folio(struct folio *folio, size_t offset,
- 			    folio_clear_dirty_for_io(folio))
- 				ceph_folio_drop_dirty(inode, folio);
- 		}
-+		/* the cache may still be getting the bytes that are cut off */
-+		folio_wait_private_2(folio); /* [DEPRECATED] */
- 		return;
- 	}
- 
-diff --git a/fs/ceph/inode.c b/fs/ceph/inode.c
-index ececb401d0c9..5003be04e4f2 100644
---- a/fs/ceph/inode.c
-+++ b/fs/ceph/inode.c
-@@ -2459,8 +2459,12 @@ void __ceph_do_pending_vmtruncate(struct inode *inode)
- 	      ci->i_truncate_pending, to);
- 	spin_unlock(&ci->i_ceph_lock);
- 
--	ceph_fscache_resize(inode, to, shrank);
-+	/*
-+	 * This waits for folios being copied to the cache, so that they don't
-+	 * get there after it was resized.
-+	 */
- 	truncate_pagecache(inode, to);
-+	ceph_fscache_resize(inode, to, shrank);
- 
- 	spin_lock(&ci->i_ceph_lock);
- 	if (to == ceph_get_truncate_pagecache_size(ci)) {
+ .../power/supply/qcom,pmi8998-charger.yaml         |  3 +-
+ arch/arm64/boot/dts/qcom/pmi8998.dtsi              |  6 +-
+ drivers/power/supply/qcom_smbx.c                   | 99 ++++++++++++++++++++--
+ 3 files changed, 97 insertions(+), 11 deletions(-)
+---
+base-commit: 742bc5bf1c12d4ca86de3d45fc3347781332dd54
+change-id: 20261225-smbx-dcin-ecf2cd21c899
 
--- 
-2.53.0
+Best regards,
+--  
+David Heidelberg <david@ixit.cz>
 
