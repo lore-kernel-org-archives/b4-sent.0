@@ -1,10 +1,11 @@
 From: Chris Jean <gaarai@gaarai.com>
-Date: Sat, 26 Dec 2026 11:33:05 -0600
-Subject: [PATCH 1/3] dt-bindings: vendor-prefixes: Add Aislpc
+Date: Sat, 26 Dec 2026 11:33:06 -0600
+Subject: [PATCH 2/3] dt-bindings: display: panel: rocktech,jh057n00900: Add
+ Aislpc R36Max panel
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261226-r36max-st7703-v1-1-cf923fe4b369@gaarai.com>
+Message-Id: <20261226-r36max-st7703-v1-2-cf923fe4b369@gaarai.com>
 References: <20261226-r36max-st7703-v1-0-cf923fe4b369@gaarai.com>
 In-Reply-To: <20261226-r36max-st7703-v1-0-cf923fe4b369@gaarai.com>
 To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
@@ -21,41 +22,40 @@ Cc: devicetree@vger.kernel.org, dri-devel@lists.freedesktop.org,
  linux-arm-kernel@lists.infradead.org, linux-rockchip@lists.infradead.org, 
  Chris Jean <gaarai@gaarai.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798306384; l=988;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798306384; l=1077;
  i=gaarai@gaarai.com; s=20261226; h=from:subject:message-id;
- bh=E631cq3iRqAq9fIVPloUfqr15N6ciPk1Nc15wvgzd3k=;
- b=HnXXNOKkofGVUV4xhowFNK8SzXC3jgs6PUbHqqogP36E90bPWAlvG6MFv7A/Qy/EYkVf+xbcb
- XzABbLo/IG6AzNoyq2RB7nJVJkOgaUzQP6HkJ5BsCgSHN6/T4eRSzx3
+ bh=i5YjeLUU/pDtIMI1iDZ+zFFp8O4a91J+wNisxgk8g4E=;
+ b=hBpMB2oIPDCm5cuvVtqjauY8JFa9ZMQqWUvrVOt9onmjUW5Q+fEgUqB8JjDprjFQgk+JqVi76
+ fVVSpFImivSAA1Hp1hzMR3xbXm4eeHrFK3zEkkcq9C8ZIva09k9wGRo
 X-Developer-Key: i=gaarai@gaarai.com; a=ed25519;
  pk=Jlsngc10KV90nc06Nn2tgbDIar86dSCWeODyZ3qZxGw=
 X-Endpoint-Received: by B4 Relay for gaarai@gaarai.com/20261226 with auth_id=2001
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add a vendor prefix for Aislpc. The R36Max handheld game console is
-sold under this name ("AISLPC R36MAX" in its sales listings); the
-device itself and its box name no manufacturer.
+Add the compatible for the 4.0" 720x720 Sitronix ST7703 based panel of
+the Aislpc R36Max handheld game console.
 
 This patch was prepared with an AI coding assistant (Claude Code,
 Claude Opus 5.5); see the cover letter.
 
 Signed-off-by: Chris Jean <gaarai@gaarai.com>
 ---
- Documentation/devicetree/bindings/vendor-prefixes.yaml | 2 ++
+ .../devicetree/bindings/display/panel/rocktech,jh057n00900.yaml         | 2 ++
  1 file changed, 2 insertions(+)
 
-diff --git a/Documentation/devicetree/bindings/vendor-prefixes.yaml b/Documentation/devicetree/bindings/vendor-prefixes.yaml
-index 6dd6f08e1563..aed80759b75b 100644
---- a/Documentation/devicetree/bindings/vendor-prefixes.yaml
-+++ b/Documentation/devicetree/bindings/vendor-prefixes.yaml
-@@ -82,6 +82,8 @@ patternProperties:
-     description: AESOP Embedded Forum
-   "^airoha,.*":
-     description: Airoha
-+  "^aislpc,.*":
-+    description: Aislpc
-   "^al,.*":
-     description: Annapurna Labs
-   "^alcatel,.*":
+diff --git a/Documentation/devicetree/bindings/display/panel/rocktech,jh057n00900.yaml b/Documentation/devicetree/bindings/display/panel/rocktech,jh057n00900.yaml
+index b05f3e8cfcd4..b6eb20487fea 100644
+--- a/Documentation/devicetree/bindings/display/panel/rocktech,jh057n00900.yaml
++++ b/Documentation/devicetree/bindings/display/panel/rocktech,jh057n00900.yaml
+@@ -20,6 +20,8 @@ allOf:
+ properties:
+   compatible:
+     enum:
++      # Aislpc R36Max 4.0" 720x720 TFT LCD panel
++      - aislpc,r36max-panel
+       # Anberic RG353V-V2 5.0" 640x480 TFT LCD panel
+       - anbernic,rg353v-panel-v2
+       # AYANEO Pocket DS lower 5.0" 1024x768 IPS LCD panel
 
 -- 
 2.53.0
