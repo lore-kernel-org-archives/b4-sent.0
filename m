@@ -1,110 +1,166 @@
 From: Vangelis Tasoulas <vangelis@tasoulas.net>
-Subject: [PATCH v3 0/2] RDMA/rxe: Fix send-queue completion error statuses
-Date: Sat, 26 Dec 2026 14:56:06 +0200
-Message-Id: <20261226-b4-rxe-send-queue-errors-v3-0-9ea40b0f9b97@tasoulas.net>
+Date: Sat, 26 Dec 2026 14:56:07 +0200
+Subject: [PATCH v3 1/2] RDMA/rxe: Respect WC statuses when flushing SEND
+ WQEs
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAGa5L2sC/42NQQ6CMBBFr0K6dgyMaIkr72FYtHQqTUyrM0Awp
- He3cgKX7yX//U0JcSBR12pTTEuQkGKB06FSw2jigyC4wgprvDSILdgWeCUQig7eM80ExJxYYPC
- dts51lrRXZf5i8mHd0/e+8BhkSvzZnxb82T+iC0INjdeEqN25teY2GUnz08gx0qT6nPMX/lyws
- 8MAAAA=
-X-Change-ID: 20261224-b4-rxe-send-queue-errors-cf87bdd8be7f
+Message-Id: <20261226-b4-rxe-send-queue-errors-v3-1-9ea40b0f9b97@tasoulas.net>
+References: <20261226-b4-rxe-send-queue-errors-v3-0-9ea40b0f9b97@tasoulas.net>
+In-Reply-To: <20261226-b4-rxe-send-queue-errors-v3-0-9ea40b0f9b97@tasoulas.net>
 To: Zhu Yanjun <zyjzyj2000@gmail.com>, Jason Gunthorpe <jgg@ziepe.ca>, 
  Leon Romanovsky <leon@kernel.org>, Bob Pearson <rpearsonhpe@gmail.com>
 Cc: linux-rdma@vger.kernel.org, Vangelis Tasoulas <vangelis@meta.com>, 
  Wei Lin Guay <wguay@meta.com>, Dag Moxnes <dagmoxnes@meta.com>, 
  Vangelis Tasoulas <vangelis@tasoulas.net>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=3575; i=vangelis@tasoulas.net;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=5095; i=vangelis@tasoulas.net;
  s=DFD13EC46ADDA93B67251F7316E6E1DB52D8B4AF; h=from:subject:message-id;
- bh=s/UjdAWKyaeWj9iSP2whAVOiug4LES5UCyenem9CelM=;
- b=owEBbQGS/pANAwAKARVCOlepmNphAcsmYgBrL7l2PljEmCAGpRT7irp9XFwT7m7NAJv+PLBjA
- gQkPUsg1+GJATMEAAEKAB0WIQR8geq5m2E+AMjp+NsVQjpXqZjaYQUCay+5dgAKCRAVQjpXqZja
- YTtlB/48ZAvY3mpdrlhgaQTrw2HzW7fezohCVoqVEa5/hZtQaPKVXm6svCkKoLVUC4ZLKjRula1
- 2XExYMAlwZwg9FWRfQPyK7IxlvN1N2wP5SsdbvqFgjRLm84PYlyckq4GzXn1PP3XbaWCN4l4Ka5
- Xp1jcBYnc64DCSZkGA0PoEzviQyhj55N/fKJHeS3dYyBkwx3dmTSq61DvfEK+kG2GhSM+lhLPmU
- raPyxVF+81Z+37L9b8MEKO3RURmuc0Nfst9HI7jv6P/Z+hTPVt/fT9uj5uAWwLkXm4IU74qx06W
- Xd8QZd2GxdfsfTLepNMR/TnEwHvk7K75SPd/bgWKYTDuClXa
+ bh=CIfVzlq0apWX0s2p+zmgeUz5tSccrh8tH0Yty9R71Lg=;
+ b=owEBbQGS/pANAwAKARVCOlepmNphAcsmYgBrL7l3NXJXBAnI/kLPQ7K++iBcm8pMX7l4HL6v7
+ QCikv1Ul92JATMEAAEKAB0WIQR8geq5m2E+AMjp+NsVQjpXqZjaYQUCay+5dwAKCRAVQjpXqZja
+ YYTECAC7FhpR7WThC3oiO2BYm4+pft7Pkp/2a8/K11WNiQZvdtjkir2hQ9yM+EUFGOf+xKp8YIK
+ w4GRarrq/bv1r4iEYEACSFV6MVUZDgdfHD5j5GzMV5iMkPaVtzc7O9hQVAbDvTv4yZUNekqgSAQ
+ m1A9bb7+mDq/Hs7G3YTrEX3Fze4/0Q91NEh4k4+S0GQg2aOZ9VM9//3dN/xPDcBF31Dvn7RiQ4w
+ 8FvlCpac/eULFmxopN0j4jrRYWOS2GeUtV2ptpceZmpfRHhqpNudK15mO2n8UV6fkuEXnjkt6x6
+ TR2E2r3gFUmydgyWr39WoYiPXLpIuYxE8IIws79ecvYCkZJc
 X-Developer-Key: i=vangelis@tasoulas.net; a=openpgp;
  fpr=DFD13EC46ADDA93B67251F7316E6E1DB52D8B4AF
 X-Endpoint-Received: by B4 Relay for vangelis@tasoulas.net/DFD13EC46ADDA93B67251F7316E6E1DB52D8B4AF with auth_id=1991
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This series fixes two send-queue completion behaviors in rdma_rxe to
-match the IBTA spec.
+flush_send_wqe() completes every SEND WQE it drains with
+IB_WC_WR_FLUSH_ERR, including the WQE the error actually occurred
+in. By the time the flush runs, rxe_requester() has already
+given that WQE its own status but the flush overwrites it.
 
-The flush fix is a prerequisite for the two status fix: the send-queue
-flush completed every drained WQE with IB_WC_WR_FLUSH_ERR, including the
-WQE the error occurred in, overwriting the status rxe_requester() had
-assigned it. It now keeps that WQE's own status and flushes all other
-uncompleted WQEs (C9-209, C10-160.2.1/Table 95).
+The IBTA spec requires the work request in which a send-queue error
+occurred to be completed with that error, and all other uncompleted
+work requests on the Send Queue to flush with IB_WC_WR_FLUSH_ERR
+(IBTA spec 11.6.2, C10-142, Table 95). Keep the status of the first
+WQE in flush order in the error state, and flush the rest.
 
-With that in place: return -EFAULT for an invalid MR lookup in
-copy_data(), so the request path completes the work request with a
-Local Protection Error (IB_WC_LOC_PROT_ERR) instead of a
-Local QP Operation Error (IB_WC_LOC_QP_OP_ERR) (11.6.2, Table 83).
+The "rest" includes WQEs posted before the failing one that still
+wait for an ACK, so flush errors can precede the status of the
+failing WQE. That is still the order the spec asks for: C9-209
+requires the requester to stop transmission and hold the error
+until any previous incomplete WQEs are completed. It does not
+require them to complete successfully, and the flush runs in
+posting order.
 
-Sashiko-bot flagged patch 1 in v1 and v2 in this series and questioned
-if the status of the errored WQE can follow IB_WC_WR_FLUSH_ERR
-completions of WQEs posted before it. The IBTA spec allows this
-behavior:
-- C9-209: "For locally detected transport errors that are detected
-  during transmission of request packets, a CA shall stop transmission
-  for the affected QP, shall store the state associated with the error
-  until any previous incomplete WQEs are completed, and finally complete
-  the affected WQE". C9-209 asks for stopping of transmission and
-  completion ordering requirements - it does not require the completed
-  WQEs preceding the errored WQE to complete successfully.
-- Table 95 (C10-160.2.1): "other WQEs: Work Request Flushed Error
-  completion". This is not limited to the WQEs following the failing
-  one.
-- C10-142: "In the case of local send queue errors, any and all Work
-  Requests on the Send Queue in which the error occurred are completed
-  in error".
+Tested on the head of this patch series: a verbs test that posts
+a single-packet SEND WQE without a RECV posted (remains
+outstanding on RNR retries while the requester prefetches the next
+WQE), then posts a bad LKEY SEND WQE, followed by a third SEND WQE.
+The test now sees the bad LKEY WQE complete with the expected
+IB_WC_LOC_PROT_ERR status, and the QP moves to the error state
+and stops transmission (C9-209). All other WQEs before and after
+the errored WQE complete in posted order with IB_WC_WR_FLUSH_ERR
+status.
 
-To: Zhu Yanjun <zyjzyj2000@gmail.com>
-To: Jason Gunthorpe <jgg@ziepe.ca>
-To: Leon Romanovsky <leon@kernel.org>
-To: Bob Pearson <rpearsonhpe@gmail.com>
-Cc: linux-rdma@vger.kernel.org
-Cc: Vangelis Tasoulas <vangelis@meta.com>
-Cc: Wei Lin Guay <wguay@meta.com>
-Cc: Dag Moxnes <dagmoxnes@meta.com>
+Fixes: 98e891b5e4d9 ("RDMA/rxe: Remove qp->req.state")
 Signed-off-by: Vangelis Tasoulas <vangelis@tasoulas.net>
 
+---
 Changes in v3:
-- Patch 1: read wqe->status with READ_ONCE(); explain why WQEs posted
-  before the failing one are flushed as well.
-- Patch 2: no changes.
-- Patch 3: dropped, to be sent separately.
-- Link to v2: https://lore.kernel.org/linux-rdma/20261224-b4-rxe-send-queue-errors-v2-0-1f7e227d54ba@tasoulas.net/
+- Read wqe->status with READ_ONCE().
+- Explain in the code comment and in the commit message why WQEs
+  posted before the failing one are flushed as well (C9-209,
+  Table 95).
+- Described in the commit message the extended verbs test I ran
+  to verify the code works as intended.
 
 Changes in v2:
-- Addressed Sashiko review comments from v1
-  https://lore.kernel.org/linux-rdma/20261219190033.1659786-1-vangelis@tasoulas.net/
-- Patch 1: keep only the first errored WQE's status by adding a
-  seen_error latch - only the first errored WQE keeps its status;
-  read state with smp_load_acquire(), read status once; Fix the comment.
-  Add 'Fixes: 98e891b5e4d9' in the commit message.
-- Patch 2: add 'Fixes: c1a411268a4b' in the commit message.
-- Patch 3: move the length check after the fence check; gate the
-  error check on RC/UC only as required by the IBTA spec; recompute
-  the SGE sum in 64 bits and reject dma.resid past the sum.
+- Keep only the first errored WQE's status by adding a
+  seen_error latch; all other uncompleted WQEs flush.
+- Read wqe->state with smp_load_acquire()
+- Read wqe->status once in wqe_status.
+- Fix the code comment to reflect the changes.
+- Add 'Fixes: 98e891b5e4d9' in the commit message.
 
+v2: https://lore.kernel.org/linux-rdma/20261224-b4-rxe-send-queue-errors-v2-1-1f7e227d54ba@tasoulas.net/
+v1: https://lore.kernel.org/linux-rdma/20261219190033.1659786-2-vangelis@tasoulas.net/
 ---
-Vangelis Tasoulas (2):
-      RDMA/rxe: Respect WC statuses when flushing SEND WQEs
-      RDMA/rxe: Return -EFAULT for an invalid MR lookup in copy_data()
-
  drivers/infiniband/sw/rxe/rxe_comp.c | 41 +++++++++++++++++++++++++++++++-----
- drivers/infiniband/sw/rxe/rxe_mr.c   |  9 ++++++--
- 2 files changed, 43 insertions(+), 7 deletions(-)
----
-base-commit: 3e89eb91d933d52e6d160df46d26516103537b7d
-change-id: 20261224-b4-rxe-send-queue-errors-cf87bdd8be7f
+ 1 file changed, 36 insertions(+), 5 deletions(-)
 
-Best regards,
---  
-Vangelis Tasoulas <vangelis@tasoulas.net>
+diff --git a/drivers/infiniband/sw/rxe/rxe_comp.c b/drivers/infiniband/sw/rxe/rxe_comp.c
+index 2021e7301c8a..6213c500a6cf 100644
+--- a/drivers/infiniband/sw/rxe/rxe_comp.c
++++ b/drivers/infiniband/sw/rxe/rxe_comp.c
+@@ -623,8 +623,9 @@ static void drain_resp_pkts(struct rxe_qp *qp)
+ 	}
+ }
+ 
+-/* complete send wqe with flush error */
+-static int flush_send_wqe(struct rxe_qp *qp, struct rxe_send_wqe *wqe)
++/* complete a send wqe during the QP error flush with the given status */
++static int flush_send_wqe(struct rxe_qp *qp, struct rxe_send_wqe *wqe,
++			  enum ib_wc_status status)
+ {
+ 	struct rxe_cqe cqe = {};
+ 	struct ib_wc *wc = &cqe.ibwc;
+@@ -633,11 +634,11 @@ static int flush_send_wqe(struct rxe_qp *qp, struct rxe_send_wqe *wqe)
+ 
+ 	if (qp->is_user) {
+ 		uwc->wr_id = wqe->wr.wr_id;
+-		uwc->status = IB_WC_WR_FLUSH_ERR;
++		uwc->status = status;
+ 		uwc->qp_num = qp->ibqp.qp_num;
+ 	} else {
+ 		wc->wr_id = wqe->wr.wr_id;
+-		wc->status = IB_WC_WR_FLUSH_ERR;
++		wc->status = status;
+ 		wc->qp = &qp->ibqp;
+ 	}
+ 
+@@ -657,6 +658,8 @@ static void flush_send_queue(struct rxe_qp *qp, bool notify)
+ 	struct rxe_send_wqe *wqe;
+ 	struct rxe_queue *q = qp->sq.queue;
+ 	int err;
++	bool seen_error = false;
++	u32 state;
+ 
+ 	/* send queue never got created. nothing to do. */
+ 	if (!qp->sq.queue)
+@@ -664,7 +667,35 @@ static void flush_send_queue(struct rxe_qp *qp, bool notify)
+ 
+ 	while ((wqe = queue_head(q, q->type))) {
+ 		if (notify) {
+-			err = flush_send_wqe(qp, wqe);
++			enum ib_wc_status status = IB_WC_WR_FLUSH_ERR;
++
++			/* The requester publishes the status before
++			 * releasing the state in
++			 * rxe_req_writeback_wqe(); acquiring on the
++			 * state makes that status visible here.
++			 */
++			state = smp_load_acquire(&wqe->state);
++
++			/* The first WQE in flush order in the error
++			 * state keeps the status the requester
++			 * assigned it; all other uncompleted WQEs
++			 * flush with IB_WC_WR_FLUSH_ERR (IBTA spec
++			 * C10-142, Table 95). This includes earlier
++			 * WQEs waiting for an ACK: they only have
++			 * to complete in-order and before the
++			 * errored WQE (C9-209).
++			 */
++			if (!seen_error && state == wqe_state_error) {
++				enum ib_wc_status wqe_status =
++					READ_ONCE(wqe->status);
++
++				if (wqe_status != IB_WC_SUCCESS) {
++					status = wqe_status;
++					seen_error = true;
++				}
++			}
++
++			err = flush_send_wqe(qp, wqe, status);
+ 			if (err)
+ 				notify = 0;
+ 		}
+
+-- 
+2.43.0
 
