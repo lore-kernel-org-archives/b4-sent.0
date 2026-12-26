@@ -1,329 +1,108 @@
-From: Vyacheslav Yurkov <V.Yurkov.EXT@bruker.com>
-Date: Sat, 26 Dec 2026 08:24:37 +0000
-Subject: [PATCH v5 2/2] bus: Add Altera AXI Timeout Bridge driver
+From: Ilia Snezhkov <iasnezhkov@gmail.com>
+To: boris.brezillon@collabora.com, robh@kernel.org, steven.price@arm.com, 
+ adrian.larumbe@collabora.com
+Cc: maarten.lankhorst@linux.intel.com, mripard@kernel.org, 
+ tzimmermann@suse.de, airlied@gmail.com, simona@ffwll.ch, 
+ dri-devel@lists.freedesktop.org, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org
+Subject: [PATCH] drm/panfrost: Init coherency features after hw_features
+Date: Sat, 26 Dec 2026 08:28:28 +0000
+Message-Id: <20261226082828.74531-1-iasnezhkov@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 8bit
-Message-Id: <20261226-feature-timeout-ip-v5-2-8bdfccb30891@bruker.com>
-References: <20261226-feature-timeout-ip-v5-0-8bdfccb30891@bruker.com>
-In-Reply-To: <20261226-feature-timeout-ip-v5-0-8bdfccb30891@bruker.com>
-To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>
-Cc: devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Vyacheslav Yurkov <uvv.mail@gmail.com>, 
- Vyacheslav Yurkov <V.Yurkov.EXT@bruker.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798273485; l=10328;
- i=V.Yurkov.EXT@bruker.com; s=20260318; h=from:subject:message-id;
- bh=Psbn0XguQgMSkkzyZDD/9mIHuECt1t21lkO0H8wlBiY=;
- b=qvfQOVyGu9gIAAvyPQusSX1EU62Lg4BYcZtV0MJeI2EosUmwORJ+uxhdpLJUPIdcWza0zCUAA
- EORqt5/MVo7D5iHeAN42hDGuCiOyarJeXJPBRQIHJj8EmQH32Ao3gwV
-X-Developer-Key: i=V.Yurkov.EXT@bruker.com; a=ed25519;
- pk=snJmgYVOKlp7aQtK9tWnEI7QTYxpPpJJvxdVsnxA7Fk=
-X-Endpoint-Received: by B4 Relay for V.Yurkov.EXT@bruker.com/20260318 with auth_id=686
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798273708; l=4007;
+ i=iasnezhkov@gmail.com; s=mindone2026; h=from:subject:message-id;
+ bh=/30DnU0izhIMFxKE3lO1OaZzfrIyEAQXZ5Kw/OWDxmU=;
+ b=gDfn8KjvwjlP46fFOCkigStrTsygcDIf8bpaVJmsZu5l3Rbe7SL8VcKpufPO//mmoXTzhMqBO
+ yN4x0IZNOL5CLlxzVit4+cVAhUewwqX+69IXx/sTV3Rg7WR3G/Q/PIR
+X-Developer-Key: i=iasnezhkov@gmail.com; a=ed25519;
+ pk=hQgXfiWi4ukk2jh4BHu1vRVhg9BUivo//AFp50AKMag=
+X-Endpoint-Received: by B4 Relay for iasnezhkov@gmail.com/mindone2026 with auth_id=1643
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The Altera AXI Timeout Bridge sits between an AXI host and peripherals
-in the FPGA fabric. When a peripheral fails to respond, the bridge
-completes the transaction with an error response instead of letting
-the host hang, raises an interrupt, and latches the address of the
-timed-out transaction.
+panfrost_gpu_init_features() checks HW_FEATURE_COHERENCY_REG before
+matching the model and filling pfdev->features.hw_features. Since
+hw_features is still zeroed, GPU_COHERENCY_FEATURES is never read and
+coherency_features always falls back to BIT(COHERENCY_ACE_LITE).
 
-Add a driver that populates the peripherals behind the bridge as child
-devices and handles the timeout interrupt. On each timeout, the driver
-logs the address, clears the interrupt, and notifies user space through
-sysfs:
+On Bifrost and Valhall this breaks full coherency detection (affecting
+selected_coherency and skipping the perfcnt cache flush) and stops the
+Mali-G71 quirk in panfrost_gpu_init_quirks() from matching.
 
-  irq_count             number of timeouts since the driver was bound
-  last_timeout_address  address of the most recent timed-out transaction
+Move the coherency setup after bitmap_from_u64().
 
-last_timeout_address supports poll(), so a monitoring application can
-wait for timeouts without busy-polling.
-The sysfs group is registered manually in order to get the kernfs node
-in probe, .dev_groups would register it after the probe is already done.
-
-On the host, the error response is reported as an external abort.
-
-Signed-off-by: Vyacheslav Yurkov <V.Yurkov.EXT@bruker.com>
+Fixes: 2396d65d94fc ("drm/panfrost: Expose the selected coherency protocol to the UMD")
+Cc: stable@vger.kernel.org
+Signed-off-by: Ilia Snezhkov <iasnezhkov@gmail.com>
 ---
- .../ABI/testing/sysfs-driver-altera-timeout-bridge |  21 +++
- MAINTAINERS                                        |   7 +
- drivers/bus/Kconfig                                |  13 ++
- drivers/bus/Makefile                               |   1 +
- drivers/bus/altera-timeout-bridge.c                | 183 +++++++++++++++++++++
- 5 files changed, 225 insertions(+)
+Found while porting panfrost fixes to an out-of-tree driver (assisted
+by Gemini). Apply-checked against drm-misc-next and drm-misc-fixes; not
+runtime-tested on a coherent board.
 
-diff --git a/Documentation/ABI/testing/sysfs-driver-altera-timeout-bridge b/Documentation/ABI/testing/sysfs-driver-altera-timeout-bridge
-new file mode 100644
-index 000000000000..7af69e74668f
---- /dev/null
-+++ b/Documentation/ABI/testing/sysfs-driver-altera-timeout-bridge
-@@ -0,0 +1,21 @@
-+What:       /sys/bus/platform/devices/<dev>/irq_count
-+Date:       October 2026
-+KernelVersion:  7.5
-+Contact:    Vyacheslav Yurkov <V.Yurkov.EXT@bruker.com>
-+Description:
-+        (RO) Number of transaction timeouts reported by the
-+        Altera AXI Timeout Bridge since the driver was bound.
-+
-+What:       /sys/bus/platform/devices/<dev>/last_timeout_address
-+Date:       October 2026
-+KernelVersion:  7.5
-+Contact:    Vyacheslav Yurkov <V.Yurkov.EXT@bruker.com>
-+Description:
-+        (RO) Address of the most recent transaction that timed
-+        out, reported as the translated CPU address, formatted as
-+        a hexadecimal number with a 0x prefix. Reads 0x0 until
-+        the first timeout occurs.
-+
-+        The attribute supports poll(): user space can wait for
-+        POLLPRI | POLLERR to be notified of each new timeout,
-+        re-reading the attribute from offset 0 afterwards.
-diff --git a/MAINTAINERS b/MAINTAINERS
-index f5e41ccacbdb..80c1f374bcc3 100644
---- a/MAINTAINERS
-+++ b/MAINTAINERS
-@@ -1004,6 +1004,13 @@ ALPS PS/2 TOUCHPAD DRIVER
- R:	Pali Rohár <pali@kernel.org>
- F:	drivers/input/mouse/alps.*
+ drivers/gpu/drm/panfrost/panfrost_gpu.c | 40 ++++++++++++-------------
+ 1 file changed, 20 insertions(+), 20 deletions(-)
+
+diff --git a/drivers/gpu/drm/panfrost/panfrost_gpu.c b/drivers/gpu/drm/panfrost/panfrost_gpu.c
+index 6081b27..12e93e9 100644
+--- a/drivers/gpu/drm/panfrost/panfrost_gpu.c
++++ b/drivers/gpu/drm/panfrost/panfrost_gpu.c
+@@ -267,26 +267,6 @@ static int panfrost_gpu_init_features(struct panfrost_device *pfdev)
+ 	pfdev->features.thread_max_workgroup_sz = gpu_read(pfdev, GPU_THREAD_MAX_WORKGROUP_SIZE);
+ 	pfdev->features.thread_max_barrier_sz = gpu_read(pfdev, GPU_THREAD_MAX_BARRIER_SIZE);
  
-+ALTERA AXI TIMEOUT BRIDGE DRIVER
-+M:	Vyacheslav Yurkov <V.Yurkov.EXT@bruker.com>
-+S:	Maintained
-+F:	Documentation/ABI/testing/sysfs-driver-altera-timeout-bridge
-+F:	Documentation/devicetree/bindings/bus/altr,axi-timeout-bridge-1.0.yaml
-+F:	drivers/bus/altera-timeout-bridge.c
-+
- ALTERA MAILBOX DRIVER
- M:	Tien Sung Ang <tiensung.ang@altera.com>
- S:	Maintained
-diff --git a/drivers/bus/Kconfig b/drivers/bus/Kconfig
-index e4b1db809187..e0c8c0a6a932 100644
---- a/drivers/bus/Kconfig
-+++ b/drivers/bus/Kconfig
-@@ -247,6 +247,19 @@ config DA8XX_MSTPRI
- 	  configuration. Allows to adjust the priorities of all master
- 	  peripherals.
+-	if (panfrost_has_hw_feature(pfdev, HW_FEATURE_COHERENCY_REG))
+-		pfdev->features.coherency_features = gpu_read(pfdev, GPU_COHERENCY_FEATURES);
+-	else
+-		pfdev->features.coherency_features = BIT(COHERENCY_ACE_LITE);
+-
+-	BUILD_BUG_ON(COHERENCY_ACE_LITE != DRM_PANFROST_GPU_COHERENCY_ACE_LITE);
+-	BUILD_BUG_ON(COHERENCY_ACE != DRM_PANFROST_GPU_COHERENCY_ACE);
+-	BUILD_BUG_ON(COHERENCY_NONE != DRM_PANFROST_GPU_COHERENCY_NONE);
+-
+-	if (!pfdev->coherent) {
+-		pfdev->features.selected_coherency = COHERENCY_NONE;
+-	} else if (pfdev->features.coherency_features & BIT(COHERENCY_ACE)) {
+-		pfdev->features.selected_coherency = COHERENCY_ACE;
+-	} else if (pfdev->features.coherency_features & BIT(COHERENCY_ACE_LITE)) {
+-		pfdev->features.selected_coherency = COHERENCY_ACE_LITE;
+-	} else {
+-		drm_WARN(&pfdev->base, true, "No known coherency protocol supported");
+-		pfdev->features.selected_coherency = COHERENCY_NONE;
+-	}
+-
+ 	pfdev->features.afbc_features = gpu_read(pfdev, GPU_AFBC_FEATURES);
+ 	for (i = 0; i < 4; i++)
+ 		pfdev->features.texture_features[i] = gpu_read(pfdev, GPU_TEXTURE_FEATURES(i));
+@@ -362,6 +342,26 @@ static int panfrost_gpu_init_features(struct panfrost_device *pfdev)
+ 	bitmap_from_u64(pfdev->features.hw_features, hw_feat);
+ 	bitmap_from_u64(pfdev->features.hw_issues, hw_issues);
  
-+config ALTERA_TIMEOUT_BRIDGE
-+	tristate "Altera AXI Timeout Bridge bus"
-+	depends on ARCH_INTEL_SOCFPGA || COMPILE_TEST
-+	depends on OF && HAS_IOMEM
-+	help
-+	  Driver for the Altera AXI Timeout Bridge, an FPGA IP core that
-+	  sits between an AXI host and peripherals in the FPGA fabric.
-+	  When a peripheral does not respond in time, the bridge
-+	  terminates the transaction with an error response and raises
-+	  an interrupt. This driver populates the peripherals behind the
-+	  bridge and reports the address of each timed-out transaction
-+	  through sysfs.
++	if (panfrost_has_hw_feature(pfdev, HW_FEATURE_COHERENCY_REG))
++		pfdev->features.coherency_features = gpu_read(pfdev, GPU_COHERENCY_FEATURES);
++	else
++		pfdev->features.coherency_features = BIT(COHERENCY_ACE_LITE);
 +
- source "drivers/bus/fsl-mc/Kconfig"
- source "drivers/bus/mhi/Kconfig"
- 
-diff --git a/drivers/bus/Makefile b/drivers/bus/Makefile
-index a01f97fef3e8..ad4e6d7b1e49 100644
---- a/drivers/bus/Makefile
-+++ b/drivers/bus/Makefile
-@@ -39,6 +39,7 @@ obj-$(CONFIG_UNIPHIER_SYSTEM_BUS)	+= uniphier-system-bus.o
- obj-$(CONFIG_VEXPRESS_CONFIG)	+= vexpress-config.o
- 
- obj-$(CONFIG_DA8XX_MSTPRI)	+= da8xx-mstpri.o
-+obj-$(CONFIG_ALTERA_TIMEOUT_BRIDGE)	+= altera-timeout-bridge.o
- 
- # MHI
- obj-y				+= mhi/
-diff --git a/drivers/bus/altera-timeout-bridge.c b/drivers/bus/altera-timeout-bridge.c
-new file mode 100644
-index 000000000000..61d49b4023a7
---- /dev/null
-+++ b/drivers/bus/altera-timeout-bridge.c
-@@ -0,0 +1,183 @@
-+// SPDX-License-Identifier: GPL-2.0
-+/*
-+ * Altera AXI Timeout Bridge Bus Driver
-+ *
-+ * Copyright (C) 2026 Bruker Corporation
-+ */
++	BUILD_BUG_ON(COHERENCY_ACE_LITE != DRM_PANFROST_GPU_COHERENCY_ACE_LITE);
++	BUILD_BUG_ON(COHERENCY_ACE != DRM_PANFROST_GPU_COHERENCY_ACE);
++	BUILD_BUG_ON(COHERENCY_NONE != DRM_PANFROST_GPU_COHERENCY_NONE);
 +
-+#include <linux/atomic.h>
-+#include <linux/interrupt.h>
-+#include <linux/io-64-nonatomic-lo-hi.h>
-+#include <linux/module.h>
-+#include <linux/of.h>
-+#include <linux/of_address.h>
-+#include <linux/of_platform.h>
-+#include <linux/platform_device.h>
-+#include <linux/spinlock.h>
-+#include <linux/sysfs.h>
-+
-+#define ALTERA_TIMEOUT_BRIDGE_REG_IRQ_STATUS_RESET 0x00
-+#define ALTERA_TIMEOUT_BRIDGE_REG_TIMED_OUT_ADDRESS_LO 0x08
-+#define ALTERA_TIMEOUT_BRIDGE_REG_TIMED_OUT_ADDRESS_HI 0x0C
-+
-+struct altera_timeout_bridge_data {
-+	struct device *dev;
-+	void __iomem *bridge_registers;
-+	atomic_t irq_count;
-+	u64 last_timeout_address;
-+	struct of_range range;
-+	spinlock_t lock;
-+	struct kernfs_node *irq_node;
-+};
-+
-+static ssize_t last_timeout_address_show(struct device *dev,
-+					 struct device_attribute *attr,
-+					 char *buf)
-+{
-+	struct altera_timeout_bridge_data *driver_data = dev_get_drvdata(dev);
-+	u64 addr;
-+
-+	scoped_guard(spinlock_irqsave, &driver_data->lock) {
-+		addr = driver_data->last_timeout_address;
++	if (!pfdev->coherent) {
++		pfdev->features.selected_coherency = COHERENCY_NONE;
++	} else if (pfdev->features.coherency_features & BIT(COHERENCY_ACE)) {
++		pfdev->features.selected_coherency = COHERENCY_ACE;
++	} else if (pfdev->features.coherency_features & BIT(COHERENCY_ACE_LITE)) {
++		pfdev->features.selected_coherency = COHERENCY_ACE_LITE;
++	} else {
++		drm_WARN(&pfdev->base, true, "No known coherency protocol supported");
++		pfdev->features.selected_coherency = COHERENCY_NONE;
 +	}
 +
-+	return sysfs_emit(buf, "0x%016llx\n", addr);
-+}
-+
-+static ssize_t irq_count_show(struct device *dev,
-+			      struct device_attribute *attr,
-+			      char *buf)
-+{
-+	struct altera_timeout_bridge_data *driver_data = dev_get_drvdata(dev);
-+
-+	return sysfs_emit(buf, "%u\n", atomic_read(&driver_data->irq_count));
-+}
-+
-+static DEVICE_ATTR_RO(last_timeout_address);
-+static DEVICE_ATTR_RO(irq_count);
-+
-+static struct attribute *altera_timeout_bridge_sysfs_attrs[] = {
-+	&dev_attr_last_timeout_address.attr,
-+	&dev_attr_irq_count.attr,
-+	NULL /* sentinel */
-+};
-+
-+static const struct attribute_group altera_timeout_bridge_sysfs_group = {
-+	.attrs = altera_timeout_bridge_sysfs_attrs,
-+};
-+
-+static irqreturn_t altera_timeout_bridge_isr(int irq, void *data)
-+{
-+	struct altera_timeout_bridge_data *driver_data = data;
-+	u64 raw, addr;
-+
-+	atomic_inc(&driver_data->irq_count);
-+
-+	/* Read and print the timed-out address. If the ADDRESS_WIDTH of more
-+	 * than 32 bits, two CSR reads (from addresses 0x8 and 0xc) are
-+	 * required to get the complete address, given that the data width
-+	 * of the CSR interface is only 32 bits wide.
-+	 */
-+	raw = lo_hi_readq(driver_data->bridge_registers +
-+		ALTERA_TIMEOUT_BRIDGE_REG_TIMED_OUT_ADDRESS_LO);
-+	addr = driver_data->range.cpu_addr +
-+		(raw - driver_data->range.bus_addr);
-+
-+	spin_lock(&driver_data->lock);
-+	driver_data->last_timeout_address = addr;
-+	spin_unlock(&driver_data->lock);
-+
-+	dev_err_ratelimited(driver_data->dev, "timeout at 0x%llx\n", addr);
-+
-+	/* Reset IRQ status in the bridge */
-+	writel(0x1,
-+		driver_data->bridge_registers +
-+		ALTERA_TIMEOUT_BRIDGE_REG_IRQ_STATUS_RESET);
-+	/* notify the user space */
-+	sysfs_notify_dirent(driver_data->irq_node);
-+
-+	return IRQ_HANDLED;
-+}
-+
-+static void altera_timeout_bridge_put_dirent(void *data)
-+{
-+	sysfs_put(data);
-+}
-+
-+static int altera_timeout_bridge_probe(struct platform_device *pdev)
-+{
-+	struct device *dev = &pdev->dev;
-+	struct altera_timeout_bridge_data *driver_data;
-+	struct of_range_parser parser;
-+	int ret;
-+	int irq;
-+
-+	driver_data = devm_kzalloc_obj(dev, *driver_data);
-+	if (!driver_data)
-+		return -ENOMEM;
-+
-+	spin_lock_init(&driver_data->lock);
-+	driver_data->dev = dev;
-+	platform_set_drvdata(pdev, driver_data);
-+
-+	driver_data->bridge_registers = devm_platform_ioremap_resource(pdev, 0);
-+	if (IS_ERR(driver_data->bridge_registers))
-+		return PTR_ERR(driver_data->bridge_registers);
-+
-+	ret = of_range_parser_init(&parser, dev->of_node);
-+	if (ret)
-+		return dev_err_probe(dev, ret, "invalid ranges\n");
-+
-+	if (!of_pci_range_parser_one(&parser, &driver_data->range))
-+		return dev_err_probe(dev, -EINVAL, "missing ranges entry\n");
-+
-+	if (driver_data->range.cpu_addr == OF_BAD_ADDR)
-+		return dev_err_probe(dev, -EINVAL, "untranslatable ranges entry\n");
-+
-+	ret = devm_device_add_group(dev, &altera_timeout_bridge_sysfs_group);
-+	if (ret)
-+		return ret;
-+
-+	driver_data->irq_node = sysfs_get_dirent(dev->kobj.sd, "last_timeout_address");
-+	if (!driver_data->irq_node)
-+		return -ENOENT;
-+
-+	ret = devm_add_action_or_reset(dev, altera_timeout_bridge_put_dirent,
-+				       driver_data->irq_node);
-+	if (ret)
-+		return ret;
-+
-+	irq = platform_get_irq(pdev, 0);
-+	if (irq < 0)
-+		return irq;
-+
-+	ret = devm_request_irq(dev, irq,
-+			       altera_timeout_bridge_isr,
-+			       0,
-+			       dev_name(dev),
-+			       driver_data);
-+	if (ret)
-+		return dev_err_probe(dev, ret, "Failed to request IRQ\n");
-+
-+	return devm_of_platform_populate(dev);
-+}
-+
-+static const struct of_device_id altera_timeout_bridge_of_match[] = {
-+	{ .compatible = "altr,axi-timeout-bridge-22.2", },
-+	{ /* sentinel */ }
-+};
-+MODULE_DEVICE_TABLE(of, altera_timeout_bridge_of_match);
-+
-+static struct platform_driver altera_timeout_bridge_driver = {
-+	.probe = altera_timeout_bridge_probe,
-+	.driver = {
-+		.name = "axi-timeout-bridge",
-+		.of_match_table = altera_timeout_bridge_of_match,
-+	},
-+};
-+
-+module_platform_driver(altera_timeout_bridge_driver);
-+
-+MODULE_LICENSE("GPL");
-+MODULE_DESCRIPTION("Altera AXI Timeout Bridge Bus");
-+MODULE_AUTHOR("Vyacheslav Yurkov <V.Yurkov.EXT@bruker.com>");
-
+ 	dev_info(pfdev->base.dev, "mali-%s id 0x%x major 0x%x minor 0x%x status 0x%x",
+ 		 name, gpu_id, major, minor, status);
+ 	dev_info(pfdev->base.dev, "features: %64pb, issues: %64pb",
 -- 
-2.34.1
+2.54.0 (Apple Git-157)
+
 
