@@ -1,106 +1,90 @@
 From: Jiang Tianyou <jiangtianyou189@gmail.com>
-Date: Sat, 26 Dec 2026 11:48:43 +0000
-Subject: [PATCH 5/5] iommu/exynos: Release owner state and clear
- data->master on remove
+Subject: [PATCH v5 0/2] ASoC: Add Maxim MAX98505 speaker amplifier support
+Date: Sat, 26 Dec 2026 11:49:05 +0000
+Message-Id: <20261226-asoc-max98505-v5-0-d1981aeb8303@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261226-iommu-exynos-owner-lifetime-v1-5-d55d25fefc95@gmail.com>
-References: <20261226-iommu-exynos-owner-lifetime-v1-0-d55d25fefc95@gmail.com>
-In-Reply-To: <20261226-iommu-exynos-owner-lifetime-v1-0-d55d25fefc95@gmail.com>
-To: robin.murphy@arm.com, joro@8bytes.org, will@kernel.org, 
- m.szyprowski@samsung.com
-Cc: iommu@lists.linux.dev, linux-samsung-soc@vger.kernel.org, 
- linux-kernel@vger.kernel.org
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/32Py27CMBBFfyXyuq4cP+KYVf8DsRiPx+CqITQOE
+ RXKv9cJXaBIZXmlOefeubNMQ6LMdtWdDTSlnPpzCeatYniC85F4CiUzKWRTSyk45B55BzfXGmF
+ 4o1xsyAsKPrLCXAaK6bb69odHzlf/STgukr+Lgb6vpWh8nDEPmTj2XZfGXSVQerRkbWxBl0YTm
+ gDKgtBtSZFsCNqT1Gyxn1Ie++FnHT/Vq+yfnVPNBW8RjFIqolPwcewgfb2X2tU0yZe0LDTousx
+ p0USntrR6pustrRZalh9IWh9i2NL6Ja0LrQBDUE5adPaZnuf5FwbhvATCAQAA
+X-Change-ID: 20261220-asoc-max98505-639f6eb0edbf
+To: krzk+dt@kernel.org, conor+dt@kernel.org, robh@kernel.org, 
+ broonie@kernel.org, lgirdwood@gmail.com
+Cc: perex@perex.cz, devicetree@vger.kernel.org, tiwai@suse.com, 
+ linux-sound@vger.kernel.org, linux-kernel@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798285718; l=2903;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798285745; l=2923;
  i=jiangtianyou189@gmail.com; s=default; h=from:subject:message-id;
- bh=7T5BWTKy3XbcOT793IHJsFPnHK31FONkHJVho1fsM3E=;
- b=zxXRzeOt+Vm6lcbOePr2AxpB5vxfOrPeAU12biV6zPO/0TO2uf59r2XRK5hS+AWIw8AQntt7R
- sX3Xku8LkEsDXWjIR5pV3//5bmLNXJFvjNxwJ8AX04KU1jAJSVuCSbI
+ bh=FpMTiEGkCZvESfpsZPgTLvMT4Dq/2rJhft0VchhdIa0=;
+ b=YpaHRRr/DXKQXTE2dGWpd3q/SBza7XNQDvdqKny2fJUrTnB3iNTVwZc1NkNZxZR/bhNWAysg6
+ VQHvdSw9AfIBVBCerS3hdFKrAP7hLUk7iy/+qjdeNj/Uorz1hL3zrDP
 X-Developer-Key: i=jiangtianyou189@gmail.com; a=ed25519;
  pk=4uLehdKTyYvyZDq7e33C2k5cY7Jo95krjI//yU5NOKo=
 X-Endpoint-Received: by B4 Relay for jiangtianyou189@gmail.com/default with auth_id=1914
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-exynos_iommu_release_device() previously called device_link_del()
-directly on data->link (which can be NULL if device_link_add() failed,
-or already freed by device_links_purge() before
-BUS_NOTIFY_REMOVED_DEVICE fires), leaked struct exynos_iommu_owner, and
-left data->master and data->owner_node dangling after dev_iommu_free().
+Add an I2S playback driver for the MAX98505 with a DAPM-controlled
+mono output and speaker gain control. The codec consumes the serial
+clocks. Its reference can be BCLK or an external MCLK.
 
-With rpm_lock now owned by struct sysmmu_drvdata, fault handling
-guarded against NULL data->master, and data->master updates serialized
-by data->lock:
+Changes in v5
+- Use regmap_write_bits() and mark cache dirty on failed DAI/probe writes.
+- In BCLK slave mode, stop programming the MCLK MDLL/M/N dividers (matching
+  max98926); keep MDLL/M/N programming for MCLK mode (matching max98925).
+- Reject MCLK selection when probe found no MCLK, and manage MCLK across
+  active BCLK/MCLK clock switches.
+- Guard amp_disable() when already inactive, keep active/hw_dirty state on
+  quiesce failures, and unregister the ASoC component before latching
+  shutdown and running devm teardown.
+- Guard live speaker volume writes in max98505_spk_vol_put() with
+  dapm_on && active && !hw_dirty so deferred volume changes apply on the
+  next power-up or sync.
+- Keep clk_id and missing-MCLK checks effective when set_sysclk() is
+  called with freq == 0.
+- Serialize DAI callbacks and component probe with the codec mutex.
+- Link to v4: https://lore.kernel.org/r/20261221-asoc-max98505-v4-0-3acdd3927c97@gmail.com
 
-- Defensively detach any unexpectedly still-attached domain (under
-  normal core ordering iommu_deinit_device() already attaches
-  release_domain before calling ops->release_device()).
-- Replace device_link_del(data->link) with a NULL-checked
-  device_link_remove(dev, data->sysmmu) and clear data->link.
-- Clear data->master and unlink data->owner_node atomically under
-  data->lock when data->master == dev (preventing a race with
-  exynos_iommu_of_xlate() for another device).
-- Clear dev->iommu->priv directly (avoiding dev_iommu_priv_set()'s
-  lockdep_assert_held(&iommu_probe_device_lock), which is not held by
-  __iommu_group_remove_device()) and kfree(owner).
+Changes in v4
+- Keep MCLK until the output has been muted and powered down.
+- Quiesce the amplifier for sleep and restore the requested path and
+  gain on resume, including after a failed I2C transfer.
+- Drop a redundant include and collect the binding review tag.
+- Link to v3: https://lore.kernel.org/r/20261221-asoc-max98505-v3-0-a27a0e27bdfd@gmail.com
 
-Signed-off-by: Jiang Tianyou <jiangtianyou189@gmail.com>
+Changes in v3
+- Enable supplies before the first I2C access.
+- Manage the optional MCLK over the stream lifetime and select the
+  source together with its dividers, independently of set_fmt().
+- Cache configuration across system sleep and mute on shutdown.
+- Link to v2: https://lore.kernel.org/r/20261220-asoc-max98505-v2-0-a411258c5f93@gmail.com
+
+Changes in v2
+- Describe the supplies, optional MCLK and interrupt.
+- Validate the signed volume before conversion and accept clock release.
+- Separate DAPM locking from power-up rollback and name the I2C ID field.
+- Link to v1: https://lore.kernel.org/r/20261220-asoc-max98505-v1-0-8ca5333fc93a@gmail.com
+
+Sashiko flagged issues in v2 and v4. This revision has not been tested on
+hardware.
+
 ---
- drivers/iommu/exynos-iommu.c | 38 +++++++++++++++++++++++++++++++++++---
- 1 file changed, 35 insertions(+), 3 deletions(-)
+Jiang Tianyou (2):
+      ASoC: dt-bindings: maxim,max98505: Describe the speaker amplifier
+      ASoC: codecs: Add Maxim MAX98505 speaker amplifier support
 
-diff --git a/drivers/iommu/exynos-iommu.c b/drivers/iommu/exynos-iommu.c
-index ad2a959..5ee3e10 100644
---- a/drivers/iommu/exynos-iommu.c
-+++ b/drivers/iommu/exynos-iommu.c
-@@ -1481,10 +1481,42 @@ static struct iommu_device *exynos_iommu_probe_device(struct device *dev)
- static void exynos_iommu_release_device(struct device *dev)
- {
- 	struct exynos_iommu_owner *owner = dev_iommu_priv_get(dev);
--	struct sysmmu_drvdata *data;
-+	struct sysmmu_drvdata *data, *next;
-+	unsigned long flags;
- 
--	list_for_each_entry(data, &owner->controllers, owner_node)
--		device_link_del(data->link);
-+	if (!owner)
-+		return;
-+
-+	list_for_each_entry_safe(data, next, &owner->controllers, owner_node) {
-+		struct exynos_iommu_domain *dom;
-+
-+		spin_lock_irqsave(&data->lock, flags);
-+		dom = data->domain;
-+		spin_unlock_irqrestore(&data->lock, flags);
-+		if (WARN_ON_ONCE(dom))
-+			__sysmmu_detach_controller(data, dom);
-+
-+		if (data->link) {
-+			device_link_remove(dev, data->sysmmu);
-+			data->link = NULL;
-+		}
-+
-+		spin_lock_irqsave(&data->lock, flags);
-+		if (data->master == dev) {
-+			data->master = NULL;
-+			list_del_init(&data->owner_node);
-+		} else {
-+			WARN_ON_ONCE(1);
-+		}
-+		spin_unlock_irqrestore(&data->lock, flags);
-+	}
-+
-+	/*
-+	 * Do not call dev_iommu_priv_set() here: iommu_release_device()
-+	 * invokes us under group->mutex without iommu_probe_device_lock.
-+	 */
-+	dev->iommu->priv = NULL;
-+	kfree(owner);
- }
- 
- static int exynos_iommu_of_xlate(struct device *dev,
+ .../devicetree/bindings/sound/maxim,max98505.yaml  |  67 ++
+ sound/soc/codecs/Kconfig                           |  12 +
+ sound/soc/codecs/Makefile                          |   2 +
+ sound/soc/codecs/max98505.c                        | 884 +++++++++++++++++++++
+ 4 files changed, 965 insertions(+)
+---
+base-commit: 0c2bc7e77f8a46125d6da37a048612fe7dd4be24
+change-id: 20261220-asoc-max98505-639f6eb0edbf
 
--- 
-2.98.0
+Best regards,
+--  
+Jiang Tianyou <jiangtianyou189@gmail.com>
 
