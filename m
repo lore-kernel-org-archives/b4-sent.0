@@ -1,84 +1,106 @@
 From: Bin Kong <0x200kb@gmail.com>
-Date: Sun, 27 Dec 2026 02:04:34 +0800
-Subject: [PATCH] iio: adc: qcom-pm8xxx-xoadc: Assign amux_ip_rsv for parsed
- channels
+Date: Sun, 27 Dec 2026 02:05:27 +0800
+Subject: [PATCH] wifi: wcn36xx: Use v0 STA and BSS config for WCN3660 fw
+ 0.1.1.0
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261227-lumia-02-xoadc-rsv-v1-1-0950a874fdd0@gmail.com>
-X-B4-Tracking: v=1; b=H4sIALEBMGsC/yXMQQqDQAxA0atI1gbGMGjxKqWLOJPWFKsyqSKId
- +9Yl2/x/w4mScWgLXZIsqrpNGZUZQGh5/ElqDEbyFFdkWtwWD7K6Ai3iWPAZCuyrz0R30L0HeR
- wTvLU7T+9Py7b0r0lfM8THMcPCHzejHYAAAA=
-X-Change-ID: 20261207-lumia-02-xoadc-rsv-a46422a8cd4b
-To: Jonathan Cameron <jic23@kernel.org>
-Cc: =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
- linux-kernel@vger.kernel.org, David Lechner <dlechner@baylibre.com>, 
- linux-arm-msm@vger.kernel.org, Andy Shevchenko <andy@kernel.org>, 
- linux-iio@vger.kernel.org, stable@vger.kernel.org, 
- Bin Kong <0x200kb@gmail.com>
+Message-Id: <20261227-lumia-05-wcn36xx-v0-v1-1-92dd359fca5b@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAOYBMGsC/yXMyw6CMBBA0V8hs3aSPrQEfsWwKHWAMVBNy6MJ4
+ d+tsDyLe3eIFJgi1MUOgVaO/PEZ8laAG6zvCfmVDUooI5UocVwmtigeuDmvTUq4ClTWaWm6e6V
+ LDbn8Buo4nddnczku7Zvc/F/BcfwA9O9jhXcAAAA=
+X-Change-ID: 20261207-lumia-05-wcn36xx-v0-2ac316f49373
+To: Loic Poulain <loic.poulain@oss.qualcomm.com>, 
+ Jeff Johnson <jjohnson@kernel.org>
+Cc: linux-wireless@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ wcn36xx@lists.infradead.org, Bin Kong <0x200kb@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798308275; l=2262;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798308328; l=2946;
  i=0x200kb@gmail.com; s=lumia-b4; h=from:subject:message-id;
- bh=+aWNADxt/9kmOs8SQbBCt/XylkrHCApyzjZ9DWWajMw=;
- b=MMIzvPNBExpuUkG6cy81LAERofIjN8AlifpPAAEG8vS9C3wUHzoQ8YK0BSQ5OvwkVrooKOUjE
- p1L22TMCr4hAu4qVLLkWdzdeAVCcy6RlvSGOLJmeQIcuiwOYFJ5tJMi
+ bh=Kna6tEIWK6goBZt8q4Sn/bpfs2yUrYbl/UrJVjR6p10=;
+ b=7VxS+JoWWeBxrb1TWuyh3ZD33n6uWDC2NiwGAtr8qpMbMDqpOmXHQB+ELokLdnQBZdr15eMMP
+ qSap3Zt/EcxCf9S6k8ttuNmbgCSz1CHOc6bwtGz5g6yKREQanF886ml
 X-Developer-Key: i=0x200kb@gmail.com; a=ed25519;
  pk=JxrXstI7t0Ch0PtgQy9T7B6frkqCxfLPD8H4RK9kxxU=
 X-Endpoint-Received: by B4 Relay for 0x200kb@gmail.com/lumia-b4 with auth_id=1779
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-pm8xxx_read_channel_rsv() uses ch->amux_ip_rsv to program the
-ADC_ARB_USRP_RSV reference selection bits on variants without
-broken_ratiometric (PM8018, PM8038, and PM8921), and
-pm8xxx_xoadc_parse_channel() validates the optional "qcom,ratiometric"
-property into local variable rsv. However, ch->amux_ip_rsv is never
-assigned anywhere in pm8xxx_xoadc_parse_channel(), leaving it stuck at
-0 (AMUX_RSV0) for every channel instead of the channel table default or
-the device-tree override.
+WCN3660 firmware 0.1.1.0 shipped on MSM8960 Nokia Lumia devices uses the
+v0 HAL STA and BSS configuration message layout rather than v1. Sending v1
+messages causes STA/BSS configuration to fail during association.
 
-Initialize ch->amux_ip_rsv from hwchan->amux_ip_rsv and update it with
-rsv when "qcom,ratiometric" is present.
+Select the v0 STA and BSS helpers when RF_IRIS_WCN3660 is running firmware
+0.1.1.0, in addition to firmware 1.2.2.24.
 
-Tested on Nokia Lumia 1020 (MSM8960 + PM8921).
+Tested on Nokia Lumia 1020 (MSM8960 / WCN3660 fw 0.1.1.0): 5 GHz WPA2
+association and 48 MiB download with zero SHA-256 errors.
 
-Fixes: 63c3ecd946d4 ("iio: adc: add a driver for Qualcomm PM8xxx HK/XOADC")
-Cc: stable@vger.kernel.org
 Signed-off-by: Bin Kong <0x200kb@gmail.com>
 ---
 Base: linux-next (next-20261221)
 
-Tool disclosure: an AI coding assistant assisted with investigating the
-PM8921 XOADC miscalibration and drafting this patch; the fix was verified
-on real PM8921 hardware (Nokia Lumia 1020 RM-875) running Linux 6.12 and
-rebased onto linux-next (next-20261221).
----
- drivers/iio/adc/qcom-pm8xxx-xoadc.c | 2 ++
- 1 file changed, 2 insertions(+)
+Note: wcn36xx_smd_missed_beacon_ind() also special-cases fw 1.2.2.24, but
+was left unchanged as missed-beacon indication format on fw 0.1.1.0 has
+not been verified.
 
-diff --git a/drivers/iio/adc/qcom-pm8xxx-xoadc.c b/drivers/iio/adc/qcom-pm8xxx-xoadc.c
-index bb86b2f3a..464f84367 100644
---- a/drivers/iio/adc/qcom-pm8xxx-xoadc.c
-+++ b/drivers/iio/adc/qcom-pm8xxx-xoadc.c
-@@ -776,6 +776,7 @@ static int pm8xxx_xoadc_parse_channel(struct device *dev,
- 	ch->label = hwchan->datasheet_name;
- 	fwnode_property_read_string(fwnode, "label", &ch->label);
- 	ch->hwchan = hwchan;
-+	ch->amux_ip_rsv = hwchan->amux_ip_rsv;
- 	/* Everyone seems to use absolute calibration except in special cases */
- 	ch->calibration = VADC_CALIB_ABSOLUTE;
- 	/* Everyone seems to use default ("type 2") decimation */
-@@ -791,6 +792,7 @@ static int pm8xxx_xoadc_parse_channel(struct device *dev,
- 			dev_err(dev, "%s invalid RSV value %d\n", name, rsv);
- 			return -EINVAL;
- 		}
-+		ch->amux_ip_rsv = rsv;
- 	}
+Tool disclosure: an AI coding assistant assisted with debugging the
+association failure and drafting this patch; the fix was verified on real
+WCN3660 hardware (Nokia Lumia 1020 RM-875) running Linux 6.12 and rebased
+onto linux-next (next-20261221).
+---
+ drivers/net/wireless/ath/wcn36xx/smd.c | 19 +++++++++++++------
+ 1 file changed, 13 insertions(+), 6 deletions(-)
+
+diff --git a/drivers/net/wireless/ath/wcn36xx/smd.c b/drivers/net/wireless/ath/wcn36xx/smd.c
+index 32dec45db..317c55bf3 100644
+--- a/drivers/net/wireless/ath/wcn36xx/smd.c
++++ b/drivers/net/wireless/ath/wcn36xx/smd.c
+@@ -1494,6 +1494,13 @@ static int wcn36xx_smd_config_sta_v0(struct wcn36xx *wcn,
+ 	return wcn36xx_smd_send_and_wait(wcn, msg.header.len);
+ }
  
- 	/* Optional decimation, if omitted we use the default */
++static bool wcn36xx_uses_v0_sta_bss(struct wcn36xx *wcn)
++{
++	return wcn36xx_is_fw_version(wcn, 1, 2, 2, 24) ||
++	       (wcn->rf_id == RF_IRIS_WCN3660 &&
++		wcn36xx_is_fw_version(wcn, 0, 1, 1, 0));
++}
++
+ int wcn36xx_smd_config_sta(struct wcn36xx *wcn, struct ieee80211_vif *vif,
+ 			   struct ieee80211_sta *sta)
+ {
+@@ -1501,10 +1508,10 @@ int wcn36xx_smd_config_sta(struct wcn36xx *wcn, struct ieee80211_vif *vif,
+ 
+ 	mutex_lock(&wcn->hal_mutex);
+ 
+-	if (!wcn36xx_is_fw_version(wcn, 1, 2, 2, 24))
+-		ret = wcn36xx_smd_config_sta_v1(wcn, vif, sta);
+-	else
++	if (wcn36xx_uses_v0_sta_bss(wcn))
+ 		ret = wcn36xx_smd_config_sta_v0(wcn, vif, sta);
++	else
++		ret = wcn36xx_smd_config_sta_v1(wcn, vif, sta);
+ 
+ 	if (ret) {
+ 		wcn36xx_err("Sending hal_config_sta failed\n");
+@@ -1828,10 +1835,10 @@ int wcn36xx_smd_config_bss(struct wcn36xx *wcn, struct ieee80211_vif *vif,
+ 
+ 	mutex_lock(&wcn->hal_mutex);
+ 
+-	if (!wcn36xx_is_fw_version(wcn, 1, 2, 2, 24))
+-		ret = wcn36xx_smd_config_bss_v1(wcn, vif, sta, bssid, update);
+-	else
++	if (wcn36xx_uses_v0_sta_bss(wcn))
+ 		ret = wcn36xx_smd_config_bss_v0(wcn, vif, sta, bssid, update);
++	else
++		ret = wcn36xx_smd_config_bss_v1(wcn, vif, sta, bssid, update);
+ 
+ 	if (ret) {
+ 		wcn36xx_err("Sending hal_config_bss failed\n");
 
 ---
 base-commit: 742bc5bf1c12d4ca86de3d45fc3347781332dd54
-change-id: 20261207-lumia-02-xoadc-rsv-a46422a8cd4b
+change-id: 20261207-lumia-05-wcn36xx-v0-2ac316f49373
 
 Best regards,
 --  
