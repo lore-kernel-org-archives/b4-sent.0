@@ -1,106 +1,217 @@
-From: Scott Boudreaux <scott@elyanlabs.ai>
-Date: Sat, 26 Dec 2026 12:38:25 -0600
-Subject: [PATCH] powerpc/iommu: Fix 32-bit overflow in SG merge size check
+From: Bin Kong <0x200kb@gmail.com>
+Date: Sun, 27 Dec 2026 02:39:02 +0800
+Subject: [PATCH v2] mfd: qcom-pm8xxx: Mask stale bootloader and unmapped
+ sub-IRQs
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261226-powerpc-iommu-sg-overflow-v1-1-bec6290809e2@elyanlabs.ai>
-X-B4-Tracking: v=1; b=H4sIAKAJMGsC/yXMQQ6CQAxA0auQrm0CNTMxXsW4kKFgjdBJK2BCu
- LujLt/i/w2cTdjhXG1gvIiLTgXNoYJ0v00Do3TFQDXFhogw68qWE4qO44w+oC5s/VNXjOF0DNS
- Grg4RSp+Ne3n/3pfr3z63D06v7xD2/QOegPmjfQAAAA==
-X-Change-ID: 20261222-powerpc-iommu-sg-overflow-658352b5d056
-To: Madhavan Srinivasan <maddy@linux.ibm.com>, 
- Michael Ellerman <mpe@ellerman.id.au>, Nicholas Piggin <npiggin@gmail.com>, 
- "Christophe Leroy (CS GROUP)" <chleroy@kernel.org>, 
- "Ritesh Harjani (IBM)" <ritesh.list@gmail.com>, 
- Shrikanth Hegde <sshegde@linux.ibm.com>
-Cc: linuxppc-dev@lists.ozlabs.org, stable@vger.kernel.org, 
- Scott Boudreaux <scott@elyanlabs.ai>
+Message-Id: <20261227-lumia-13-pm8xxx-unmapped-irq-v2-1-6ce3f6f818fe@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAMUJMGsC/42NQQ6CMBAAv0J6dg1tFdCT/zAcSrvAGgq1BVJD+
+ LuAH/A4yWRmYQE9YWD3ZGEeZwo09BuIU8J0q/oGgczGTKQi40Lk0E2WFHAJzhYxRph6q5xDA+T
+ foHQuDNYob3nBtoTzWFM88s/yx2GqXqjHvbkbLYVx8J/jP/Pd+3M1c+CAVXrV2aWWJpePxirqz
+ nqwrFzX9QsH+uXr2gAAAA==
+X-Change-ID: 20261227-lumia-13-pm8xxx-unmapped-irq-ac72defe3978
+To: Lee Jones <lee@kernel.org>
+Cc: linux-arm-msm@vger.kernel.org, mfd@lists.linux.dev, 
+ linux-kernel@vger.kernel.org, stable@vger.kernel.org, 
+ Bin Kong <0x200kb@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798310304; l=3357;
- i=scott@elyanlabs.ai; s=victus; h=from:subject:message-id;
- bh=oLPJvso3WADRZFa3sryaZv2qB5AekEPTsy0dSbgpnfE=;
- b=dWbyIoj4OhsEjwcUFVAlW9/SGO5dQ8VmSMrWI/01TsKo9oUUx61MuqNxuSjpa4rZSn7KbD1nE
- SHkFt9Wxb2oCdj8+wqW253z1wE05SUnVDPk/QIroUMu2gFHSsTwudZ3
-X-Developer-Key: i=scott@elyanlabs.ai; a=ed25519;
- pk=+/CfLlDemT0geBb/hcioJqI3RBGms8hI+Sm7vA06zcE=
-X-Endpoint-Received: by B4 Relay for scott@elyanlabs.ai/victus with auth_id=1973
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798310343; l=6525;
+ i=0x200kb@gmail.com; s=lumia-b4; h=from:subject:message-id;
+ bh=qAFn0UHa8vI7vSL7o2pKoSs5OTt4/EKVQiawS7f+LEQ=;
+ b=Sz8WxobJZsG5c3w/zqJMt024dgJ+yTO6rRRHxEa/VDRPUWbaf5/jyUWmeeuD5bzBWOHbEM3Wc
+ STe87xT4QuADH9hDwmDQ8V41hFbBvfUXmqAmNmARiEW/B3FOBWgMK7Q
+X-Developer-Key: i=0x200kb@gmail.com; a=ed25519;
+ pk=JxrXstI7t0Ch0PtgQy9T7B6frkqCxfLPD8H4RK9kxxU=
+X-Endpoint-Received: by B4 Relay for 0x200kb@gmail.com/lumia-b4 with auth_id=1779
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ppc_iommu_map_sg() merges DMA-contiguous scatterlist entries as long as
-the merged length stays within dma_get_max_seg_size(). Both dma_length
-and length are unsigned int, so their sum is computed in 32 bits. When a
-driver sets the maximum segment size to UINT_MAX, as amdgpu does, the
-check can never be true, and dma_length wraps once a merged run reaches
-4 GiB.
+Boot firmware such as UEFI on MSM8960 Lumia devices leaves PM8921
+hardware sub-IRQs (for example charger and BMS events) unmasked. Because
+the parent PM8xxx interrupt is level-triggered, any pending sub-IRQ that
+has no mapped Linux handler causes an endless interrupt storm as soon as
+pm8xxx_probe() requests the parent IRQ, starving CPU0 and locking up
+boot.
 
-The caller then sees a DMA segment that is 4 GiB too short. A caller
-that walks the DMA segments, as amdgpu does, covers 4 GiB less than it
-mapped, so pages get wrong or no DMA addresses. ppc_iommu_unmap_sg()
-later frees 4 GiB too few TCEs. Those entries stay valid and their DMA
-address range stays allocated, although the pages behind them are
-released.
+Mask and clear all PM8xxx hardware IRQ lines in pm8xxx_probe() before
+creating the IRQ domain and requesting the parent IRQ (aborting probe on
+SSBI error). In pm8xxx_irq_block_handler(), re-check
+irq_resolve_mapping() under chip->pm_irq_lock before masking an unmapped
+sub-IRQ to avoid racing with concurrent child IRQ setup, and propagate
+SSBI errors to pm8xxx_irq_handler(). Finally, mask the master bits to
+chip->num_masters in pm8xxx_irq_handler() and return IRQ_NONE when no
+valid master bits are asserted or when handling fails.
 
-On a POWER9 Talos II with a Radeon AI PRO R9700, one mapping of
-5531959296 bytes came back with segment lengths that add up to
-1236992000, exactly 4 GiB short.
+Tested on Nokia Lumia 1020 (MSM8960 + PM8921): cold boots cleanly from
+UEFI with no spurious PMIC IRQ storm.
 
-The same machine had repeated EEH freezes of the GPU under ROCm tests,
-with a TCE page fault as the first PHB error. A test set that froze the
-card within 10 rounds in each of three attempts ran 80 rounds without
-a freeze with this fix. The same kernel build with only this change
-reverted froze in the first round.
-
-Do the addition in 64 bits, so that the run is split before it can
-overflow.
-
-The overflow was found with the help of AI tools (OpenAI GPT-6.3 and
-Anthropic Claude), which also drafted this fix and changelog. I confirmed
-it by tracing the segment lengths on the hardware above and ran the tests
-described here.
-
-Fixes: 740c3ce66700 ("iommu sg merging: ppc: make iommu respect the segment size limits")
+Fixes: c013f0a56c56 ("mfd: Add pm8xxx irq support")
 Cc: stable@vger.kernel.org
-Signed-off-by: Scott Boudreaux <scott@elyanlabs.ai>
+Signed-off-by: Bin Kong <0x200kb@gmail.com>
 ---
-Tested on Debian's 7.3.4 kernel source with 64K pages, built with gcc 14.
-arch/powerpc/kernel/iommu.c there is identical to mainline at the base
-commit below. Mainline a79543c10b20 with this fix also builds and boots
-on the same machine. I did not repeat the 80-round test there.
+Base: linux-next (next-20261221)
 
-With the fix, six out of six mappings of the same size had the right
-total length, and two of them were split at 4278190080 bytes.
-
-The build with the change reverted used the same tree, config, compiler
-and modules. Debian's stock 7.3.4 kernel also froze with this test set,
-and ran 80 rounds without a freeze when booted with iommu=novmerge.
-
-I did not capture the bad mapping at the moment of a freeze.
-
-A reproducer is available to maintainers on request.
+Tool disclosure: an AI coding assistant assisted with diagnosing the
+PM8921 UEFI boot IRQ storm on MSM8960 and drafting this patch; verified
+on real PM8921 hardware (Nokia Lumia 1020 RM-875) running Linux 6.12
+and rebased onto linux-next (next-20261221).
 ---
- arch/powerpc/kernel/iommu.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+Changes in v2:
+- Re-check irq_resolve_mapping() under chip->pm_irq_lock before masking
+  an unmapped sub-IRQ in pm8xxx_irq_block_handler() and move
+  pr_warn_ratelimited() outside the lock to close the TOCTOU race with
+  concurrent child IRQ mapping/unmasking.
+- Propagate SSBI errors from pm8xxx_irq_block_handler() and
+  pm8xxx_irq_master_handler() so pm8xxx_irq_handler() returns IRQ_NONE
+  when masking fails.
+- Mask masters with GENMASK(chip->num_masters - 1, 0) before the
+  !masters IRQ_NONE check.
+- Move the pm8xxx_probe() hardware masking loop before
+  irq_domain_create_linear() and abort probe if pm8xxx_config_irq()
+  returns an error.
+- Link to v1: https://patch.msgid.link/20261227-lumia-13-pm8xxx-unmapped-irq-v1-1-eb05c64f3d73@gmail.com
+---
+ drivers/mfd/qcom-pm8xxx.c | 78 ++++++++++++++++++++++++++++++++++++++++-------
+ 1 file changed, 67 insertions(+), 11 deletions(-)
 
-diff --git a/arch/powerpc/kernel/iommu.c b/arch/powerpc/kernel/iommu.c
-index 1ae838463..af80bdde8 100644
---- a/arch/powerpc/kernel/iommu.c
-+++ b/arch/powerpc/kernel/iommu.c
-@@ -551,7 +551,7 @@ int ppc_iommu_map_sg(struct device *dev, struct iommu_table *tbl,
- 			 * - allocated dma_addr isn't contiguous to previous allocation
- 			 */
- 			if (novmerge || (dma_addr != dma_next) ||
--			    (outs->dma_length + s->length > max_seg_size)) {
-+			    ((unsigned long)outs->dma_length + s->length > max_seg_size)) {
- 				/* Can't merge: create a new segment */
- 				segstart = s;
- 				outcount++;
+diff --git a/drivers/mfd/qcom-pm8xxx.c b/drivers/mfd/qcom-pm8xxx.c
+index f2c931339..076f0dcb0 100644
+--- a/drivers/mfd/qcom-pm8xxx.c
++++ b/drivers/mfd/qcom-pm8xxx.c
+@@ -101,27 +101,60 @@ bail:
+ }
+ 
+ static int
+-pm8xxx_config_irq(struct pm_irq_chip *chip, unsigned int bp, unsigned int cp)
++pm8xxx_config_irq_locked(struct pm_irq_chip *chip, unsigned int bp,
++			 unsigned int cp)
+ {
+-	int	rc;
+-	unsigned long flags;
++	int rc;
+ 
+-	raw_spin_lock_irqsave(&chip->pm_irq_lock, flags);
+ 	rc = regmap_write(chip->regmap, SSBI_REG_ADDR_IRQ_BLK_SEL, bp);
+ 	if (rc) {
+ 		pr_err("Failed Selecting Block %d rc=%d\n", bp, rc);
+-		goto bail;
++		return rc;
+ 	}
+ 
+ 	cp |= PM_IRQF_WRITE;
+ 	rc = regmap_write(chip->regmap, SSBI_REG_ADDR_IRQ_CONFIG, cp);
+ 	if (rc)
+ 		pr_err("Failed Configuring IRQ rc=%d\n", rc);
+-bail:
++
++	return rc;
++}
++
++static int
++pm8xxx_config_irq(struct pm_irq_chip *chip, unsigned int bp, unsigned int cp)
++{
++	int rc;
++	unsigned long flags;
++
++	raw_spin_lock_irqsave(&chip->pm_irq_lock, flags);
++	rc = pm8xxx_config_irq_locked(chip, bp, cp);
+ 	raw_spin_unlock_irqrestore(&chip->pm_irq_lock, flags);
+ 	return rc;
+ }
+ 
++static int pm8xxx_mask_unmapped_irq(struct pm_irq_chip *chip,
++				    unsigned int block, unsigned int bit,
++				    unsigned int pmirq)
++{
++	u8 cfg = (bit << PM_IRQF_BITS_SHIFT) | PM_IRQF_MASK_ALL | PM_IRQF_CLR;
++	unsigned long flags;
++	bool masked = false;
++	int rc = 0;
++
++	raw_spin_lock_irqsave(&chip->pm_irq_lock, flags);
++	if (!irq_resolve_mapping(chip->irqdomain, pmirq)) {
++		rc = pm8xxx_config_irq_locked(chip, block, cfg);
++		masked = true;
++	}
++	raw_spin_unlock_irqrestore(&chip->pm_irq_lock, flags);
++
++	if (masked && !rc)
++		pr_warn_ratelimited("masking unmapped pmirq %u (block %u bit %u)\n",
++				    pmirq, block, bit);
++
++	return rc;
++}
++
+ static int pm8xxx_irq_block_handler(struct pm_irq_chip *chip, int block)
+ {
+ 	int pmirq, i, ret = 0;
+@@ -141,10 +174,11 @@ static int pm8xxx_irq_block_handler(struct pm_irq_chip *chip, int block)
+ 	for (i = 0; i < 8; i++) {
+ 		if (bits & (1 << i)) {
+ 			pmirq = block * 8 + i;
+-			generic_handle_domain_irq(chip->irqdomain, pmirq);
++			if (generic_handle_domain_irq(chip->irqdomain, pmirq) < 0)
++				ret |= pm8xxx_mask_unmapped_irq(chip, block, i, pmirq);
+ 		}
+ 	}
+-	return 0;
++	return ret;
+ }
+ 
+ static int pm8xxx_irq_master_handler(struct pm_irq_chip *chip, int master)
+@@ -184,14 +218,16 @@ static irqreturn_t pm8xxx_irq_handler(int irq, void *data)
+ 	}
+ 
+ 	/* on pm8xxx series masters start from bit 1 of the root */
+-	masters = root >> 1;
++	masters = (root >> 1) & GENMASK(chip->num_masters - 1, 0);
++	if (!masters)
++		return IRQ_NONE;
+ 
+ 	/* Read allowed masters for blocks. */
+ 	for (i = 0; i < chip->num_masters; i++)
+ 		if (masters & (1 << i))
+-			pm8xxx_irq_master_handler(chip, i);
++			ret |= pm8xxx_irq_master_handler(chip, i);
+ 
+-	return IRQ_HANDLED;
++	return ret ? IRQ_NONE : IRQ_HANDLED;
+ }
+ 
+ static void pm8821_irq_block_handler(struct pm_irq_chip *chip,
+@@ -559,6 +595,26 @@ static int pm8xxx_probe(struct platform_device *pdev)
+ 	chip->pm_irq_data = data;
+ 	raw_spin_lock_init(&chip->pm_irq_lock);
+ 
++	/*
++	 * Boot firmware may leave PM8xxx hardware IRQs unmasked. Mask and
++	 * clear all lines before publishing the IRQ domain and registering
++	 * the level-triggered parent IRQ so an unmapped sub-IRQ cannot
++	 * trigger an interrupt storm.
++	 */
++	if (data->irq_handler == pm8xxx_irq_handler) {
++		unsigned int block, bit;
++
++		for (block = 0; block < chip->num_blocks; block++) {
++			for (bit = 0; bit < 8; bit++) {
++				u8 cfg = (bit << PM_IRQF_BITS_SHIFT) |
++					 PM_IRQF_MASK_ALL | PM_IRQF_CLR;
++				rc = pm8xxx_config_irq(chip, block, cfg);
++				if (rc)
++					return rc;
++			}
++		}
++	}
++
+ 	chip->irqdomain = irq_domain_create_linear(dev_fwnode(&pdev->dev), data->num_irqs,
+ 						   &pm8xxx_irq_domain_ops, chip);
+ 	if (!chip->irqdomain)
 
 ---
-base-commit: 204d9a62039b78714199e4e77b03d07618af1f3e
-change-id: 20261222-powerpc-iommu-sg-overflow-658352b5d056
+base-commit: 742bc5bf1c12d4ca86de3d45fc3347781332dd54
+change-id: 20261227-lumia-13-pm8xxx-unmapped-irq-ac72defe3978
 
 Best regards,
 --  
-Scott Boudreaux <scott@elyanlabs.ai>
+Bin Kong <0x200kb@gmail.com>
 
