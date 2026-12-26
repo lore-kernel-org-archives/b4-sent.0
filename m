@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Sat, 26 Dec 2026 15:43:34 +0200
-Subject: [PATCH v2 02/35] usb: typec: altmodes/displayport: don't enter a
- mode that is already active
+Date: Sat, 26 Dec 2026 15:43:35 +0200
+Subject: [PATCH v2 03/35] usb: typec: Balance the module reference of an
+ active alternate mode
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261226-ucsi-glink-altmode-v2-2-1f61ceb72f8f@oss.qualcomm.com>
+Message-Id: <20261226-ucsi-glink-altmode-v2-3-1f61ceb72f8f@oss.qualcomm.com>
 References: <20261226-ucsi-glink-altmode-v2-0-1f61ceb72f8f@oss.qualcomm.com>
 In-Reply-To: <20261226-ucsi-glink-altmode-v2-0-1f61ceb72f8f@oss.qualcomm.com>
 To: Heikki Krogerus <heikki.krogerus@linux.intel.com>, 
@@ -22,57 +22,81 @@ To: Heikki Krogerus <heikki.krogerus@linux.intel.com>,
 Cc: linux-usb@vger.kernel.org, chrome-platform@lists.linux.dev, 
  linux-kernel@vger.kernel.org, linux-arm-msm@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1609;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2283;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=eNkTuKUvcE/o7ajpBHXSkoGBRjMYOKKkJ6Ea+hdvzNg=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrL8SPGOYOSmjc+DD4VTmfubCUF+d7SCyC4f/Yd
- OI640hj5iyJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCay/EjwAKCRCLPIo+Aiko
- 1dauB/9p04Vf10Y37ASMlQI3aNcipimFN5mh1gEzz69U7TLN02pQyYV1eAre4wAYqDs+uiLhJKl
- m+vxadeYfcQdYX8Zy3gLEZWKmwohRI+lXSS+DUL3BULU7259dNN0sjqTzqND3ciVHXAM7D1MX8k
- sjl5+itwDEKpg2Dppfzsl/XprnZutmc83/4xdBhFsXEubexyT+QF2veZMGheXIk/gmaJs48j56B
- CScDoV7QhgH27bhkfixg2+7rW9+z7CQuVMEjwIKmc6yNhvXzcL+xJFMHbplBuQYblts96yl/mOP
- ZNlcVWef7pML5ZCD8trp3+iUlamNVMM+QyCgI7qjHEymbSSb
+ bh=ql5E4QBdROnA72O63CksF6rfMIrcIt6TWmB9SLBcoU4=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrL8SQPPaDplbAqALGGjQmFMdPtgqMcJOFHAyec
+ pTKxMXb/VCJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCay/EkAAKCRCLPIo+Aiko
+ 1dx+CACJxKctgGMI4Q4GGs02izK9opn4escd474jaCZPHZUl9W32RqvKRODPgtPcPwYXXw1wXML
+ ooI8slKUI97KaFPyP8cSreGF7nyMROiuqD+xUuq9SgvnEBSpnM0XmzacmXMhUCAdEJNDLcQDqUG
+ r9PXlOY72uFvIXjGr93SyLHs0TiB7JNd7XoKg39Z4bz0/qBmw70VTVUmKP+qwPMbP8Ul+gCRbuv
+ Pwk9a2zokl45ncuayjL5NyKtn+g/gbhvlMmoWpby2+9mfQUy06KlZNohNycboZ8Tk1V4gY1+Vvm
+ 0NZNEebWLQfC0Q+8KL8ejy6T5LUe77GZwoNPMb8paC5S2Ppz
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When the PD controller enters alternate modes on its own, the port
-driver marks the partner mode active as soon as it learns about it.
-UCSI does it right after registering the partner modes, cros_ec_typec
-on the mux event from the EC. If typec_displayport is a module, it is
-loaded from the uevent of the new partner mode, so it gets bound to a
-mode that is already active.
+typec_altmode_update_active() takes a reference to the alternate mode
+driver module when the mode becomes active and drops it when the mode
+becomes inactive, in both cases only if a driver is bound at that point.
+If the port driver marks the mode active before the alternate mode driver
+is bound to it, no reference is taken, but one is still dropped later.
+The reference count gets too low, and the following activations and
+deactivations trigger the warnings in typec_altmode_update_active() and
+module_put().
 
-The driver then starts by entering the mode again.
-typec_altmode_enter() returns early for an active mode, so no Enter Mode
-ACK ever arrives, and the driver never sends the Status Update and the
-Configure commands. The mux is not set up and HPD is never signalled.
+Remember the module the reference was taken to and drop only that one.
 
-Start with the Status Update if the mode is already active.
-
-Fixes: 0e3bb7d6894d ("usb: typec: Add driver for DisplayPort alternate mode")
+Fixes: 8a37d87d72f0 ("usb: typec: Bus type for alternate modes")
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/usb/typec/altmodes/displayport.c | 5 ++++-
- 1 file changed, 4 insertions(+), 1 deletion(-)
+ drivers/usb/typec/bus.h   |  2 ++
+ drivers/usb/typec/class.c | 13 ++++++++-----
+ 2 files changed, 10 insertions(+), 5 deletions(-)
 
-diff --git a/drivers/usb/typec/altmodes/displayport.c b/drivers/usb/typec/altmodes/displayport.c
-index 7708a3dddd28..0e05df9424ec 100644
---- a/drivers/usb/typec/altmodes/displayport.c
-+++ b/drivers/usb/typec/altmodes/displayport.c
-@@ -844,7 +844,10 @@ int dp_altmode_probe(struct typec_altmode *alt)
- 		return 0;
+diff --git a/drivers/usb/typec/bus.h b/drivers/usb/typec/bus.h
+index 7df5deb1dd3a..1bb108b1d01a 100644
+--- a/drivers/usb/typec/bus.h
++++ b/drivers/usb/typec/bus.h
+@@ -23,6 +23,8 @@ struct altmode {
  
- 	typec_altmode_set_ops(alt, &dp_altmode_ops);
--	if (!alt->mode_selection) {
-+	if (alt->active) {
-+		dp->state = DP_STATE_UPDATE;
-+		schedule_work(&dp->work);
-+	} else if (!alt->mode_selection) {
- 		dp->state = plug ? DP_STATE_ENTER_PRIME : DP_STATE_ENTER;
- 		schedule_work(&dp->work);
+ 	struct altmode			*partner;
+ 	struct altmode			*plug[2];
++
++	struct module			*active_owner;
+ };
+ 
+ #define to_altmode(d) container_of(d, struct altmode, adev)
+diff --git a/drivers/usb/typec/class.c b/drivers/usb/typec/class.c
+index cbd90d36ea95..f95418d020b5 100644
+--- a/drivers/usb/typec/class.c
++++ b/drivers/usb/typec/class.c
+@@ -299,16 +299,19 @@ static void typec_altmode_put_partner(struct altmode *altmode)
+  */
+ void typec_altmode_update_active(struct typec_altmode *adev, bool active)
+ {
++	struct altmode *altmode = to_altmode(adev);
+ 	char dir[6];
+ 
+ 	if (adev->active == active)
+ 		return;
+ 
+-	if (!is_typec_port(adev->dev.parent) && adev->dev.driver) {
+-		if (!active)
+-			module_put(adev->dev.driver->owner);
+-		else
+-			WARN_ON(!try_module_get(adev->dev.driver->owner));
++	/* The driver can get bound to a mode that is already active */
++	if (!active) {
++		module_put(altmode->active_owner);
++		altmode->active_owner = NULL;
++	} else if (!is_typec_port(adev->dev.parent) && adev->dev.driver) {
++		if (!WARN_ON(!try_module_get(adev->dev.driver->owner)))
++			altmode->active_owner = adev->dev.driver->owner;
  	}
+ 
+ 	adev->active = active;
 
 -- 
 2.47.3
