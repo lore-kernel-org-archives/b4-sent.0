@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Sat, 26 Dec 2026 15:43:58 +0200
-Subject: [PATCH v2 26/35] platform/chrome: cros_ec_typec: use
- typec_enter_usb() for USB4
+Date: Sat, 26 Dec 2026 15:43:59 +0200
+Subject: [PATCH v2 27/35] usb: typec: add the Active Cable VDO 2 field
+ accessors
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261226-ucsi-glink-altmode-v2-26-1f61ceb72f8f@oss.qualcomm.com>
+Message-Id: <20261226-ucsi-glink-altmode-v2-27-1f61ceb72f8f@oss.qualcomm.com>
 References: <20261226-ucsi-glink-altmode-v2-0-1f61ceb72f8f@oss.qualcomm.com>
 In-Reply-To: <20261226-ucsi-glink-altmode-v2-0-1f61ceb72f8f@oss.qualcomm.com>
 To: Heikki Krogerus <heikki.krogerus@linux.intel.com>, 
@@ -22,49 +22,46 @@ To: Heikki Krogerus <heikki.krogerus@linux.intel.com>,
 Cc: linux-usb@vger.kernel.org, chrome-platform@lists.linux.dev, 
  linux-kernel@vger.kernel.org, linux-arm-msm@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1104;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=886;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=2wYGJS+AH3Aj3Z+jgFBxDnb+OcHCyQOOehPgGD9uOqY=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrL8Sf2L/1+kk/ZZCTOXg22mX1xEuLqa2eHiLPE
- oimmsbBXqaJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCay/EnwAKCRCLPIo+Aiko
- 1VsLB/45cubEUzPnld3PoAD2opcoyAbGNH7G3bpividVP5pTGlfq7knzYvLw9op+iRkE59RRFIK
- yDL7yINPYhfFuB04m+Gz3il1WPxiN0/bdPE0PpFFDpelKPDkmHtc5sSfzD5yCiOqiQ6uZqyyl90
- TaZF3H4jbNyOrjyoYNQFpjaWtsLj+R/rzQI4W82P3VjxshrvyvEE1NAxHA/SI04gLg8L2+KMg/w
- lnqvy4pNnw+o8c722VSsqsnCDEvzWB91p4XDtcJbTDaaI0MA1ZPHYFKkRD/Y1Y0Y3LZX4vL5IZs
- gxhGBtx4zHcbapTJ1evIzeB3KIGdsI03TOB8vpa0YLA82MEZ
+ bh=atWAF5xA3ih3/2R94Y1UJ3wiazoNr7YFVruwOCugIKc=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrL8SgROttRn4oKpHzWiWcdyOm7HVLd1AVEsM95
+ SzDse7cx4GJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCay/EoAAKCRCLPIo+Aiko
+ 1eucCACTb486mAFkL2RJVLbLR2wmFpSMzOhI32OMYjzKQVxnGtvroTkgLHyz5jllb0zm5m60TEA
+ YmiOHscKRMZ4bPwW/OpFrmuXk9a/PNLqbnFZWv7fyoltHcGeEAgpDPMjFxarN6NoCSnjw+WbVNk
+ nO/1iMeL5RFnl7S3HFUIe9jCBIIlX3LXB0TvbI7/ADyt4ty7nYrxDTJYz0qh01G7D5C05cS5xgq
+ 6Wmw4gZGJBjUvpocvb+Jk7nxWl4X88O7aot2h4UkavUPL5UFnO2NvMUBfuWOFgttL4/FOHaJC+u
+ ByVzBf94saxWVSYH53/GlSvl5DUq3VH+uC92UCxNMUkundcX
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The driver configures the mux for USB4 directly, through its own mux
-handle, but never passes the USB4 state to the retimers, unlike for the
-other modes.
+There are macros to build the Active Cable VDO 2, but none to read its
+fields back, so a port manager describing the cable from its identity
+has to open-code the bit positions.
 
-Use typec_enter_usb(), which configures both with the Enter_USB data.
+Add accessors for the physical connection and the active element fields.
 
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/platform/chrome/cros_ec_typec.c | 4 ++--
- 1 file changed, 2 insertions(+), 2 deletions(-)
+ include/linux/usb/pd_vdo.h | 3 +++
+ 1 file changed, 3 insertions(+)
 
-diff --git a/drivers/platform/chrome/cros_ec_typec.c b/drivers/platform/chrome/cros_ec_typec.c
-index 4e2c6a1fdf71..b97c18a14e5d 100644
---- a/drivers/platform/chrome/cros_ec_typec.c
-+++ b/drivers/platform/chrome/cros_ec_typec.c
-@@ -772,10 +772,10 @@ static int cros_typec_enable_usb4(struct cros_typec_data *typec,
- 				       USB_PD_CTRL_ACTIVE_LINK_UNIDIR);
+diff --git a/include/linux/usb/pd_vdo.h b/include/linux/usb/pd_vdo.h
+index 5c48e8a81403..b0c2f65407ff 100644
+--- a/include/linux/usb/pd_vdo.h
++++ b/include/linux/usb/pd_vdo.h
+@@ -440,6 +440,9 @@
+ 	 | ((hops) & 0x3) << 6 | (u2) << 5 | (u32) << 4 | (lane) << 3		\
+ 	 | (iso) << 2 | (gen))
  
- 	port->state.alt = NULL;
--	port->state.data = &data;
-+	port->state.data = NULL;
- 	port->state.mode = TYPEC_MODE_USB4;
- 
--	return typec_mux_set(port->mux, &port->state);
-+	return typec_enter_usb(port->port, &data);
- }
- 
- static int cros_typec_configure_mux(struct cros_typec_data *typec, int port_num,
++#define VDO_ACABLE2_PHY(vdo)		FIELD_GET(BIT(10), vdo)
++#define VDO_ACABLE2_ACTIVE_ELEMENT(vdo)	FIELD_GET(BIT(9), vdo)
++
+ /*
+  * AMA VDO (PD Rev2.0)
+  * ---------
 
 -- 
 2.47.3
