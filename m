@@ -1,197 +1,97 @@
-From: Michail Tsapas <pro@tspmi.eu>
-Date: Sat, 26 Dec 2026 13:00:10 +0100
-Subject: [PATCH] media: uvcvideo: clamp probe defaults before SET_CUR
+From: Ram Jhydell Balala <rjbalala.thefrontier@gmail.com>
+Date: Sat, 26 Dec 2026 20:18:25 +0800
+Subject: [PATCH] staging: iio: impedance-analyzer: ad5933: Fix CamelCase
+ macro names
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261226-uvcvideo-clamp-probe-defaults-v1-1-fae9ebc3627b@tspmi.eu>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x3MTQqDMBAG0KvIrDtQZ6GkVyld5OeLHbAmJDUI4
- t0bunybd1JFUVR6DCcVNK2ato7xNpB/220Ba+gmucs0iky8N980ILFf7SdzLsmBA6Ld129lBJm
- NNyaKc9SPXBD1+P/P13X9AAPy/XtvAAAA
-X-Change-ID: 20261226-uvcvideo-clamp-probe-defaults-ed279c99f2bb
-To: Hans de Goede <hansg@kernel.org>, 
- Laurent Pinchart <laurent.pinchart@ideasonboard.com>
-Cc: linux-media@vger.kernel.org, Mauro Carvalho Chehab <mchehab@kernel.org>, 
- linux-kernel@vger.kernel.org, Michail Tsapas <pro@tspmi.eu>
+Message-Id: <20261226-iio-ad5933-fix-camelcase-macros-v1-1-2f245a6a02c0@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/x3NUQrCMAwA0KuEfC9gMla1VxE/YpfNgFulARmM3
+ V3Yu8DbMay5BWbYsdnPw+uKGbgDLG9dZyMfMQPKRRKLJHKvpONw73uafKOii32KhtGipdUgvV2
+ N08DyMsYO8Nts8u0cHs/j+ANb9Pv5cQAAAA==
+X-Change-ID: 20261226-iio-ad5933-fix-camelcase-macros-a87e16512be1
+To: =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
+ Michael Hennerich <Michael.Hennerich@analog.com>, 
+ Jonathan Cameron <jic23@kernel.org>, David Lechner <dlechner@baylibre.com>, 
+ Andy Shevchenko <andy@kernel.org>, 
+ Greg Kroah-Hartman <gregkh@linuxfoundation.org>
+Cc: linux@analog.com, linux-iio@vger.kernel.org, 
+ linux-staging@lists.linux.dev, 
+ Ram Jhydell Balala <rjbalala.thefrontier@gmail.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798286444; l=5824;
- i=pro@tspmi.eu; h=from:subject:message-id;
- bh=E56AJfAOUm1iT55Gvfj/pgsehDeVpeYS8lNTsZSKDIo=;
- b=gY4DEly5NWeasggdn3/3hxT4+bLRagIRN7ijfMW++GS3HoFSYRsESQIIYU//7xHXHNYnL4a59
- onAtIOLMjhMDFTFDw4toUEgXJ963TTFAXCCLJP9a5mY6IZ8sHqGvc/r
-X-Developer-Key: i=pro@tspmi.eu; a=ed25519;
- pk=+mzSIHIQ5xgMNFLrk4K83SsuCCPqtDIbDpjkpdPjxGg=
-X-Endpoint-Received: by B4 Relay for pro@tspmi.eu/default with auth_id=1997
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798287510; l=2275;
+ i=rjbalala.thefrontier@gmail.com; s=20261226; h=from:subject:message-id;
+ bh=3jNN4UvoLWQIQ6Z7zTPAaNKLXtIyMRd72hNsGVc6znU=;
+ b=y+QMsZaPXejvu0pe3wnG7jYxWEfZ+mXBVU/ZjLKxBr/oxP5rAuYiOYGy0ta3eLUGkohuG0e1z
+ EsTqPqzfO+TCHm511/LIVL68Tjr7hRg9JAwRZhyEOKQX/TIRGgQvw4O
+X-Developer-Key: i=rjbalala.thefrontier@gmail.com; a=ed25519;
+ pk=s3HXxlLBzG3qmaiRTitDiqOwxXR3yGnMA9nGlBePHxY=
+X-Endpoint-Received: by B4 Relay for rjbalala.thefrontier@gmail.com/20261226 with auth_id=1996
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Some UVC devices (observed on Dell UltraSharp WB7022, 413c:c015,
-bcdDevice 0821) return bFormatIndex = 0 and dwMaxVideoFrameSize = 0 on
-cold attach for both VS_PROBE_CONTROL GET_DEF and GET_CUR.
+Rename macro definitions with CamelCase unit suffixes (Hz and mVpp)
+to uppercase to follow the Linux kernel coding style and resolve a
+checkpatch.pl check.
 
-As already noted in the comment above uvc_video_init(), devices may
-report zero format/frame indices. However, uvc_video_init() currently:
-
-1. Echoes the unclamped GET_DEF response (with bFormatIndex = 0) right
-   back in SET_CUR(PROBE), causing -EPIPE (-32) stalls on both
-   streaming interfaces.
-2. Runs uvc_fixup_video_ctrl() inside uvc_get_video_ctrl() before
-   clamping bFormatIndex to a valid descriptor format (such as sparse
-   bFormatIndex = 3 on the IR interface), so uvc_fixup_video_ctrl()
-   returns early on format == NULL and leaves
-   stream->ctrl.dwMaxVideoFrameSize == 0.
-
-Extract uvc_video_clamp_probe_ctrl() to clamp out-of-range format/frame
-indices and re-run uvc_fixup_video_ctrl() both before SET_CUR(PROBE)
-and after GET_CUR(PROBE). Devices returning valid default indices are
-unaffected.
-
-Tested on Dell UltraSharp WB7022 (413c:c015, bcdDevice 0821): eliminates
-both cold-attach SET_CUR(PROBE) -EPIPE stalls and populates
-dwMaxVideoFrameSize (460800 bytes for NV12 640x480 IR) immediately on
-attach.
-
-Signed-off-by: Michail Tsapas <pro@tspmi.eu>
+Signed-off-by: Ram Jhydell Balala <rjbalala.thefrontier@gmail.com>
 ---
- drivers/media/usb/uvc/uvc_video.c | 99 +++++++++++++++++++++++++--------------
- 1 file changed, 64 insertions(+), 35 deletions(-)
+ drivers/staging/iio/impedance-analyzer/ad5933.c | 16 ++++++++--------
+ 1 file changed, 8 insertions(+), 8 deletions(-)
 
-diff --git a/drivers/media/usb/uvc/uvc_video.c b/drivers/media/usb/uvc/uvc_video.c
-index a92a986..70f7303 100644
---- a/drivers/media/usb/uvc/uvc_video.c
-+++ b/drivers/media/usb/uvc/uvc_video.c
-@@ -2214,13 +2214,68 @@ int uvc_video_resume(struct uvc_streaming *stream, int reset)
-  *
-  * This function is called before registering the device with V4L.
-  */
-+static int uvc_video_clamp_probe_ctrl(struct uvc_streaming *stream,
-+				      struct uvc_streaming_control *probe,
-+				      const struct uvc_format **out_format,
-+				      const struct uvc_frame **out_frame)
-+{
-+	const struct uvc_format *format = NULL;
-+	const struct uvc_frame *frame = NULL;
-+	unsigned int i;
-+	bool clamped = false;
-+
-+	/*
-+	 * Check if the default format descriptor exists. Use the first
-+	 * available format otherwise.
-+	 */
-+	for (i = stream->nformats; i > 0; --i) {
-+		format = &stream->formats[i - 1];
-+		if (format->index == probe->bFormatIndex)
-+			break;
-+	}
-+
-+	if (format->nframes == 0) {
-+		dev_info(&stream->intf->dev,
-+			 "No frame descriptor found for the default format.\n");
-+		return -EINVAL;
-+	}
-+
-+	/*
-+	 * Zero bFrameIndex might be correct. Stream-based formats (including
-+	 * MPEG-2 TS and DV) do not support frames but have a dummy frame
-+	 * descriptor with bFrameIndex set to zero. If the default frame
-+	 * descriptor is not found, use the first available frame.
-+	 */
-+	for (i = format->nframes; i > 0; --i) {
-+		frame = &format->frames[i - 1];
-+		if (frame->bFrameIndex == probe->bFrameIndex)
-+			break;
-+	}
-+
-+	if (probe->bFormatIndex != format->index ||
-+	    probe->bFrameIndex != frame->bFrameIndex) {
-+		probe->bFormatIndex = format->index;
-+		probe->bFrameIndex = frame->bFrameIndex;
-+		clamped = true;
-+	}
-+
-+	if (clamped)
-+		uvc_fixup_video_ctrl(stream, probe);
-+
-+	if (out_format)
-+		*out_format = format;
-+	if (out_frame)
-+		*out_frame = frame;
-+
-+	return 0;
-+}
-+
- int uvc_video_init(struct uvc_streaming *stream)
- {
- 	struct uvc_streaming_control *probe = &stream->ctrl;
- 	const struct uvc_format *format = NULL;
- 	const struct uvc_frame *frame = NULL;
- 	struct uvc_urb *uvc_urb;
--	unsigned int i;
- 	int ret;
+diff --git a/drivers/staging/iio/impedance-analyzer/ad5933.c b/drivers/staging/iio/impedance-analyzer/ad5933.c
+index 51d73c5ab9a1..e3b08046a919 100644
+--- a/drivers/staging/iio/impedance-analyzer/ad5933.c
++++ b/drivers/staging/iio/impedance-analyzer/ad5933.c
+@@ -45,10 +45,10 @@
+ #define AD5933_CTRL_POWER_DOWN		(0xA << 4)
+ #define AD5933_CTRL_STANDBY		(0xB << 4)
  
- 	if (stream->nformats == 0) {
-@@ -2239,11 +2294,12 @@ int uvc_video_init(struct uvc_streaming *stream)
+-#define AD5933_CTRL_RANGE_2000mVpp	(0x0 << 1)
+-#define AD5933_CTRL_RANGE_200mVpp	(0x1 << 1)
+-#define AD5933_CTRL_RANGE_400mVpp	(0x2 << 1)
+-#define AD5933_CTRL_RANGE_1000mVpp	(0x3 << 1)
++#define AD5933_CTRL_RANGE_2000MVPP	(0x0 << 1)
++#define AD5933_CTRL_RANGE_200MVPP	(0x1 << 1)
++#define AD5933_CTRL_RANGE_400MVPP	(0x2 << 1)
++#define AD5933_CTRL_RANGE_1000MVPP	(0x3 << 1)
+ #define AD5933_CTRL_RANGE(x)		((x) << 1)
  
- 	/*
- 	 * Set the streaming probe control with default streaming parameters
--	 * retrieved from the device. Webcams that don't support GET_DEF
--	 * requests on the probe control will just keep their current streaming
--	 * parameters.
-+	 * retrieved from the device. Clamp invalid format/frame indices (such
-+	 * as bFormatIndex == 0 on cold boot) before SET_CUR so devices do not
-+	 * stall on their own uninitialized defaults.
- 	 */
--	if (uvc_get_video_ctrl(stream, probe, 1, UVC_GET_DEF) == 0)
-+	if (uvc_get_video_ctrl(stream, probe, 1, UVC_GET_DEF) == 0 &&
-+	    uvc_video_clamp_probe_ctrl(stream, probe, NULL, NULL) == 0)
- 		uvc_set_video_ctrl(stream, probe, 1);
+ #define AD5933_CTRL_PGA_GAIN_1		(0x1 << 0)
+@@ -70,8 +70,8 @@
+ #define AD5933_I2C_ADDR_POINTER		0xB0
  
- 	/*
-@@ -2271,36 +2327,9 @@ int uvc_video_init(struct uvc_streaming *stream)
- 	if (ret < 0)
+ /* Device Specs */
+-#define AD5933_INT_OSC_FREQ_Hz		16776000
+-#define AD5933_MAX_OUTPUT_FREQ_Hz	100000
++#define AD5933_INT_OSC_FREQ_HZ		16776000
++#define AD5933_MAX_OUTPUT_FREQ_HZ	100000
+ #define AD5933_MAX_RETRIES		100
+ 
+ #define AD5933_OUT_RANGE		1
+@@ -304,7 +304,7 @@ static ssize_t ad5933_store_frequency(struct device *dev,
+ 	if (ret)
  		return ret;
  
--	/*
--	 * Check if the default format descriptor exists. Use the first
--	 * available format otherwise.
--	 */
--	for (i = stream->nformats; i > 0; --i) {
--		format = &stream->formats[i-1];
--		if (format->index == probe->bFormatIndex)
--			break;
--	}
--
--	if (format->nframes == 0) {
--		dev_info(&stream->intf->dev,
--			 "No frame descriptor found for the default format.\n");
--		return -EINVAL;
--	}
--
--	/*
--	 * Zero bFrameIndex might be correct. Stream-based formats (including
--	 * MPEG-2 TS and DV) do not support frames but have a dummy frame
--	 * descriptor with bFrameIndex set to zero. If the default frame
--	 * descriptor is not found, use the first available frame.
--	 */
--	for (i = format->nframes; i > 0; --i) {
--		frame = &format->frames[i-1];
--		if (frame->bFrameIndex == probe->bFrameIndex)
--			break;
--	}
--
--	probe->bFormatIndex = format->index;
--	probe->bFrameIndex = frame->bFrameIndex;
-+	ret = uvc_video_clamp_probe_ctrl(stream, probe, &format, &frame);
-+	if (ret < 0)
-+		return ret;
+-	if (val > AD5933_MAX_OUTPUT_FREQ_Hz)
++	if (val > AD5933_MAX_OUTPUT_FREQ_HZ)
+ 		return -EINVAL;
  
- 	stream->def_format = format;
- 	stream->cur_format = format;
+ 	if (!iio_device_claim_direct(indio_dev))
+@@ -693,7 +693,7 @@ static int ad5933_probe(struct i2c_client *client)
+ 		st->mclk_hz = ext_clk_hz;
+ 		st->ctrl_lb = AD5933_CTRL_EXT_SYSCLK;
+ 	} else {
+-		st->mclk_hz = AD5933_INT_OSC_FREQ_Hz;
++		st->mclk_hz = AD5933_INT_OSC_FREQ_HZ;
+ 		st->ctrl_lb = AD5933_CTRL_INT_SYSCLK;
+ 	}
+ 
 
 ---
-base-commit: fe39b5f0500489dd8ee38ba4ad149ce3d081f4fa
-change-id: 20261226-uvcvideo-clamp-probe-defaults-ed279c99f2bb
+base-commit: d0ac0ed03397698072d7b3b146b75cef734b70f9
+change-id: 20261226-iio-ad5933-fix-camelcase-macros-a87e16512be1
 
 Best regards,
 -- 
-Michail Tsapas <pro@tspmi.eu>
+Ram Jhydell Balala <rjbalala.thefrontier@gmail.com>
 
