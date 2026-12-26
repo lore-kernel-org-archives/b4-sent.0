@@ -1,88 +1,117 @@
 From: Jiang Tianyou <jiangtianyou189@gmail.com>
-Subject: [PATCH 0/5] iommu/exynos: Move rpm_lock to sysmmu_drvdata and fix
- owner lifetime
-Date: Sat, 26 Dec 2026 11:48:38 +0000
-Message-Id: <20261226-iommu-exynos-owner-lifetime-v1-0-d55d25fefc95@gmail.com>
+Date: Sat, 26 Dec 2026 11:48:39 +0000
+Subject: [PATCH 1/5] iommu/exynos: Harden fault handler against NULL master
+ and pgtable
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/y2NSw7CIBQAr9KwloRShKZXMV3weegzFhSo1jS9u
- 2hdTjKZWUmGhJDJ0KwkwRMzxlChPTTEXnQ4A0VXmXDGZcu5pBinaaawvEPMNL4CJHpDDwUnoN5
- 0glsO0ilGauGewOPyq5/GnfNsrmDLN/k3Ejzmui27RozOQG2dYBkaZrmxCpTyvRb1f3TS6U5pJ
- vpKHpRzwgAXZNy2D1Amru3LAAAA
-X-Change-ID: 20261226-iommu-exynos-owner-lifetime-fb342c2e6d70
+Message-Id: <20261226-iommu-exynos-owner-lifetime-v1-1-d55d25fefc95@gmail.com>
+References: <20261226-iommu-exynos-owner-lifetime-v1-0-d55d25fefc95@gmail.com>
+In-Reply-To: <20261226-iommu-exynos-owner-lifetime-v1-0-d55d25fefc95@gmail.com>
 To: robin.murphy@arm.com, joro@8bytes.org, will@kernel.org, 
  m.szyprowski@samsung.com
 Cc: iommu@lists.linux.dev, linux-samsung-soc@vger.kernel.org, 
  linux-kernel@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798285718; l=2736;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798285718; l=3281;
  i=jiangtianyou189@gmail.com; s=default; h=from:subject:message-id;
- bh=RixIXKL73DxFXRs5VNYfJFYjQOkYoM4G7EAcA1dqEvo=;
- b=tM4ulCduE1G5RAuSAc7Ca/PjcnshU1ybsfdxFCweqh4w5PeTH7Owo3YDYaHVPkM3fgDCBi0D0
- mcPPNyMa8cAAzY0eaHmpTT8wYqSIbVu9lfap5KHNF0QFAqYG4k3tdN0
+ bh=6Jbn71ysHQ9sEGdxdAH0FmwzXGkfQVI5oaF/YyPmMWs=;
+ b=i4itvScTyXBmrY7fFRyLF0y6FQ4OwquIwizyo+7nak7CZq67Ta+S1y0zVjeb9zog4VmMKuhOd
+ M/jYG0FZlkBBIZl+SrUu+mebBN2LTsTpiLxtfjPlYYe/THPXq5sVBH1
 X-Developer-Key: i=jiangtianyou189@gmail.com; a=ed25519;
  pk=4uLehdKTyYvyZDq7e33C2k5cY7Jo95krjI//yU5NOKo=
 X-Endpoint-Received: by B4 Relay for jiangtianyou189@gmail.com/default with auth_id=1914
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This 5-patch series fixes struct exynos_iommu_owner and data->master
-lifetime bugs in drivers/iommu/exynos-iommu.c by moving rpm_lock into
-struct sysmmu_drvdata, tracking rpm_active across both runtime PM and
-pm_runtime_force_suspend()/resume(), fixing locking/PM bugs in
-identity_attach() and domain_free(), serializing data->master in
-of_xlate(), and properly releasing owner/link/master state in
-exynos_iommu_release_device().
+exynos_sysmmu_irq() checks data->active outside data->lock and passes
+data->master unconditionally to show_fault_information() (which calls
+dev_name() on it) and report_iommu_fault(), while
+show_fault_information() calls phys_to_virt(data->pgtable) even if
+data->pgtable is zero.
 
-Overview:
-  1/5: Harden exynos_sysmmu_irq() and show_fault_information() against
-       NULL master and zero pgtable, moving WARN_ON(!data->active)
-       under data->lock.
-  2/5: Move rpm_lock from owner to sysmmu_drvdata, add rpm_active,
-       initialize list heads in probe, introduce
-       __sysmmu_detach_controller(), and fix identity_attach()
-       multi-device detach and RPM_SUSPENDING/RPM_RESUMING/force-suspend
-       races.
-  3/5: Fix self-deadlock and sleep-in-atomic in
-       exynos_iommu_domain_free() using __sysmmu_detach_controller().
-  4/5: Serialize data->master ownership checks and updates in
-       exynos_iommu_of_xlate().
-  5/5: Safely detach (defensive), remove device link with
-       device_link_remove(), clear data->master under data->lock, unlink
-       owner_node, clear dev->iommu->priv directly (avoiding lockdep
-       splat), and kfree(owner) in exynos_iommu_release_device().
+Move WARN_ON(!data->active) inside data->lock, snapshot data->master
+while holding data->lock, fall back to "unknown master" when printing
+fault information without a master, skip the page-table dump when
+data->pgtable is zero, and guard report_iommu_fault() on both
+data->domain and master.
 
-This series stacks cleanly on top of the previously sent probe error
-cleanup patch ("iommu/exynos: clean up runtime PM and dma_dev on probe
-error").
-
-Known core boundary:
-- Partial multi-SYSMMU failure inside of_iommu_configure()
-  (of_iommu_configure_dev() / of_iommu_configure()) frees dev->iommu
-  without calling ops->release_device() and requires a core rollback
-  hook in a separate patch.
-
-Testing:
-- Compile-tested per patch (bisectable) on v7.4-rc7 (arm64 W=1
-  KCFLAGS=-Werror) under both CONFIG_PM=y and CONFIG_PM=n.
-- Not runtime or lockdep tested on hardware.
+This prepares the driver for safely clearing data->master during device
+release.
 
 Signed-off-by: Jiang Tianyou <jiangtianyou189@gmail.com>
 ---
-Jiang Tianyou (5):
-      iommu/exynos: Harden fault handler against NULL master and pgtable
-      iommu/exynos: Move rpm_lock to sysmmu_drvdata and track rpm_active
-      iommu/exynos: Fix locking and PM handling in domain_free() fallback
-      iommu/exynos: Serialize data->master ownership in of_xlate()
-      iommu/exynos: Release owner state and clear data->master on remove
+ drivers/iommu/exynos-iommu.c | 26 +++++++++++++++-----------
+ 1 file changed, 15 insertions(+), 11 deletions(-)
 
- drivers/iommu/exynos-iommu.c | 238 +++++++++++++++++++++++++++++--------------
- 1 file changed, 159 insertions(+), 79 deletions(-)
----
-base-commit: 0c2bc7e77f8a46125d6da37a048612fe7dd4be24
-change-id: 20261226-iommu-exynos-owner-lifetime-fb342c2e6d70
+diff --git a/drivers/iommu/exynos-iommu.c b/drivers/iommu/exynos-iommu.c
+index 7c337ba..ff5c390 100644
+--- a/drivers/iommu/exynos-iommu.c
++++ b/drivers/iommu/exynos-iommu.c
+@@ -556,12 +556,13 @@ static void __sysmmu_get_version(struct sysmmu_drvdata *data)
+ }
+ 
+ static void show_fault_information(struct sysmmu_drvdata *data,
++				   struct device *master,
+ 				   const struct sysmmu_fault *fault)
+ {
+ 	sysmmu_pte_t *ent;
+ 
+ 	dev_err(data->sysmmu, "%s: [%s] %s FAULT occurred at %#x\n",
+-		dev_name(data->master),
++		master ? dev_name(master) : "unknown master",
+ 		fault->type == IOMMU_FAULT_READ ? "READ" : "WRITE",
+ 		fault->name, fault->addr);
+ 	/* AxID identifies the issuing port inside the master */
+@@ -571,24 +572,26 @@ static void show_fault_information(struct sysmmu_drvdata *data,
+ 			FIELD_GET(FAULT_INFO_AXID, fault->info),
+ 			FIELD_GET(FAULT_INFO_AXLEN, fault->info));
+ 	dev_dbg(data->sysmmu, "Page table base: %pa\n", &data->pgtable);
+-	ent = section_entry(phys_to_virt(data->pgtable), fault->addr);
+-	dev_dbg(data->sysmmu, "\tLv1 entry: %#x\n", *ent);
+-	if (lv1ent_page(ent)) {
+-		ent = page_entry(ent, fault->addr);
+-		dev_dbg(data->sysmmu, "\t Lv2 entry: %#x\n", *ent);
++	if (data->pgtable) {
++		ent = section_entry(phys_to_virt(data->pgtable), fault->addr);
++		dev_dbg(data->sysmmu, "\tLv1 entry: %#x\n", *ent);
++		if (lv1ent_page(ent)) {
++			ent = page_entry(ent, fault->addr);
++			dev_dbg(data->sysmmu, "\t Lv2 entry: %#x\n", *ent);
++		}
+ 	}
+ }
+ 
+ static irqreturn_t exynos_sysmmu_irq(int irq, void *dev_id)
+ {
+ 	struct sysmmu_drvdata *data = dev_id;
++	struct device *master;
+ 	unsigned int itype;
+ 	struct sysmmu_fault fault;
+ 	int ret = -ENOSYS;
+ 
+-	WARN_ON(!data->active);
+-
+ 	spin_lock(&data->lock);
++	WARN_ON(!data->active);
+ 	clk_enable(data->clk_master);
+ 
+ 	itype = __ffs(readl(SYSMMU_REG(data, int_status)));
+@@ -597,10 +600,11 @@ static irqreturn_t exynos_sysmmu_irq(int irq, void *dev_id)
+ 		dev_err(data->sysmmu, "Unhandled interrupt bit %u\n", itype);
+ 		goto out;
+ 	}
+-	show_fault_information(data, &fault);
++	master = data->master;
++	show_fault_information(data, master, &fault);
+ 
+-	if (data->domain) {
+-		ret = report_iommu_fault(&data->domain->domain, data->master,
++	if (data->domain && master) {
++		ret = report_iommu_fault(&data->domain->domain, master,
+ 					 fault.addr, fault.type);
+ 	}
+ 	if (ret)
 
-Best regards,
---  
-Jiang Tianyou <jiangtianyou189@gmail.com>
+-- 
+2.98.0
 
