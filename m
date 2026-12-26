@@ -1,72 +1,61 @@
 From: Bin Kong <0x200kb@gmail.com>
-Subject: [PATCH v2 0/2] soc: qcom: spm: Fix regulator init divide-by-zero
- and v1.1 voltage error handling
-Date: Sun, 27 Dec 2026 02:29:59 +0800
-Message-Id: <20261227-lumia-07-qcom-spm-fixes-v2-0-777c60a4705f@gmail.com>
+Date: Sun, 27 Dec 2026 02:30:00 +0800
+Subject: [PATCH v2 1/2] soc: qcom: spm: Remove bogus DIV_ROUND_UP() with
+ zero uV_step
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAKcHMGsC/4WNTQ6CMBCFr0K6dkw7/Ikr72FYYBlgDKXYAtEQ7
- m7BA7j88r733io8OSYvrtEqHC3s2Q4B8BQJ3VVDS8B1YIESM4WYQz8brkDm8NLWgB8NNPwmD3G
- CcSZ1jpSgCO3R0RGE8r38sZ8fT9LTPrcbHfvJus9xvajd+/+yKJCgdHop0jrDptC31lTcn4Mly
- m3bvkRJw+jQAAAA
-X-Change-ID: 20261227-lumia-07-qcom-spm-fixes-342360c72e42
+Message-Id: <20261227-lumia-07-qcom-spm-fixes-v2-1-777c60a4705f@gmail.com>
+References: <20261227-lumia-07-qcom-spm-fixes-v2-0-777c60a4705f@gmail.com>
+In-Reply-To: <20261227-lumia-07-qcom-spm-fixes-v2-0-777c60a4705f@gmail.com>
 To: Bjorn Andersson <andersson@kernel.org>, 
  Konrad Dybcio <konradybcio@kernel.org>
 Cc: linux-kernel@vger.kernel.org, Abel Vesa <abelvesa@kernel.org>, 
  linux-arm-msm@vger.kernel.org, stable@vger.kernel.org, 
  Bin Kong <0x200kb@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798309801; l=1908;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798309801; l=1332;
  i=0x200kb@gmail.com; s=lumia-b4; h=from:subject:message-id;
- bh=pWULGzrvSkwVNpxwGzQO55pvVheakqU+t4s43ekRjsQ=;
- b=iExaMCQn9l7xUKtOSyK+JzJmEuUKU8aHeANnuZlMFrg3udRqdGuclt8tzoPMxPSbUcQn4CIHt
- XVSPFYV8Jo3BtAT2bz8GAdos7OgfghB6qpVacKYsgIEib64QvfzXu49
+ bh=21jm3NZAno1rTUZtA1kSj8tT6uLYCAuh6yMnog9YqOc=;
+ b=FO4R30QgQzrDECXLPyYFlF4Af46Uf873AG10JnNb/QYRQo4pNFopDVmcQeJAypGrScXSSIwQ/
+ KOCon9ykyfdCLSPbfp69FJOUGAjcj+FQRwtwADxaOzuOC8qbBYxGZA9
 X-Developer-Key: i=0x200kb@gmail.com; a=ed25519;
  pk=JxrXstI7t0Ch0PtgQy9T7B6frkqCxfLPD8H4RK9kxxU=
 X-Endpoint-Received: by B4 Relay for 0x200kb@gmail.com/lumia-b4 with auth_id=1779
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Base: linux-next (next-20261221)
+spm_register_regulator() describes its voltage table via
+rdesc->linear_ranges and leaves rdesc->min_uV and rdesc->uV_step at 0.
+Executing DIV_ROUND_UP(drv->reg_data->init_uV - rdesc->min_uV,
+rdesc->uV_step) immediately triggers a division-by-zero before the next
+statement overwrites drv->volt_sel using
+linear_range_get_selector_high().
 
-Two bug fixes for the SAW2 v1.1 voltage regulator path in drivers/soc/qcom/spm.c:
-1. Remove a bogus DIV_ROUND_UP() with rdesc->uV_step == 0 in
-   spm_register_regulator() that divides by zero before
-   linear_range_get_selector_high() initializes drv->volt_sel.
-2. Mask SPM_REG_STS1 with SPM_VCTL_VLVL in smp_set_vdd_v1_1(), revert
-   the SAW voltage registers on timeout so hardware stays in sync with
-   drv->volt_sel, propagate -ETIMEDOUT errors back to callers, and
-   preserve probe success when the target CPU is offline (-ENXIO).
+Drop the stale DIV_ROUND_UP() calculation.
 
-Tool disclosure: an AI coding assistant assisted with investigating
-MSM8960 SAW2 v1.1 regulator failures and drafting these patches; both
-fixes were verified on real MSM8960 hardware (Nokia Lumia 1020 RM-875)
-running Linux 6.12 and rebased onto linux-next (next-20261221).
+Tested on Nokia Lumia 1020 (MSM8960 SAW2 v1.1 CPU regulator bring-up).
 
+Fixes: 6496dba142f4 ("soc: qcom: spm: add support for voltage regulator")
+Cc: stable@vger.kernel.org
+Signed-off-by: Bin Kong <0x200kb@gmail.com>
 ---
-Changes in v2:
-- Patch 1: unchanged.
-- Patch 2:
-  - Revert SPM_REG_VCTL, SPM_REG_PMIC_DATA_0, and SPM_REG_PMIC_DATA_1 to
-    their pre-call values on timeout in smp_set_vdd_v1_1() so the SAW
-    registers remain in sync with the rolled-back drv->volt_sel.
-  - Handle -ENXIO from spm_set_voltage() in spm_register_regulator()
-    when the target CPU is offline (e.g. maxcpus=1), keeping init_sel
-    cached without failing probe or breaking cpuidle registration.
-- Link to v1: https://patch.msgid.link/20261227-lumia-07-qcom-spm-fixes-v1-0-1c5895d62f9c@gmail.com
+ drivers/soc/qcom/spm.c | 2 --
+ 1 file changed, 2 deletions(-)
 
----
-Bin Kong (2):
-      soc: qcom: spm: Remove bogus DIV_ROUND_UP() with zero uV_step
-      soc: qcom: spm: Mask STS1 VLVL and propagate v1.1 voltage errors
+diff --git a/drivers/soc/qcom/spm.c b/drivers/soc/qcom/spm.c
+index 9da52c255..8247ccc33 100644
+--- a/drivers/soc/qcom/spm.c
++++ b/drivers/soc/qcom/spm.c
+@@ -451,8 +451,6 @@ static int spm_register_regulator(struct device *dev, struct spm_driver_data *dr
+ 	 * Program initial voltage, otherwise registration will also try
+ 	 * setting the voltage, which might result in undervolting the CPU.
+ 	 */
+-	drv->volt_sel = DIV_ROUND_UP(drv->reg_data->init_uV - rdesc->min_uV,
+-				     rdesc->uV_step);
+ 	ret = linear_range_get_selector_high(drv->reg_data->range,
+ 					     drv->reg_data->init_uV,
+ 					     &drv->volt_sel,
 
- drivers/soc/qcom/spm.c | 53 ++++++++++++++++++++++++++++++++++++--------------
- 1 file changed, 38 insertions(+), 15 deletions(-)
----
-base-commit: 742bc5bf1c12d4ca86de3d45fc3347781332dd54
-change-id: 20261227-lumia-07-qcom-spm-fixes-342360c72e42
-
-Best regards,
---  
-Bin Kong <0x200kb@gmail.com>
+-- 
+2.52.1
 
