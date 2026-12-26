@@ -1,14 +1,12 @@
 From: Nizat Mikayilli <nacht@dxdmail.cc>
-Subject: [PATCH 0/2] media: i2c: Add SK Hynix Hi-1337 image sensor driver
-Date: Sat, 26 Dec 2026 11:39:19 +0100
-Message-Id: <20261226-hi1337-v1-0-0304832682ab@dxdmail.cc>
+Date: Sat, 26 Dec 2026 11:39:20 +0100
+Subject: [PATCH 1/2] dt-bindings: media: i2c: Add SK Hynix Hi-1337
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
- vPSU3UzU4B8JSMDIzNDIyMz3YxMQ2Njc92URJMkc2MLgzQTy1QloOKCotS0zAqwQdGxtbUApFF
- h4VgAAAA=
-X-Change-ID: 20261226-hi1337-da4b7380f49e
+Message-Id: <20261226-hi1337-v1-1-0304832682ab@dxdmail.cc>
+References: <20261226-hi1337-v1-0-0304832682ab@dxdmail.cc>
+In-Reply-To: <20261226-hi1337-v1-0-0304832682ab@dxdmail.cc>
 To: Nizat Mikayilli <nacht@dxdmail.cc>, 
  Mauro Carvalho Chehab <mchehab@kernel.org>, Rob Herring <robh@kernel.org>, 
  Krzysztof Kozlowski <krzk+dt@kernel.org>, 
@@ -18,61 +16,155 @@ Cc: Venkat Yadlapati <venkat.yadlapati@yahoo.com>,
  linux-media@vger.kernel.org, devicetree@vger.kernel.org, 
  linux-kernel@vger.kernel.org
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798281562; l=2068;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798281562; l=3666;
  i=nacht@dxdmail.cc; s=20261004; h=from:subject:message-id;
- bh=lqa/ivYvcniP3a0ASPNLfFBD/0B62Z9IUOJ28465d5A=;
- b=e5mingvvAYyIeas2LwzY1soXkynq2lMnOP87U7HKQD0ZtLoEK0iyRzrQoQ4KH/5oLONToZgXx
- gV3gQy9Og4TBwLy7PejMC47fy66m7/lvxXuGAXOSnV7YRzR67HRFpgv
+ bh=4V/jukTGZkyG/brvTM8zFF5wb1bE7TK59BRIrI7jses=;
+ b=RIXFw9TaFCOP17z5OFx+lamrFX8AcVn4apJbnMhQxHcu+ox59axKApTUxzAHt7hXVHfpBZ0PV
+ oExHb+l6WROCuV19tbcRo1CjXTX7A8IyWzqIZkLfl5jE7xjCxIAo5ZK
 X-Developer-Key: i=nacht@dxdmail.cc; a=ed25519;
  pk=Kay3P3pOJq5klUD+0/I8QX8JGOh0CeQXEwRVv7CMm4k=
 X-Endpoint-Received: by B4 Relay for nacht@dxdmail.cc/20261004 with auth_id=1111
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This adds a driver for the SK Hynix Hi-1337, a 13 MP image sensor. The
-Samsung Galaxy Tab S9 (SM-X710) uses it for its front and rear cameras.
-The driver has one mode, 4000x3000 RAW10 at 30 fps.
+Add the binding for the SK Hynix Hi-1337, a 13 MP image sensor with a
+4-lane MIPI CSI-2 output.
 
-The control registers are the same as in hi847.c and in the Hi-1336 driver
-posted on 13 December [1], but the code loaded into the sensor and many
-register values are different. hi847.c also only supports ACPI and has no
-supplies and no reset GPIO, so I wrote a new driver. If you prefer one
-driver for the Hi-1336 and the Hi-1337, please tell me.
+It is not compatible with the Hi-846, the registers are different. The
+Hi-846 also has a shutdown pin and a two-lane mode. Neither is known for
+the Hi-1337, so it gets its own file.
 
-The register values are from Samsung's GPL kernel source. I have no
-datasheet and don't know the size of the full pixel array, so NATIVE_SIZE
-is not reported. PIXEL_RATE is calculated from the link frequency.
-
-Tested with the rear camera on next-20261221 plus three camera fixes from
-the list. Colours, frame rate, exposure and gain are right, and it works
-with libcamera. The picture is not sharp, nothing controls the lens yet.
-The sensor passes v4l2-compliance, with two warnings because the crop is
-fixed.
-
-Unbinding the driver gives a clock warning on SM8550, because the power
-domain of the camera clock is already off then.
-
-The device tree change for the tablet will be sent separately.
-
-[1] https://lore.kernel.org/r/20261213-aries-camera-v1-4-88d84cb310dc@yahoo.com
+The Hi-1336 has the same control registers, but another chip ID and other
+register values, so it is not compatible either.
 
 Signed-off-by: Nizat Mikayilli <nacht@dxdmail.cc>
-
 ---
-Nizat Mikayilli (2):
-      dt-bindings: media: i2c: Add SK Hynix Hi-1337
-      media: i2c: Add SK Hynix Hi-1337 image sensor driver
+ .../bindings/media/i2c/hynix,hi1337.yaml           | 100 +++++++++++++++++++++
+ MAINTAINERS                                        |   5 ++
+ 2 files changed, 105 insertions(+)
 
- .../bindings/media/i2c/hynix,hi1337.yaml           | 100 +++
- MAINTAINERS                                        |   6 +
- drivers/media/i2c/Kconfig                          |  10 +
- drivers/media/i2c/Makefile                         |   1 +
- drivers/media/i2c/hi1337.c                         | 963 +++++++++++++++++++++
- 5 files changed, 1080 insertions(+)
----
-base-commit: fe39b5f0500489dd8ee38ba4ad149ce3d081f4fa
-change-id: 20261226-hi1337-da4b7380f49e
+diff --git a/Documentation/devicetree/bindings/media/i2c/hynix,hi1337.yaml b/Documentation/devicetree/bindings/media/i2c/hynix,hi1337.yaml
+new file mode 100644
+index 000000000000..32597d06a7ed
+--- /dev/null
++++ b/Documentation/devicetree/bindings/media/i2c/hynix,hi1337.yaml
+@@ -0,0 +1,100 @@
++# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/media/i2c/hynix,hi1337.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: SK Hynix Hi-1337 Image Sensor
++
++maintainers:
++  - Nizat Mikayilli <nacht@dxdmail.cc>
++
++description:
++  SK Hynix Hi-1337 is a 13 MP RAW10 image sensor with a 4-lane MIPI CSI-2 D-PHY
++  output.
++
++allOf:
++  - $ref: /schemas/media/video-interface-devices.yaml#
++
++properties:
++  compatible:
++    const: hynix,hi1337
++
++  reg:
++    maxItems: 1
++
++  clocks:
++    maxItems: 1
++
++  reset-gpios:
++    description: Active low reset.
++    maxItems: 1
++
++  vdda-supply:
++    description: Analogue supply.
++
++  vddd-supply:
++    description: Digital core supply.
++
++  vddio-supply:
++    description: Digital I/O supply.
++
++  port:
++    $ref: /schemas/graph.yaml#/$defs/port-base
++    additionalProperties: false
++
++    properties:
++      endpoint:
++        $ref: /schemas/media/video-interfaces.yaml#
++        unevaluatedProperties: false
++
++        properties:
++          data-lanes:
++            items:
++              - const: 1
++              - const: 2
++              - const: 3
++              - const: 4
++
++        required:
++          - link-frequencies
++
++    required:
++      - endpoint
++
++required:
++  - compatible
++  - reg
++  - clocks
++  - vdda-supply
++  - vddd-supply
++  - vddio-supply
++  - port
++
++unevaluatedProperties: false
++
++examples:
++  - |
++    #include <dt-bindings/gpio/gpio.h>
++
++    i2c {
++        #address-cells = <1>;
++        #size-cells = <0>;
++
++        camera@21 {
++            compatible = "hynix,hi1337";
++            reg = <0x21>;
++            clocks = <&camera_mclk 0>;
++            reset-gpios = <&gpio1 10 GPIO_ACTIVE_LOW>;
++            vdda-supply = <&vreg_cam_vdda>;
++            vddd-supply = <&vreg_1p1>;
++            vddio-supply = <&vreg_1p8>;
++
++            port {
++                endpoint {
++                    link-frequencies = /bits/ 64 <704000000>;
++                    remote-endpoint = <&mipi_csi2_ep>;
++                };
++            };
++        };
++    };
+diff --git a/MAINTAINERS b/MAINTAINERS
+index ba4249428e52..906af05a3e9a 100644
+--- a/MAINTAINERS
++++ b/MAINTAINERS
+@@ -12441,6 +12441,11 @@ L:	linux-kernel@vger.kernel.org
+ S:	Maintained
+ F:	arch/x86/kernel/cpu/hygon.c
+ 
++HYNIX HI1337 SENSOR DRIVER
++M:	Nizat Mikayilli <nacht@dxdmail.cc>
++S:	Maintained
++F:	Documentation/devicetree/bindings/media/i2c/hynix,hi1337.yaml
++
+ HYNIX HI556 SENSOR DRIVER
+ M:	Sakari Ailus <sakari.ailus@linux.intel.com>
+ L:	linux-media@vger.kernel.org
 
-Best regards,
 -- 
-Nizat Mikayilli <nacht@dxdmail.cc>
+2.56.1
 
