@@ -1,79 +1,116 @@
 From: Bin Kong <0x200kb@gmail.com>
-Date: Sun, 27 Dec 2026 02:11:41 +0800
-Subject: [PATCH] drm/msm/mdp4: Enable MDP4 clocks in mdp4_irq_postinstall()
+Date: Sun, 27 Dec 2026 02:12:03 +0800
+Subject: [PATCH] mfd: qcom-pm8xxx: Mask stale bootloader and unmapped
+ sub-IRQs
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261227-lumia-12-mdp4-irq-postinstall-v1-1-934daf634b34@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAFwDMGsC/yXMwQrCMAwA0F8ZORswtUz0V8RD22Ua6bradCKM/
- btVj+/yVlAuwgrnboXCL1GZUwPtOgh3l26MMjSD2ZuejDliXCZxSAanIVuU8sQ8a5Wk1cWIgZn
- 8yZO1dIB25MKjvH//5fq3Lv7BoX5T2LYPxdg50oEAAAA=
-X-Change-ID: 20261227-lumia-12-mdp4-irq-postinstall-cee1b9b14413
-To: Dmitry Baryshkov <lumag@kernel.org>, 
- Rob Clark <robin.clark@oss.qualcomm.com>, David Airlie <airlied@gmail.com>, 
- Simona Vetter <simona@ffwll.ch>
-Cc: freedreno@lists.freedesktop.org, 
- Abhinav Kumar <abhinav.kumar@linux.dev>, dri-devel@lists.freedesktop.org, 
- linux-kernel@vger.kernel.org, Jessica Zhang <jesszhan0024@gmail.com>, 
- Marijn Suijten <marijn.suijten@somainline.org>, 
- linux-arm-msm@vger.kernel.org, Sean Paul <sean@poorly.run>, 
- stable@vger.kernel.org, Bin Kong <0x200kb@gmail.com>
+Message-Id: <20261227-lumia-13-pm8xxx-unmapped-irq-v1-1-eb05c64f3d73@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAHIDMGsC/yXMQQ7CIBAAwK80e3aTsk2k+hXjAWHbbiOIIIak6
+ d9FPc5lNsichDOcuw0SvyXLIzSoQwd2MWFmFNcM1NNREWm8Fy8G1YDRj7VWLMGbGNmhpCcaq8n
+ xxMNJj9CKmHiS+usv179zua1sX98T9v0D2FaFcoAAAAA=
+X-Change-ID: 20261227-lumia-13-pm8xxx-unmapped-irq-ac72defe3978
+To: Lee Jones <lee@kernel.org>
+Cc: mfd@lists.linux.dev, linux-kernel@vger.kernel.org, 
+ linux-arm-msm@vger.kernel.org, stable@vger.kernel.org, 
+ Bin Kong <0x200kb@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798308702; l=1799;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798308724; l=3326;
  i=0x200kb@gmail.com; s=lumia-b4; h=from:subject:message-id;
- bh=AkbOq/gqAbRPBVtxalZ8G1yjfY/FSgVW65aqPIFMWyE=;
- b=ViVsXfPQAVe5sKrBl2VeSrrWh3PR4r5dhhUdqFZqJ41tpeq60YQgm1I0XejM5JaufE9Efl006
- vHcC+IwLaYyAQOteAcs7z5aU9O4JG9FYWPA+2VD6I+4PhQYCoSKZIeg
+ bh=LvwWvC35JwmynannAw9Bo5q+oY6wrrBE+Fu7FvuG3KQ=;
+ b=3H/OiEvFNnGzWmocfhyTIXFdEilq8SslM6dCC1BGYpbBCvyWUIjRE+joAGKEz9K/h4gJqqsE3
+ SQHqPI3Nr1cAWDamaOagvtmXyRDJth0WtZGvTmfQnRS4aRFdNIyG5Le
 X-Developer-Key: i=0x200kb@gmail.com; a=ed25519;
  pk=JxrXstI7t0Ch0PtgQy9T7B6frkqCxfLPD8H4RK9kxxU=
 X-Endpoint-Received: by B4 Relay for 0x200kb@gmail.com/lumia-b4 with auth_id=1779
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-mdp4_irq_preinstall() and mdp4_irq_uninstall() bracket their MDP4
-interrupt register writes with mdp4_enable() and mdp4_disable(), and
-mdp5_irq_postinstall() similarly wraps mdp_irq_register() with runtime
-PM. However, mdp4_irq_postinstall() calls mdp_irq_register() without
-enabling MDP4 clocks, causing mdp4_set_irqmask() to write
-REG_MDP4_INTR_CLEAR and REG_MDP4_INTR_ENABLE while MDP4 clocks are off
-during msm_irq_install().
+Boot firmware such as UEFI on MSM8960 Lumia devices leaves PM8921
+hardware sub-IRQs (for example charger and BMS events) unmasked. Because
+the parent PM8xxx interrupt is level-triggered, any pending sub-IRQ that
+has no mapped Linux handler causes an endless interrupt storm as soon as
+pm8xxx_probe() requests the parent IRQ, starving CPU0 and locking up
+boot.
 
-Bracket mdp_irq_register() with mdp4_enable() and mdp4_disable() in
-mdp4_irq_postinstall().
+Mask and clear all PM8xxx hardware IRQ lines in pm8xxx_probe() before
+requesting the parent IRQ, mask and clear any unmapped sub-IRQ if
+generic_handle_domain_irq() returns an error in
+pm8xxx_irq_block_handler(), and return IRQ_NONE from
+pm8xxx_irq_handler() when no master bits are asserted.
 
-Tested on Nokia Lumia 1020 (MSM8960 MDP4).
+Tested on Nokia Lumia 1020 (MSM8960 + PM8921): cold boots cleanly from
+UEFI with no spurious PMIC IRQ storm.
 
-Fixes: aa80a4a5190e ("drm/msm: kexec fixes")
+Fixes: c013f0a56c56 ("mfd: Add pm8xxx irq support")
 Cc: stable@vger.kernel.org
 Signed-off-by: Bin Kong <0x200kb@gmail.com>
 ---
 Base: linux-next (next-20261221)
 
-Tool disclosure: an AI coding assistant assisted with auditing MDP4
-clocked register accesses during IRQ installation and drafting this
-patch; verified on real MSM8960 MDP4 hardware (Nokia Lumia 1020 RM-875)
-running Linux 6.12 and rebased onto linux-next (next-20261221).
+Tool disclosure: an AI coding assistant assisted with diagnosing the
+PM8921 UEFI boot IRQ storm on MSM8960 and drafting this patch; verified
+on real PM8921 hardware (Nokia Lumia 1020 RM-875) running Linux 6.12
+and rebased onto linux-next (next-20261221).
 ---
- drivers/gpu/drm/msm/disp/mdp4/mdp4_irq.c | 2 ++
- 1 file changed, 2 insertions(+)
+ drivers/mfd/qcom-pm8xxx.c | 27 ++++++++++++++++++++++++++-
+ 1 file changed, 26 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/gpu/drm/msm/disp/mdp4/mdp4_irq.c b/drivers/gpu/drm/msm/disp/mdp4/mdp4_irq.c
-index ddcdd5e87..35dcc31d2 100644
---- a/drivers/gpu/drm/msm/disp/mdp4/mdp4_irq.c
-+++ b/drivers/gpu/drm/msm/disp/mdp4/mdp4_irq.c
-@@ -51,7 +51,9 @@ int mdp4_irq_postinstall(struct msm_kms *kms)
- 	error_handler->irqmask = MDP4_IRQ_PRIMARY_INTF_UDERRUN |
- 			MDP4_IRQ_EXTERNAL_INTF_UDERRUN;
- 
-+	mdp4_enable(mdp4_kms);
- 	mdp_irq_register(mdp_kms, error_handler);
-+	mdp4_disable(mdp4_kms);
- 
+diff --git a/drivers/mfd/qcom-pm8xxx.c b/drivers/mfd/qcom-pm8xxx.c
+index f2c931339..0ce7cae13 100644
+--- a/drivers/mfd/qcom-pm8xxx.c
++++ b/drivers/mfd/qcom-pm8xxx.c
+@@ -141,7 +141,13 @@ static int pm8xxx_irq_block_handler(struct pm_irq_chip *chip, int block)
+ 	for (i = 0; i < 8; i++) {
+ 		if (bits & (1 << i)) {
+ 			pmirq = block * 8 + i;
+-			generic_handle_domain_irq(chip->irqdomain, pmirq);
++			if (generic_handle_domain_irq(chip->irqdomain, pmirq) < 0) {
++				u8 cfg = (i << PM_IRQF_BITS_SHIFT) |
++					 PM_IRQF_MASK_ALL | PM_IRQF_CLR;
++				pr_warn_ratelimited("masking unmapped pmirq %d (block %d bit %d)\n",
++						    pmirq, block, i);
++				pm8xxx_config_irq(chip, block, cfg);
++			}
+ 		}
+ 	}
  	return 0;
- }
+@@ -185,6 +191,8 @@ static irqreturn_t pm8xxx_irq_handler(int irq, void *data)
+ 
+ 	/* on pm8xxx series masters start from bit 1 of the root */
+ 	masters = root >> 1;
++	if (!masters)
++		return IRQ_NONE;
+ 
+ 	/* Read allowed masters for blocks. */
+ 	for (i = 0; i < chip->num_masters; i++)
+@@ -564,6 +572,23 @@ static int pm8xxx_probe(struct platform_device *pdev)
+ 	if (!chip->irqdomain)
+ 		return -ENODEV;
+ 
++	/*
++	 * Boot firmware may leave PM8xxx hardware IRQs unmasked. Mask and
++	 * clear all lines before registering the level-triggered parent IRQ
++	 * so an unmapped sub-IRQ cannot trigger an interrupt storm.
++	 */
++	if (data->irq_handler == pm8xxx_irq_handler) {
++		unsigned int block, bit;
++
++		for (block = 0; block < chip->num_blocks; block++) {
++			for (bit = 0; bit < 8; bit++) {
++				u8 cfg = (bit << PM_IRQF_BITS_SHIFT) |
++					 PM_IRQF_MASK_ALL | PM_IRQF_CLR;
++				pm8xxx_config_irq(chip, block, cfg);
++			}
++		}
++	}
++
+ 	rc = devm_request_irq(&pdev->dev, irq, data->irq_handler, IRQF_NO_THREAD,
+ 			      dev_name(&pdev->dev), chip);
+ 	if (rc)
 
 ---
 base-commit: 742bc5bf1c12d4ca86de3d45fc3347781332dd54
-change-id: 20261227-lumia-12-mdp4-irq-postinstall-cee1b9b14413
+change-id: 20261227-lumia-13-pm8xxx-unmapped-irq-ac72defe3978
 
 Best regards,
 --  
