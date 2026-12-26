@@ -1,11 +1,11 @@
 From: Jiang Tianyou <jiangtianyou189@gmail.com>
-Date: Sat, 26 Dec 2026 11:49:41 +0000
-Subject: [PATCH v5 2/4] clk: samsung: exynos7: Keep the PERIS bus clock
- enabled
+Date: Sat, 26 Dec 2026 11:49:42 +0000
+Subject: [PATCH v5 3/4] dt-bindings: clock: exynos7: Add MCT, AUD UART and
+ SRAM clock IDs
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261226-clk-exynos7-peric-mct-aud-v5-2-7487c87b6e8a@gmail.com>
+Message-Id: <20261226-clk-exynos7-peric-mct-aud-v5-3-7487c87b6e8a@gmail.com>
 References: <20261226-clk-exynos7-peric-mct-aud-v5-0-7487c87b6e8a@gmail.com>
 In-Reply-To: <20261226-clk-exynos7-peric-mct-aud-v5-0-7487c87b6e8a@gmail.com>
 To: krzk@kernel.org, conor+dt@kernel.org, s.nawrocki@samsung.com, 
@@ -15,65 +15,47 @@ Cc: linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org,
  alim.akhtar@samsung.com, linux-clk@vger.kernel.org, 
  devicetree@vger.kernel.org, linux-samsung-soc@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798285779; l=2130;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798285779; l=995;
  i=jiangtianyou189@gmail.com; s=default; h=from:subject:message-id;
- bh=4ie+ykLSGmAQJDa0sYn69wB4EcCNmNeB3kfHHHfE1zU=;
- b=7BtVfCYcwS8gjRL2OTg9R99NJm4wpyD9gGYhEiuGJOGfOAAxioYt5i+/owwFf02F/ASs136MS
- QO0U1H4Y3KJBYDJFoA3elog7VC6Y1RMQq6dZP8E21r0yhmz5Yf1dEOn
+ bh=m1hH5btnz/8KYcA5Oke1zFbyskQIL+zPqsH43wnHEN8=;
+ b=3aqTXHQ8qmFkTUbyIU1dBjMARR+7C7EJrLmJoxFFyvdNkuUgLo8DdTYC/4GM6rAa2vwDtPMtd
+ +Gj+2lxe2Y7C+sy7VzRDVrHWeJewa9Fnl3WodrdFDDSRf4vv3Xu7GU5
 X-Developer-Key: i=jiangtianyou189@gmail.com; a=ed25519;
  pk=4uLehdKTyYvyZDq7e33C2k5cY7Jo95krjI//yU5NOKo=
 X-Endpoint-Received: by B4 Relay for jiangtianyou189@gmail.com/default with auth_id=1914
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The TOPC gate feeding the PERIS user mux can be disabled when the
-last peripheral clock is released. If the mux selects this input,
-subsequent accesses to the CMU registers can hang. The gate can
-also be disabled during unused clock cleanup.
+Append identifiers for the PERIS MCT gate, the AUD UART bus and serial
+clocks and the audio SRAM controller. LPASS needs the SRAM clock
+alongside the existing audio DMA clock for reset.
 
-Mark aclk_peris_66 critical and save all three modeled CMU_TOPC gate
-enable registers (ENABLE_ACLK_TOPC0, ENABLE_ACLK_TOPC1 and
-ENABLE_SCLK_TOPC1) across suspend, matching the vendor clk-exynos7420.c
-save list. This also covers the already-critical aclk_ccore_133 gate
-and the nine SCLK_*_PLL gates upstream of TOP0/TOP1. Leave
-aclk_mscl_532 unflagged: CMU_MSCL belongs to a separate multimedia
-domain not instantiated in exynos7.dtsi and left non-critical in the
-vendor driver.
-
-This also protects boards using the original PERIS clocks without any
-MCT consumer.
-
-Fixes: 2cbb51574557 ("clk: samsung: exynos7: Adds missing clocks gates of CMU_TOPC")
-Fixes: 6ce0f5cf11a1 ("clk: samsung: exynos7: Correct CMU_PERIS clocks names")
 Signed-off-by: Jiang Tianyou <jiangtianyou189@gmail.com>
+Acked-by: Conor Dooley <conor.dooley@microchip.com>
 ---
- drivers/clk/samsung/clk-exynos7.c | 6 +++++-
- 1 file changed, 5 insertions(+), 1 deletion(-)
+ include/dt-bindings/clock/exynos7-clk.h | 4 ++++
+ 1 file changed, 4 insertions(+)
 
-diff --git a/drivers/clk/samsung/clk-exynos7.c b/drivers/clk/samsung/clk-exynos7.c
-index 15f4e28..f9622a9 100644
---- a/drivers/clk/samsung/clk-exynos7.c
-+++ b/drivers/clk/samsung/clk-exynos7.c
-@@ -95,6 +95,9 @@ static const unsigned long topc_clk_regs[] __initconst = {
- 	DIV_TOPC0,
- 	DIV_TOPC1,
- 	DIV_TOPC3,
-+	ENABLE_ACLK_TOPC0,
-+	ENABLE_ACLK_TOPC1,
-+	ENABLE_SCLK_TOPC1,
- };
+diff --git a/include/dt-bindings/clock/exynos7-clk.h b/include/dt-bindings/clock/exynos7-clk.h
+index fd13247..9be7716 100644
+--- a/include/dt-bindings/clock/exynos7-clk.h
++++ b/include/dt-bindings/clock/exynos7-clk.h
+@@ -119,6 +119,7 @@
+ #define PCLK_WDT			3
+ #define PCLK_TMU			4
+ #define SCLK_TMU			5
++#define PCLK_MCT			6
  
- static const struct samsung_mux_clock topc_mux_clks[] __initconst = {
-@@ -159,8 +162,9 @@ static const struct samsung_gate_clock topc_gate_clks[] __initconst = {
- 	GATE(ACLK_MSCL_532, "aclk_mscl_532", "dout_aclk_mscl_532",
- 		ENABLE_ACLK_TOPC1, 20, 0, 0),
+ /* FSYS0 */
+ #define ACLK_MMC2			1
+@@ -190,5 +191,8 @@
+ #define PCLK_I2S			3
+ #define PCLK_PCM			4
+ #define ACLK_ADMA			5
++#define PCLK_UART			6
++#define SCLK_UART			7
++#define ACLK_SRAMC			8
  
-+	/* Keep the PERIS register bus accessible after the last user. */
- 	GATE(ACLK_PERIS_66, "aclk_peris_66", "dout_aclk_peris_66",
--		ENABLE_ACLK_TOPC1, 24, 0, 0),
-+		ENABLE_ACLK_TOPC1, 24, CLK_IS_CRITICAL, 0),
- 
- 	GATE(SCLK_AUD_PLL, "sclk_aud_pll", "dout_sclk_aud_pll",
- 		ENABLE_SCLK_TOPC1, 20, 0, 0),
+ #endif /* _DT_BINDINGS_CLOCK_EXYNOS7_H */
 
 -- 
 2.98.0
