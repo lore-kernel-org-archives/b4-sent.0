@@ -1,75 +1,73 @@
-From: Suyuan Wang <shyckless@gmail.com>
-Date: Sat, 26 Dec 2026 07:11:43 +0000
-Subject: [PATCH] drm/etnaviv: Reject copy-on-write mappings of native GEM
- objects
+From: Ram Jhydell Balala <rjbalala.thefrontier@gmail.com>
+Date: Sat, 26 Dec 2026 15:21:22 +0800
+Subject: [PATCH] staging: iio: frequency: ad9834: remove unnecessary else
+ after return
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261226-etnaviv-cow-v1-1-0d4474ddeeb0@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAK5oL2sC/yXMQQ5AMBBA0avIrDVhSBeuIhZag7FopaUkTe+uW
- L7F/xE8OSYPXRHBUWDP1mTUZQF6Hc1CgqdswApljSgFHWYMHIS2l1BSYaOpbecGIRe7o5nv79Y
- Pv/2pNtLHu4CUHkn7E5hvAAAA
-X-Change-ID: 20261226-etnaviv-cow-b6b23ce44f32
-To: l.stach@pengutronix.de
-Cc: linux+etnaviv@armlinux.org.uk, etnaviv@lists.freedesktop.org, 
- linux-kernel@vger.kernel.org, christian.gmeiner@gmail.com, simona@ffwll.ch, 
- airlied@gmail.com, dri-devel@lists.freedesktop.org
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798269103; l=1636;
- i=shyckless@gmail.com; s=default; h=from:subject:message-id;
- bh=/qCkXrohkU8dGHBRiynuIlDCe8giygQB+QjSz4lpDXg=;
- b=zA3DGf4eocsBYEnDvlCYQxdazrDDPlTnHlST8TqqQFI77+ZVAsng82Vga/bEYATnNuB//TuUX
- B8Y8VuNGcCnDJq/bDumzFPMAwN9W9UNrRgY0tJc3w67Bgyn+lGBCSPK
-X-Developer-Key: i=shyckless@gmail.com; a=ed25519;
- pk=pMtccVGiWES3bV+7YBFuBclkvq2n2HBHQ5azaBrK2lY=
-X-Endpoint-Received: by B4 Relay for shyckless@gmail.com/default with auth_id=1498
+Message-Id: <20261226-my-iio-work-v1-1-cbf7efbe0d56@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/x3MQQqDMBAF0KsMf+1AM7WKuYq4kDi2Q9FIAmqR3
+ L3gO8C7kDWZZni6kHS3bHGFJ1cRwmdc38o2wRPkIY0TaXj5sVnkI6YvP7Vuu5e4LoQJFWFLOtt
+ 5b/1Qyh9EGURrXQAAAA==
+X-Change-ID: 20261226-my-iio-work-3e4795219ccd
+To: =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
+ Michael Hennerich <Michael.Hennerich@analog.com>, 
+ Jonathan Cameron <jic23@kernel.org>, David Lechner <dlechner@baylibre.com>, 
+ Andy Shevchenko <andy@kernel.org>, 
+ Greg Kroah-Hartman <gregkh@linuxfoundation.org>
+Cc: linux@analog.com, linux-iio@vger.kernel.org, 
+ linux-staging@lists.linux.dev, 
+ Ram Jhydell Balala <rjbalala.thefrontier@gmail.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798269686; l=1504;
+ i=rjbalala.thefrontier@gmail.com; s=20261226; h=from:subject:message-id;
+ bh=e+TRtOS/trxvwyLqTenOMyoIyaGtJejDmdd5IfcmzAo=;
+ b=0LCUaIBHCCVTZdr01JiXnztyiGq5PoJK+uRkhtBosanwBN3Snq/eNV4aDd2YUSfM8jhzuK6mv
+ SNjg9XoF3rYDBLYKKds8wX6VtHoi5omKKrTbvJ6PQolFJze7yhvCZNH
+X-Developer-Key: i=rjbalala.thefrontier@gmail.com; a=ed25519;
+ pk=s3HXxlLBzG3qmaiRTitDiqOwxXR3yGnMA9nGlBePHxY=
+X-Endpoint-Received: by B4 Relay for rjbalala.thefrontier@gmail.com/20261226 with auth_id=1996
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Suyuan Wang <stevewong@hust.edu.cn>
+Remove a redundant else branch after returning -EINVAL when
+configuring the triangle wave mode, and unify the common AD9834_MODE
+bit assignment. This fixes a checkpatch.pl warning and simplifies
+control flow without changing any behavior.
 
-etnaviv_gem_mmap_obj() sets VM_PFNMAP, and etnaviv_gem_fault()
-inserts PFNs with vmf_insert_pfn(). However, the mmap callback does
-not reject copy-on-write mappings, which vmf_insert_pfn_prot() does
-not support with VM_PFNMAP:
-
-	BUG_ON((vma->vm_flags & VM_PFNMAP) && vma_is_cow_mapping(vma));
-
-So a page fault on a private mapping of a native GEM object can hit
-this BUG_ON().
-
-Reject copy-on-write mappings with -EINVAL before setting VM_PFNMAP,
-as drm_gem_shmem_mmap() does since commit 39bc27bd6880
-("drm/shmem-helper: Fix BUG_ON() on mmap(PROT_WRITE, MAP_PRIVATE)").
-Userptr objects can't be mapped, and imported dma-bufs are mapped by
-the exporter, so they are not affected.
-
-Found with a static analysis tool and checked by hand.
-
-Fixes: a3b4c2f9b039 ("drm/etnaviv: switch to PFN mappings")
-Cc: stable@vger.kernel.org
-Reported-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
-Signed-off-by: Suyuan Wang <stevewong@hust.edu.cn>
+Signed-off-by: Ram Jhydell Balala <rjbalala.thefrontier@gmail.com>
 ---
-Compile tested only (arm64, W=1). I don't have the hardware, so I have
-not run it.
----
- drivers/gpu/drm/etnaviv/etnaviv_gem.c | 3 +++
- 1 file changed, 3 insertions(+)
+ drivers/staging/iio/frequency/ad9834.c | 10 ++++------
+ 1 file changed, 4 insertions(+), 6 deletions(-)
 
-diff --git a/drivers/gpu/drm/etnaviv/etnaviv_gem.c b/drivers/gpu/drm/etnaviv/etnaviv_gem.c
-index f9c8b7b2bfc7..3744487b2be0 100644
---- a/drivers/gpu/drm/etnaviv/etnaviv_gem.c
-+++ b/drivers/gpu/drm/etnaviv/etnaviv_gem.c
-@@ -131,6 +131,9 @@ static int etnaviv_gem_mmap_obj(struct etnaviv_gem_object *etnaviv_obj,
- {
- 	pgprot_t vm_page_prot;
- 
-+	if (vma_is_cow_mapping(vma))
-+		return -EINVAL;
+diff --git a/drivers/staging/iio/frequency/ad9834.c b/drivers/staging/iio/frequency/ad9834.c
+index 9cb1fcbcb1ba..b681c0884523 100644
+--- a/drivers/staging/iio/frequency/ad9834.c
++++ b/drivers/staging/iio/frequency/ad9834.c
+@@ -259,14 +259,12 @@ static ssize_t ad9834_store_wavetype(struct device *dev,
+ 			if (is_ad9833_7)
+ 				st->control &= ~AD9834_OPBITEN;
+ 		} else if (sysfs_streq(buf, "triangle")) {
+-			if (is_ad9833_7) {
++			if (is_ad9833_7)
+ 				st->control &= ~AD9834_OPBITEN;
+-				st->control |= AD9834_MODE;
+-			} else if (st->control & AD9834_OPBITEN) {
++			else if (st->control & AD9834_OPBITEN)
+ 				return -EINVAL;	/* AD9834 reserved mode */
+-			} else {
+-				st->control |= AD9834_MODE;
+-			}
 +
- 	vm_flags_set(vma, VM_PFNMAP | VM_DONTEXPAND | VM_DONTDUMP);
- 
- 	vm_page_prot = vma_get_page_prot(vma);
++			st->control |= AD9834_MODE;
+ 		} else if (is_ad9833_7 && sysfs_streq(buf, "square")) {
+ 			st->control &= ~AD9834_MODE;
+ 			st->control |= AD9834_OPBITEN;
 
+---
+base-commit: 0531f18b3cf9074eba0455214951a50fda55ea2a
+change-id: 20261226-my-iio-work-3e4795219ccd
 
+Best regards,
+-- 
+Ram Jhydell Balala <rjbalala.thefrontier@gmail.com>
 
