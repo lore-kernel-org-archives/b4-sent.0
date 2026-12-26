@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Sat, 26 Dec 2026 15:43:51 +0200
-Subject: [PATCH v2 19/35] usb: typec: ucsi: return to USB once the PPM
- exits the alternate mode
+Date: Sat, 26 Dec 2026 15:43:52 +0200
+Subject: [PATCH v2 20/35] usb: typec: ucsi: thunderbolt: acknowledge a mode
+ entered by the PPM
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261226-ucsi-glink-altmode-v2-19-1f61ceb72f8f@oss.qualcomm.com>
+Message-Id: <20261226-ucsi-glink-altmode-v2-20-1f61ceb72f8f@oss.qualcomm.com>
 References: <20261226-ucsi-glink-altmode-v2-0-1f61ceb72f8f@oss.qualcomm.com>
 In-Reply-To: <20261226-ucsi-glink-altmode-v2-0-1f61ceb72f8f@oss.qualcomm.com>
 To: Heikki Krogerus <heikki.krogerus@linux.intel.com>, 
@@ -22,65 +22,106 @@ To: Heikki Krogerus <heikki.krogerus@linux.intel.com>,
 Cc: linux-usb@vger.kernel.org, chrome-platform@lists.linux.dev, 
  linux-kernel@vger.kernel.org, linux-arm-msm@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1658;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2621;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=+cgj6SzSyCUPvm2IGpJoWxxdMshf+8Wfcptf05wN2Uc=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrL8SbQgUroOjm3iGsAkR5bZq1kZqEaqmhPpPqs
- 0ShLweMbteJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCay/EmwAKCRCLPIo+Aiko
- 1azICACdjEpyhBISusKK21wIZS+22wmZXhMCjuqrwTwKQwlNYyQp/OnIeaPfr2aRAx5n2AvyX08
- feeUlWxzc6XHVW1aEdrdr0KONbHBYNXwluaifc1/RsdqG/r6Oq75JwK+K/Cy/HKyZEGbrXBSu6N
- w3125B9nINDbwsOfNZ/flwo7IvaLRfWQIjhFuiKLyxChjY8+AG8PkB6d4XtihaE4yiv7Wb9EwHs
- B/056LEWaiY32HerYI7KLnEt5oZ8H+gLPIgOXttQfeZJOZ5scvcWaYsNScVMLQNomWmcfJ8yfI/
- T0fDNqHZqQabc2jX8czV9Q+4R0qIO7Mgox8aXj8MeRDVMZPO
+ bh=M3Ihl2Zh9zFkKW5zV13La9kcHXqMjLooddKHzX0+XEc=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrL8SbzjpxNy6Sor5jAG23v88LfdY3++NCdqBxU
+ X1vXe9ECnCJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCay/EmwAKCRCLPIo+Aiko
+ 1bb1CACI+8Oa+bd4P0fuuEpTZJt0zn59FRzYZPMjMpAzouKZX5l5oDbEQsAnQAX8Tz0jOHkFjTb
+ QZaDrf9s0lZdResV1V5Hu3UZc3ckWPyJcFwSvUDjKwHRqonGSa0VQNiKNyC8I0THle0wVCM8vxZ
+ htkNjWKctEn2WkW4UUwX0+/zZlgvgY7c/U9PoLNYaDqMd0QgHpHds4jYAii2Yti0AakrmbJ6sqs
+ 69bJY9ALnZpwjox+P5ut/JwKpSqzX8gwgAmS9crLlRXhlNhIcnaDfWFKVdKpwz8kfqwLheTQID5
+ sSxXdnxYAei0G3KhhqzvRFVXL/I+ms7lJsPX9mnoRytVMOcL
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Once the partner is in an alternate mode the core leaves the mux to the
-alternate mode driver. If the PPM exits the mode while the partner stays
-connected, nothing switches the mux back: the alternate mode drivers
-don't touch it when the exit is acknowledged, and the connector status
-is not changed, so the port stays configured for the mode the partner
-has left and USB doesn't work.
+If the PPM has already entered Thunderbolt mode, the Enter request from
+the alternate mode driver returns without a response. The driver then
+never sees the Enter Mode ACK, so it never configures the mux and the
+retimer for the Thunderbolt connection.
 
-Switch the port back to USB when the PPM leaves the last active mode of
-a partner supporting USB.
+The mode being entered is the requested one, so acknowledge it.
 
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/usb/typec/ucsi/ucsi.c | 8 +++++++-
- 1 file changed, 7 insertions(+), 1 deletion(-)
+ drivers/usb/typec/ucsi/thunderbolt.c | 44 ++++++++++++++++++++----------------
+ 1 file changed, 24 insertions(+), 20 deletions(-)
 
-diff --git a/drivers/usb/typec/ucsi/ucsi.c b/drivers/usb/typec/ucsi/ucsi.c
-index 2ec6aa207830..801611296a65 100644
---- a/drivers/usb/typec/ucsi/ucsi.c
-+++ b/drivers/usb/typec/ucsi/ucsi.c
-@@ -371,6 +371,7 @@ static void ucsi_altmode_ppm_update(struct typec_altmode *alt)
- void ucsi_altmode_update_active(struct ucsi_connector *con)
- {
- 	const struct typec_altmode *altmode = NULL;
-+	bool exited = false;
- 	u64 command;
- 	u16 svid = 0;
- 	int ret;
-@@ -396,10 +397,15 @@ void ucsi_altmode_update_active(struct ucsi_connector *con)
- 		bool active = alt->active;
+diff --git a/drivers/usb/typec/ucsi/thunderbolt.c b/drivers/usb/typec/ucsi/thunderbolt.c
+index 6641d536197c..a419a9a4b640 100644
+--- a/drivers/usb/typec/ucsi/thunderbolt.c
++++ b/drivers/usb/typec/ucsi/thunderbolt.c
+@@ -43,11 +43,26 @@ static void ucsi_thunderbolt_work(struct work_struct *work)
+ 	tbt->header = 0;
+ }
  
- 		typec_altmode_update_active(alt, alt == altmode);
--		if (alt->active != active)
-+		if (alt->active != active) {
- 			ucsi_altmode_ppm_update(alt);
-+			exited |= active;
-+		}
++static int ucsi_thunderbolt_ack(struct ucsi_tbt *tbt, int cmd)
++{
++	int svdm_version;
++
++	svdm_version = typec_altmode_get_svdm_version(tbt->alt);
++	if (svdm_version < 0)
++		return svdm_version;
++
++	tbt->header = VDO(USB_TYPEC_TBT_SID, 1, svdm_version, cmd);
++	tbt->header |= VDO_OPOS(TYPEC_TBT_MODE);
++	tbt->header |= VDO_CMDT(CMDT_RSP_ACK);
++
++	schedule_work(&tbt->work);
++
++	return 0;
++}
++
+ static int ucsi_thunderbolt_set_altmode(struct ucsi_tbt *tbt,
+ 					bool enter, u32 vdo)
+ {
+-	int svdm_version;
+-	int cmd;
+ 	int ret;
+ 	u64 command = UCSI_SET_NEW_CAM |
+ 		      UCSI_CONNECTOR_NUMBER(tbt->con->num) |
+@@ -61,21 +76,7 @@ static int ucsi_thunderbolt_set_altmode(struct ucsi_tbt *tbt,
+ 	if (ret < 0)
+ 		return ret;
+ 
+-	svdm_version = typec_altmode_get_svdm_version(tbt->alt);
+-	if (svdm_version < 0)
+-		return svdm_version;
+-
+-	if (enter)
+-		cmd = CMD_ENTER_MODE;
+-	else
+-		cmd = CMD_EXIT_MODE;
+-	tbt->header = VDO(USB_TYPEC_TBT_SID, 1, svdm_version, cmd);
+-	tbt->header |= VDO_OPOS(TYPEC_TBT_MODE);
+-	tbt->header |= VDO_CMDT(CMDT_RSP_ACK);
+-
+-	schedule_work(&tbt->work);
+-
+-	return 0;
++	return ucsi_thunderbolt_ack(tbt, enter ? CMD_ENTER_MODE : CMD_EXIT_MODE);
+ }
+ 
+ static int ucsi_thunderbolt_enter(struct typec_altmode *alt, u32 *vdo)
+@@ -98,10 +99,13 @@ static int ucsi_thunderbolt_enter(struct typec_altmode *alt, u32 *vdo)
  	}
  
-+	if (exited && !altmode && UCSI_CONSTAT(con, PARTNER_FLAG_USB))
-+		typec_set_mode(con->port, TYPEC_STATE_USB);
+ 	if (cur != 0xff) {
+-		if (cur >= UCSI_MAX_ALTMODES || con->port_altmode[cur] != alt)
++		if (cur >= UCSI_MAX_ALTMODES || con->port_altmode[cur] != alt) {
+ 			ret = -EBUSY;
+-		else
+-			ret = 0;
++			goto err_unlock;
++		}
 +
- 	if (altmode)
- 		svid = altmode->svid;
- 	typec_altmode_state_update(con->partner, svid, 0);
++		ret = ucsi_thunderbolt_ack(tbt, CMD_ENTER_MODE);
++		ucsi_altmode_update_active(con);
+ 		goto err_unlock;
+ 	}
+ 
 
 -- 
 2.47.3
