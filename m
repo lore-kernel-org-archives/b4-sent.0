@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Sat, 26 Dec 2026 15:43:53 +0200
-Subject: [PATCH v2 21/35] usb: typec: ucsi: thunderbolt: acknowledge the
- cable plug modes
+Date: Sat, 26 Dec 2026 15:43:54 +0200
+Subject: [PATCH v2 22/35] usb: typec: ucsi: thunderbolt: support PPMs
+ without alternate mode override
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261226-ucsi-glink-altmode-v2-21-1f61ceb72f8f@oss.qualcomm.com>
+Message-Id: <20261226-ucsi-glink-altmode-v2-22-1f61ceb72f8f@oss.qualcomm.com>
 References: <20261226-ucsi-glink-altmode-v2-0-1f61ceb72f8f@oss.qualcomm.com>
 In-Reply-To: <20261226-ucsi-glink-altmode-v2-0-1f61ceb72f8f@oss.qualcomm.com>
 To: Heikki Krogerus <heikki.krogerus@linux.intel.com>, 
@@ -22,153 +22,95 @@ To: Heikki Krogerus <heikki.krogerus@linux.intel.com>,
 Cc: linux-usb@vger.kernel.org, chrome-platform@lists.linux.dev, 
  linux-kernel@vger.kernel.org, linux-arm-msm@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=4344;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2593;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=qGwQv8NPZDpEzQ5sayvDkrpgW291uGvpOgUFl6XDK9c=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrL8ScPEZ5nTnzxlbRAlwo41rF0QOcHCZn12MIx
- FLMoO0qUzeJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCay/EnAAKCRCLPIo+Aiko
- 1dudB/4nAHjMa1vSqpYtfLUsbpuFEb7zz4H8/CHvVkA+K+VbVm2vIfh5mUyKcZqhhkcaa7gFBFh
- cP6iRChKyCNG6aM8jJXfA8hGsjxF244k2IGq7K+bcw0zsH28UeSxMVRMcqOhBJQw4lGp/76bWh+
- 626sbLVAli4BoBDge0HNPVCptSqqs10EoBcAIVIKerOMp8b0rTvnaz9bsRSwr0BBcB/3C7UrJnU
- pLccfFtUIdXjbnR9Cd9WthHUNMfOUsf2s7hQTlTmEeWNX0ynl5KvIa1kq6qy0aRb5RSPWW8Q0mw
- BcaWNUCbcYaDIh3V8Tiyq/5vbZUBcZhqjmx8HFPgxTp1HVP3
+ bh=QJ7svhV8EJ3TXxgsy/xaGLkh3Iiu7NiFgxG3TlRN+II=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrL8SddvR8lMWzq5bbFq3iOYRbUMVp+YAfubTJ2
+ KQ5YKHBAgqJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCay/EnQAKCRCLPIo+Aiko
+ 1aa6B/0RQ+dIQ60ahQ8NYfa/jTJExGFpHjSiSQxK7pPgvUHlIBmvUBxVhoIY/qu2m7VmDdXQe3S
+ umV99EkSp95hj6jWVt/easxnVwnqyYEITmhWGVi+NsHy5EO0vemuBSFolHKk8GyHDaxhmShYfLn
+ jdYNdE3b2u5atrTJkSyIYwBEJzlfLsDXGdzo0CQXIcFuXoXLvsE7RoYFetaruKKpEk6YhHqMK/D
+ g4/7EmFHz0MUsnQ31/bPSOeRF3EcfytzqpQDfbKh7YZPf2uD4omaZ1nrwkWrbS7rzE23HkviE/Y
+ pQLNj1EosZS2H99YuHT8v3riN//XbRbGiM+VGZgv4CvRgHr4
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The Thunderbolt alternate mode driver enters the cable plug modes before
-the partner mode. With UCSI this fails with -EOPNOTSUPP, so the driver
-drops the cable plugs and doesn't pass the cable mode VDO, which tells
-an active cable apart from a passive one, to the mux and the retimer.
+Without UCSI_CAP_ALT_MODE_OVERRIDE the port Thunderbolt alternate mode
+is registered without any operations. Entering the mode then fails with
+-EOPNOTSUPP, so the Thunderbolt alternate mode driver never sets up the
+mux and the retimer, even after the PPM has entered the mode on its
+own, as the PPMs on PMIC GLINK platforms do.
 
-The PPM handles the cable plugs together with the port, so acknowledge
-Enter Mode and Exit Mode for them.
+Install the operations regardless, as is done for DisplayPort. Without
+override only the mode already entered by the PPM can be acknowledged,
+entering or exiting the mode from the OS side stays unsupported.
 
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/usb/typec/ucsi/thunderbolt.c | 56 ++++++++++++++++++++++++++++++++++--
- 1 file changed, 54 insertions(+), 2 deletions(-)
+ drivers/usb/typec/ucsi/thunderbolt.c | 13 ++++++++++++-
+ 1 file changed, 12 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/usb/typec/ucsi/thunderbolt.c b/drivers/usb/typec/ucsi/thunderbolt.c
-index a419a9a4b640..212ed421dc13 100644
+index 212ed421dc13..470e210c86b2 100644
 --- a/drivers/usb/typec/ucsi/thunderbolt.c
 +++ b/drivers/usb/typec/ucsi/thunderbolt.c
-@@ -24,6 +24,7 @@
+@@ -22,6 +22,7 @@
+  * @con: Pointer to UCSI connector structure
+  * @alt: Pointer to typec altmode structure
   * @work: Work structure
++ * @override: The PPM supports alternate mode override
   * @cam: An offset into the list of alternate modes supported by the PPM
   * @header: VDO header
-+ * @sop: Cable plug the VDO is for, negative for the partner
-  */
- struct ucsi_tbt {
+  * @sop: Cable plug the VDO is for, negative for the partner
+@@ -30,6 +31,7 @@ struct ucsi_tbt {
  	struct ucsi_connector *con;
-@@ -31,19 +32,25 @@ struct ucsi_tbt {
+ 	struct typec_altmode *alt;
  	struct work_struct work;
++	bool override;
  	int cam;
  	u32 header;
-+	int sop;
- };
+ 	int sop;
+@@ -122,6 +124,11 @@ static int ucsi_thunderbolt_enter(struct typec_altmode *alt, u32 *vdo)
+ 		goto err_unlock;
+ 	}
  
- static void ucsi_thunderbolt_work(struct work_struct *work)
- {
- 	struct ucsi_tbt *tbt = container_of(work, struct ucsi_tbt, work);
-+	int ret;
- 
--	if (typec_altmode_vdm(tbt->alt, tbt->header, NULL, 0))
-+	if (tbt->sop >= 0)
-+		ret = typec_cable_altmode_vdm(tbt->alt, tbt->sop, tbt->header, NULL, 0);
-+	else
-+		ret = typec_altmode_vdm(tbt->alt, tbt->header, NULL, 0);
-+	if (ret)
- 		dev_err(&tbt->alt->dev, "VDM 0x%x failed\n", tbt->header);
- 
- 	tbt->header = 0;
- }
- 
--static int ucsi_thunderbolt_ack(struct ucsi_tbt *tbt, int cmd)
-+static int ucsi_thunderbolt_ack_sop(struct ucsi_tbt *tbt, int sop, int cmd)
- {
- 	int svdm_version;
- 
-@@ -54,12 +61,18 @@ static int ucsi_thunderbolt_ack(struct ucsi_tbt *tbt, int cmd)
- 	tbt->header = VDO(USB_TYPEC_TBT_SID, 1, svdm_version, cmd);
- 	tbt->header |= VDO_OPOS(TYPEC_TBT_MODE);
- 	tbt->header |= VDO_CMDT(CMDT_RSP_ACK);
-+	tbt->sop = sop;
- 
- 	schedule_work(&tbt->work);
- 
- 	return 0;
- }
- 
-+static int ucsi_thunderbolt_ack(struct ucsi_tbt *tbt, int cmd)
-+{
-+	return ucsi_thunderbolt_ack_sop(tbt, -1, cmd);
-+}
++	if (!tbt->override) {
++		ret = -EOPNOTSUPP;
++		goto err_unlock;
++	}
 +
- static int ucsi_thunderbolt_set_altmode(struct ucsi_tbt *tbt,
- 					bool enter, u32 vdo)
- {
-@@ -159,6 +172,7 @@ static int ucsi_thunderbolt_vdm(struct typec_altmode *alt,
- 		tbt->header = VDO(USB_TYPEC_TBT_SID, 1, svdm_version, cmd);
- 		tbt->header |= VDO_OPOS(TYPEC_TBT_MODE);
- 		tbt->header |= VDO_CMDT(CMDT_RSP_ACK);
-+		tbt->sop = -1;
+ 	ret = ucsi_thunderbolt_set_altmode(tbt, true, *vdo);
+ 	ucsi_altmode_update_active(tbt->con);
  
- 		schedule_work(&tbt->work);
- 		break;
-@@ -177,6 +191,43 @@ static const struct typec_altmode_ops ucsi_thunderbolt_ops = {
- 	.vdm = ucsi_thunderbolt_vdm,
- };
+@@ -136,6 +143,9 @@ static int ucsi_thunderbolt_exit(struct typec_altmode *alt)
+ 	struct ucsi_tbt *tbt = typec_altmode_get_drvdata(alt);
+ 	int ret;
  
-+/*
-+ * The PPM enters and exits the cable plug modes together with the port, the
-+ * alternate mode driver only needs to see them acknowledged.
-+ */
-+static int ucsi_thunderbolt_cable_ack(struct typec_altmode *alt,
-+				      enum typec_plug_index sop, int cmd)
-+{
-+	struct ucsi_tbt *tbt = typec_altmode_get_drvdata(alt);
-+	int ret;
++	if (!tbt->override)
++		return -EOPNOTSUPP;
 +
-+	if (!ucsi_con_mutex_lock(tbt->con))
-+		return -ENOTCONN;
-+
-+	ret = ucsi_thunderbolt_ack_sop(tbt, sop, cmd);
-+
-+	ucsi_con_mutex_unlock(tbt->con);
-+
-+	return ret;
-+}
-+
-+static int ucsi_thunderbolt_cable_enter(struct typec_altmode *alt,
-+					enum typec_plug_index sop, u32 *vdo)
-+{
-+	return ucsi_thunderbolt_cable_ack(alt, sop, CMD_ENTER_MODE);
-+}
-+
-+static int ucsi_thunderbolt_cable_exit(struct typec_altmode *alt,
-+				       enum typec_plug_index sop)
-+{
-+	return ucsi_thunderbolt_cable_ack(alt, sop, CMD_EXIT_MODE);
-+}
-+
-+static const struct typec_cable_ops ucsi_thunderbolt_cable_ops = {
-+	.enter = ucsi_thunderbolt_cable_enter,
-+	.exit = ucsi_thunderbolt_cable_exit,
-+};
-+
- struct typec_altmode *ucsi_register_thunderbolt(struct ucsi_connector *con,
- 						bool override, int offset,
- 						struct typec_altmode_desc *desc)
-@@ -200,6 +251,7 @@ struct typec_altmode *ucsi_register_thunderbolt(struct ucsi_connector *con,
- 	INIT_WORK(&tbt->work, ucsi_thunderbolt_work);
- 	typec_altmode_set_drvdata(alt, tbt);
- 	typec_altmode_set_ops(alt, &ucsi_thunderbolt_ops);
-+	alt->cable_ops = &ucsi_thunderbolt_cable_ops;
+ 	if (!ucsi_con_mutex_lock(tbt->con))
+ 		return -ENOTCONN;
  
- 	return alt;
- }
+@@ -236,7 +246,7 @@ struct typec_altmode *ucsi_register_thunderbolt(struct ucsi_connector *con,
+ 	struct ucsi_tbt *tbt;
+ 
+ 	alt = typec_port_register_altmode(con->port, desc);
+-	if (IS_ERR(alt) || !override)
++	if (IS_ERR(alt))
+ 		return alt;
+ 
+ 	tbt = devm_kzalloc_obj(&alt->dev, *tbt);
+@@ -245,6 +255,7 @@ struct typec_altmode *ucsi_register_thunderbolt(struct ucsi_connector *con,
+ 		return ERR_PTR(-ENOMEM);
+ 	}
+ 
++	tbt->override = override;
+ 	tbt->cam = offset;
+ 	tbt->con = con;
+ 	tbt->alt = alt;
 
 -- 
 2.47.3
