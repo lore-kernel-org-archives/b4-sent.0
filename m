@@ -1,97 +1,110 @@
-From: Ram Jhydell Balala <rjbalala.thefrontier@gmail.com>
-Date: Sat, 26 Dec 2026 20:18:25 +0800
-Subject: [PATCH] staging: iio: impedance-analyzer: ad5933: Fix CamelCase
- macro names
+From: Vangelis Tasoulas <vangelis@tasoulas.net>
+Subject: [PATCH v3 0/2] RDMA/rxe: Fix send-queue completion error statuses
+Date: Sat, 26 Dec 2026 14:56:06 +0200
+Message-Id: <20261226-b4-rxe-send-queue-errors-v3-0-9ea40b0f9b97@tasoulas.net>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261226-iio-ad5933-fix-camelcase-macros-v1-1-2f245a6a02c0@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/x3NUQrCMAwA0KuEfC9gMla1VxE/YpfNgFulARmM3
- V3Yu8DbMay5BWbYsdnPw+uKGbgDLG9dZyMfMQPKRRKLJHKvpONw73uafKOii32KhtGipdUgvV2
- N08DyMsYO8Nts8u0cHs/j+ANb9Pv5cQAAAA==
-X-Change-ID: 20261226-iio-ad5933-fix-camelcase-macros-a87e16512be1
-To: =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
- Michael Hennerich <Michael.Hennerich@analog.com>, 
- Jonathan Cameron <jic23@kernel.org>, David Lechner <dlechner@baylibre.com>, 
- Andy Shevchenko <andy@kernel.org>, 
- Greg Kroah-Hartman <gregkh@linuxfoundation.org>
-Cc: linux@analog.com, linux-iio@vger.kernel.org, 
- linux-staging@lists.linux.dev, 
- Ram Jhydell Balala <rjbalala.thefrontier@gmail.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798287510; l=2275;
- i=rjbalala.thefrontier@gmail.com; s=20261226; h=from:subject:message-id;
- bh=3jNN4UvoLWQIQ6Z7zTPAaNKLXtIyMRd72hNsGVc6znU=;
- b=y+QMsZaPXejvu0pe3wnG7jYxWEfZ+mXBVU/ZjLKxBr/oxP5rAuYiOYGy0ta3eLUGkohuG0e1z
- EsTqPqzfO+TCHm511/LIVL68Tjr7hRg9JAwRZhyEOKQX/TIRGgQvw4O
-X-Developer-Key: i=rjbalala.thefrontier@gmail.com; a=ed25519;
- pk=s3HXxlLBzG3qmaiRTitDiqOwxXR3yGnMA9nGlBePHxY=
-X-Endpoint-Received: by B4 Relay for rjbalala.thefrontier@gmail.com/20261226 with auth_id=1996
+X-B4-Tracking: v=1; b=H4sIAGa5L2sC/42NQQ6CMBBFr0K6dgyMaIkr72FYtHQqTUyrM0Awp
+ He3cgKX7yX//U0JcSBR12pTTEuQkGKB06FSw2jigyC4wgprvDSILdgWeCUQig7eM80ExJxYYPC
+ dts51lrRXZf5i8mHd0/e+8BhkSvzZnxb82T+iC0INjdeEqN25teY2GUnz08gx0qT6nPMX/lyws
+ 8MAAAA=
+X-Change-ID: 20261224-b4-rxe-send-queue-errors-cf87bdd8be7f
+To: Zhu Yanjun <zyjzyj2000@gmail.com>, Jason Gunthorpe <jgg@ziepe.ca>, 
+ Leon Romanovsky <leon@kernel.org>, Bob Pearson <rpearsonhpe@gmail.com>
+Cc: linux-rdma@vger.kernel.org, Vangelis Tasoulas <vangelis@meta.com>, 
+ Wei Lin Guay <wguay@meta.com>, Dag Moxnes <dagmoxnes@meta.com>, 
+ Vangelis Tasoulas <vangelis@tasoulas.net>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=openpgp-sha256; l=3575; i=vangelis@tasoulas.net;
+ s=DFD13EC46ADDA93B67251F7316E6E1DB52D8B4AF; h=from:subject:message-id;
+ bh=s/UjdAWKyaeWj9iSP2whAVOiug4LES5UCyenem9CelM=;
+ b=owEBbQGS/pANAwAKARVCOlepmNphAcsmYgBrL7l2PljEmCAGpRT7irp9XFwT7m7NAJv+PLBjA
+ gQkPUsg1+GJATMEAAEKAB0WIQR8geq5m2E+AMjp+NsVQjpXqZjaYQUCay+5dgAKCRAVQjpXqZja
+ YTtlB/48ZAvY3mpdrlhgaQTrw2HzW7fezohCVoqVEa5/hZtQaPKVXm6svCkKoLVUC4ZLKjRula1
+ 2XExYMAlwZwg9FWRfQPyK7IxlvN1N2wP5SsdbvqFgjRLm84PYlyckq4GzXn1PP3XbaWCN4l4Ka5
+ Xp1jcBYnc64DCSZkGA0PoEzviQyhj55N/fKJHeS3dYyBkwx3dmTSq61DvfEK+kG2GhSM+lhLPmU
+ raPyxVF+81Z+37L9b8MEKO3RURmuc0Nfst9HI7jv6P/Z+hTPVt/fT9uj5uAWwLkXm4IU74qx06W
+ Xd8QZd2GxdfsfTLepNMR/TnEwHvk7K75SPd/bgWKYTDuClXa
+X-Developer-Key: i=vangelis@tasoulas.net; a=openpgp;
+ fpr=DFD13EC46ADDA93B67251F7316E6E1DB52D8B4AF
+X-Endpoint-Received: by B4 Relay for vangelis@tasoulas.net/DFD13EC46ADDA93B67251F7316E6E1DB52D8B4AF with auth_id=1991
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Rename macro definitions with CamelCase unit suffixes (Hz and mVpp)
-to uppercase to follow the Linux kernel coding style and resolve a
-checkpatch.pl check.
+This series fixes two send-queue completion behaviors in rdma_rxe to
+match the IBTA spec.
 
-Signed-off-by: Ram Jhydell Balala <rjbalala.thefrontier@gmail.com>
+The flush fix is a prerequisite for the two status fix: the send-queue
+flush completed every drained WQE with IB_WC_WR_FLUSH_ERR, including the
+WQE the error occurred in, overwriting the status rxe_requester() had
+assigned it. It now keeps that WQE's own status and flushes all other
+uncompleted WQEs (C9-209, C10-160.2.1/Table 95).
+
+With that in place: return -EFAULT for an invalid MR lookup in
+copy_data(), so the request path completes the work request with a
+Local Protection Error (IB_WC_LOC_PROT_ERR) instead of a
+Local QP Operation Error (IB_WC_LOC_QP_OP_ERR) (11.6.2, Table 83).
+
+Sashiko-bot flagged patch 1 in v1 and v2 in this series and questioned
+if the status of the errored WQE can follow IB_WC_WR_FLUSH_ERR
+completions of WQEs posted before it. The IBTA spec allows this
+behavior:
+- C9-209: "For locally detected transport errors that are detected
+  during transmission of request packets, a CA shall stop transmission
+  for the affected QP, shall store the state associated with the error
+  until any previous incomplete WQEs are completed, and finally complete
+  the affected WQE". C9-209 asks for stopping of transmission and
+  completion ordering requirements - it does not require the completed
+  WQEs preceding the errored WQE to complete successfully.
+- Table 95 (C10-160.2.1): "other WQEs: Work Request Flushed Error
+  completion". This is not limited to the WQEs following the failing
+  one.
+- C10-142: "In the case of local send queue errors, any and all Work
+  Requests on the Send Queue in which the error occurred are completed
+  in error".
+
+To: Zhu Yanjun <zyjzyj2000@gmail.com>
+To: Jason Gunthorpe <jgg@ziepe.ca>
+To: Leon Romanovsky <leon@kernel.org>
+To: Bob Pearson <rpearsonhpe@gmail.com>
+Cc: linux-rdma@vger.kernel.org
+Cc: Vangelis Tasoulas <vangelis@meta.com>
+Cc: Wei Lin Guay <wguay@meta.com>
+Cc: Dag Moxnes <dagmoxnes@meta.com>
+Signed-off-by: Vangelis Tasoulas <vangelis@tasoulas.net>
+
+Changes in v3:
+- Patch 1: read wqe->status with READ_ONCE(); explain why WQEs posted
+  before the failing one are flushed as well.
+- Patch 2: no changes.
+- Patch 3: dropped, to be sent separately.
+- Link to v2: https://lore.kernel.org/linux-rdma/20261224-b4-rxe-send-queue-errors-v2-0-1f7e227d54ba@tasoulas.net/
+
+Changes in v2:
+- Addressed Sashiko review comments from v1
+  https://lore.kernel.org/linux-rdma/20261219190033.1659786-1-vangelis@tasoulas.net/
+- Patch 1: keep only the first errored WQE's status by adding a
+  seen_error latch - only the first errored WQE keeps its status;
+  read state with smp_load_acquire(), read status once; Fix the comment.
+  Add 'Fixes: 98e891b5e4d9' in the commit message.
+- Patch 2: add 'Fixes: c1a411268a4b' in the commit message.
+- Patch 3: move the length check after the fence check; gate the
+  error check on RC/UC only as required by the IBTA spec; recompute
+  the SGE sum in 64 bits and reject dma.resid past the sum.
+
 ---
- drivers/staging/iio/impedance-analyzer/ad5933.c | 16 ++++++++--------
- 1 file changed, 8 insertions(+), 8 deletions(-)
+Vangelis Tasoulas (2):
+      RDMA/rxe: Respect WC statuses when flushing SEND WQEs
+      RDMA/rxe: Return -EFAULT for an invalid MR lookup in copy_data()
 
-diff --git a/drivers/staging/iio/impedance-analyzer/ad5933.c b/drivers/staging/iio/impedance-analyzer/ad5933.c
-index 51d73c5ab9a1..e3b08046a919 100644
---- a/drivers/staging/iio/impedance-analyzer/ad5933.c
-+++ b/drivers/staging/iio/impedance-analyzer/ad5933.c
-@@ -45,10 +45,10 @@
- #define AD5933_CTRL_POWER_DOWN		(0xA << 4)
- #define AD5933_CTRL_STANDBY		(0xB << 4)
- 
--#define AD5933_CTRL_RANGE_2000mVpp	(0x0 << 1)
--#define AD5933_CTRL_RANGE_200mVpp	(0x1 << 1)
--#define AD5933_CTRL_RANGE_400mVpp	(0x2 << 1)
--#define AD5933_CTRL_RANGE_1000mVpp	(0x3 << 1)
-+#define AD5933_CTRL_RANGE_2000MVPP	(0x0 << 1)
-+#define AD5933_CTRL_RANGE_200MVPP	(0x1 << 1)
-+#define AD5933_CTRL_RANGE_400MVPP	(0x2 << 1)
-+#define AD5933_CTRL_RANGE_1000MVPP	(0x3 << 1)
- #define AD5933_CTRL_RANGE(x)		((x) << 1)
- 
- #define AD5933_CTRL_PGA_GAIN_1		(0x1 << 0)
-@@ -70,8 +70,8 @@
- #define AD5933_I2C_ADDR_POINTER		0xB0
- 
- /* Device Specs */
--#define AD5933_INT_OSC_FREQ_Hz		16776000
--#define AD5933_MAX_OUTPUT_FREQ_Hz	100000
-+#define AD5933_INT_OSC_FREQ_HZ		16776000
-+#define AD5933_MAX_OUTPUT_FREQ_HZ	100000
- #define AD5933_MAX_RETRIES		100
- 
- #define AD5933_OUT_RANGE		1
-@@ -304,7 +304,7 @@ static ssize_t ad5933_store_frequency(struct device *dev,
- 	if (ret)
- 		return ret;
- 
--	if (val > AD5933_MAX_OUTPUT_FREQ_Hz)
-+	if (val > AD5933_MAX_OUTPUT_FREQ_HZ)
- 		return -EINVAL;
- 
- 	if (!iio_device_claim_direct(indio_dev))
-@@ -693,7 +693,7 @@ static int ad5933_probe(struct i2c_client *client)
- 		st->mclk_hz = ext_clk_hz;
- 		st->ctrl_lb = AD5933_CTRL_EXT_SYSCLK;
- 	} else {
--		st->mclk_hz = AD5933_INT_OSC_FREQ_Hz;
-+		st->mclk_hz = AD5933_INT_OSC_FREQ_HZ;
- 		st->ctrl_lb = AD5933_CTRL_INT_SYSCLK;
- 	}
- 
-
+ drivers/infiniband/sw/rxe/rxe_comp.c | 41 +++++++++++++++++++++++++++++++-----
+ drivers/infiniband/sw/rxe/rxe_mr.c   |  9 ++++++--
+ 2 files changed, 43 insertions(+), 7 deletions(-)
 ---
-base-commit: d0ac0ed03397698072d7b3b146b75cef734b70f9
-change-id: 20261226-iio-ad5933-fix-camelcase-macros-a87e16512be1
+base-commit: 3e89eb91d933d52e6d160df46d26516103537b7d
+change-id: 20261224-b4-rxe-send-queue-errors-cf87bdd8be7f
 
 Best regards,
--- 
-Ram Jhydell Balala <rjbalala.thefrontier@gmail.com>
+--  
+Vangelis Tasoulas <vangelis@tasoulas.net>
 
