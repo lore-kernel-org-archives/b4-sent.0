@@ -1,92 +1,79 @@
 From: Bin Kong <0x200kb@gmail.com>
-Date: Sun, 27 Dec 2026 02:11:16 +0800
-Subject: [PATCH] ASoC: qdsp6: q6routing: Serialize q6routing_stream_close()
- with routing lock
+Date: Sun, 27 Dec 2026 02:11:41 +0800
+Subject: [PATCH] drm/msm/mdp4: Enable MDP4 clocks in mdp4_irq_postinstall()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261227-lumia-11-q6routing-close-lock-v1-1-7f025e6dd1b6@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAEMDMGsC/yXMwQ7CIAwA0F9ZeraJEEXirxgPWOusIjg6liXL/
- l3U47u8BZSLsMKxW6DwJCo5NZhNB3QPqWeUazPYrXXG2gPG+pKAxuDgSq6jpB4pZmWMmZ7onQ+
- eye1p56Ad78I3mX//6fy31suDafymsK4fakYiVIEAAAA=
-X-Change-ID: 20261227-lumia-11-q6routing-close-lock-868a8ec65c46
-To: Srinivas Kandagatla <srini@kernel.org>, Takashi Iwai <tiwai@suse.com>, 
- Jaroslav Kysela <perex@perex.cz>, Mark Brown <broonie@kernel.org>, 
- Liam Girdwood <lgirdwood@gmail.com>
-Cc: linux-kernel@vger.kernel.org, linux-sound@vger.kernel.org, 
- linux-arm-msm@vger.kernel.org, stable@vger.kernel.org, 
- Bin Kong <0x200kb@gmail.com>
+Message-Id: <20261227-lumia-12-mdp4-irq-postinstall-v1-1-934daf634b34@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAFwDMGsC/yXMwQrCMAwA0F8ZORswtUz0V8RD22Ua6bradCKM/
+ btVj+/yVlAuwgrnboXCL1GZUwPtOgh3l26MMjSD2ZuejDliXCZxSAanIVuU8sQ8a5Wk1cWIgZn
+ 8yZO1dIB25MKjvH//5fq3Lv7BoX5T2LYPxdg50oEAAAA=
+X-Change-ID: 20261227-lumia-12-mdp4-irq-postinstall-cee1b9b14413
+To: Dmitry Baryshkov <lumag@kernel.org>, 
+ Rob Clark <robin.clark@oss.qualcomm.com>, David Airlie <airlied@gmail.com>, 
+ Simona Vetter <simona@ffwll.ch>
+Cc: freedreno@lists.freedesktop.org, 
+ Abhinav Kumar <abhinav.kumar@linux.dev>, dri-devel@lists.freedesktop.org, 
+ linux-kernel@vger.kernel.org, Jessica Zhang <jesszhan0024@gmail.com>, 
+ Marijn Suijten <marijn.suijten@somainline.org>, 
+ linux-arm-msm@vger.kernel.org, Sean Paul <sean@poorly.run>, 
+ stable@vger.kernel.org, Bin Kong <0x200kb@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798308676; l=2208;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798308702; l=1799;
  i=0x200kb@gmail.com; s=lumia-b4; h=from:subject:message-id;
- bh=LO/jl8iNOS5oR+hjsnA8dLS+/LijbLDST/mJCWI6C7E=;
- b=K0FfuPCQTrafVR6HvmSGNMev1C+1A7N0elM5qrQ9ETrapZra7brquVcXe/27vRrW9cJ4gDKoe
- cRGpotqkH7bDpemu+Q21FMn8yFT3KSs22iXZ1DIKYdm841+s1LJR0vK
+ bh=AkbOq/gqAbRPBVtxalZ8G1yjfY/FSgVW65aqPIFMWyE=;
+ b=ViVsXfPQAVe5sKrBl2VeSrrWh3PR4r5dhhUdqFZqJ41tpeq60YQgm1I0XejM5JaufE9Efl006
+ vHcC+IwLaYyAQOteAcs7z5aU9O4JG9FYWPA+2VD6I+4PhQYCoSKZIeg
 X-Developer-Key: i=0x200kb@gmail.com; a=ed25519;
  pk=JxrXstI7t0Ch0PtgQy9T7B6frkqCxfLPD8H4RK9kxxU=
 X-Endpoint-Received: by B4 Relay for 0x200kb@gmail.com/lumia-b4 with auth_id=1779
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-q6routing_stream_open() verifies that routing_data is non-NULL and holds
-routing_data->lock while mutating session->fedai_id, session->copps[],
-and session->copp_map. q6routing_stream_close() checks neither
-routing_data nor routing_data->lock before traversing sessions, calling
-q6adm_close(), and clearing session->copps[], session->copp_map, and
-session->fedai_id, allowing concurrent open/close paths to race on the
-same session entry.
+mdp4_irq_preinstall() and mdp4_irq_uninstall() bracket their MDP4
+interrupt register writes with mdp4_enable() and mdp4_disable(), and
+mdp5_irq_postinstall() similarly wraps mdp_irq_register() with runtime
+PM. However, mdp4_irq_postinstall() calls mdp_irq_register() without
+enabling MDP4 clocks, causing mdp4_set_irqmask() to write
+REG_MDP4_INTR_CLEAR and REG_MDP4_INTR_ENABLE while MDP4 clocks are off
+during msm_irq_install().
 
-Check routing_data and hold routing_data->lock across
-q6routing_stream_close().
+Bracket mdp_irq_register() with mdp4_enable() and mdp4_disable() in
+mdp4_irq_postinstall().
 
-Tested on Nokia Lumia 1020 (MSM8960 QDSP6 audio).
+Tested on Nokia Lumia 1020 (MSM8960 MDP4).
 
-Fixes: e3a33673e845 ("ASoC: qdsp6: q6routing: Add q6routing driver")
+Fixes: aa80a4a5190e ("drm/msm: kexec fixes")
 Cc: stable@vger.kernel.org
 Signed-off-by: Bin Kong <0x200kb@gmail.com>
 ---
 Base: linux-next (next-20261221)
 
-Tool disclosure: an AI coding assistant assisted with auditing QDSP6
-routing concurrency during audio playback/teardown and drafting this
-patch; verified on real MSM8960 QDSP6 hardware (Nokia Lumia 1020 RM-875)
+Tool disclosure: an AI coding assistant assisted with auditing MDP4
+clocked register accesses during IRQ installation and drafting this
+patch; verified on real MSM8960 MDP4 hardware (Nokia Lumia 1020 RM-875)
 running Linux 6.12 and rebased onto linux-next (next-20261221).
 ---
- sound/soc/qcom/qdsp6/q6routing.c | 9 ++++++++-
- 1 file changed, 8 insertions(+), 1 deletion(-)
+ drivers/gpu/drm/msm/disp/mdp4/mdp4_irq.c | 2 ++
+ 1 file changed, 2 insertions(+)
 
-diff --git a/sound/soc/qcom/qdsp6/q6routing.c b/sound/soc/qcom/qdsp6/q6routing.c
-index 5e532b833..a0632ef91 100644
---- a/sound/soc/qcom/qdsp6/q6routing.c
-+++ b/sound/soc/qcom/qdsp6/q6routing.c
-@@ -481,9 +481,15 @@ void q6routing_stream_close(int fedai_id, int stream_type)
- 	struct session_data *session;
- 	int idx;
+diff --git a/drivers/gpu/drm/msm/disp/mdp4/mdp4_irq.c b/drivers/gpu/drm/msm/disp/mdp4/mdp4_irq.c
+index ddcdd5e87..35dcc31d2 100644
+--- a/drivers/gpu/drm/msm/disp/mdp4/mdp4_irq.c
++++ b/drivers/gpu/drm/msm/disp/mdp4/mdp4_irq.c
+@@ -51,7 +51,9 @@ int mdp4_irq_postinstall(struct msm_kms *kms)
+ 	error_handler->irqmask = MDP4_IRQ_PRIMARY_INTF_UDERRUN |
+ 			MDP4_IRQ_EXTERNAL_INTF_UDERRUN;
  
-+	if (!routing_data)
-+		return;
-+
-+	mutex_lock(&routing_data->lock);
- 	session = get_session_from_id(routing_data, fedai_id);
--	if (!session)
-+	if (!session) {
-+		mutex_unlock(&routing_data->lock);
- 		return;
-+	}
++	mdp4_enable(mdp4_kms);
+ 	mdp_irq_register(mdp_kms, error_handler);
++	mdp4_disable(mdp4_kms);
  
- 	for_each_set_bit(idx, &session->copp_map, MAX_COPPS_PER_PORT) {
- 		if (session->copps[idx]) {
-@@ -494,6 +500,7 @@ void q6routing_stream_close(int fedai_id, int stream_type)
- 
- 	session->fedai_id = -1;
- 	session->copp_map = 0;
-+	mutex_unlock(&routing_data->lock);
+ 	return 0;
  }
- EXPORT_SYMBOL_GPL(q6routing_stream_close);
- 
 
 ---
 base-commit: 742bc5bf1c12d4ca86de3d45fc3347781332dd54
-change-id: 20261227-lumia-11-q6routing-close-lock-868a8ec65c46
+change-id: 20261227-lumia-12-mdp4-irq-postinstall-cee1b9b14413
 
 Best regards,
 --  
