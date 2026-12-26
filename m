@@ -1,10 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Sat, 26 Dec 2026 15:43:45 +0200
-Subject: [PATCH v2 13/35] usb: typec: Handle retimers in typec_set_mode()
+Date: Sat, 26 Dec 2026 15:43:46 +0200
+Subject: [PATCH v2 14/35] usb: typec: altmodes/displayport: reconfigure
+ when the pin assignment goes away
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261226-ucsi-glink-altmode-v2-13-1f61ceb72f8f@oss.qualcomm.com>
+Message-Id: <20261226-ucsi-glink-altmode-v2-14-1f61ceb72f8f@oss.qualcomm.com>
 References: <20261226-ucsi-glink-altmode-v2-0-1f61ceb72f8f@oss.qualcomm.com>
 In-Reply-To: <20261226-ucsi-glink-altmode-v2-0-1f61ceb72f8f@oss.qualcomm.com>
 To: Heikki Krogerus <heikki.krogerus@linux.intel.com>, 
@@ -19,66 +20,144 @@ To: Heikki Krogerus <heikki.krogerus@linux.intel.com>,
  Guenter Roeck <groeck@chromium.org>, Konrad Dybcio <konradybcio@kernel.org>, 
  Abel Vesa <abelvesa@kernel.org>
 Cc: linux-usb@vger.kernel.org, chrome-platform@lists.linux.dev, 
- linux-kernel@vger.kernel.org, linux-arm-msm@vger.kernel.org, 
- Dmitry Baryshkov <lumag@kernel.org>, Konrad Dybcio <konradybcio@kernel.org>
+ linux-kernel@vger.kernel.org, linux-arm-msm@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1455;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=4584;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=9e400buSQcyycc1NLXnpWiVXm+FoMPDrNAZZclbrxXY=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrL8SXmz/Nlk3cXRST/Dii2H58a8jG/nVxpFEZk
- SQc9La/oxKJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCay/ElwAKCRCLPIo+Aiko
- 1ZQMB/9yVZqTR5h+Fpw57jCE3ND8UhiPGkBE+3Eg2TL6jiLFkdZ1RuMKILoLkrklGGAzJTPQQnq
- A6wMZGIzKjzS5mq2Pj8/PpVA5T9oJ7YQv8XaqgG//DQvfJM2r8tZM4fiKi5AHOYXeobChxQWF0H
- /2o6B5uTtJ0yCaopJdD7oLyDIzQvVx+aq4Z2ZeOLlGtHwqD8TSbKo9+YABhFOBXEaKHBcS1K/p8
- onMG6+4c+KOK4Wirs/U+/lpT7oAAgijhacnvds20LI5bJfHMie/lS1NV4yNKvu99oItlRSkSAXc
- yzFORWON0uiDAJN9b6U6LnomdC8/5ilmZEf4e7wP3sWPwyFq
+ bh=i/SqTBzejtQBM8s25oB7myDUH6kAC1REXplvJwAvDWs=;
+ b=kA0DAAoBizyKPgIpKNUByyZiAGsvxJej1lE9tB1BOyBnDJagCKRBmtWTnSL67ldnbAUTNV74b
+ IkBMwQAAQoAHRYhBExwhJVcsmNW8LiVf4s8ij4CKSjVBQJrL8SXAAoJEIs8ij4CKSjVjwEIAI2u
+ pUd3UcV/BqWVSzaTOguDk1dbiXiJzvWGpsYCyaujZjgllT/fBnDcEwqOSHXjF6mAIfB4pfUcz0y
+ sQCZrv/bFEreAuZdhfyH6h8u+DijJouzk403bwHPC6Il/vTh/pMeNr6z55PdWejF/7axxLFsq3l
+ P3D+LOFYYLti28z4Z0BmFkCoJFODAZ7391Hhn4nLrE5jDuo/9DK4kl3wwJkH91pq+Cq/JAiGjzQ
+ Rl1p0TZTHeCuJ/8QSr5tB35WbA/3BhffMh0K6ekfuC5YQo7Mo9FH2fvvyw+ZN/o7cph8AcuYAtO
+ jgwkWTAv7OeG6CCDGH0z+rmTa348i0tMZaraJ2o=
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Dmitry Baryshkov <dmitry.baryshkov@linaro.org>
+The pin assignment is only selected when the mode is configured for the
+first time or when the connection changes. If the port can no longer
+use the configured pin assignment, as with a PPM switching the pin
+assignment on its own, a following Attention only updates the HPD
+state and the connector stays configured for the old pin assignment.
 
-Make typec_set_mode() also handle retimers in addition to muxes. Setting
-the USB mode requires retimers to be configured in addition to just
-switching the mux configuration.
+Select the pin assignment again when the configured one is no longer
+supported by both the port and the partner.
 
-Reviewed-by: Konrad Dybcio <konrad.dybcio@linaro.org>
-Reviewed-by: Heikki Krogerus <heikki.krogerus@linux.intel.com>
-Reviewed-by: Neil Armstrong <neil.armstrong@linaro.org>
-Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@linaro.org>
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/usb/typec/class.c | 9 ++++++++-
- 1 file changed, 8 insertions(+), 1 deletion(-)
+ drivers/usb/typec/altmodes/displayport.c | 58 ++++++++++++++++++++++++--------
+ 1 file changed, 44 insertions(+), 14 deletions(-)
 
-diff --git a/drivers/usb/typec/class.c b/drivers/usb/typec/class.c
-index f95418d020b5..ee7eca8a1a5a 100644
---- a/drivers/usb/typec/class.c
-+++ b/drivers/usb/typec/class.c
-@@ -2500,14 +2500,21 @@ EXPORT_SYMBOL_GPL(typec_get_orientation);
-  * @mode: Accessory Mode, USB Operation or Safe State
-  *
-  * Configure @port for Accessory Mode @mode. This function will configure the
-- * muxes needed for @mode.
-+ * muxes and retimers needed for @mode.
-  */
- int typec_set_mode(struct typec_port *port, int mode)
- {
-+	struct typec_retimer_state retimer_state = { };
- 	struct typec_mux_state state = { };
-+	int ret;
- 
-+	retimer_state.mode = mode;
- 	state.mode = mode;
- 
-+	ret = typec_retimer_set(port->retimer, &retimer_state);
-+	if (ret)
-+		return ret;
-+
- 	return typec_mux_set(port->mux, &state);
+diff --git a/drivers/usb/typec/altmodes/displayport.c b/drivers/usb/typec/altmodes/displayport.c
+index 0e05df9424ec..0dee4faf5d63 100644
+--- a/drivers/usb/typec/altmodes/displayport.c
++++ b/drivers/usb/typec/altmodes/displayport.c
+@@ -96,9 +96,37 @@ static int dp_altmode_notify(struct dp_altmode *dp)
+ 	return typec_altmode_notify(dp->alt, conf, &dp->data);
  }
- EXPORT_SYMBOL_GPL(typec_set_mode);
+ 
+-static int dp_altmode_configure(struct dp_altmode *dp, u8 con)
++/* The pin assignments the port, the partner and the cable all support */
++static u8 dp_altmode_pin_assignments(struct dp_altmode *dp, u8 con)
+ {
+ 	u8 pin_assign = 0;
++
++	switch (con) {
++	case DP_STATUS_CON_DFP_D:
++		pin_assign = DP_CAP_UFP_D_PIN_ASSIGN(dp->alt->vdo) &
++			     DP_CAP_DFP_D_PIN_ASSIGN(dp->port->vdo);
++		/* Account for active cable capabilities */
++		if (dp->plug_prime)
++			pin_assign &= DP_CAP_DFP_D_PIN_ASSIGN(dp->plug_prime->vdo);
++		break;
++	case DP_STATUS_CON_UFP_D:
++	case DP_STATUS_CON_BOTH: /* NOTE: First acting as DP source */
++		pin_assign = DP_CAP_PIN_ASSIGN_UFP_D(dp->alt->vdo) &
++				 DP_CAP_PIN_ASSIGN_DFP_D(dp->port->vdo);
++		/* Account for active cable capabilities */
++		if (dp->plug_prime)
++			pin_assign &= DP_CAP_UFP_D_PIN_ASSIGN(dp->plug_prime->vdo);
++		break;
++	default:
++		break;
++	}
++
++	return pin_assign;
++}
++
++static int dp_altmode_configure(struct dp_altmode *dp, u8 con)
++{
++	u8 pin_assign;
+ 	u32 conf;
+ 	u32 signal;
+ 
+@@ -114,25 +142,17 @@ static int dp_altmode_configure(struct dp_altmode *dp, u8 con)
+ 		return 0;
+ 	case DP_STATUS_CON_DFP_D:
+ 		conf |= DP_CONF_UFP_U_AS_DFP_D;
+-		pin_assign = DP_CAP_UFP_D_PIN_ASSIGN(dp->alt->vdo) &
+-			     DP_CAP_DFP_D_PIN_ASSIGN(dp->port->vdo);
+-		/* Account for active cable capabilities */
+-		if (dp->plug_prime)
+-			pin_assign &= DP_CAP_DFP_D_PIN_ASSIGN(dp->plug_prime->vdo);
+ 		break;
+ 	case DP_STATUS_CON_UFP_D:
+ 	case DP_STATUS_CON_BOTH: /* NOTE: First acting as DP source */
+ 		conf |= DP_CONF_UFP_U_AS_UFP_D;
+-		pin_assign = DP_CAP_PIN_ASSIGN_UFP_D(dp->alt->vdo) &
+-				 DP_CAP_PIN_ASSIGN_DFP_D(dp->port->vdo);
+-		/* Account for active cable capabilities */
+-		if (dp->plug_prime)
+-			pin_assign &= DP_CAP_UFP_D_PIN_ASSIGN(dp->plug_prime->vdo);
+ 		break;
+ 	default:
+ 		break;
+ 	}
+ 
++	pin_assign = dp_altmode_pin_assignments(dp, con);
++
+ 	/* Determining the initial pin assignment. */
+ 	if (!DP_CONF_GET_PIN_ASSIGN(dp->data.conf)) {
+ 		/* Is USB together with DP preferred */
+@@ -161,12 +181,18 @@ static int dp_altmode_configure(struct dp_altmode *dp, u8 con)
+ 
+ static int dp_altmode_status_update(struct dp_altmode *dp)
+ {
+-	bool configured = !!DP_CONF_GET_PIN_ASSIGN(dp->data.conf);
++	u8 pin_assign = DP_CONF_GET_PIN_ASSIGN(dp->data.conf);
++	bool configured = !!pin_assign;
+ 	bool hpd = !!(dp->data.status & DP_STATUS_HPD_STATE);
+ 	bool irq_hpd = !!(dp->data.status & DP_STATUS_IRQ_HPD);
+ 	u8 con = DP_STATUS_CONNECTION(dp->data.status);
++	u32 conf = dp->data.conf;
++	bool pin_gone;
+ 	int ret = 0;
+ 
++	pin_gone = configured && con != DP_STATUS_CON_DISABLED &&
++		   !(pin_assign & dp_altmode_pin_assignments(dp, con));
++
+ 	if (configured && (dp->data.status & DP_STATUS_SWITCH_TO_USB)) {
+ 		dp->data.conf = 0;
+ 		dp->data_prime.conf = 0;
+@@ -174,9 +200,13 @@ static int dp_altmode_status_update(struct dp_altmode *dp)
+ 					     DP_STATE_CONFIGURE;
+ 	} else if (dp->data.status & DP_STATUS_EXIT_DP_MODE) {
+ 		dp->state = DP_STATE_EXIT;
+-	} else if (!(con & DP_CONF_CURRENTLY(dp->data.conf))) {
++	} else if (!(con & DP_CONF_CURRENTLY(dp->data.conf)) || pin_gone) {
++		if (pin_gone)
++			dp->data.conf &= ~DP_CONF_PIN_ASSIGNEMENT_MASK;
+ 		ret = dp_altmode_configure(dp, con);
+-		if (!ret) {
++		if (ret) {
++			dp->data.conf = conf;
++		} else {
+ 			dp->state = dp->plug_prime ? DP_STATE_CONFIGURE_PRIME :
+ 						     DP_STATE_CONFIGURE;
+ 			if (dp->hpd != hpd) {
 
 -- 
 2.47.3
