@@ -1,79 +1,63 @@
-From: Alex Ainscow <aainscow@uk.ibm.com>
-Date: Sun, 27 Dec 2026 21:59:21 +0000
-Subject: [PATCH v2 2/2] libceph: don't send a paused request when a backoff
- is lifted
+From: Hugo Sales <hugo@hsal.es>
+Subject: [PATCH 0/4] platform/asus: Notify userspace when the XG Mobile
+ connector changes
+Date: Sun, 27 Dec 2026 22:04:02 +0000
+Message-Id: <20261227-asus-wmi-egpu-notify-v1-0-9ff6ad3a6f91@hsal.es>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261227-libceph-backoff-unblock-pause-v2-2-a05e326b8ab5@uk.ibm.com>
-References: <20261227-libceph-backoff-unblock-pause-v2-0-a05e326b8ab5@uk.ibm.com>
-In-Reply-To: <20261227-libceph-backoff-unblock-pause-v2-0-a05e326b8ab5@uk.ibm.com>
-To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
- Xiubo Li <xiubo.li@clyso.com>, Viacheslav Dubeyko <slava@dubeyko.com>
-Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org, Alex Ainscow <aainscow@uk.ibm.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798408772; l=2308;
- i=aainscow@uk.ibm.com; s=20261119; h=from:subject:message-id;
- bh=9zSZde9LJwM1X2ZA1Yv8N8iPxaKIQeFNpycwkwI67lE=;
- b=uak5vKH+4qHDsOKuwD9a8Vx8qCvmIWmu4VLlQM47H+6eY0Xa23TOl6jX08uA5k7BNoZ2QCF6M
- oB1bwEsRGCLDjmrVX5hAWMpH/lcTc/zN8KWZdBz1kY2Aiynv//03n8Z
-X-Developer-Key: i=aainscow@uk.ibm.com; a=ed25519;
- pk=VlrkYHn/ahAgYEx7wjI3JQeBO/6/uCw4k8oYcEnn6dE=
-X-Endpoint-Received: by B4 Relay for aainscow@uk.ibm.com/20261119 with auth_id=1568
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqDQAxA0atI1g1oLAq9SukinWY0QkeZONYi3
+ r1jXb7F/xuYRBWDW7FBlEVNx5BRXQpwPYdOUF/ZQCU1FVGLbMnw81aUbkoYxln9F1shR56pZr5
+ CTqcoXtf/9v44bek5iJuPF+z7D9erYGd4AAAA
+X-Change-ID: 20261227-asus-wmi-egpu-notify-7e2c2fa23aa4
+To: Corentin Chary <corentin.chary@gmail.com>, 
+ "Luke D. Jones" <luke@ljones.dev>, Denis Benato <denis.benato@linux.dev>, 
+ Ahmed Yaseen <yaseen@ghoul.dev>, Hans de Goede <hansg@kernel.org>, 
+ =?utf-8?q?Ilpo_J=C3=A4rvinen?= <ilpo.jarvinen@linux.intel.com>
+Cc: platform-driver-x86@vger.kernel.org, Hugo Sales <hugo@hsal.es>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1455; i=hugo@hsal.es;
+ h=from:subject:message-id; bh=pLiPbgns1zmUi655PPmlH7CqFmIYAzDiRJ6E4CxtbJg=;
+ b=owJ4nJvAy8zAJVbLU7f+5A3TBYyn1ZIYsg27g1mE3H928dzifVbjN1fI04b9KkMD97SavwV9C
+ ycfM1kVfqejlIVBjItBVkyRRfeGJwPLxMkzc4qeL4GZw8oEMoSBi1MAJrKKmeG//8W81hNSHyXE
+ bgmsW7/Am+3Ypv4LNxaqHzypuErkl1XtKYZ/Bi5BFopBDW9uZDqXSp/dxHH3Utzkz+6JM5SmfBT
+ /oBzIAgAmL0ig
+X-Developer-Key: i=hugo@hsal.es; a=openpgp;
+ fpr=193D095149CF7E8737B39064D912B0DB205A91C1
+X-Endpoint-Received: by B4 Relay for hugo@hsal.es/default with auth_id=1417
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-handle_backoff_unblock() sends every request in the range of the
-backoff that was lifted, including paused ones: requests held because
-the osdmap has PAUSEWR or PAUSERD, because the cluster or their pool is
-full, or because the client's osdmap is older than the epoch barrier.
-send_request() then clears the pause and the request goes out.  OSDs
-don't check the pause flags, so a write held by "ceph osd set pause" is
-applied while the pause is still on, as soon as an OSD lifts a backoff
-on its PG (for example when an OSD comes back to a PG that was below
-min_size).
+I have a ROG Flow X13 GV301QH with an XG Mobile, and I want userspace to
+react when it is plugged in or unplugged. The firmware sends WMI events for
+this, but asus-wmi only logs them as unknown keys and doesn't tell userspace
+the egpu_connected attribute changed
 
-Skip paused requests there, as kick_requests() and kick_osd_requests()
-already do: they are sent when the osdmap that unpauses them arrives.
+Patch 1 ignores the events in the asus-nb-wmi keymap. Patches 2 and 3 are
+preparation. Patch 4 makes asus-armoury check the connector on those events
+and call sysfs_notify() if its state changed
 
-A paused RECONNECT of a watch is skipped as well.  On a full pool this
-would lose the watch, because the pings still go out, but since the
-previous patch a full pool no longer pauses a RECONNECT.  "ceph osd set
-pause" does pause it, but also stops the pings.  The epoch barrier only
-holds requests of CephFS, which has no watches.
+I interpreted the event codes from this laptop's DSDT, but I don't know if
+it varies for other models
 
-Written with the help of Claude Code, an AI coding assistant.
-
-Reported-by: Alex Markuze <amarkuze@redhat.com>
-Link: https://lore.kernel.org/r/20261218161255.4032691-1-amarkuze@redhat.com
-Fixes: a02a946dfe96 ("libceph: respect RADOS_BACKOFF backoffs")
-Cc: stable@vger.kernel.org # c0fe2994f9a9: libceph: make calc_target() set t->paused, not just clear it
-Cc: stable@vger.kernel.org
-Signed-off-by: Alex Ainscow <aainscow@uk.ibm.com>
+Signed-off-by: Hugo Sales <hugo@hsal.es>
 ---
- net/ceph/osd_client.c | 6 ++++--
- 1 file changed, 4 insertions(+), 2 deletions(-)
+Hugo Sales (4):
+      platform/asus: asus-nb-wmi: Ignore XG Mobile events
+      platform/asus: asus-wmi: Let other drivers listen for WMI events
+      platform/asus: asus-armoury: Support custom show for read-only groups
+      platform/asus: asus-armoury: Notify when the XG Mobile connector changes
 
-diff --git a/net/ceph/osd_client.c b/net/ceph/osd_client.c
-index 8ef462b7051f..5a0b217aaef9 100644
---- a/net/ceph/osd_client.c
-+++ b/net/ceph/osd_client.c
-@@ -4725,10 +4725,12 @@ static void handle_backoff_unblock(struct ceph_osd *osd,
- 			 * Match against @m, not @backoff -- the PG may
- 			 * have split on the OSD.
- 			 */
--			if (target_contained_by(&req->r_t, m->begin, m->end)) {
-+			if (target_contained_by(&req->r_t, m->begin, m->end) &&
-+			    !req->r_t.paused) {
- 				/*
- 				 * If no other installed backoff applies,
--				 * resend.
-+				 * resend.  A paused request is sent when the
-+				 * osdmap that unpauses it arrives.
- 				 */
- 				send_request(req);
- 			}
+ drivers/platform/asus/asus-armoury.c       | 123 ++++++++++++++++++++++++++++-
+ drivers/platform/asus/asus-armoury.h       |  11 ++-
+ drivers/platform/asus/asus-nb-wmi.c        |   6 ++
+ drivers/platform/asus/asus-wmi.c           |  46 ++++++++++-
+ include/linux/platform_data/x86/asus-wmi.h |  12 +++
+ 5 files changed, 190 insertions(+), 8 deletions(-)
+---
+base-commit: 47c288728a64eb14e1a8f739bcb6309dcb0173e7
+change-id: 20261227-asus-wmi-egpu-notify-7e2c2fa23aa4
 
--- 
-Git-155)
+Best regards,
+--  
+Hugo Sales <hugo@hsal.es>
 
