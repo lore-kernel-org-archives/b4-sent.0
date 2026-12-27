@@ -1,25 +1,27 @@
-From: Techlm77 <dominicy77@proton.me>
-Date: Sun, 27 Dec 2026 02:24:31 +0000
-Subject: [PATCH] drm/amdgpu/mes12: fail queue reset if shader stays busy
+From: Dominic Jackson Young <dominicy77@proton.me>
+Date: Sun, 27 Dec 2026 02:36:31 +0000
+Subject: [PATCH v2] drm/amdgpu/mes12: fail queue reset if shader stays busy
  after pipe reset
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261227-fix3-staging-v1-1-98ef9734d22e@proton.me>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMyw5AMBCF4VeRWWuigwqvIhYuo8aipINIxLsrl
- l9Ozn+BkGcSqKILPB0svLgAHUfQT62zpHgIBkzQaMRCjXymSrbWsrOKTGmSPEu7AjWEy+op7F+
- ubn7L3s3Ub28D7vsBhr8xPnAAAAA=
+Message-Id: <20261227-fix3-staging-v2-1-c1710869358a@proton.me>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WNzQ6CMBCEX4Xs2Rq6YBFOvofhwM9S1sSWtJVoC
+ O9ui2ePX2bmmw08OSYPTbaBo5U9WxMBTxkMc2c0CR4jA+aoJGIlJn4XwodOs9GCVK3yS1n0FUq
+ Ik8VRzA/dvf2xf/UPGkJypMbMPlj3Of5WmXp/1KsUUtRXmuqqKEdEui3OBmvOT4J23/cvpftJL
+ roAAAA=
 X-Change-ID: 20261227-fix3-staging-e6960543b721
 To: amd-gfx@lists.freedesktop.org
-Cc: =?utf-8?q?Christian_K=C3=B6nig?= <christian.koenig@amd.com>, 
- Felix Kuehling <Felix.Kuehling@amd.com>, Jesse Zhang <jesse.zhang@amd.com>, 
- Armas Spann <zappel@simple-co.de>, Alex Deucher <alexander.deucher@amd.com>
+Cc: Jesse Zhang <jesse.zhang@amd.com>, 
+ Alex Deucher <alexander.deucher@amd.com>, 
+ =?utf-8?q?Christian_K=C3=B6nig?= <christian.koenig@amd.com>, 
+ Felix Kuehling <Felix.Kuehling@amd.com>, Armas Spann <zappel@simple-co.de>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798338284; l=5746;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798338995; l=5998;
  i=dominicy77@proton.me; s=default; h=from:subject:message-id;
- bh=hisIgTeDgl0dXdw/rrAythdjuOHY2m2Q0xpBkLdbBjQ=;
- b=bHjLxvTIExtU3SSXooNhngU9kvfXG7iHgsJN6M9eye8Z9Q6xdMsirpuJX+8cTu3FCUUvjqhKm
- 6N/Li3ZvrcdCeKxaOzCatX1Cn8FnnbEsaY7aSbxm2RgOId9CYoBP7Du
+ bh=oEdmneEWID8HA3rBctdnOsYI+uqHuW4Q+G0Nlb+bGXw=;
+ b=6vYn0OZ8EhiclamDEBjlNaIg9mAu6XZ5sgVIB2Zrh+okkZuedSCPnG6HIZiPjjjK7suofYUWP
+ P8QEK6D+lMEDy/iY4Hviw9ciGO/QliZei7LLlEedR5zZmIQNKQCMhYW
 X-Developer-Key: i=dominicy77@proton.me; a=ed25519;
  pk=TDKWI0drdgJ2w4yBLlUTwfBc3lPfM/U+S/+PV9Kwhbk=
 X-Endpoint-Received: by B4 Relay for dominicy77@proton.me/default with auth_id=2004
@@ -59,7 +61,7 @@ Fixes: 913c0d83be57 ("drm/amdgpu/mes12: enable compute MMIO pipe reset")
 Closes: https://github.com/ROCm/TheRock/issues/10783
 Cc: stable@vger.kernel.org
 Assisted-by: Claude:claude-opus-5-5 umr
-Signed-off-by: Techlm77 <dominicy77@proton.me>
+Signed-off-by: Dominic Jackson Young <dominicy77@proton.me>
 ---
 Tested on one Radeon AI PRO R9700 (gfx 12.0.1, MES firmware 0x97) with
 Arch Linux's 7.3.11 kernel plus this change (the same code without the
@@ -69,7 +71,7 @@ while a second thread copies pageable host memory to the GPU [1].
 
 - 7.3.11 as it is: the hang leaves the card wedged until a reboot, or
   until a full reset is forced through amdgpu_gpu_recover in debugfs.
-- 7.3.11 with this change: three forced hangs, each followed by "shader
+- 7.3.11 with this change: four forced hangs, each followed by "shader
   still busy after pipe reset, GRBM_STATUS 0xa840782c", "MES might be in
   unrecoverable state, issue a GPU reset", a MODE1 reset and "GPU
   reset(n) succeeded!". Afterwards GEMMs run normally and match the CPU.
@@ -83,6 +85,11 @@ no kernel dispatches until a reboot; I have not looked into that.
 
 [1] https://github.com/Techlm77/gfx1201-hipblaslt-workaround/blob/main/tools/hang_ab.py
 [2] https://github.com/ROCm/TheRock/issues/10783
+---
+Changes in v2:
+- Use my full name in From: and Signed-off-by:; no code change.
+- Test notes: four forced hangs instead of three.
+- Link to v1: https://patch.msgid.link/20261227-fix3-staging-v1-1-98ef9734d22e@proton.me
 ---
  drivers/gpu/drm/amd/amdgpu/mes_v12_0.c | 45 +++++++++++++++++++++++++++++-----
  1 file changed, 39 insertions(+), 6 deletions(-)
@@ -157,5 +164,5 @@ change-id: 20261227-fix3-staging-e6960543b721
 
 Best regards,
 --  
-Techlm77 <dominicy77@proton.me>
+Dominic Jackson Young <dominicy77@proton.me>
 
