@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Sun, 27 Dec 2026 05:55:08 +0200
-Subject: [PATCH RFC 04/48] driver core: platform: Prefer IRQ resources if
- the OF node is reused
+Date: Sun, 27 Dec 2026 05:55:09 +0200
+Subject: [PATCH RFC 05/48] driver core: platform: Add
+ platform_get_match_data()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261227-b4-spmi-pmic-flat-v1-4-b3488aad9392@oss.qualcomm.com>
+Message-Id: <20261227-b4-spmi-pmic-flat-v1-5-b3488aad9392@oss.qualcomm.com>
 References: <20261227-b4-spmi-pmic-flat-v1-0-b3488aad9392@oss.qualcomm.com>
 In-Reply-To: <20261227-b4-spmi-pmic-flat-v1-0-b3488aad9392@oss.qualcomm.com>
 To: Stephen Boyd <sboyd@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
@@ -43,56 +43,85 @@ Cc: linux-kernel@vger.kernel.org, devicetree@vger.kernel.org,
  linux-watchdog@vger.kernel.org, linux-usb@vger.kernel.org, 
  linux-sound@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1596;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2184;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=AVeWXECqWhONa1Vj1W3EL4lGOdJGI/vxmxUwq1+zwkQ=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrMIwg7TACtM4dMslBEUoy6AmP2OsQGVsTcM3Tf
- xL/F9NLHQ6JATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazCMIAAKCRCLPIo+Aiko
- 1WZ/B/9HEth8ofEgfXFF7UzzKphbUixYDRdOarXNZdQwX7vVWFKiYTmsqOE029PonOOM5C2WIfn
- odPrNVBy0V4iPlBK4O2AP/jWz4rh6AhldhihfAtt+bZFQ/Jg9gwaZqgxZLE9wyDt9N/B2rM3/q9
- RcgQO/1BvpPI0uhqPgqPY396LL477YQfnJtIrVbpfPBKRrov+xQBVdVQT3Z7Ps6q56zBU80xSWP
- z1831J8xAiOVESmaGuuOftlGxm0Ow+4BFkXGluwp4vmBwhax5hNyCjh/GUjQfEW6OJhR5axzRki
- g7Uv2XApEc3ICEUyyqWnqUv8nXxNNtdhwlCDooTdIxGbnbWO
+ bh=3KG067nrTBsO6cwxnuAvdQvzlYftmw9cOKQjS3khD1s=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrMIwh8m9ZP7ZR4kKMonuuyaEYxpy76pADRRo3G
+ R4jrbEowECJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazCMIQAKCRCLPIo+Aiko
+ 1dhqB/9px+EKyK5rXy4i/N5JUigM9rqcT5qYViPLtYIp/brCwLsDv3Bcu9m6y2ZFhoe/gZ9R7vz
+ 5eGa18RY3mdbZxvhsSJS2eF4A6fxEtFyEFXvHXJ/FA9wkAaou0/d3dypHiJmrwZXO4Y6FC3fFTY
+ YbUA21Q42+XSm3q5MgOw7oFS9yJ3i8QbVvs8pmxJvmYA/aX3z8qatYWCHIu6GU3CAVFJ6PO2sPy
+ W9PmQe/WbXpZoDh55R7Rrv1GzCASGAcAje+nOMEU/SytINKW5obptI+KhcajTbUNbVPJcze+qIY
+ 6HXzR6pOz1N6FzKDU/Htw3yGtNRXdxCWlZ09T2dbIVXiaS4V
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A platform device can share the OF node with its parent. If the node
-describes interrupts, platform_get_irq() returns the interrupt of the
-parent, even if the device has an interrupt resource of its own. For
-example, functions of an MFD chip get the interrupt line of the chip
-rather than the interrupt provided by its IRQ controller.
+A platform device can be matched either by the firmware node or by the
+platform device ID table. device_get_match_data() handles only the former
+case, so the drivers which support both have to look at the ID table entry
+on their own.
 
-The drivers have to work around that by assigning the node only after
-getting the interrupt. This is fragile: max77620_thermal does that, but
-the node stays assigned after unbinding the driver, so binding it again
-returns the interrupt of the parent.
-
-Use the interrupt resource, if there is one, for the devices which reuse
-the OF node of another device. The devices which rely on the interrupts
-of their parent have no such resource and are not affected.
+Add a helper which checks both, similar to i2c_get_match_data() and
+spi_get_device_match_data().
 
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/base/platform.c | 4 +++-
- 1 file changed, 3 insertions(+), 1 deletion(-)
+ drivers/base/platform.c         | 26 ++++++++++++++++++++++++++
+ include/linux/platform_device.h |  2 ++
+ 2 files changed, 28 insertions(+)
 
 diff --git a/drivers/base/platform.c b/drivers/base/platform.c
-index 9317bb2ece2a..7e3d874c9208 100644
+index 7e3d874c9208..766c77d661f0 100644
 --- a/drivers/base/platform.c
 +++ b/drivers/base/platform.c
-@@ -193,7 +193,9 @@ int platform_get_irq_affinity(struct platform_device *dev, unsigned int num,
- 	struct fwnode_handle *fwnode = dev_fwnode(&dev->dev);
- 	struct resource *r;
+@@ -1232,6 +1232,32 @@ platform_match_id(const struct platform_device_id *id, struct platform_device *p
+ 	return NULL;
+ }
  
--	if (is_of_node(fwnode)) {
-+	if (is_of_node(fwnode) &&
-+	    !(dev_of_node_reused(&dev->dev) &&
-+	      platform_get_resource(dev, IORESOURCE_IRQ, num))) {
- 		ret = of_irq_get(to_of_node(fwnode), num);
- 		if (ret > 0 || ret == -EPROBE_DEFER)
- 			goto out;
++/**
++ * platform_get_match_data - get match data of a platform device
++ * @pdev: platform device
++ *
++ * Get the data from the firmware match table of the driver and, if there is
++ * none, from its platform device ID table.
++ *
++ * Return: match data or NULL if there is none.
++ */
++const void *platform_get_match_data(const struct platform_device *pdev)
++{
++	const struct platform_device_id *id;
++	const void *data;
++
++	data = device_get_match_data(&pdev->dev);
++	if (data)
++		return data;
++
++	id = platform_get_device_id(pdev);
++	if (!id)
++		return NULL;
++
++	return (const void *)id->driver_data;
++}
++EXPORT_SYMBOL_GPL(platform_get_match_data);
++
+ #ifdef CONFIG_PM_SLEEP
+ 
+ static int platform_legacy_suspend(struct device *dev, pm_message_t mesg)
+diff --git a/include/linux/platform_device.h b/include/linux/platform_device.h
+index 3bd0f1f0d870..60ffe95fe794 100644
+--- a/include/linux/platform_device.h
++++ b/include/linux/platform_device.h
+@@ -43,6 +43,8 @@ struct platform_device {
+ 
+ #define platform_get_device_id(pdev)	((pdev)->id_entry)
+ 
++const void *platform_get_match_data(const struct platform_device *pdev);
++
+ #define dev_is_platform(dev) ((dev)->bus == &platform_bus_type)
+ #define to_platform_device(x) container_of((x), struct platform_device, dev)
+ 
 
 -- 
 2.47.3
