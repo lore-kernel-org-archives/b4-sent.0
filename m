@@ -1,147 +1,107 @@
-From: Egor Demkin <proshkapro25@gmail.com>
-Date: Sun, 27 Dec 2026 18:14:10 +0300
-Subject: [PATCH net-next] bnxt_en: Hoist synchronize_net() out of Tx ring
- loops in bnxt_tx_queue_stop/start()
+From: Peter Favrholdt <linux@how.dk>
+Subject: [PATCH 0/6] platform/lenovo: Enable ARM64 builds and Lenovo Yoga
+ Pro 9 15N1X11 (83SR)
+Date: Sun, 27 Dec 2026 16:21:16 +0100
+Message-Id: <20261227-lenovo-arm64-83sr-v1-0-8e873b6646fc@how.dk>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261227-perf-bnxt-hoist-synchronize-net-v1-1-e432500e5f73@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWNSw7CMAwFr1J5jaXUhfK5SsWiDS4xC6eKAypUv
- TspLEfvaWYB4yRscKkWSPwSk6gF6l0FPvR6Z5RbYSBHbU10xInTiIPOGUMUy2hv9SFFlQ+jcsb
- mRIc9uf7cNg6KZUo8yvwrdLAdlOcM1/9iz+HBPm8BWNcv8hccFY0AAAA=
-X-Change-ID: 20261227-perf-bnxt-hoist-synchronize-net-3825420a9630
-To: Michael Chan <michael.chan@broadcom.com>, 
- Pavan Chebbi <pavan.chebbi@broadcom.com>, 
- Andrew Lunn <andrew+netdev@lunn.ch>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>
-Cc: netdev@vger.kernel.org, Egor Demkin <proshkapro25@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/z2OQU7DMBBFrxJ5zSB77MZOhFDvgboY21NqIHFqp
+ wGp6t1JWsTySX/em6uoXBJX0TdXUXhJNeVxBfXUiHCi8Z0hxZUFSmwVooUvHvOSgcrQGnC6FkC
+ rA+04YieNWO+mwsf0c3e+HR5cL/6Dw7yJ/haFz5c1Nj9mYuBa6R7rm5f/VopME0WIJU+wPZohO
+ WkQFgUKvDNoUFreYdif8vdz/Hzd7J4qQ8jDkOa+MTagcxYdtYa9MqzIHa3ufPCtll0MXiqr2Yr
+ D7fYLC4tn5w0BAAA=
+X-Change-ID: 20261227-lenovo-arm64-83sr-273ca5ed2904
+To: Sergio Melas <sergiomelas@gmail.com>, 
+ Guenter Roeck <linux@roeck-us.net>, Jonathan Corbet <corbet@lwn.net>, 
+ Shuah Khan <skhan@linuxfoundation.org>, 
+ Randy Dunlap <rdunlap@infradead.org>, 
+ Mark Pearson <mpearson-lenovo@squebb.ca>, 
+ "Derek J. Clark" <derekjohn.clark@gmail.com>, Rong Zhang <i@rong.moe>, 
+ Hans de Goede <hansg@kernel.org>, 
+ =?utf-8?q?Ilpo_J=C3=A4rvinen?= <ilpo.jarvinen@linux.intel.com>, 
+ Ike Panhc <ikepanhc@gmail.com>, 
+ Henrique de Moraes Holschuh <hmh@hmh.eng.br>, 
+ Jackie Dong <xy-jackie@139.com>, Dave Carey <carvsdriver@gmail.com>
+Cc: linux-hwmon@vger.kernel.org, linux-doc@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, platform-driver-x86@vger.kernel.org, 
+ ibm-acpi-devel@lists.sourceforge.net, Peter Favrholdt <linux@how.dk>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798384451; l=4076;
- i=proshkapro25@gmail.com; s=default; h=from:subject:message-id;
- bh=rwt9xrTYO8RYoZtVzDaTXxqcNgAprLLv/BPNldQKiZo=;
- b=878Qh5hNmuExXMRka2G2uXGytHxfkZeK81W+Cz5QXOuE4wv4NWqdVvkz5jy7wLOUXrulUBMMd
- 7gbOWSVLaNsBzZSIppy87e4Dz5EUHCRd27s1ZaVMx54wpBF4L9coIkG
-X-Developer-Key: i=proshkapro25@gmail.com; a=ed25519;
- pk=lPvmeHvlHeXJlyelj/bUyf9EGXhEGGv1OIf1eEnVyME=
-X-Endpoint-Received: by B4 Relay for proshkapro25@gmail.com/default with auth_id=2012
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798384877; l=3769;
+ i=linux@how.dk; s=20261224; h=from:subject:message-id;
+ bh=fVEdCYgy+RnTe0pE/a/36+1dLeMa3dPegzC8i/fn6ts=;
+ b=cf5Qg93YxYNkyosttyds4jd6StU4X5/wocBqMhEzOtFSrZ+WjOaclgao9V3n1mZEfzQIQm333
+ HJ//Eo/5/ZzB5/OrncALDJwiqfc+778nAWGkzxtHt4FMkdhWp0jJ/QG
+X-Developer-Key: i=linux@how.dk; a=ed25519;
+ pk=cbkfs6tFdODedO7bUx/BY9J8nSjRKU9ajNzIcwblsC8=
+X-Endpoint-Received: by B4 Relay for linux@how.dk/20261224 with auth_id=1987
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Both bnxt_tx_queue_stop() and bnxt_tx_queue_start() iterate over all Tx
-rings associated with a NAPI via `bnxt_for_each_napi_tx()` and call
-synchronize_net() on every iteration after updating `txr->dev_state`.
+Now that ACPI_WMI is architecture-independent and ARM64 FFixedHW FF-A
+Direct Req2 (offset 0x2) is in mainline, move the architecture-independent
+Lenovo ACPI and WMI laptop drivers out of drivers/platform/x86/lenovo/
+into drivers/platform/lenovo/ (mirroring drivers/platform/asus/) and
+enable platform features on ARM64 Lenovo laptops such as the Lenovo Yoga
+Pro 9 15N1X11 (83SR):
 
-When multiple Tx rings share a NAPI (e.g. multiple traffic classes /
-CoS queues), this triggers up to BNXT_MAX_TXR_PER_NAPI sequential RCU
-grace periods per stop and per start instead of one.
+  1. Move drivers/platform/x86/lenovo/ to drivers/platform/lenovo/,
+     keeping x86-specific drivers behind X86_PLATFORM_DEVICES.
+  2. Support the IDEA4003 ACPI VPC in ideapad-laptop (80% battery
+     conservation mode via GBMD/SBMC and WMI input switch events
+     including SW_CAMERA_LENS_COVER).
+  3. Add IDEA4003 to lenovo-wmi-other's battery hook deconfliction list.
+  4. Add an 83SR DMI quirk in lenovo-wmi-other to expose read-only fan1
+     and fan2 RPM reporting where LENOVO_FAN_TEST_DATA is omitted.
+  5. Probe current thermal mode in lenovo-wmi-gamezone when SMARTFAN_SUP
+     (0x2B) returns 0, enabling low-power/balanced/performance profiles.
+  6. Support EC-managed tristate/auto WMI keyboard backlight OSD events
+     (0x40..0x43) in ideapad-laptop on 83SR.
 
-Follow the same pattern already used in bnxt_tx_disable() and
-bnxt_tx_enable(): update `txr->dev_state` for all Tx rings on the NAPI
-first, wait for a single synchronize_net() grace period when at least
-one Tx ring is present, and then stop/free or start the queues.
-
-Fixes: fe96d717d38e ("bnxt_en: Extend queue stop/start for TX rings")
-Signed-off-by: Egor Demkin <proshkapro25@gmail.com>
+Signed-off-by: Peter Favrholdt <linux@how.dk>
 ---
-Testing & Tooling Disclosure (Documentation/process/generated-content.rst):
-- Detected via a Python static scan for synchronize_net() calls inside
-  loops, followed by AI-assisted code review and patch drafting
-  (Gemini), against commit a79543c10b20.
-- Compile-tested on x86_64 with `make W=1 drivers/net/ethernet/broadcom/bnxt/bnxt.o`
-  (0 new warnings) and checked with `scripts/checkpatch.pl --strict` (0 issues).
-- Not runtime-tested on bnxt hardware.
----
- drivers/net/ethernet/broadcom/bnxt/bnxt.c | 53 ++++++++++++++++++-------------
- 1 file changed, 31 insertions(+), 22 deletions(-)
+Peter Favrholdt (6):
+      platform/lenovo: Move Lenovo platform drivers out of drivers/platform/x86
+      platform/lenovo: ideapad-laptop: Add support for IDEA4003 ACPI VPC
+      platform/lenovo: wmi-other: Add IDEA4003 to battery hook deconfliction list
+      platform/lenovo: wmi-other: Expose read-only fan RPM on Yoga Pro 9 15N1X11
+      platform/lenovo: wmi-gamezone: Probe thermal mode when SmartFan version query returns 0
+      platform/lenovo: ideapad-laptop: Support WMI keyboard backlight OSD events
 
-diff --git a/drivers/net/ethernet/broadcom/bnxt/bnxt.c b/drivers/net/ethernet/broadcom/bnxt/bnxt.c
-index eea7a0f89..26f589b10 100644
---- a/drivers/net/ethernet/broadcom/bnxt/bnxt.c
-+++ b/drivers/net/ethernet/broadcom/bnxt/bnxt.c
-@@ -11986,10 +11986,14 @@ static void bnxt_tx_queue_stop(struct bnxt *bp, int idx)
- 	int i;
- 
- 	bnapi = bp->bnapi[idx];
--	bnxt_for_each_napi_tx(i, bnapi, txr) {
-+	bnxt_for_each_napi_tx(i, bnapi, txr)
- 		WRITE_ONCE(txr->dev_state, BNXT_DEV_STATE_CLOSING);
-+
-+	/* Make sure napi polls see @dev_state change */
-+	if (bnapi->tx_ring[0])
- 		synchronize_net();
- 
-+	bnxt_for_each_napi_tx(i, bnapi, txr) {
- 		if (!(bnapi->flags & BNXT_NAPI_FLAG_XDP)) {
- 			txq = netdev_get_tx_queue(bp->dev, txr->txq_index);
- 			if (txq) {
-@@ -12017,35 +12021,40 @@ static int bnxt_tx_queue_start(struct bnxt *bp, int idx)
- 	/* All rings have been reserved and previously allocated.
- 	 * Reallocating with the same parameters should never fail.
- 	 */
--	bnxt_for_each_napi_tx(i, bnapi, txr) {
--		if (!bp->tph_mode)
--			goto start_tx;
-+	if (bp->tph_mode) {
-+		bnxt_for_each_napi_tx(i, bnapi, txr) {
-+			rc = bnxt_hwrm_cp_ring_alloc_p5(bp, txr->tx_cpr);
-+			if (rc)
-+				return rc;
- 
--		rc = bnxt_hwrm_cp_ring_alloc_p5(bp, txr->tx_cpr);
--		if (rc)
--			return rc;
-+			rc = bnxt_hwrm_set_tx_ring_coal(bp, txr);
-+			if (rc)
-+				netdev_warn(bp->dev, "HWRM set coalescing failure rc: %d\n",
-+					    rc);
- 
--		rc = bnxt_hwrm_set_tx_ring_coal(bp, txr);
--		if (rc)
--			netdev_warn(bp->dev, "HWRM set coalescing failure rc: %d\n",
--				    rc);
-+			rc = bnxt_hwrm_tx_ring_alloc(bp, txr, false);
-+			if (rc)
-+				return rc;
- 
--		rc = bnxt_hwrm_tx_ring_alloc(bp, txr, false);
--		if (rc)
--			return rc;
-+			txr->tx_prod = 0;
-+			txr->tx_cons = 0;
-+			txr->tx_hw_cons = 0;
-+			txr->kick_pending = 0;
-+			txr->kick_txbd0 = NULL;
-+		}
-+	}
- 
--		txr->tx_prod = 0;
--		txr->tx_cons = 0;
--		txr->tx_hw_cons = 0;
--		txr->kick_pending = 0;
--		txr->kick_txbd0 = NULL;
--start_tx:
-+	bnxt_for_each_napi_tx(i, bnapi, txr)
- 		WRITE_ONCE(txr->dev_state, 0);
-+
-+	/* Make sure napi polls see @dev_state change */
-+	if (bnapi->tx_ring[0])
- 		synchronize_net();
- 
--		if (bnapi->flags & BNXT_NAPI_FLAG_XDP)
--			continue;
-+	if (bnapi->flags & BNXT_NAPI_FLAG_XDP)
-+		return 0;
- 
-+	bnxt_for_each_napi_tx(i, bnapi, txr) {
- 		txq = netdev_get_tx_queue(bp->dev, txr->txq_index);
- 		if (txq)
- 			netif_tx_start_queue(txq);
-
+ Documentation/hwmon/yogafan.rst                    |   2 +-
+ MAINTAINERS                                        |  13 +-
+ drivers/platform/Kconfig                           |   2 +
+ drivers/platform/Makefile                          |   1 +
+ drivers/platform/{x86 => }/lenovo/Kconfig          |   6 +-
+ drivers/platform/{x86 => }/lenovo/Makefile         |   2 +-
+ drivers/platform/{x86 => }/lenovo/ideapad-laptop.c | 131 ++++++++++++++++-----
+ drivers/platform/{x86 => }/lenovo/ideapad-laptop.h |   0
+ drivers/platform/{x86 => }/lenovo/think-lmi.c      |   0
+ drivers/platform/{x86 => }/lenovo/think-lmi.h      |   0
+ drivers/platform/{x86 => }/lenovo/thinkpad_acpi.c  |   0
+ drivers/platform/{x86 => }/lenovo/wmi-camera.c     |   0
+ drivers/platform/{x86 => }/lenovo/wmi-capdata.c    |   0
+ drivers/platform/{x86 => }/lenovo/wmi-capdata.h    |   0
+ drivers/platform/{x86 => }/lenovo/wmi-events.c     |   0
+ drivers/platform/{x86 => }/lenovo/wmi-events.h     |   0
+ drivers/platform/{x86 => }/lenovo/wmi-gamezone.c   |  14 ++-
+ drivers/platform/{x86 => }/lenovo/wmi-helpers.c    |   0
+ drivers/platform/{x86 => }/lenovo/wmi-helpers.h    |   0
+ .../{x86 => }/lenovo/wmi-hotkey-utilities.c        |   0
+ drivers/platform/{x86 => }/lenovo/wmi-other.c      |  29 ++++-
+ drivers/platform/{x86 => }/lenovo/yb9-kbdock.c     |   0
+ drivers/platform/{x86 => }/lenovo/ymc.c            |   0
+ .../lenovo/yoga-tab2-pro-1380-fastcharger.c        |   0
+ drivers/platform/{x86 => }/lenovo/yogabook.c       |   0
+ drivers/platform/x86/Kconfig                       |   1 -
+ drivers/platform/x86/Makefile                      |   3 -
+ 27 files changed, 154 insertions(+), 50 deletions(-)
 ---
-base-commit: a79543c10b2022bbe6bc557a4c2f945f3b959e9e
-change-id: 20261227-perf-bnxt-hoist-synchronize-net-3825420a9630
+base-commit: 47c288728a64eb14e1a8f739bcb6309dcb0173e7
+change-id: 20261227-lenovo-arm64-83sr-273ca5ed2904
+prerequisite-message-id: <20261227-ideapad-drop-serio-i8042-v1-1-b8424207e52c@how.dk>
+prerequisite-patch-id: 881c7e446cbfb8424951b20bec1c080c20b716c4
 
 Best regards,
 --  
-Egor Demkin <proshkapro25@gmail.com>
+Peter Favrholdt <linux@how.dk>
 
