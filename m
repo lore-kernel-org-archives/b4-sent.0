@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Sun, 27 Dec 2026 05:55:21 +0200
-Subject: [PATCH RFC 17/48] pinctrl: qcom: spmi-mpp: Support devices created
- by the PMIC driver
+Date: Sun, 27 Dec 2026 05:55:22 +0200
+Subject: [PATCH RFC 18/48] iio: adc: qcom-spmi-adc5: Support devices
+ created by the PMIC driver
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261227-b4-spmi-pmic-flat-v1-17-b3488aad9392@oss.qualcomm.com>
+Message-Id: <20261227-b4-spmi-pmic-flat-v1-18-b3488aad9392@oss.qualcomm.com>
 References: <20261227-b4-spmi-pmic-flat-v1-0-b3488aad9392@oss.qualcomm.com>
 In-Reply-To: <20261227-b4-spmi-pmic-flat-v1-0-b3488aad9392@oss.qualcomm.com>
 To: Stephen Boyd <sboyd@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
@@ -43,16 +43,16 @@ Cc: linux-kernel@vger.kernel.org, devicetree@vger.kernel.org,
  linux-watchdog@vger.kernel.org, linux-usb@vger.kernel.org, 
  linux-sound@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2926;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2557;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=GDvKB3trmLGy7wiAZvVF/yxF0M4vw4AtrLQVsdfX29o=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrMIwsU+qDETmcMPoZB2LXNMt7lVkcjRssydVFq
- 0tKTwVmloWJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazCMLAAKCRCLPIo+Aiko
- 1ZaxCACVLP7ufdHla6cyDIIVXu/z0/bmAKgM/hICOk1JCghS6pSN9ctKzZcCIV6aokvXoGk7PeD
- qvT98Awc6BhBLGJhjhDmRhVQ57rh5maKbMvSvjNdxioJwH+qc1Prfm5aVSL5Q1bT0KMQA0HUtN9
- r/jPdgXuG5TanfDv9L7tVsBjMCV35T+Je6Rr6+0EmxCmSCn/nd2eVVD39zHcoqzpK5mnRDaafqf
- 0LZ8uxXDeejpbnYCvmjTCuujwz3ybGrstieIBGqeyaahnt8Ht9GfFjQ3W43ybN0djekdzg7E6+l
- IvlRgR+w3AqBZc6B7XrGte9hPLWcQfI/imOxh0vPbDdAKK4F
+ bh=3ro9PWZcBzfM+otraaMAxkgWFgHsInY+SKVU0J07fsI=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrMIwtU1xxrs27X/XAE2P4qSnFauoZmoB0eSaCX
+ 4tE/225+1KJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazCMLQAKCRCLPIo+Aiko
+ 1eEpCACYzqtncdFIC8vvzknAggW6wS+R6uSMTgS4IyRDkQR4HqafFBgdvo4G2P20F/1DYxSDMhk
+ 0RhJJ4xtZZ8OxBt1ODdXBXZvY0Z6FS8eWrpnfUPueAhL9p1Ybh3hE7xbcit+E3Ssv5/5PTq7g2h
+ IDSStTamP2a+DECnr4jIGkcqGKZi39fmbutRcZlDyxoFgSzTYbMnc+JOvn0YIPCour//xvYTqVk
+ OngRhYPIobKwg5mtIcBV+io1LEAjwVgwkIrwj3nCdUWlu2UMB4hg/weUYnvd6hkPs9+zNNYyuE0
+ TOSzUrWDxA7kpD/istoFgFIgR/PV5oEg8QVbZKP76yRspyGp
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
@@ -66,76 +66,70 @@ reg or compatible properties.
 Use the helpers which support both cases and add a platform device ID
 table, so that the driver can be matched and loaded for such devices.
 
-MPPs are described by a subnode of the PMIC in such a case. The PMIC node
-itself is an interrupt controller for the PMIC GPIOs, so looking for the
-interrupt parent of the MPP node would return the GPIO controller instead
-of the SPMI arbiter. Start from the PMIC node instead, the result does not
-change for the existing device trees.
-
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/pinctrl/qcom/pinctrl-spmi-mpp.c | 17 +++++++++++++----
- 1 file changed, 13 insertions(+), 4 deletions(-)
+ drivers/iio/adc/qcom-spmi-adc5.c | 15 ++++++++++++---
+ 1 file changed, 12 insertions(+), 3 deletions(-)
 
-diff --git a/drivers/pinctrl/qcom/pinctrl-spmi-mpp.c b/drivers/pinctrl/qcom/pinctrl-spmi-mpp.c
-index 9ad07bb28eeb..24122d101dc3 100644
---- a/drivers/pinctrl/qcom/pinctrl-spmi-mpp.c
-+++ b/drivers/pinctrl/qcom/pinctrl-spmi-mpp.c
-@@ -20,6 +20,8 @@
- 
- #include <dt-bindings/pinctrl/qcom,pmic-mpp.h>
+diff --git a/drivers/iio/adc/qcom-spmi-adc5.c b/drivers/iio/adc/qcom-spmi-adc5.c
+index 24ac84580570..a25b2ad1abd3 100644
+--- a/drivers/iio/adc/qcom-spmi-adc5.c
++++ b/drivers/iio/adc/qcom-spmi-adc5.c
+@@ -19,6 +19,8 @@
+ #include <linux/regmap.h>
+ #include <linux/slab.h>
  
 +#include <soc/qcom/qcom-spmi-pmic.h>
 +
- #include "../core.h"
- #include "../pinctrl-utils.h"
+ #include <dt-bindings/iio/qcom,spmi-vadc.h>
  
-@@ -863,13 +865,13 @@ static int pmic_mpp_probe(struct platform_device *pdev)
- 	int ret, npins, i;
- 	u32 reg;
+ #define ADC5_USR_REVISION1			0x0
+@@ -825,6 +827,13 @@ static const struct of_device_id adc5_match_table[] = {
+ };
+ MODULE_DEVICE_TABLE(of, adc5_match_table);
  
--	ret = of_property_read_u32(dev->of_node, "reg", &reg);
-+	ret = qcom_pmic_get_base(pdev, 0, &reg);
- 	if (ret < 0) {
- 		dev_err(dev, "missing base address");
- 		return ret;
- 	}
- 
--	npins = (uintptr_t) device_get_match_data(&pdev->dev);
-+	npins = (uintptr_t) platform_get_match_data(pdev);
- 
- 	BUG_ON(npins > ARRAY_SIZE(pmic_mpp_groups));
- 
-@@ -933,7 +935,8 @@ static int pmic_mpp_probe(struct platform_device *pdev)
- 	if (IS_ERR(state->ctrl))
- 		return PTR_ERR(state->ctrl);
- 
--	parent_node = of_irq_find_parent(state->dev->of_node);
-+	/* The PMIC node can be an interrupt controller itself, skip it */
-+	parent_node = of_irq_find_parent(dev->parent->of_node);
- 	if (!parent_node)
- 		return -ENXIO;
- 
-@@ -996,7 +999,14 @@ static const struct of_device_id pmic_mpp_of_match[] = {
- 
- MODULE_DEVICE_TABLE(of, pmic_mpp_of_match);
- 
-+static const struct platform_device_id pmic_mpp_id_table[] = {
-+	{ .name = "pm8916-mpp", .driver_data = 4 },
++static const struct platform_device_id adc5_id_table[] = {
++	{ .name = "qcom-spmi-adc5", .driver_data = (kernel_ulong_t)&adc5_data_pmic },
++	{ .name = "qcom-spmi-adc7", .driver_data = (kernel_ulong_t)&adc7_data_pmic },
 +	{ }
 +};
-+MODULE_DEVICE_TABLE(platform, pmic_mpp_id_table);
++MODULE_DEVICE_TABLE(platform, adc5_id_table);
 +
- static struct platform_driver pmic_mpp_driver = {
-+	.id_table = pmic_mpp_id_table,
- 	.driver = {
- 		   .name = "qcom-spmi-mpp",
- 		   .of_match_table = pmic_mpp_of_match,
-@@ -1009,5 +1019,4 @@ module_platform_driver(pmic_mpp_driver);
+ static int adc5_get_fw_data(struct adc5_chip *adc)
+ {
+ 	const struct adc5_channels *adc_chan;
+@@ -849,7 +858,7 @@ static int adc5_get_fw_data(struct adc5_chip *adc)
  
- MODULE_AUTHOR("Ivan T. Ivanov <iivanov@mm-sol.com>");
- MODULE_DESCRIPTION("Qualcomm SPMI PMIC MPP pin control driver");
--MODULE_ALIAS("platform:qcom-spmi-mpp");
+ 	chan_props = adc->chan_props;
+ 	iio_chan = adc->iio_chans;
+-	adc->data = device_get_match_data(adc->dev);
++	adc->data = platform_get_match_data(to_platform_device(adc->dev));
+ 	if (!adc->data)
+ 		adc->data = &adc5_data_pmic;
+ 
+@@ -890,7 +899,7 @@ static int adc5_probe(struct platform_device *pdev)
+ 	if (!regmap)
+ 		return -ENODEV;
+ 
+-	ret = device_property_read_u32(dev, "reg", &reg);
++	ret = qcom_pmic_get_base(pdev, 0, &reg);
+ 	if (ret < 0)
+ 		return ret;
+ 
+@@ -932,6 +941,7 @@ static int adc5_probe(struct platform_device *pdev)
+ }
+ 
+ static struct platform_driver adc5_driver = {
++	.id_table = adc5_id_table,
+ 	.driver = {
+ 		.name = "qcom-spmi-adc5",
+ 		.of_match_table = adc5_match_table,
+@@ -940,6 +950,5 @@ static struct platform_driver adc5_driver = {
+ };
+ module_platform_driver(adc5_driver);
+ 
+-MODULE_ALIAS("platform:qcom-spmi-adc5");
+ MODULE_DESCRIPTION("Qualcomm Technologies Inc. PMIC5 ADC driver");
  MODULE_LICENSE("GPL v2");
 
 -- 
