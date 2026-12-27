@@ -1,15 +1,13 @@
 From: Christopher Griffin <christophergriffin05@gmail.com>
-Subject: [PATCH ath-next 0/2] wifi: ath11k, ath12k: reconnect the stations
- of an AP after a restart
-Date: Sat, 26 Dec 2026 22:13:09 -0600
-Message-Id: <20261226-b4-ath-recovery-reconnect-ap-clients-v1-0-4873737b2b2b@gmail.com>
+Date: Sat, 26 Dec 2026 22:13:10 -0600
+Subject: [PATCH ath-next 1/2] wifi: ath11k: reconnect the stations of an AP
+ after a restart
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAFWQMGsC/yWNwQrCMBBEf6Xs2YV0lYD+inhI48SuSFqStFRK/
- 9203uYxvJmVMpIi061ZKWHWrEOs0J4a8r2LL7A+K5MYsa2I5e7CrvSc4IcZ6XuEGOELu5H9RxF
- L5hCMOYtcLTyoTo0JQZfj5k67HrEUevybPHXv6u8vtG0/YTHog5IAAAA=
-X-Change-ID: 20261226-b4-ath-recovery-reconnect-ap-clients-ff0032296ece
+Message-Id: <20261226-b4-ath-recovery-reconnect-ap-clients-v1-1-4873737b2b2b@gmail.com>
+References: <20261226-b4-ath-recovery-reconnect-ap-clients-v1-0-4873737b2b2b@gmail.com>
+In-Reply-To: <20261226-b4-ath-recovery-reconnect-ap-clients-v1-0-4873737b2b2b@gmail.com>
 To: Jeff Johnson <jjohnson@kernel.org>
 Cc: Johannes Berg <johannes@sipsolutions.net>, 
  Chaitanya Tata <chaitanya.mgit@gmail.com>, 
@@ -20,52 +18,96 @@ Cc: Johannes Berg <johannes@sipsolutions.net>,
  ath12k@lists.infradead.org, linux-kernel@vger.kernel.org, 
  Christopher Griffin <christophergriffin05@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798344790; l=1754;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798344790; l=3242;
  i=christophergriffin05@gmail.com; s=20261024; h=from:subject:message-id;
- bh=1Go3CnDjcpB08ALHvB8CrZetLWs5rSPlHHivSsfDxR8=;
- b=t1qZtA14U7xDlLZ8fDFgvJdjeCMgXMOa97j0dfT7bx9cQwa1/GTiCE0VKovoNBXkxBVnC6Zxo
- V93P5vSM6X9BMASylipPP2NKPaYNe66kM40Ud+70W1J+3yVyXe0HqeS
+ bh=djIXOEyLAsKDgv2fmd61Kx6zNYeCsmJGv7k+0BBAzek=;
+ b=8NhW7DaozToZpCKYBJ4drVp2NRy8wGaC8OKn01yVcJUDGtjPher3yErP54AyKMSSkCL4UHwtq
+ n7zyMjfkoMIA37XDNaBi/IZtoyIgAHACYZWYBL/tS8zhCPDIQEtd7sF
 X-Developer-Key: i=christophergriffin05@gmail.com; a=ed25519;
  pk=oa9tkTNpiGoFWdGvpDHXLSobApmsh9BfrJRJrRJAvWA=
 X-Endpoint-Received: by B4 Relay for christophergriffin05@gmail.com/20261024 with auth_id=1309
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-After a firmware crash and recovery, the stations of an ath11k or ath12k
-AP stay associated but get no data any more. The new firmware numbers
-its data frames from 0 again, and the stations drop them as old.
+After a firmware crash and recovery, mac80211 installs the same keys
+again and the stations of an AP stay associated. The restarted firmware
+begins at 0 with two numbers of the data frames it sends:
 
-This is the AP side of what commit eff7ba2cb5fb ("wifi: ath10k:
-disconnect stations on every firmware restart") fixed for the station
-side. Florian Maurer saw it on ath10k APs while testing that patch [1],
-and Chaitanya Tata asked which way to fix it [2].
+- the sequence number, so that a station drops the frames as older than
+  its receive window until the number has caught up
+- the packet number (PN) of the pairwise key, so that a station drops
+  the frames as replays, for as many frames as it got before the crash
 
-These two patches take a small way that needs nothing new in mac80211:
-the driver reports the stations with ieee80211_report_low_ack(), as it
-does for a kickout by the firmware, and hostapd disassociates them. The
-limit is that hostapd does so only with disassoc_low_ack=1. OpenWrt sets
-that, but it is not the default of hostapd. If a mac80211 function that
-drops the stations of an AP in any case is preferred, as in option 1 of
-[2], I can test that on the same access points.
+An encrypted station that has been connected for a while gets no more
+data until it reconnects. It also means that packet numbers are used
+twice with one key, which CCMP and GCMP do not allow.
 
-Mesh peers have the same problem and are not handled here. ath10k APs
-are not either.
+For its own station interfaces the driver already disconnects after a
+restart. Do the like for an AP: report every station with
+ieee80211_report_low_ack(), as for a kickout by the firmware. hostapd
+then disassociates the station, if disassoc_low_ack is set, and it comes
+back with a new key and new numbers.
 
-[1] https://lore.kernel.org/r/20261210113649.3085487-1-fmaurer@disroot.org
-[2] https://lore.kernel.org/r/20261211060655.2098288-1-chaitanya.mgit@gmail.com
+Tested on an IPQ8074 access point (ath11k from backports 7.2) with
+forced firmware crashes, one client, and pings from it:
 
+  network  frames before  pings lost after the crash
+  WPA2             3012   3201 of 3600
+  open              210    205
+  open             3010      0 (the sequence number wraps at 4096)
+
+With this patch the client was associated again by itself after 5 of 5
+crashes, on WPA2 and open networks, and data was back after about 8
+seconds. With disassoc_low_ack=0 it was not. On ath-next this is
+compile-tested only.
+
+The change and this message were written with Claude, an AI coding
+assistant.
+
+Tested-on: IPQ8074 hw2.0 AHB WLAN.HK.2.9.0.1-02146-QCAHKSWPL_SILICONZ-1
+
+Link: https://lore.kernel.org/r/20261210113649.3085487-1-fmaurer@disroot.org
+Signed-off-by: Christopher Griffin <christophergriffin05@gmail.com>
 ---
-Christopher Griffin (2):
-      wifi: ath11k: reconnect the stations of an AP after a restart
-      wifi: ath12k: reconnect the stations of an AP after a restart
-
  drivers/net/wireless/ath/ath11k/mac.c | 18 ++++++++++++++++++
- drivers/net/wireless/ath/ath12k/mac.c | 17 +++++++++++++++++
- 2 files changed, 35 insertions(+)
----
-base-commit: 6c17058df51333bde765894cdb421862187d8c9d
-change-id: 20261226-b4-ath-recovery-reconnect-ap-clients-ff0032296ece
+ 1 file changed, 18 insertions(+)
 
-Best regards,
---  
-Christopher Griffin <christophergriffin05@gmail.com>
+diff --git a/drivers/net/wireless/ath/ath11k/mac.c b/drivers/net/wireless/ath/ath11k/mac.c
+index 74e552149bcdb..e2685f738754a 100644
+--- a/drivers/net/wireless/ath/ath11k/mac.c
++++ b/drivers/net/wireless/ath/ath11k/mac.c
+@@ -9256,6 +9256,15 @@ ath11k_mac_op_set_bitrate_mask(struct ieee80211_hw *hw,
+ 	return ret;
+ }
+ 
++static void ath11k_mac_restart_disconnect_sta(void *data,
++					      struct ieee80211_sta *sta)
++{
++	struct ath11k_sta *arsta = ath11k_sta_to_arsta(sta);
++
++	if (arsta->arvif->vdev_type == WMI_VDEV_TYPE_AP)
++		ieee80211_report_low_ack(sta, 1);
++}
++
+ static void
+ ath11k_mac_op_reconfig_complete(struct ieee80211_hw *hw,
+ 				enum ieee80211_reconfig_type reconfig_type)
+@@ -9301,6 +9310,15 @@ ath11k_mac_op_reconfig_complete(struct ieee80211_hw *hw,
+ 					ieee80211_hw_restart_disconnect(arvif->vif);
+ 			}
+ 		}
++
++		/* The restarted firmware numbers its data frames from 0 again,
++		 * both the sequence number and the PN of the unchanged key, and
++		 * the stations drop them as old. Let user space disconnect the
++		 * stations of an AP: they come back with a new key.
++		 */
++		ieee80211_iterate_stations_atomic(hw,
++						  ath11k_mac_restart_disconnect_sta,
++						  NULL);
+ 	}
+ 
+ 	mutex_unlock(&ar->conf_mutex);
+
+-- 
+2.43.0
 
