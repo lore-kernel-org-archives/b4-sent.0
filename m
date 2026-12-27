@@ -1,16 +1,13 @@
 From: Dmitry Bakhmatov <desmitry@gmail.com>
-Subject: [PATCH v3 0/2] drm/amd/display: Flips that wait for the longest
- frame with VRR
-Date: Sun, 27 Dec 2026 12:23:54 +0500
-Message-Id: <20261227-amdgpu-vrr-flips-v3-0-84bec8993cd8@gmail.com>
+Date: Sun, 27 Dec 2026 12:23:55 +0500
+Subject: [PATCH v3 1/2] drm/amd/display: Restore flip throttling with VRR
+ on DCN
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/33NTQ6DIBCG4asY1qWBIVXsqvdoukAclMa/gJI2x
- rsX7MZF0+WbfPPMSjw6i55cs5U4DNbbcYghThnRrRoapLaOTYBBzgFyqvq6mRYanKOms5OnKCX
- wXFVG6ZrEs8mhsa+dvD++7ZfqiXpOTlq01s+je+8/A0+7P3zglNECJeOmrJjk7Nb0ynZnPfYk8
- QGOQPEDgAiUhTCASkshLkdg27YPv/Oa4gMBAAA=
-X-Change-ID: 20261226-amdgpu-vrr-flips-e88216abfacd
+Message-Id: <20261227-amdgpu-vrr-flips-v3-1-84bec8993cd8@gmail.com>
+References: <20261227-amdgpu-vrr-flips-v3-0-84bec8993cd8@gmail.com>
+In-Reply-To: <20261227-amdgpu-vrr-flips-v3-0-84bec8993cd8@gmail.com>
 To: Harry Wentland <harry.wentland@amd.com>, Leo Li <sunpeng.li@amd.com>, 
  Rodrigo Siqueira <siqueira@igalia.com>, 
  Alex Deucher <alexander.deucher@amd.com>, 
@@ -21,84 +18,101 @@ To: Harry Wentland <harry.wentland@amd.com>, Leo Li <sunpeng.li@amd.com>,
 Cc: amd-gfx@lists.freedesktop.org, dri-devel@lists.freedesktop.org, 
  stable@vger.kernel.org, Dmitry Bakhmatov <desmitry@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798356235; l=3464;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798356235; l=4139;
  i=desmitry@gmail.com; s=20261226; h=from:subject:message-id;
- bh=plyMoDeBwC+ixGcPt4M0Pd1HcELyfWuH+02+zQ9JX+8=;
- b=eTtoa+M3iX66OJ158S77l6gSIqiibDizucHfGNApVdN0ulRZ/zymNY+nkbY6+qjvfRZB96AWl
- +Rg26xhPsK7Bl+gMNXiXqdoAyOXBM0+ySsMZvYWt3x7PAVQz4Mh0bFK
+ bh=3d9nMFD1Yh5QyPsie7yx39r60RAvVrIjRkuVoD6w9q4=;
+ b=gwakYE6zwAj/d/8j/RPNBTf4XAGb3nT4yQ00/s38w+fK0sIkd7O+ugvj7QXCX2rgK2A2XlXfc
+ +saOQCGaZazDoccx8QPb3ihR3EUy0SXijvr+Vir79HIH/2/FB3d0Kvd
 X-Developer-Key: i=desmitry@gmail.com; a=ed25519;
  pk=lJv59z4AIW1AfI0D9dlxK1pliw24aDiWFTmi63+OrQI=
 X-Endpoint-Received: by B4 Relay for desmitry@gmail.com/20261226 with auth_id=2000
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-With adaptive sync, two things make a new frame wait on DCN for up to the
-longest refresh of the display, 33 ms on a 30-120 Hz panel:
+With VRR, a flip that is programmed after VUPDATE but still in the same
+vblank does not end the front porch of the next frame early. It is shown
+only after the longest frame of the display: after 33 ms instead of 8 ms
+on a 30-120 Hz panel.
 
-- since 7.2, a flip that is queued right after the one before it;
-- a flip that comes while BTR repeats a frame, for instance the first one
-  after a key press on an idle desktop.
+amdgpu_dm_commit_planes() knows this and waits for the end of the vblank
+in last_flip_vblank. dm_pflip_high_irq() used to record that vblank, but
+since the commit below it isn't registered on DCN any more. The value
+stays 0, and the driver never waits.
 
-The first showed up as a stutter: a compositor that scans out the buffers
-of a fullscreen client directly commits right after the flip event.
+Record the vblank in dm_crtc_high_irq_handler(), which completes the flips
+on DCN now, before it wakes up anyone who waits for that vblank. Do it at
+every VUPDATE and not only for a flip: one that comes right after the
+display has repeated a frame by itself gets stuck in the same way.
 
-Tested with 7.4.0 on a Lenovo XiaoXin Pro 14 (83LR, Radeon 880M, DCN 3.5,
-eDP 2880x1800, 30-120 Hz). A small program is the DRM master, flips
-between black buffers at given moments and compares the timestamps of the
-flip events. It can be shared.
+amdgpu_dm_commit_planes() may send the event of a flip before the handler
+has run, so record the vblank there as well. An immediate flip needs it,
+too: it ends the front porch, and without this 473 of 600 ordinary flips
+that came up to 50 us after one got stuck.
 
-The cases that the review of v1 asked about were tested as well: a flip
-right after the first one after a pause, around the flip that switches VRR
-on, and on the event of a vblank. None of 4000 flips got stuck.
+On a Radeon 880M (DCN 3.5) with a 30-120 Hz eDP panel, flips queued by a
+test program 0 and 50 us after the flip event, stuck ones before: 60 and
+47 of 140. After: none of 1820 with thirteen delays from 0 to 4 ms.
 
-KUnit tests of amdgpu_dm: the new one passes, the others pass and fail with
-and without the patches alike. Built as modules, they link.
-
-Not tested: other generations of DCN, DCE, external displays.
-
-Investigated and written with the help of Claude Code (Opus 5.6 Max).
-
+Fixes: 8382cd234981 ("drm/amd/display: consolidate DCN vblank/flip handling onto vupdate_no_lock")
+Cc: stable@vger.kernel.org
+Assisted-by: Claude:claude-opus-5-6
+Signed-off-by: Dmitry Bakhmatov <desmitry@gmail.com>
 ---
-Changes in v3:
-- 1/2: Record the vblank in the driver again, under event_lock, instead of
-  reading the private vblank->last of DRM, which is written under another
-  lock and can be ahead by one vblank (sashiko-bot). It is recorded at
-  VUPDATE before anyone is woken up, only for displays with VRR, and where
-  amdgpu_dm_commit_planes() sends the event itself.
-- 1/2: That includes immediate flips. sashiko-bot expected a stall after one
-  on an overlay, where the front porch might not end early. I could not
-  reproduce it: none of 1200 ordinary flips after immediate ones on an
-  overlay got stuck, and none of 1200 after those on the primary plane.
-- 2/2: No change in the code, measured again.
-- Link to v2: https://patch.msgid.link/20261227-amdgpu-vrr-flips-v2-0-973f2eac8335@gmail.com
+ drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c     | 13 +++++++++++++
+ drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_irq.c | 16 ++++++++++++++++
+ 2 files changed, 29 insertions(+)
 
-Changes in v2, all for defects that sashiko-bot found:
-- 1/2: Take the last vblank that DRM has counted instead of recording one
-  in the interrupt handler. It is known before anyone who waits for that
-  vblank is woken up, also when amdgpu_dm_commit_planes() sends the flip
-  event itself, and it needs no additional register reads.
-- 1/2: Drop the KUnit test. It compared two error codes and did not link
-  as a module, and what it tested is gone.
-- 2/2: Keep v_total_max of an inserted frame from getting one line below
-  v_total_min by rounding, and test that.
-- 2/2: Export the functions that the KUnit test calls, so that it links
-  with CONFIG_DRM_AMD_DC_KUNIT_TEST=m.
-- Link to v1: https://patch.msgid.link/20261226-amdgpu-vrr-flips-v1-0-7e801f9b0810@gmail.com
+diff --git a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c
+index ba140812fe..eda476de66 100644
+--- a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c
++++ b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c
+@@ -4565,6 +4565,19 @@ static void amdgpu_dm_commit_planes(struct drm_atomic_commit *state,
+ 		if ((immediate_flip || flip_latched_during_prog) &&
+ 		    acrtc_attach->pflip_status == AMDGPU_FLIP_SUBMITTED &&
+ 		    acrtc_attach->event) {
++			/*
++			 * The next flip can come as soon as the event is sent,
++			 * and the VUPDATE handler may not have run yet. An
++			 * immediate flip ends the front porch, too, and the
++			 * next one has to wait until that vblank is over. A
++			 * full update can end in the front porch of a later
++			 * frame, but by then the handler has run.
++			 */
++			if (vrr_active &&
++			    acrtc_state->update_type == UPDATE_TYPE_FAST)
++				acrtc_attach->dm_irq_params.last_flip_vblank =
++					amdgpu_get_vblank_counter_kms(pcrtc);
++
+ 			drm_crtc_accurate_vblank_count(&acrtc_attach->base);
+ 			drm_crtc_send_vblank_event(&acrtc_attach->base,
+ 						   acrtc_attach->event);
+diff --git a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_irq.c b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_irq.c
+index 58470dd5a0..4d43f6c308 100644
+--- a/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_irq.c
++++ b/drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_irq.c
+@@ -2030,6 +2030,22 @@ static void dm_crtc_high_irq_handler(struct amdgpu_device *adev,
+ 		    "crtc:%d, vupdate-vrr:%d, planes:%d\n", acrtc->crtc_id,
+ 		    vrr_active, acrtc->dm_irq_params.active_planes);
+ 
++	/*
++	 * With VRR, a flip that is programmed after VUPDATE but in the same
++	 * vblank does not end the front porch of the next frame early, and is
++	 * shown only after the longest frame of the display. Let
++	 * amdgpu_dm_commit_planes() wait for the end of this vblank, also when
++	 * no flip has latched in it. Record it before anyone who waits for the
++	 * vblank is woken up.
++	 */
++	if (is_dcn) {
++		spin_lock_irqsave(&adev_to_drm(adev)->event_lock, flags);
++		if (acrtc->dm_irq_params.vrr_params.supported)
++			acrtc->dm_irq_params.last_flip_vblank =
++				amdgpu_get_vblank_counter_kms(&acrtc->base);
++		spin_unlock_irqrestore(&adev_to_drm(adev)->event_lock, flags);
++	}
++
+ 	/**
+ 	 * Core vblank handling.
+ 	 *
 
----
-Dmitry Bakhmatov (2):
-      drm/amd/display: Restore flip throttling with VRR on DCN
-      drm/amd/display: Let a flip end a BTR frame early
-
- drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c  | 13 +++++
- .../gpu/drm/amd/display/amdgpu_dm/amdgpu_dm_irq.c  | 16 ++++++
- .../amd/display/amdgpu_dm/tests/amdgpu_dm_test.c   | 58 ++++++++++++++++++++++
- .../drm/amd/display/modules/freesync/freesync.c    | 18 +++++--
- 4 files changed, 101 insertions(+), 4 deletions(-)
----
-base-commit: a79543c10b2022bbe6bc557a4c2f945f3b959e9e
-change-id: 20261226-amdgpu-vrr-flips-e88216abfacd
-
-Best regards,
---  
-Dmitry Bakhmatov <desmitry@gmail.com>
+-- 
+2.56.1
 
