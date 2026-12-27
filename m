@@ -1,167 +1,105 @@
-From: Bin Luo <luob87709@gmail.com>
-Date: Sun, 27 Dec 2026 19:01:12 +0800
-Subject: [PATCH bpf] unix/bpf: fix wait loop and ingress_skb check in
- unix_bpf_recvmsg()
-To: John Fastabend <john.fastabend@gmail.com>, 
- Jakub Sitnicki <jakub@cloudflare.com>, 
- Jiayuan Chen <jiayuan.chen@linux.dev>, 
- Kuniyuki Iwashima <kuniyu@google.com>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Simon Horman <horms@kernel.org>
-Cc: netdev@vger.kernel.org, bpf@vger.kernel.org, 
- linux-kernel@vger.kernel.org, stable@vger.kernel.org
-Message-ID: <179836951293.383.12356678661470254797.unix-bpf-wait-data-v1@b4>
-X-Mailer: b4 0.16.0
+From: Zachary Stubbs <zachary.sf.stubbs@gmail.com>
+Subject: [PATCH 0/3] i2c: algo: bit: Don't report success after an SCL
+ timeout
+Date: Sun, 27 Dec 2026 06:23:30 -0600
+Message-Id: <20261227-b4-i2c-scl-timeout-v1-0-b5f7b2cefbbe@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798369512; l=4693;
- i=luob87709@gmail.com; h=from:subject:message-id;
- bh=zvmi+w813hsr4S1S8S3b8SUStEJ/aiD3NISsuCjHF1Y=;
- b=bgrcuSTOj2qyV7K9HjhnG2lj82YveB30nzJyDZGs4ms7HXCryN6W7FYVXTn55fgkQnWzdut3X
- FZRh1JOaFetD4DAlLuD+1H20NMzm9skm41zUbCBaPT/6/0mmqhmQCMH
-X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
- pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
-X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
+Content-Transfer-Encoding: 8bit
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMTQrCQAxA4auUrA2YOGjxKuKinUk10j8mUxHK3
+ N1pu/wW761gElUM7tUKUb5qOo0FdKrAv5vxJaihGPjMV2K+YetQ2aP5HpMOMi0JL4Ed1R2FmgR
+ KOEfp9LdPH8/DtrQf8Wk7Qc5/dWGX7HYAAAA=
+X-Change-ID: 20261227-b4-i2c-scl-timeout-3d2418f1d81e
+To: Andi Shyti <andi.shyti@kernel.org>, 
+ Wolfram Sang <wsa+renesas@sang-engineering.com>
+Cc: linux-i2c@vger.kernel.org, Jean Delvare <jdelvare@suse.com>, 
+ Stanley Chong <ale.sarick@gmail.com>, 
+ Zachary Stubbs <zachary.sf.stubbs@gmail.com>, 
+ Karel Kulhavy <clock@twibright.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798374210; l=3869;
+ i=zachary.sf.stubbs@gmail.com; s=20261227; h=from:subject:message-id;
+ bh=uVRSU947icZWTyVp+QKwFOV/oo7zebX5gmFTVfjWldU=;
+ b=b74/M0sxtoDkZ0vfovqPJ2XE4JgWN80DLOj6amWOJFGj/OiQda7Uv+vFf7G8hY6LFOf5Uzib0
+ vCiPvylyQdiB9Jww/7DDRze9pvs3pxqrmjuYA2bnTz1u4ln4/JegEkM
+X-Developer-Key: i=zachary.sf.stubbs@gmail.com; a=ed25519;
+ pk=/xSfLmlnzgmjeZV88qPsX57heg8MrsCJas40kBLKkpU=
+X-Endpoint-Received: by B4 Relay for zachary.sf.stubbs@gmail.com/20261227 with auth_id=2009
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-unix_msg_wait_data() has several issues when waiting for data on an
-AF_UNIX socket in a sockmap:
+i2c-algo-bit gives up waiting for SCL after adap->timeout, but in two
+places it carries on as if SCL had gone high. A target that stretches the
+clock for longer then loses step with the driver. The transfer can end in
+success although the data is wrong, and the target can store bytes that
+nobody asked it to write.
 
-1. unix_sk_has_data() counts psock->ingress_skb, which sk_msg_recvmsg()
-   cannot consume. Worse, because unix_msg_wait_data() leaves ret = 0
-   when unix_sk_has_data() is already true on entry, a stalled egress
-   redirect in ingress_skb (or data racing in after sk_msg_recvmsg())
-   causes unix_msg_wait_data() to skip sleeping and return 0, making a
-   blocking recv() fail immediately with -EAGAIN.
+Patch 1 fixes this for the repeated START, patch 2 for the retry of an
+address. Patch 3 returns -ETIMEDOUT for a timeout in the address phase
+instead of -ENXIO; the first two work without it.
 
-2. unix_msg_wait_data() sleeps once with an if instead of looping until
-   data arrives, the socket is done receiving, a signal is pending, or
-   the timeout expires, and it only checks RCV_SHUTDOWN before waiting.
-   As a result, a blocking recv() returns -EAGAIN instead of 0 on peer
-   close, -EAGAIN instead of -EINTR/-ERESTARTSYS on a signal, and aborts
-   early with -EAGAIN on unrelated wakeups such as unix_write_space().
+Parts of this were seen before. Kyösti Mälkki noted in 2002 that the
+return code of sclhi() is ignored in several places [1]. Karel Kulhavy
+sent a patch for both places in 2005, because the retries delayed his
+boot [2]. It was never merged. I found no report of wrong data, though.
 
-Stop counting psock->ingress_skb in unix_sk_has_data() (matching
-tcp_bpf and vsock_bpf), loop in unix_msg_wait_data() until data is
-readable, the socket is done receiving, a signal arrives, or the
-remaining timeout runs out, and return the proper error code to
-unix_bpf_recvmsg().
+Tested on a Raspberry Pi 5 with i2c-gpio, a timeout of 100 ms and Linux
+6.12.119. The target is an FPGA that acts as a small EEPROM and can stretch
+the clock after any bit, for any time. Every kernel got the same 3000
+random reads of 4 bytes, each with one stretch, and an ordinary read after
+each of them. The test compares what the driver returned with what the
+EEPROM holds, and counts the reads that ended in success although data was
+wrong or a byte in the EEPROM had changed:
 
-Fixes: 9825d866ce0d ("af_unix: Implement unix_dgram_bpf_recvmsg()")
-Cc: stable@vger.kernel.org
-Signed-off-by: Bin Luo <luob87709@gmail.com>
+                                     the read    the ordinary read
+                                                 after it
+  6.12.119                              19              23
+  + this series                          0              29
+  + check for a free bus                19               0
+  + this series and that check           0               0
+
+In 2000 random sequences of up to three transfers, there were 44 such
+transfers with 6.12.119, 23 with this series, and none with the check on
+top.
+
+The check is one of SCL and SDA before the first START of a transfer, like
+the one Stanley Chong is working on [3]. So neither replaces the other. The
+series alone makes the second column a bit worse, because it reports an
+error in cases where the target still holds SDA.
+
+The price of patch 2: 54 of the 3000 reads worked before and now fail with
+-ETIMEDOUT. In all of them the target stretched for more than 200 ms within
+an address byte, which the old code survived because it kept retrying for
+up to 800 ms.
+
+One result may matter for the check. After an error the target can still
+hold SDA, in the middle of a byte. Today the clocks of the next transfers
+free it. With the check alone nobody clocks SCL any more: in a simulation
+of this driver, 110 of the 3000 reads left the bus in a state where each of
+the next six transfers failed with -EAGAIN. With this series and up to nine
+clocks before the check gives up, no read ended in success with wrong data,
+and the next read always worked, after all 3000 reads and 2000 sequences on
+the hardware. I have a patch for that if it is of interest.
+
+Mainline is only compiled so far (x86, allmodconfig, W=1). For 6.12.119 the
+patches apply with an offset of one line.
+
+[1] https://lore.kernel.org/lm-sensors/Pine.OSF.4.50.0211280002430.20734-100000@kosh.hut.fi/
+[2] https://lore.kernel.org/lm-sensors/20050611110823.GA21311@kestrel/
+[3] https://lore.kernel.org/linux-i2c/20261027130315.390-1-ale.sarick@gmail.com/
+
 ---
- net/unix/unix_bpf.c | 67 ++++++++++++++++++++++++++++-----------------
- 1 file changed, 42 insertions(+), 25 deletions(-)
+Zachary Stubbs (3):
+      i2c: algo: bit: Stop if SCL stays low at a repeated START
+      i2c: algo: bit: Don't retry an address while a target holds the bus
+      i2c: algo: bit: Report an SCL timeout of the address phase as such
 
-diff --git a/net/unix/unix_bpf.c b/net/unix/unix_bpf.c
-index f86ff19..9fcd44e 100644
---- a/net/unix/unix_bpf.c
-+++ b/net/unix/unix_bpf.c
-@@ -8,31 +8,47 @@
- #include "af_unix.h"
- 
- #define unix_sk_has_data(__sk, __psock)					\
--		({	!skb_queue_empty(&__sk->sk_receive_queue) ||	\
--			!skb_queue_empty(&__psock->ingress_skb) ||	\
-+		({	!skb_queue_empty_lockless(&__sk->sk_receive_queue) || \
- 			!list_empty(&__psock->ingress_msg);		\
- 		})
- 
-+/* __unix_recvmsg() doesn't wait in these states. */
-+static bool unix_rx_done(struct sock *sk)
-+{
-+	return READ_ONCE(sk->sk_err) ||
-+	       (READ_ONCE(sk->sk_shutdown) & RCV_SHUTDOWN) ||
-+	       sock_flag(sk, SOCK_DEAD) ||
-+	       (sk->sk_type == SOCK_STREAM &&
-+		READ_ONCE(sk->sk_state) != TCP_ESTABLISHED);
-+}
-+
- static int unix_msg_wait_data(struct sock *sk, struct sk_psock *psock,
--			      long timeo)
-+			      long *timeo)
- {
- 	DEFINE_WAIT_FUNC(wait, woken_wake_function);
- 	struct unix_sock *u = unix_sk(sk);
- 	int ret = 0;
- 
--	if (sk->sk_shutdown & RCV_SHUTDOWN)
--		return 1;
-+	if (unix_sk_has_data(sk, psock) || unix_rx_done(sk))
-+		return 0;
- 
--	if (!timeo)
--		return ret;
-+	if (!*timeo)
-+		return -EAGAIN;
- 
- 	add_wait_queue(sk_sleep(sk), &wait);
- 	sk_set_bit(SOCKWQ_ASYNC_WAITDATA, sk);
--	if (!unix_sk_has_data(sk, psock)) {
-+	while (!unix_sk_has_data(sk, psock) && !unix_rx_done(sk)) {
-+		if (!*timeo) {
-+			ret = -EAGAIN;
-+			break;
-+		}
-+		if (signal_pending(current)) {
-+			ret = sock_intr_errno(*timeo);
-+			break;
-+		}
- 		mutex_unlock(&u->iolock);
--		wait_woken(&wait, TASK_INTERRUPTIBLE, timeo);
-+		*timeo = wait_woken(&wait, TASK_INTERRUPTIBLE, *timeo);
- 		mutex_lock(&u->iolock);
--		ret = unix_sk_has_data(sk, psock);
- 	}
- 	sk_clear_bit(SOCKWQ_ASYNC_WAITDATA, sk);
- 	remove_wait_queue(sk_sleep(sk), &wait);
-@@ -66,29 +82,30 @@ static int unix_bpf_recvmsg(struct sock *sk, struct msghdr *msg,
- 		return __unix_recvmsg(sk, msg, len, flags);
- 
- 	mutex_lock(&u->iolock);
--	if (!skb_queue_empty(&sk->sk_receive_queue) &&
-+	if (!skb_queue_empty_lockless(&sk->sk_receive_queue) &&
- 	    sk_psock_queue_empty(psock)) {
- 		mutex_unlock(&u->iolock);
- 		sk_psock_put(sk, psock);
- 		return __unix_recvmsg(sk, msg, len, flags);
- 	}
- 
--msg_bytes_ready:
- 	copied = sk_msg_recvmsg(sk, psock, msg, len, flags);
- 	if (!copied) {
--		long timeo;
--		int data;
--
--		timeo = sock_rcvtimeo(sk, flags & MSG_DONTWAIT);
--		data = unix_msg_wait_data(sk, psock, timeo);
--		if (data) {
--			if (!sk_psock_queue_empty(psock))
--				goto msg_bytes_ready;
--			mutex_unlock(&u->iolock);
--			sk_psock_put(sk, psock);
--			return __unix_recvmsg(sk, msg, len, flags);
--		}
--		copied = -EAGAIN;
-+		long timeo = sock_rcvtimeo(sk, flags & MSG_DONTWAIT);
-+
-+		do {
-+			copied = unix_msg_wait_data(sk, psock, &timeo);
-+			if (copied)
-+				break;
-+
-+			if (sk_psock_queue_empty(psock)) {
-+				mutex_unlock(&u->iolock);
-+				sk_psock_put(sk, psock);
-+				return __unix_recvmsg(sk, msg, len, flags);
-+			}
-+
-+			copied = sk_msg_recvmsg(sk, psock, msg, len, flags);
-+		} while (copied == 0);
- 	}
- 	mutex_unlock(&u->iolock);
- 	sk_psock_put(sk, psock);
+ drivers/i2c/algos/i2c-algo-bit.c | 45 +++++++++++++++++++++++++++++++++-------
+ 1 file changed, 38 insertions(+), 7 deletions(-)
+---
+base-commit: a79543c10b2022bbe6bc557a4c2f945f3b959e9e
+change-id: 20261227-b4-i2c-scl-timeout-3d2418f1d81e
+
+Best regards,
+--  
+Zachary Stubbs <zachary.sf.stubbs@gmail.com>
 
