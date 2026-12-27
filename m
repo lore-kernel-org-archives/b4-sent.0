@@ -1,100 +1,61 @@
 From: Egor Demkin <proshkapro25@gmail.com>
-Date: Sun, 27 Dec 2026 17:49:34 +0300
-Subject: [PATCH iwl-next] i40e: Hoist synchronize_rcu() out of queue
- cleanup loop in i40e_down()
+Subject: [PATCH 0/2] unwind: Fix work->bit handling and return truncation
+ in deferred unwinding
+Date: Sun, 27 Dec 2026 17:51:36 +0300
+Message-Id: <20261227-fix-unwind-deferred-bit-handling-v1-0-5b39ef9cb7c7@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261227-perf-i40e-hoist-synchronize-rcu-v1-1-4ecc1f8ec2ff@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWNQQrCMBAAv1L27EKaiqJfEQ9J3JgVScpuqtXSv
- xv1OAzMLKAkTArHbgGhByuX3KDfdBCSy1dCvjQGa+yut3aPI0lE3hrCVFgr6iuHJCXzm1DChOb
- gvaPBxTAYaJVRKPL8O5yAn3fMNFc4/41O/kahfgewrh/5+TuOjQAAAA==
-X-Change-ID: 20261227-perf-i40e-hoist-synchronize-rcu-09bbae3afc30
-To: Tony Nguyen <anthony.l.nguyen@intel.com>, 
- Przemek Kitszel <przemyslaw.kitszel@intel.com>, 
- Jacob Keller <jacob.e.keller@intel.com>, 
- Alexander Lobakin <aleksander.lobakin@intel.com>, 
- Maciej Fijalkowski <maciej.fijalkowski@intel.com>, 
- Andrew Lunn <andrew+netdev@lunn.ch>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>
-Cc: intel-wired-lan@lists.osuosl.org, netdev@vger.kernel.org, 
- Egor Demkin <proshkapro25@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWNQQrCQAxFr1KyNuBE64hXkS7aJq0RiZJpVSi9u
+ 1GXD95/f4EirlLgVC3g8tSidwtImwr6S2ujoHIw0JYOiSjjoG+c7aXGyDKIuzB2OmHIfFMbsc6
+ UWql3+yNliMzDJTa/i3Pz5zJ3V+mnbxfW9QNzUQHRhAAAAA==
+X-Change-ID: 20261227-fix-unwind-deferred-bit-handling-5721ae534827
+To: Josh Poimboeuf <jpoimboe@kernel.org>, 
+ Steven Rostedt <rostedt@goodmis.org>
+Cc: linux-kernel@vger.kernel.org, Egor Demkin <proshkapro25@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798383006; l=2804;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798383098; l=1625;
  i=proshkapro25@gmail.com; s=default; h=from:subject:message-id;
- bh=HyzbFAxo5bHfVsti/nCPw0GD2YPBL/fuX9MtUpkaniQ=;
- b=quXrJhJWLGIVvfejjrBmxQ9wBQ84p68wDSC7hcc6Ss7Je5a+XXOvsuXMY1yMSMFJFALMdr20s
- wi7JU28xH66BXMyfyAsvHXNIGi1T4gbCzRleDZthOsjksmx9xXWZGLH
+ bh=jUL3byfb5X+VI6BFY6EkDbu2NNtjSLEU+7Xq761zj3c=;
+ b=7mNj45BhdCgGjcqDH5pAbKGKyh2kfZ1EPILOdYvRz1IOq8Su5dtMy9G8fYjrMITLFcOwTAyBa
+ iptlxkdzCg9C8iQbZH8SqEbPZEwGf09suDM6EtA830EfC6qjxGdvMk3
 X-Developer-Key: i=proshkapro25@gmail.com; a=ed25519;
  pk=lPvmeHvlHeXJlyelj/bUyf9EGXhEGGv1OIf1eEnVyME=
 X-Endpoint-Received: by B4 Relay for proshkapro25@gmail.com/default with auth_id=2012
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-In i40e_down(), synchronize_rcu() is called inside the per-queue cleanup
-loop `for (i = 0; i < vsi->num_queue_pairs; i++)` whenever XDP is
-enabled on the VSI.
+This two-patch series fixes two bugs in kernel/unwind/deferred.c
+against commit a79543c10b20:
 
-On systems with many queue pairs (e.g., 64+ queues on multi-core
-servers), this executes vsi->num_queue_pairs sequential RCU grace
-periods instead of one, causing multi-second stalls (often while
-holding RTNL) during interface teardown, reset, or reconfiguration.
+1. Cancelled unwind_work entries (work->bit == -1) are mishandled in
+   unwind_deferred_request() (unsigned `bit < 0` check optimized away),
+   process_unwind_deferred() (concurrent test_bit(-1, &bits) and
+   re-read BIT(work->bit) under SRCU), and unwind_deferred_cancel()
+   (unlocked read and missing bit < 0 guard before BIT(bit)).
+2. unwind_deferred_request() returns `old & bit` (unsigned long) as
+   `int`, which returns INT_MIN for bit 31 and truncates to 0 for
+   bits >= 32 on 64-bit architectures instead of returning 0 or 1.
 
-All callers of i40e_down() already set __I40E_VSI_DOWN or
-__I40E_CONFIG_BUSY prior to calling i40e_down(), and both
-i40e_xdp_xmit() and i40e_xsk_wakeup() check those flags before
-accessing any XDP ring. Waiting for a single RCU grace period before the
-loop is therefore sufficient to ensure all in-progress ndo_xdp_xmit()
-and ndo_xsk_wakeup() calls across all queues have completed before any
-XDP ring is cleaned.
-
-Fixes: 59eb2a884f53 ("i40e: fix XDP_REDIRECT/XDP xmit ring cleanup race")
-Signed-off-by: Egor Demkin <proshkapro25@gmail.com>
----
 Testing & Tooling Disclosure (Documentation/process/generated-content.rst):
-- Detected via a Python static scan for synchronize_rcu() calls inside
-  loops, followed by AI-assisted caller review and patch drafting
-  (Gemini), against commit a79543c10b20.
-- Compile-tested on x86_64 with `make W=1 drivers/net/ethernet/intel/i40e/i40e_main.o`
-  (0 warnings), checked with `scripts/checkpatch.pl --strict` (0 issues),
-  and verified via `llvm-objdump -dr` that synchronize_rcu() is called
-  once before the ring-cleanup loop.
-- Not runtime-tested on i40e hardware.
+- Initial detection was performed with a Python static pattern scan
+  (unsigned `< 0` comparisons), followed by AI-assisted code review
+  and patch drafting (Gemini).
+- Verified with x86_64 defconfig + CONFIG_UNWIND_USER=y build
+  (`make W=1 kernel/unwind/deferred.o`, 0 warnings),
+  `scripts/checkpatch.pl --strict`, and `llvm-objdump -d` before/after
+  inspection.
+- Not runtime-tested in a booted kernel or with a reproducer.
+
 ---
- drivers/net/ethernet/intel/i40e/i40e_main.c | 13 +++++++------
- 1 file changed, 7 insertions(+), 6 deletions(-)
+Egor Demkin (2):
+      unwind: Fix negative work->bit handling in deferred unwinding
+      unwind: Fix return value truncation in unwind_deferred_request()
 
-diff --git a/drivers/net/ethernet/intel/i40e/i40e_main.c b/drivers/net/ethernet/intel/i40e/i40e_main.c
-index c8337bef5..4adc99794 100644
---- a/drivers/net/ethernet/intel/i40e/i40e_main.c
-+++ b/drivers/net/ethernet/intel/i40e/i40e_main.c
-@@ -7611,15 +7611,16 @@ void i40e_down(struct i40e_vsi *vsi)
- 		i40e_force_link_state(vsi->back, false);
- 	i40e_napi_disable_all(vsi);
- 
-+	/* Make sure that in-progress ndo_xdp_xmit and
-+	 * ndo_xsk_wakeup calls are completed.
-+	 */
-+	if (i40e_enabled_xdp_vsi(vsi))
-+		synchronize_rcu();
-+
- 	for (i = 0; i < vsi->num_queue_pairs; i++) {
- 		i40e_clean_tx_ring(vsi->tx_rings[i]);
--		if (i40e_enabled_xdp_vsi(vsi)) {
--			/* Make sure that in-progress ndo_xdp_xmit and
--			 * ndo_xsk_wakeup calls are completed.
--			 */
--			synchronize_rcu();
-+		if (i40e_enabled_xdp_vsi(vsi))
- 			i40e_clean_tx_ring(vsi->xdp_rings[i]);
--		}
- 		i40e_clean_rx_ring(vsi->rx_rings[i]);
- 	}
- 
-
+ kernel/unwind/deferred.c | 25 ++++++++++++++-----------
+ 1 file changed, 14 insertions(+), 11 deletions(-)
 ---
 base-commit: a79543c10b2022bbe6bc557a4c2f945f3b959e9e
-change-id: 20261227-perf-i40e-hoist-synchronize-rcu-09bbae3afc30
+change-id: 20261227-fix-unwind-deferred-bit-handling-5721ae534827
 
 Best regards,
 --  
