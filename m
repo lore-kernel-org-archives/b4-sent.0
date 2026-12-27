@@ -1,15 +1,13 @@
 From: Brad Fitzpatrick <brad@danga.com>
-Subject: [PATCH v2 0/3] drm/rockchip: vop2 endpoint ids and NanoPi R3S HDMI
-Date: Sun, 27 Dec 2026 16:14:09 +0000
-Message-Id: <20261227-bradfitz-vop2-endpoint-interface-id-v2-0-5b0e8bfa7c11@danga.com>
+Date: Sun, 27 Dec 2026 16:14:10 +0000
+Subject: [PATCH v2 1/3] dt-bindings: display: vop2: require the output
+ interface id in port endpoints
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-X-B4-Tracking: v=1; b=H4sIAFE5MWsC/5WOQQ7CIBREr2JY+w0QK40r72G6oPCx30RoAIna9
- O5CPYGLWbzkZWYWljASJnbeLSxioUTBV5D7HTOT9jcEspWZ5PIkpFQwRm0d5Q+UMEtAb+dAPkM
- NRqdN84GL/mjl2KtOKVab5oiOXtvKdfhxeo53NLlVN2OilEN8bzeKaN5/i0UAB+yd7DgK4YS62
- HpeH0x4sGFd1y89LAPC6AAAAA==
-X-Change-ID: 20261227-bradfitz-vop2-endpoint-interface-id-0184d2b87577
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261227-bradfitz-vop2-endpoint-interface-id-v2-1-5b0e8bfa7c11@danga.com>
+References: <20261227-bradfitz-vop2-endpoint-interface-id-v2-0-5b0e8bfa7c11@danga.com>
+In-Reply-To: <20261227-bradfitz-vop2-endpoint-interface-id-v2-0-5b0e8bfa7c11@danga.com>
 To: devicetree@vger.kernel.org, Sandy Huang <hjc@rock-chips.com>, 
  =?utf-8?q?Heiko_St=C3=BCbner?= <heiko@sntech.de>, 
  Andy Yan <andyshrk@163.com>, Chaoyi Chen <chaoyi.chen@rock-chips.com>, 
@@ -23,75 +21,67 @@ Cc: Shawn Lin <shawn.lin@rock-chips.com>, dri-devel@lists.freedesktop.org,
  linux-rockchip@lists.infradead.org, linux-arm-kernel@lists.infradead.org, 
  Brad Fitzpatrick <brad@danga.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798388049; l=2665;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798388049; l=2326;
  i=brad@danga.com; s=20261011; h=from:subject:message-id;
- bh=qHzsrurOkyHpcqyGdH/bp/e20mE+TqWnMUhyDbnqdd8=;
- b=U6nxPXgNl1xNJtD94TFEK+Uo4go/1viWLm5I2aTjp0rAHeB9E2Xclcri2TmD79m+93pDm1Sq1
- DHtiD9vXpcFAkTDGppKDOK4DK1X//gsGrI4kyb7Nsolj+Hkn+CsHvFj
+ bh=I6wK3HW/U28Dntnvz98xV4NmUjtA6+Qp+3wT6d9JCNc=;
+ b=KbmYdbxXpVo17uBtJQ6R/PP1a+DtAPqgpYUcufK0Y1DBd2V+SuFIuGXrXlngDvmBlKsPQuG07
+ ZgnsBYm4XFRDL4hLhZsX2ZpKVyJj9wveoSj2orkyaJKLr8wIbXPKIX9
 X-Developer-Key: i=brad@danga.com; a=ed25519;
  pk=RL25YdOUenVJzQaiZDrw/Aqu9ZEwUQBon30yMHGsIKY=
 X-Endpoint-Received: by B4 Relay for brad@danga.com/20261011 with auth_id=2018
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Two related pieces from bringing up HDMI on a NanoPi R3S (RK3566),
-whose board dts ships the port disabled with no endpoints.
+The reg of an endpoint under a VOP2 video port is the output interface
+id (ROCKCHIP_VOP2_EP_* from include/dt-bindings/soc/rockchip,vop2.h),
+not an endpoint index. rockchip_drm_encoder_set_crtc_endpoint_id()
+parses it to decide which interface mux to program, and id 0 is not a
+valid interface.
 
-Patch 1 makes the vop2 binding require the output interface id on
-video port endpoints, so an accidentally miswritten zero reg fails
-dtbs_check at build time. (Which is what bit me while trying to write
-an overlay until I wrote patch 2 in the series, leading to mysterious
-port mux timeouts that look like a VOP2 timing bug.)
+The NanoPi R3S (RK3566) dts ships its HDMI port disabled with no
+endpoints, so I wired it up myself and got the vp0 endpoint wrong:
+reg = <0> instead of the interface id. It passes dtbs_check, but at
+runtime the interface mux is never programmed and the real cause hides
+behind "Invalid interface id 0 on vp0" followed by port mux done
+timeouts and flip_done warnings that look like a VOP2 timing bug.
 
-Patch 2 adds a new NanoPi R3S-LTS board dts, because the
-original R3S has no HDMI port at all: only the LTS revision does,
-per FriendlyELEC's own revision comparison. The shared dts is left
-untouched. HDMI video and audio from the LTS wiring are verified on
-hardware.
-
-To: devicetree@vger.kernel.org
-Cc: Shawn Lin <shawn.lin@rock-chips.com>
-To: Sandy Huang <hjc@rock-chips.com>
-To: Heiko Stübner <heiko@sntech.de>
-To: Andy Yan <andyshrk@163.com>
-To: Chaoyi Chen <chaoyi.chen@rock-chips.com>
-To: Damon Ding <damon.ding@rock-chips.com>
-To: David Airlie <airlied@gmail.com>
-To: Simona Vetter <simona@ffwll.ch>
-To: Maarten Lankhorst <maarten.lankhorst@linux.intel.com>
-To: Maxime Ripard <mripard@kernel.org>
-To: Thomas Zimmermann <tzimmermann@suse.de>
-To: Rob Herring <robh@kernel.org>
-To: Krzysztof Kozlowski <krzk+dt@kernel.org>
-To: Conor Dooley <conor+dt@kernel.org>
-To: devicetree@vger.kernel.org
-Cc: dri-devel@lists.freedesktop.org
-Cc: linux-rockchip@lists.infradead.org
-Cc: linux-arm-kernel@lists.infradead.org
-Cc: Shawn Lin <shawn.lin@rock-chips.com>
-Changes in v2:
-- Reworked the NanoPi R3S HDMI patch into a new NanoPi R3S-LTS board
-  dts, after review pointed out that the original R3S has no HDMI
-  port: only the LTS revision does, per FriendlyELEC's own revision
-  comparison. The shared rk3566-nanopi-r3s dts is now untouched.
-- Added a rockchip.yaml compatible entry for the LTS board.
+I verified dtbs_check still passes on the 130 in-tree arm64 dtbs with
+a vop2.
 
 Signed-off-by: Brad Fitzpatrick <brad@danga.com>
 ---
-Brad Fitzpatrick (3):
-      dt-bindings: display: vop2: require the output interface id in port endpoints
-      dt-bindings: arm: rockchip: add NanoPi R3S-LTS board
-      arm64: dts: rockchip: add NanoPi R3S-LTS board
+ .../bindings/display/rockchip/rockchip-vop2.yaml       | 18 ++++++++++++++++++
+ 1 file changed, 18 insertions(+)
 
- .../devicetree/bindings/arm/rockchip.yaml          |  5 ++
- .../bindings/display/rockchip/rockchip-vop2.yaml   | 18 ++++++
- arch/arm64/boot/dts/rockchip/Makefile              |  1 +
- .../boot/dts/rockchip/rk3566-nanopi-r3s-lts.dts    | 66 ++++++++++++++++++++++
- 4 files changed, 90 insertions(+)
----
-base-commit: 4dce97c6c265544342e716e62fd24bbb232590c5
-change-id: 20261227-bradfitz-vop2-endpoint-interface-id-0184d2b87577
+diff --git a/Documentation/devicetree/bindings/display/rockchip/rockchip-vop2.yaml b/Documentation/devicetree/bindings/display/rockchip/rockchip-vop2.yaml
+index 93da1fb9adc47..4805b4a49e7f7 100644
+--- a/Documentation/devicetree/bindings/display/rockchip/rockchip-vop2.yaml
++++ b/Documentation/devicetree/bindings/display/rockchip/rockchip-vop2.yaml
+@@ -112,6 +112,24 @@ properties:
+         $ref: /schemas/graph.yaml#/properties/port
+         description: Output endpoint of VP0/1/2/3.
+ 
++        patternProperties:
++          "^endpoint(@[0-9a-f]+)?$":
++            $ref: /schemas/graph.yaml#/properties/endpoint
++            description: |
++              Connection to one of the VOP2 output interfaces. The reg
++              value is the interface id, one of the ROCKCHIP_VOP2_EP_*
++              defines from dt-bindings/soc/rockchip,vop2.h, and not an
++              endpoint index: the rockchip DRM code parses it to decide
++              which interface mux to program. Interface id 0 is not
++              valid, and a missing reg parses as 0, so both leave the
++              interface never enabled behind a misleading port mux
++              timeout.
++            properties:
++              reg:
++                minimum: 1
++            required:
++              - reg
++
+     required:
+       - port@0
+ 
 
-Best regards,
---  
-Brad Fitzpatrick <brad@danga.com>
+-- 
+2.43.0
 
