@@ -1,11 +1,10 @@
 From: Brad Fitzpatrick <brad@danga.com>
-Date: Sun, 27 Dec 2026 16:14:11 +0000
-Subject: [PATCH v2 2/3] dt-bindings: arm: rockchip: add NanoPi R3S-LTS
- board
+Date: Sun, 27 Dec 2026 16:14:12 +0000
+Subject: [PATCH v2 3/3] arm64: dts: rockchip: add NanoPi R3S-LTS board
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261227-bradfitz-vop2-endpoint-interface-id-v2-2-5b0e8bfa7c11@danga.com>
+Message-Id: <20261227-bradfitz-vop2-endpoint-interface-id-v2-3-5b0e8bfa7c11@danga.com>
 References: <20261227-bradfitz-vop2-endpoint-interface-id-v2-0-5b0e8bfa7c11@danga.com>
 In-Reply-To: <20261227-bradfitz-vop2-endpoint-interface-id-v2-0-5b0e8bfa7c11@danga.com>
 To: devicetree@vger.kernel.org, Sandy Huang <hjc@rock-chips.com>, 
@@ -21,42 +20,114 @@ Cc: Shawn Lin <shawn.lin@rock-chips.com>, dri-devel@lists.freedesktop.org,
  linux-rockchip@lists.infradead.org, linux-arm-kernel@lists.infradead.org, 
  Brad Fitzpatrick <brad@danga.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798388049; l=1065;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798388049; l=2941;
  i=brad@danga.com; s=20261011; h=from:subject:message-id;
- bh=cTInGGqInKx9qGRO+i5+9CLuSQWwpxjEnx5BTBsUdjg=;
- b=Gn0hbt5DeJXO/3jQQ0Z9oBW7NaKCd0vyNjpDk0T8TA5Q9dgZePrxFytvbpF1i31PR84j+nDRs
- kd+XefXk0YXAXyLG/+aLnFCTEgeQnJXlkZNCpzTzl7I8hccEmlI4pAH
+ bh=O34nBoiM8vRsVRP8UJEHDNEnX8L2hQumdSXV+Dtf4Ag=;
+ b=K05zg+M0XL/fDmvYuKN+VeliZZ4W85powCAceuxaIxylKRXZiM2EF/424z1YAjesp6bFF3WIN
+ 547hCLeOzvlBwEgaQ8xh48SsIPlIlbDQfhl9ZFppAclDb64UYwwo6t+
 X-Developer-Key: i=brad@danga.com; a=ed25519;
  pk=RL25YdOUenVJzQaiZDrw/Aqu9ZEwUQBon30yMHGsIKY=
 X-Endpoint-Received: by B4 Relay for brad@danga.com/20261011 with auth_id=2018
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The LTS revision of the NanoPi R3S is distinct hardware from the original
-(FriendlyELEC's comparison shows it gained an HDMI output, a speaker
-interface, and a third button), so it gets its own board compatible
-for the upcoming board dts.
+The original NanoPi R3S has no HDMI port; FriendlyELEC added one on the
+LTS revision, which shares this SoC and most other hardware. Add a
+board dts for the LTS carrying the HDMI output, its connector node, and
+the i2s0_8ch DAI that the SoC dtsi wires to hdmi-sound. The shared
+rk3566-nanopi-r3s dts stays untouched, safe for the original board.
+
+Verified on hardware: 4K video and HDMI audio from this wiring.
 
 Signed-off-by: Brad Fitzpatrick <brad@danga.com>
 ---
- Documentation/devicetree/bindings/arm/rockchip.yaml | 5 +++++
- 1 file changed, 5 insertions(+)
+ arch/arm64/boot/dts/rockchip/Makefile              |  1 +
+ .../boot/dts/rockchip/rk3566-nanopi-r3s-lts.dts    | 66 ++++++++++++++++++++++
+ 2 files changed, 67 insertions(+)
 
-diff --git a/Documentation/devicetree/bindings/arm/rockchip.yaml b/Documentation/devicetree/bindings/arm/rockchip.yaml
-index a24949b163cff..a79d938d361c5 100644
---- a/Documentation/devicetree/bindings/arm/rockchip.yaml
-+++ b/Documentation/devicetree/bindings/arm/rockchip.yaml
-@@ -364,6 +364,11 @@ properties:
-           - const: friendlyarm,nanopi-r3s
-           - const: rockchip,rk3566
- 
-+      - description: FriendlyELEC NanoPi R3S-LTS
-+        items:
-+          - const: friendlyarm,nanopi-r3s-lts
-+          - const: rockchip,rk3566
+diff --git a/arch/arm64/boot/dts/rockchip/Makefile b/arch/arm64/boot/dts/rockchip/Makefile
+index 442d322a20cf7..716a95592ed32 100644
+--- a/arch/arm64/boot/dts/rockchip/Makefile
++++ b/arch/arm64/boot/dts/rockchip/Makefile
+@@ -137,6 +137,7 @@ dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-soquartz-model-a.dtb
+ dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-box-demo.dtb
+ dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-lckfb-tspi.dtb
+ dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-lubancat-1.dtb
++dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-nanopi-r3s-lts.dtb
+ dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-nanopi-r3s.dtb
+ dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-bigtreetech-cb2-manta.dtb
+ dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-bigtreetech-pi2.dtb
+diff --git a/arch/arm64/boot/dts/rockchip/rk3566-nanopi-r3s-lts.dts b/arch/arm64/boot/dts/rockchip/rk3566-nanopi-r3s-lts.dts
+new file mode 100644
+index 0000000000000..0942c2ef82604
+--- /dev/null
++++ b/arch/arm64/boot/dts/rockchip/rk3566-nanopi-r3s-lts.dts
+@@ -0,0 +1,66 @@
++// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
++/*
++ * FriendlyELEC NanoPi R3S-LTS
++ *
++ * The LTS revision carries an HDMI output that the original
++ * NanoPi R3S lacks, plus a speaker interface and a third
++ * button; only the HDMI is wired here, the rest waits on
++ * vendor confirmation of the exact pins.
++ *
++ * Copyright (c) 2026 Brad Fitzpatrick <brad@danga.com>
++ */
 +
-       - description: FriendlyElec NanoPi4 series boards
-         items:
-           - enum:
++/dts-v1/;
++#include "rk3566-nanopi-r3s.dts"
++
++/ {
++	model = "FriendlyELEC NanoPi R3S-LTS";
++	compatible = "friendlyarm,nanopi-r3s-lts", "rockchip,rk3566";
++
++	hdmi-con {
++		compatible = "hdmi-connector";
++		type = "a";
++
++		port {
++			hdmi_con_in: endpoint {
++				remote-endpoint = <&hdmi_out_con>;
++			};
++		};
++	};
++};
++
++&hdmi {
++	avdd-0v9-supply = <&vdda0v9_image>;
++	avdd-1v8-supply = <&vcca1v8_image>;
++	status = "okay";
++};
++
++&hdmi_in {
++	hdmi_in_vp0: endpoint {
++		remote-endpoint = <&vp0_out_hdmi>;
++	};
++};
++
++&hdmi_out {
++	hdmi_out_con: endpoint {
++		remote-endpoint = <&hdmi_con_in>;
++	};
++};
++
++
++&hdmi_sound {
++	status = "okay";
++};
++
++
++&i2s0_8ch {
++	status = "okay";
++};
++
++
++&vp0 {
++	vp0_out_hdmi: endpoint@ROCKCHIP_VOP2_EP_HDMI0 {
++		reg = <ROCKCHIP_VOP2_EP_HDMI0>;
++		remote-endpoint = <&hdmi_in_vp0>;
++	};
++};
 
 -- 
 2.43.0
