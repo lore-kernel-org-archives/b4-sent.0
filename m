@@ -1,771 +1,123 @@
 From: Anatoliy Oleinikov <admin@wizle.tech>
-Date: Sun, 27 Dec 2026 10:12:24 +0000
-Subject: [PATCH net-next v3 4/4] net: dsa: track bridge MDB memberships by
- cookie on all ports
+Subject: [PATCH v5 0/2] watchdog: gpio: Support reset-enable GPIOs
+Date: Sun, 27 Dec 2026 11:03:15 +0000
+Message-Id: <20261227-gpio-wdt-enable-gpios-v5-0-d9a0f9182e78@wizle.tech>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261227-mdb-pair-v3-4-689979a9b9e6@wizle.tech>
-References: <20261227-mdb-pair-v3-0-689979a9b9e6@wizle.tech>
-In-Reply-To: <20261227-mdb-pair-v3-0-689979a9b9e6@wizle.tech>
-To: Jiri Pirko <jiri@resnulli.us>, Ivan Vecera <ivecera@redhat.com>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Willem de Bruijn <willemb@google.com>, Simon Horman <horms@kernel.org>, 
- Nikolay Aleksandrov <razor@blackwall.org>, Ido Schimmel <idosch@nvidia.com>, 
- Andrew Lunn <andrew@lunn.ch>, Vladimir Oltean <olteanv@gmail.com>, 
- Jonathan Corbet <corbet@lwn.net>, Shuah Khan <skhan@linuxfoundation.org>, 
- Randy Dunlap <rdunlap@infradead.org>, netdev@vger.kernel.org
-Cc: netdev@vger.kernel.org, bridge@lists.linux.dev, 
- linux-doc@vger.kernel.org, Nikolay Aleksandrov <razor@blackwall.org>, 
- Ido Schimmel <idosch@nvidia.com>, Vladimir Oltean <olteanv@gmail.com>, 
- Andrew Lunn <andrew@lunn.ch>, 
- =?utf-8?q?Jens_Emil_Schulz_=C3=98stergaard?= <jensemil.schulzostergaard@microchip.com>, 
+X-B4-Tracking: v=1; b=H4sIAHPwMGsC/43Oy27DIBAF0F+JWJeK4SWnq/xHlQWPwaaK7Aion
+ TTyvxfcTaooatldYM7cG8mYImbytruRhHPMcRprUC874gYz9kijr5lwxjVwANqf40QXXyiOxp5
+ wy5kGxkByB10nGamz54QhXjb3/fiT86f9QFca1n5Yk5HaZEY3tKvFFDf4qacjXkp7H2IuU7pux
+ WZozl8dZqCMaqtCUCooy/xhiV8nfC1YV7QSM/8XwysDTHMEDfWoB0bcM+IZIypj0TMV9p3ZS/f
+ AyHtGPWNkZTotvRNKaAPyF7Ou6zc59lkOwgEAAA==
+X-Change-ID: 20261211-gpio-wdt-enable-gpios-f00142c18840
+To: Wim Van Sebroeck <wim@linux-watchdog.org>, 
+ Guenter Roeck <linux@roeck-us.net>, Rob Herring <robh@kernel.org>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Robert Marko <robert.marko@sartura.hr>
+Cc: linux-watchdog@vger.kernel.org, devicetree@vger.kernel.org, 
+ Bartosz Golaszewski <brgl@kernel.org>, 
  Anatoliy Oleinikov <admin@wizle.tech>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798366349; l=26139;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798369461; l=4555;
  i=admin@wizle.tech; s=20261202; h=from:subject:message-id;
- bh=OO3FykoBjncB8z583ZqdnllLIK4EIGkaAkcJWTUHtkc=;
- b=shB7YK5TY4FuRj74lVUQ1i9v3XEeOIcU+zxAXEBAfCPjzXihbwNk+ij1d00cPIurnSOUgKiQv
- 3hpoXBXvtTyDqvN8q2f6ebdH/YiCTqNSwxwSuvzRFBYGGvSg0jd0q/9
+ bh=Jb8L3vijp+MFuFa6ji5kGHYKBLBImFLm6GOc4piI0Zk=;
+ b=oMvucXIFSHaHHwv8a+ZMfuJxJ2Coxl1O3UdXuj9MH3R7kOmBne3UD4jZzmSX1/TrpBDApy9RF
+ doBKDgHYwOWDfOSFflo8SLqoDQmInIUyE/vRDM+kZWAEb5EGCAAUMJa
 X-Developer-Key: i=admin@wizle.tech; a=ed25519;
  pk=hbyYTn3b70/Mc+SQK74Eisxf7NdLpEDQYKQqi8345mA=
 X-Endpoint-Received: by B4 Relay for admin@wizle.tech/20261202 with auth_id=1720
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-DSA passes the MDB additions and deletions of a user port straight to the
-driver. When two groups with one MAC address and VID are on a port and
-one of them leaves, the driver removes the port from the entry that the
-other still needs. On CPU ports and DSA links the entries are counted,
-but the count goes wrong when a deletion comes for an addition that had
-failed, or when an addition is repeated.
+Some boards gate the reset output of a GPIO-fed watchdog with GPIOs: the
+watchdog resets the system only while those lines are asserted. They must
+stay deasserted until the watchdog is fed, which rules out a gpio-hog.
 
-Count the entries on all ports, and use the cookie of the MDB object to
-decide what to count. Each user port keeps the memberships it has
-accepted, in an rhashtable by cookie. An addition with a cookie that is
-there already is a replace, and changes nothing. A deletion with a cookie
-that is not there gets -EOPNOTSUPP, which switchdev does not report, and
-does not touch the entry of another group. So each membership holds
-exactly one reference on each port that its addition reached, and on the
-multicast address of the conduit if it is a host join.
+This series adds reset-enable-gpios to linux,wdt-gpio. The driver asserts
+them once the watchdog is fed and deasserts them before it stops. An
+enable GPIO was proposed for this binding in 2015 [1], without a
+follow-up.
 
-For this to hold, an addition must reach all switches of the tree or none
-of them. Add dsa_tree_notify_robust(), which undoes the addition on the
-switches that took it before another one refused, and undo the address of
-the conduit as well. A deletion must reach all switches too, so an error
-of one no longer keeps the others from seeing it. As the bridge does not
-retry a deletion, drop the reference even if the driver fails it. The
-addresses of standalone ports, which have no cookie, work as before.
+The board that needs it is the TP-Link SG2218 switch (RTL8382M): its
+TPV706 resets the board only while two active-low lines are asserted. The
+OpenWrt support for the board carries these patches [2].
 
-Some memberships can be left when a port leaves the bridge. The replay of
-the deletions misses an addition that is still in the deferred queue and
-is delivered after it, and nothing undoes a replay of additions that
-failed partway. Delete them through the same path, so that the references
-on the DSA links of other switches, on the CPU port and on the conduit go
-as well. Do it before DSA_NOTIFIER_BRIDGE_LEAVE, also when joining the
-bridge fails: after it, drivers such as ocelot no longer know the bridge
-of the port, which they need to find the entry.
+v4 was tested on the SG2218, on a 6.18 backport: booting, rebooting,
+unbinding the driver and a kernel panic with always-running, and opening
+and closing the device without it (including a 1 s timeout where only
+user space feeds the watchdog).
 
-Signed-off-by: Anatoliy Oleinikov <admin@wizle.tech>
+[1] https://patchwork.ozlabs.org/patch/501465/
+[2] https://github.com/openwrt/openwrt/pull/27401
+
+Changes in v5:
+- Rename enable-gpios to reset-enable-gpios, as its meaning differs from
+  the common enable-gpios, and drop the change to
+  gpio-consumer-common.yaml (Rob Herring)
+- Drop the Assisted-by trailers (Guenter Roeck)
+- If start() cannot assert all reset-enable lines, deassert those already
+  asserted, disable the watchdog and leave it stopped. Set WDOG_HW_RUNNING
+  only in probe(), so that a failed start() does not leave it set
+  (Sashiko, Guenter Roeck)
+- If stop() cannot deassert all reset-enable lines, let the next ping
+  assert all of them again (Sashiko, Guenter Roeck)
+- Check the errors of the GPIO calls that feed the watchdog: a failed feed
+  is returned from start(), ping() and probe(), does not assert the
+  reset-enable lines and does not flip the saved level (Sashiko, Guenter
+  Roeck)
+- Disable a watchdog started in probe() if its registration fails
+- Mark a watchdog taken over from the bootloader as running, once its GPIO
+  is an output; otherwise ping() would skip it
+- Link to v4: https://lore.kernel.org/linux-watchdog/20261215-gpio-wdt-enable-gpios-v4-0-864dc3536a14@wizle.tech/
+
+Changes in v4:
+- gpio_wdt: assert the enable lines in start(), after the first feed,
+  so a watchdog that user space starts is armed even when the core does
+  not ping it, as with a timeout of 1 s (Sashiko)
+- gpio_wdt: keep enabling a watchdog that runs from probe on with the
+  first ping of the core, as its registration may be deferred; with
+  handle_boot_enabled=0 that happens when user space opens it
+- gpio_wdt: track the enable state, so that pings stop driving the
+  lines once they are asserted (Sashiko)
+- gpio_wdt: get the enable lines as they are for an always-running
+  watchdog (Sashiko)
+- Tested again on the SG2218 on a 6.18 backport: with always-running,
+  and with a test devicetree that leaves only user space to feed the
+  watchdog, with a timeout of 1 s
+- Link to v3: https://patch.msgid.link/20261213-gpio-wdt-enable-gpios-v3-0-bed05f98a94c@wizle.tech
+
+Changes in v3:
+- gpio_wdt: enable the watchdog from the pings of the core only, so not
+  before the core feeds it, e.g. ahead of a deferred registration
+- gpio_wdt: serialise the operations with a lock, and neither feed nor
+  enable the watchdog after a stop, which the reboot notifier runs
+  without the lock of the core
+- gpio_wdt: keep the enable state of a watchdog taken over from the
+  bootloader
+- gpio_wdt: fail stop() if the enable lines cannot be deasserted
+- Tested on a 6.18 backport on the SG2218, with and without
+  always-running; taking over a running watchdog is build-tested only,
+  6.18 has no such path
+- Link to v2: https://patch.msgid.link/20261211-gpio-wdt-enable-gpios-v2-0-1062e1611115@wizle.tech
+
+Changes in v2:
+- dt-bindings: allow two enable-gpios for linux,wdt-gpio in the common
+  GPIO consumer schema, which allows one, and use them in the example
+- Link to v1: https://patch.msgid.link/20261211-gpio-wdt-enable-gpios-v1-0-6b5ff55f5b0d@wizle.tech
+
 ---
- Documentation/networking/dsa/dsa.rst |  16 ++-
- include/net/dsa.h                    |  10 +-
- net/dsa/dsa.c                        |  17 ++-
- net/dsa/port.c                       | 259 +++++++++++++++++++++++++++--------
- net/dsa/port.h                       |   9 +-
- net/dsa/switch.c                     |  68 ++++++---
- net/dsa/switch.h                     |   6 +
- net/dsa/trace.h                      |  24 ++--
- 8 files changed, 304 insertions(+), 105 deletions(-)
+Anatoliy Oleinikov (2):
+      dt-bindings: watchdog: gpio: Describe reset-enable GPIOs
+      watchdog: gpio: Support reset-enable GPIOs
 
-diff --git a/Documentation/networking/dsa/dsa.rst b/Documentation/networking/dsa/dsa.rst
-index 7edfdd555..06e8b5882 100644
---- a/Documentation/networking/dsa/dsa.rst
-+++ b/Documentation/networking/dsa/dsa.rst
-@@ -863,9 +863,9 @@ The drivers which act upon the ``dsa_db`` argument in ``port_fdb_add``,
- 
- DSA associates each offloaded bridge and each offloaded LAG with a one-based ID
- (``struct dsa_bridge :: num``, ``struct dsa_lag :: id``) for the purposes of
--refcounting addresses on shared ports. Drivers may piggyback on DSA's numbering
--scheme (the ID is readable through ``db->bridge.num`` and ``db->lag.id``) or may
--implement their own.
-+refcounting addresses on shared ports, and multicast addresses on user ports
-+too. Drivers may piggyback on DSA's numbering scheme (the ID is readable through
-+``db->bridge.num`` and ``db->lag.id``) or may implement their own.
- 
- Only the drivers which declare support for FDB isolation are notified of FDB
- entries on the CPU port belonging to ``DSA_DB_PORT`` databases.
-@@ -1013,12 +1013,18 @@ Bridge VLAN filtering
- - ``port_mdb_add``: bridge layer function invoked when the bridge wants to install
-   a multicast database entry. The switch hardware should be programmed with the
-   specified address in the specified VLAN ID in the forwarding database
--  associated with this VLAN ID.
-+  associated with this VLAN ID. Multicast groups that share a MAC address and
-+  VLAN ID are reference counted on every port, so the method is called once per
-+  port, address, VLAN ID and database, for the first of them. If it fails, the
-+  next group with that address calls it again.
- 
- - ``port_mdb_del``: bridge layer function invoked when the bridge wants to remove a
-   multicast database entry, the switch hardware should be programmed to delete
-   the specified MAC address from the specified VLAN ID if it was mapped into
--  this port forwarding database.
-+  this port forwarding database. It is called when the last of the groups that
-+  share the address leaves the port. A bridge entry is not deleted again if the
-+  method fails. The entries that are left when a port leaves a bridge are deleted
-+  before ``port_bridge_leave`` is called.
- 
- Link aggregation
- ----------------
-diff --git a/include/net/dsa.h b/include/net/dsa.h
-index 1dd2091e9..63abc4124 100644
---- a/include/net/dsa.h
-+++ b/include/net/dsa.h
-@@ -323,7 +323,7 @@ struct dsa_port {
- 	const struct ethtool_ops *orig_ethtool_ops;
- 
- 	/* List of MAC addresses that must be forwarded on this port.
--	 * These are only valid on CPU ports and DSA links.
-+	 * @fdbs is only valid on CPU ports and DSA links, @mdbs on all ports.
- 	 */
- 	struct mutex		addr_lists_lock;
- 	struct list_head	fdbs;
-@@ -331,6 +331,14 @@ struct dsa_port {
- 	/* The entries of @mdbs by address, VID and database */
- 	struct rhashtable	mdb_ht;
- 
-+	/* The bridge MDB memberships that were added on this port and not
-+	 * deleted yet, and the same by cookie. Each holds references on @mdbs
-+	 * of this port or, for a host join, of the CPU port, and of the DSA
-+	 * links on the way. Valid only on user ports, under rtnl_lock.
-+	 */
-+	struct list_head	bridge_mdbs;
-+	struct rhashtable	bridge_mdb_ht;
-+
- 	struct mutex		vlans_lock;
- 	union {
- 		/* List of VLANs that CPU and DSA ports are members of.
-diff --git a/net/dsa/dsa.c b/net/dsa/dsa.c
-index 147df355d..d5416018d 100644
---- a/net/dsa/dsa.c
-+++ b/net/dsa/dsa.c
-@@ -1098,10 +1098,11 @@ static struct dsa_port *dsa_port_touch(struct dsa_switch *ds, int index)
- 	if (!dp)
- 		return NULL;
- 
--	if (dsa_port_mdb_ht_init(dp)) {
--		kfree(dp);
--		return NULL;
--	}
-+	if (dsa_port_mdb_ht_init(dp))
-+		goto err_free_port;
-+
-+	if (dsa_port_bridge_mdb_init(dp))
-+		goto err_destroy_mdb_ht;
- 
- 	dp->ds = ds;
- 	dp->index = index;
-@@ -1115,6 +1116,12 @@ static struct dsa_port *dsa_port_touch(struct dsa_switch *ds, int index)
- 	list_add_tail(&dp->list, &dst->ports);
- 
- 	return dp;
-+
-+err_destroy_mdb_ht:
-+	rhashtable_destroy(&dp->mdb_ht);
-+err_free_port:
-+	kfree(dp);
-+	return NULL;
- }
- 
- static int dsa_port_parse_user(struct dsa_port *dp, const char *name)
-@@ -1516,6 +1523,8 @@ static void dsa_switch_release_ports(struct dsa_switch *ds)
- 		 * are freed
- 		 */
- 		rhashtable_destroy(&dp->mdb_ht);
-+		/* Emptied when the port left its last bridge */
-+		rhashtable_destroy(&dp->bridge_mdb_ht);
- 
- 		list_for_each_entry_safe(a, tmp, &dp->mdbs, list) {
- 			dev_info(ds->dev,
-diff --git a/net/dsa/port.c b/net/dsa/port.c
-index 54c970984..3bb385515 100644
---- a/net/dsa/port.c
-+++ b/net/dsa/port.c
-@@ -11,6 +11,8 @@
- #include <linux/notifier.h>
- #include <linux/of_mdio.h>
- #include <linux/of_net.h>
-+#include <linux/rhashtable.h>
-+#include <linux/rtnetlink.h>
- 
- #include "dsa.h"
- #include "port.h"
-@@ -35,6 +37,13 @@ static int dsa_port_notify(const struct dsa_port *dp, unsigned long e, void *v)
- 	return dsa_tree_notify(dp->ds->dst, e, v);
- }
- 
-+/* Like dsa_port_notify(), but undoes @e_up with @e_down if a switch fails it */
-+static int dsa_port_notify_robust(const struct dsa_port *dp, unsigned long e_up,
-+				  unsigned long e_down, void *v)
-+{
-+	return dsa_tree_notify_robust(dp->ds->dst, e_up, e_down, v);
-+}
-+
- static void dsa_port_notify_bridge_fdb_flush(const struct dsa_port *dp, u16 vid)
- {
- 	struct net_device *brport_dev = dsa_port_to_bridge_port(dp);
-@@ -423,6 +432,184 @@ static void dsa_port_switchdev_unsync_attrs(struct dsa_port *dp,
- 	dp->ageing_time = 0;
- }
- 
-+/* A bridge MDB membership that a user port has accepted. Memberships that share
-+ * a MAC address and VID share an entry of the driver too, so only the cookie
-+ * tells which of them holds a reference on it.
-+ */
-+struct dsa_bridge_mdb {
-+	struct rhash_head ht_node;
-+	struct list_head list;
-+	u64 cookie;
-+	unsigned char addr[ETH_ALEN];
-+	u16 vid;
-+	bool host;
-+};
-+
-+static const struct rhashtable_params dsa_bridge_mdb_rht_params = {
-+	.head_offset = offsetof(struct dsa_bridge_mdb, ht_node),
-+	.key_offset = offsetof(struct dsa_bridge_mdb, cookie),
-+	.key_len = sizeof_field(struct dsa_bridge_mdb, cookie),
-+	.automatic_shrinking = true,
-+};
-+
-+int dsa_port_bridge_mdb_init(struct dsa_port *dp)
-+{
-+	INIT_LIST_HEAD(&dp->bridge_mdbs);
-+
-+	return rhashtable_init(&dp->bridge_mdb_ht, &dsa_bridge_mdb_rht_params);
-+}
-+
-+static int dsa_port_bridge_mdb_add(struct dsa_port *dp,
-+				   const struct switchdev_obj_port_mdb *mdb,
-+				   bool host)
-+{
-+	unsigned long e_down = host ? DSA_NOTIFIER_HOST_MDB_DEL :
-+				      DSA_NOTIFIER_MDB_DEL;
-+	unsigned long e_up = host ? DSA_NOTIFIER_HOST_MDB_ADD :
-+				    DSA_NOTIFIER_MDB_ADD;
-+	struct net_device *conduit = dsa_port_to_conduit(dp);
-+	struct dsa_notifier_mdb_info info = {
-+		.dp = dp,
-+		.mdb = mdb,
-+		.db = {
-+			.type = DSA_DB_BRIDGE,
-+			.bridge = *dp->bridge,
-+		},
-+	};
-+	struct dsa_bridge_mdb *entry;
-+	int err;
-+
-+	ASSERT_RTNL();
-+
-+	if (WARN_ON_ONCE(!mdb->cookie))
-+		return -EINVAL;
-+
-+	/* The bridge repeats the addition when the membership is replaced */
-+	if (rhashtable_lookup_fast(&dp->bridge_mdb_ht, &mdb->cookie,
-+				   dsa_bridge_mdb_rht_params))
-+		return 0;
-+
-+	if (!dp->ds->fdb_isolation)
-+		info.db.bridge.num = 0;
-+
-+	entry = kzalloc_obj(*entry);
-+	if (!entry)
-+		return -ENOMEM;
-+
-+	entry->cookie = mdb->cookie;
-+	ether_addr_copy(entry->addr, mdb->addr);
-+	entry->vid = mdb->vid;
-+	entry->host = host;
-+
-+	err = rhashtable_insert_fast(&dp->bridge_mdb_ht, &entry->ht_node,
-+				     dsa_bridge_mdb_rht_params);
-+	if (err)
-+		goto err_free;
-+
-+	if (host) {
-+		err = dev_mc_add(conduit, mdb->addr);
-+		if (err)
-+			goto err_remove;
-+	}
-+
-+	err = dsa_port_notify_robust(dp, e_up, e_down, &info);
-+	if (err)
-+		goto err_mc_del;
-+
-+	list_add_tail(&entry->list, &dp->bridge_mdbs);
-+
-+	return 0;
-+
-+err_mc_del:
-+	if (host)
-+		dev_mc_del(conduit, mdb->addr);
-+err_remove:
-+	rhashtable_remove_fast(&dp->bridge_mdb_ht, &entry->ht_node,
-+			       dsa_bridge_mdb_rht_params);
-+err_free:
-+	kfree(entry);
-+	return err;
-+}
-+
-+static int dsa_port_bridge_mdb_del(struct dsa_port *dp,
-+				   const struct switchdev_obj_port_mdb *mdb,
-+				   bool host)
-+{
-+	unsigned long e = host ? DSA_NOTIFIER_HOST_MDB_DEL :
-+				 DSA_NOTIFIER_MDB_DEL;
-+	struct dsa_notifier_mdb_info info = {
-+		.dp = dp,
-+		.mdb = mdb,
-+		.db = {
-+			.type = DSA_DB_BRIDGE,
-+			.bridge = *dp->bridge,
-+		},
-+	};
-+	struct dsa_bridge_mdb *entry;
-+	int err, mc_err;
-+
-+	ASSERT_RTNL();
-+
-+	/* A membership whose addition failed, or that is deleted already, holds
-+	 * no reference. The bridge deletes it all the same, and must not take
-+	 * away the entry of another one.
-+	 */
-+	entry = rhashtable_lookup_fast(&dp->bridge_mdb_ht, &mdb->cookie,
-+				       dsa_bridge_mdb_rht_params);
-+	if (!entry || entry->host != host)
-+		return -EOPNOTSUPP;
-+
-+	if (!dp->ds->fdb_isolation)
-+		info.db.bridge.num = 0;
-+
-+	rhashtable_remove_fast(&dp->bridge_mdb_ht, &entry->ht_node,
-+			       dsa_bridge_mdb_rht_params);
-+	list_del(&entry->list);
-+	kfree(entry);
-+
-+	err = dsa_port_notify(dp, e, &info);
-+	if (!err)
-+		err = info.err;
-+
-+	if (host) {
-+		mc_err = dev_mc_del(dsa_port_to_conduit(dp), mdb->addr);
-+		if (!err)
-+			err = mc_err;
-+	}
-+
-+	return err;
-+}
-+
-+/* Delete what is left of the bridge MDB on a port that leaves the bridge: the
-+ * deletions that the bridge replays miss an addition that the switchdev
-+ * deferred queue delivers after them, and nothing undoes a replay of additions
-+ * that failed partway. Must run while the drivers still have the port in the
-+ * bridge, i.e. before DSA_NOTIFIER_BRIDGE_LEAVE.
-+ */
-+static void dsa_port_bridge_mdb_flush(struct dsa_port *dp)
-+{
-+	struct dsa_bridge_mdb *entry, *tmp;
-+
-+	list_for_each_entry_safe(entry, tmp, &dp->bridge_mdbs, list) {
-+		struct switchdev_obj_port_mdb mdb = {
-+			.obj.id = entry->host ? SWITCHDEV_OBJ_ID_HOST_MDB :
-+						SWITCHDEV_OBJ_ID_PORT_MDB,
-+			.vid = entry->vid,
-+			.cookie = entry->cookie,
-+		};
-+		int err;
-+
-+		ether_addr_copy(mdb.addr, entry->addr);
-+
-+		/* Frees the entry */
-+		err = dsa_port_bridge_mdb_del(dp, &mdb, entry->host);
-+		if (err)
-+			dev_err(dp->ds->dev,
-+				"port %d failed to delete %pM vid %d from mdb: %pe\n",
-+				dp->index, mdb.addr, mdb.vid, ERR_PTR(err));
-+	}
-+}
-+
- static int dsa_port_bridge_create(struct dsa_port *dp,
- 				  struct net_device *br,
- 				  struct netlink_ext_ack *extack)
-@@ -463,6 +650,7 @@ static void dsa_port_bridge_destroy(struct dsa_port *dp,
- {
- 	struct dsa_bridge *bridge = dp->bridge;
- 
-+	WARN_ON(!list_empty(&dp->bridge_mdbs));
- 	dp->bridge = NULL;
- 
- 	if (!refcount_dec_and_test(&bridge->refcount))
-@@ -534,6 +722,7 @@ int dsa_port_bridge_join(struct dsa_port *dp, struct net_device *br,
- 					&dsa_user_switchdev_blocking_notifier);
- 	dsa_flush_workqueue();
- out_rollback_unbridge:
-+	dsa_port_bridge_mdb_flush(dp);
- 	dsa_broadcast(DSA_NOTIFIER_BRIDGE_LEAVE, &info);
- out_rollback:
- 	dsa_port_bridge_destroy(dp, br);
-@@ -570,6 +759,8 @@ void dsa_port_bridge_leave(struct dsa_port *dp, struct net_device *br)
- 
- 	info.bridge = *dp->bridge;
- 
-+	dsa_port_bridge_mdb_flush(dp);
-+
- 	/* Here the port is already unbridged. Reflect the current configuration
- 	 * so that drivers can program their chips accordingly.
- 	 */
-@@ -1169,40 +1360,16 @@ int dsa_port_fdb_dump(struct dsa_port *dp, dsa_fdb_dump_cb_t *cb, void *data)
- 	return ds->ops->port_fdb_dump(ds, port, cb, data);
- }
- 
--int dsa_port_mdb_add(const struct dsa_port *dp,
-+int dsa_port_mdb_add(struct dsa_port *dp,
- 		     const struct switchdev_obj_port_mdb *mdb)
- {
--	struct dsa_notifier_mdb_info info = {
--		.dp = dp,
--		.mdb = mdb,
--		.db = {
--			.type = DSA_DB_BRIDGE,
--			.bridge = *dp->bridge,
--		},
--	};
--
--	if (!dp->ds->fdb_isolation)
--		info.db.bridge.num = 0;
--
--	return dsa_port_notify(dp, DSA_NOTIFIER_MDB_ADD, &info);
-+	return dsa_port_bridge_mdb_add(dp, mdb, false);
- }
- 
--int dsa_port_mdb_del(const struct dsa_port *dp,
-+int dsa_port_mdb_del(struct dsa_port *dp,
- 		     const struct switchdev_obj_port_mdb *mdb)
- {
--	struct dsa_notifier_mdb_info info = {
--		.dp = dp,
--		.mdb = mdb,
--		.db = {
--			.type = DSA_DB_BRIDGE,
--			.bridge = *dp->bridge,
--		},
--	};
--
--	if (!dp->ds->fdb_isolation)
--		info.db.bridge.num = 0;
--
--	return dsa_port_notify(dp, DSA_NOTIFIER_MDB_DEL, &info);
-+	return dsa_port_bridge_mdb_del(dp, mdb, false);
- }
- 
- static int dsa_port_host_mdb_add(const struct dsa_port *dp,
-@@ -1229,24 +1396,10 @@ int dsa_port_standalone_host_mdb_add(const struct dsa_port *dp,
- 	return dsa_port_host_mdb_add(dp, mdb, db);
- }
- 
--int dsa_port_bridge_host_mdb_add(const struct dsa_port *dp,
-+int dsa_port_bridge_host_mdb_add(struct dsa_port *dp,
- 				 const struct switchdev_obj_port_mdb *mdb)
- {
--	struct net_device *conduit = dsa_port_to_conduit(dp);
--	struct dsa_db db = {
--		.type = DSA_DB_BRIDGE,
--		.bridge = *dp->bridge,
--	};
--	int err;
--
--	if (!dp->ds->fdb_isolation)
--		db.bridge.num = 0;
--
--	err = dev_mc_add(conduit, mdb->addr);
--	if (err)
--		return err;
--
--	return dsa_port_host_mdb_add(dp, mdb, db);
-+	return dsa_port_bridge_mdb_add(dp, mdb, true);
- }
- 
- static int dsa_port_host_mdb_del(const struct dsa_port *dp,
-@@ -1273,24 +1426,10 @@ int dsa_port_standalone_host_mdb_del(const struct dsa_port *dp,
- 	return dsa_port_host_mdb_del(dp, mdb, db);
- }
- 
--int dsa_port_bridge_host_mdb_del(const struct dsa_port *dp,
-+int dsa_port_bridge_host_mdb_del(struct dsa_port *dp,
- 				 const struct switchdev_obj_port_mdb *mdb)
- {
--	struct net_device *conduit = dsa_port_to_conduit(dp);
--	struct dsa_db db = {
--		.type = DSA_DB_BRIDGE,
--		.bridge = *dp->bridge,
--	};
--	int err;
--
--	if (!dp->ds->fdb_isolation)
--		db.bridge.num = 0;
--
--	err = dev_mc_del(conduit, mdb->addr);
--	if (err)
--		return err;
--
--	return dsa_port_host_mdb_del(dp, mdb, db);
-+	return dsa_port_bridge_mdb_del(dp, mdb, true);
- }
- 
- int dsa_port_vlan_add(struct dsa_port *dp,
-diff --git a/net/dsa/port.h b/net/dsa/port.h
-index 6bc329157..5143c27b3 100644
---- a/net/dsa/port.h
-+++ b/net/dsa/port.h
-@@ -63,17 +63,18 @@ int dsa_port_lag_fdb_add(struct dsa_port *dp, const unsigned char *addr,
- int dsa_port_lag_fdb_del(struct dsa_port *dp, const unsigned char *addr,
- 			 u16 vid);
- int dsa_port_fdb_dump(struct dsa_port *dp, dsa_fdb_dump_cb_t *cb, void *data);
--int dsa_port_mdb_add(const struct dsa_port *dp,
-+int dsa_port_bridge_mdb_init(struct dsa_port *dp);
-+int dsa_port_mdb_add(struct dsa_port *dp,
- 		     const struct switchdev_obj_port_mdb *mdb);
--int dsa_port_mdb_del(const struct dsa_port *dp,
-+int dsa_port_mdb_del(struct dsa_port *dp,
- 		     const struct switchdev_obj_port_mdb *mdb);
- int dsa_port_standalone_host_mdb_add(const struct dsa_port *dp,
- 				     const struct switchdev_obj_port_mdb *mdb);
- int dsa_port_standalone_host_mdb_del(const struct dsa_port *dp,
- 				     const struct switchdev_obj_port_mdb *mdb);
--int dsa_port_bridge_host_mdb_add(const struct dsa_port *dp,
-+int dsa_port_bridge_host_mdb_add(struct dsa_port *dp,
- 				 const struct switchdev_obj_port_mdb *mdb);
--int dsa_port_bridge_host_mdb_del(const struct dsa_port *dp,
-+int dsa_port_bridge_host_mdb_del(struct dsa_port *dp,
- 				 const struct switchdev_obj_port_mdb *mdb);
- int dsa_port_pre_bridge_flags(const struct dsa_port *dp,
- 			      struct switchdev_brport_flags flags,
-diff --git a/net/dsa/switch.c b/net/dsa/switch.c
-index 6675d0eb8..5d9d69547 100644
---- a/net/dsa/switch.c
-+++ b/net/dsa/switch.c
-@@ -248,14 +248,6 @@ static int dsa_port_do_mdb_add(struct dsa_port *dp,
- 	int port = dp->index;
- 	int err = 0;
- 
--	/* No need to bother with refcounting for user ports */
--	if (!(dsa_port_is_cpu(dp) || dsa_port_is_dsa(dp))) {
--		err = ds->ops->port_mdb_add(ds, port, mdb, db);
--		trace_dsa_mdb_add_hw(dp, mdb->addr, mdb->vid, &db, err);
--
--		return err;
--	}
--
- 	mutex_lock(&dp->addr_lists_lock);
- 
- 	a = dsa_port_mdb_find(dp, mdb, &db);
-@@ -311,14 +303,6 @@ static int dsa_port_do_mdb_del(struct dsa_port *dp,
- 	int port = dp->index;
- 	int err = 0;
- 
--	/* No need to bother with refcounting for user ports */
--	if (!(dsa_port_is_cpu(dp) || dsa_port_is_dsa(dp))) {
--		err = ds->ops->port_mdb_del(ds, port, mdb, db);
--		trace_dsa_mdb_del_hw(dp, mdb->addr, mdb->vid, &db, err);
--
--		return err;
--	}
--
- 	mutex_lock(&dp->addr_lists_lock);
- 
- 	a = dsa_port_mdb_find(dp, mdb, &db);
-@@ -336,7 +320,10 @@ static int dsa_port_do_mdb_del(struct dsa_port *dp,
- 
- 	err = ds->ops->port_mdb_del(ds, port, mdb, db);
- 	trace_dsa_mdb_del_hw(dp, mdb->addr, mdb->vid, &db, err);
--	if (err) {
-+	/* The bridge does not retry a deletion, so the reference is gone even
-+	 * if the driver failed
-+	 */
-+	if (err && !mdb->cookie) {
- 		refcount_set(&a->refcount, 1);
- 		goto out;
- 	}
-@@ -696,16 +683,34 @@ static int dsa_switch_mdb_add(struct dsa_switch *ds,
- 	return dsa_port_do_mdb_add(dp, info->mdb, info->db);
- }
- 
-+/* A bridge membership holds a reference on every switch that took its addition,
-+ * so its deletion must reach all of them: report an error through @info rather
-+ * than stop the notifier chain.
-+ */
-+static int dsa_switch_mdb_del_err(struct dsa_notifier_mdb_info *info, int err)
-+{
-+	if (!info->mdb->cookie)
-+		return err;
-+
-+	if (!info->err)
-+		info->err = err;
-+
-+	return 0;
-+}
-+
- static int dsa_switch_mdb_del(struct dsa_switch *ds,
- 			      struct dsa_notifier_mdb_info *info)
- {
- 	int port = dsa_towards_port(ds, info->dp->ds->index, info->dp->index);
- 	struct dsa_port *dp = dsa_to_port(ds, port);
-+	int err;
- 
- 	if (!ds->ops->port_mdb_del)
--		return -EOPNOTSUPP;
-+		return dsa_switch_mdb_del_err(info, -EOPNOTSUPP);
-+
-+	err = dsa_port_do_mdb_del(dp, info->mdb, info->db);
- 
--	return dsa_port_do_mdb_del(dp, info->mdb, info->db);
-+	return dsa_switch_mdb_del_err(info, err);
- }
- 
- static int dsa_switch_host_mdb_add(struct dsa_switch *ds,
-@@ -735,7 +740,7 @@ static int dsa_switch_host_mdb_del(struct dsa_switch *ds,
- 	int err = 0;
- 
- 	if (!ds->ops->port_mdb_del)
--		return -EOPNOTSUPP;
-+		return dsa_switch_mdb_del_err(info, -EOPNOTSUPP);
- 
- 	dsa_switch_for_each_port(dp, ds) {
- 		if (dsa_port_host_address_match(dp, info->dp)) {
-@@ -745,7 +750,7 @@ static int dsa_switch_host_mdb_del(struct dsa_switch *ds,
- 		}
- 	}
- 
--	return err;
-+	return dsa_switch_mdb_del_err(info, err);
- }
- 
- /* Port VLANs match on the targeted port and on all DSA ports */
-@@ -1187,6 +1192,27 @@ int dsa_tree_notify(struct dsa_switch_tree *dst, unsigned long e, void *v)
- 	return notifier_to_errno(err);
- }
- 
-+/**
-+ * dsa_tree_notify_robust - Execute code for all switches, or undo it.
-+ * @dst: collection of struct dsa_switch devices to notify.
-+ * @e_up: event, must be of type DSA_NOTIFIER_*
-+ * @e_down: event that undoes @e_up.
-+ * @v: event-specific value, the same for both events.
-+ *
-+ * Like dsa_tree_notify(), but if a switch fails @e_up, the switches notified
-+ * before it get @e_down. The switch that failed must have undone its own part.
-+ */
-+int dsa_tree_notify_robust(struct dsa_switch_tree *dst, unsigned long e_up,
-+			   unsigned long e_down, void *v)
-+{
-+	struct raw_notifier_head *nh = &dst->nh;
-+	int err;
-+
-+	err = raw_notifier_call_chain_robust(nh, e_up, e_down, v);
-+
-+	return notifier_to_errno(err);
-+}
-+
- /**
-  * dsa_broadcast - Notify all DSA trees in the system.
-  * @e: event, must be of type DSA_NOTIFIER_*
-diff --git a/net/dsa/switch.h b/net/dsa/switch.h
-index b5a2f9003..2ef859dc8 100644
---- a/net/dsa/switch.h
-+++ b/net/dsa/switch.h
-@@ -72,6 +72,10 @@ struct dsa_notifier_mdb_info {
- 	const struct dsa_port *dp;
- 	const struct switchdev_obj_port_mdb *mdb;
- 	struct dsa_db db;
-+	/* First error of a deletion with a cookie, which does not stop the
-+	 * notifier chain
-+	 */
-+	int err;
- };
- 
- /* DSA_NOTIFIER_LAG_* */
-@@ -118,6 +122,8 @@ struct dsa_vlan *dsa_vlan_find(struct list_head *vlan_list,
- int dsa_port_mdb_ht_init(struct dsa_port *dp);
- 
- int dsa_tree_notify(struct dsa_switch_tree *dst, unsigned long e, void *v);
-+int dsa_tree_notify_robust(struct dsa_switch_tree *dst, unsigned long e_up,
-+			   unsigned long e_down, void *v);
- int dsa_broadcast(unsigned long e, void *v);
- 
- int dsa_switch_register_notifier(struct dsa_switch *ds);
-diff --git a/net/dsa/trace.h b/net/dsa/trace.h
-index 83f3e5f78..764ba6066 100644
---- a/net/dsa/trace.h
-+++ b/net/dsa/trace.h
-@@ -53,9 +53,9 @@ DECLARE_EVENT_CLASS(dsa_port_addr_op_hw,
- 		  __entry->vid, __entry->db_buf, __entry->err)
- );
- 
--/* Add unicast/multicast address to hardware, either on user ports
-- * (where no refcounting is kept), or on shared ports when the entry
-- * is first seen and its refcount is 1.
-+/* Add unicast/multicast address to hardware, either a unicast one on user
-+ * ports (where no refcounting is kept for it), or when the entry is first
-+ * seen and its refcount is 1.
-  */
- DEFINE_EVENT(dsa_port_addr_op_hw, dsa_fdb_add_hw,
- 	     TP_PROTO(const struct dsa_port *dp, const unsigned char *addr,
-@@ -67,8 +67,8 @@ DEFINE_EVENT(dsa_port_addr_op_hw, dsa_mdb_add_hw,
- 		      u16 vid, const struct dsa_db *db, int err),
- 	     TP_ARGS(dp, addr, vid, db, err));
- 
--/* Delete unicast/multicast address from hardware, either on user ports or
-- * when the refcount on shared ports reaches 0
-+/* Delete unicast/multicast address from hardware, either a unicast one on user
-+ * ports or when the refcount reaches 0
-  */
- DEFINE_EVENT(dsa_port_addr_op_hw, dsa_fdb_del_hw,
- 	     TP_PROTO(const struct dsa_port *dp, const unsigned char *addr,
-@@ -112,7 +112,9 @@ DECLARE_EVENT_CLASS(dsa_port_addr_op_refcount,
- 		  __entry->vid, __entry->db_buf, __entry->refcount)
- );
- 
--/* Bump the refcount of an existing unicast/multicast address on shared ports */
-+/* Bump the refcount of an existing unicast address on shared ports or
-+ * multicast address on any port
-+ */
- DEFINE_EVENT(dsa_port_addr_op_refcount, dsa_fdb_add_bump,
- 	     TP_PROTO(const struct dsa_port *dp, const unsigned char *addr,
- 		      u16 vid, const struct dsa_db *db,
-@@ -125,8 +127,8 @@ DEFINE_EVENT(dsa_port_addr_op_refcount, dsa_mdb_add_bump,
- 		      const refcount_t *refcount),
- 	     TP_ARGS(dp, addr, vid, db, refcount));
- 
--/* Drop the refcount of a multicast address that we still keep on
-- * shared ports
-+/* Drop the refcount of a unicast address that we still keep on shared ports or
-+ * of a multicast address that we still keep on any port
-  */
- DEFINE_EVENT(dsa_port_addr_op_refcount, dsa_fdb_del_drop,
- 	     TP_PROTO(const struct dsa_port *dp, const unsigned char *addr,
-@@ -170,8 +172,10 @@ DECLARE_EVENT_CLASS(dsa_port_addr_del_not_found,
- 		  __entry->addr, __entry->vid, __entry->db_buf)
- );
- 
--/* Attempt to delete a unicast/multicast address on shared ports for which
-- * the delete operation was called more times than the addition
-+/* Attempt to delete a unicast address on shared ports or a multicast address
-+ * on any port for which the delete operation was called more times than the
-+ * addition. A bridge membership that the port has not accepted is not deleted
-+ * from it, so it does not show up here.
-  */
- DEFINE_EVENT(dsa_port_addr_del_not_found, dsa_fdb_del_not_found,
- 	     TP_PROTO(const struct dsa_port *dp, const unsigned char *addr,
+ .../bindings/watchdog/linux,wdt-gpio.yaml          |   9 ++
+ drivers/watchdog/gpio_wdt.c                        | 164 +++++++++++++++++++--
+ 2 files changed, 157 insertions(+), 16 deletions(-)
+---
+base-commit: 679a863b3e2f20e25e510d628fc27b610d618517
+change-id: 20261211-gpio-wdt-enable-gpios-f00142c18840
 
--- 
-2.47.3
+Best regards,
+--  
+Anatoliy Oleinikov <admin@wizle.tech>
 
