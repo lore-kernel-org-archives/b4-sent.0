@@ -1,322 +1,167 @@
-From: Anatoliy Oleinikov <admin@wizle.tech>
-Date: Sun, 27 Dec 2026 11:03:17 +0000
-Subject: [PATCH v5 2/2] watchdog: gpio: Support reset-enable GPIOs
+From: Bin Luo <luob87709@gmail.com>
+Date: Sun, 27 Dec 2026 19:01:12 +0800
+Subject: [PATCH bpf] unix/bpf: fix wait loop and ingress_skb check in
+ unix_bpf_recvmsg()
+To: John Fastabend <john.fastabend@gmail.com>, 
+ Jakub Sitnicki <jakub@cloudflare.com>, 
+ Jiayuan Chen <jiayuan.chen@linux.dev>, 
+ Kuniyuki Iwashima <kuniyu@google.com>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
+ Simon Horman <horms@kernel.org>
+Cc: netdev@vger.kernel.org, bpf@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, stable@vger.kernel.org
+Message-ID: <179836951293.383.12356678661470254797.unix-bpf-wait-data-v1@b4>
+X-Mailer: b4 0.16.0
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261227-gpio-wdt-enable-gpios-v5-2-d9a0f9182e78@wizle.tech>
-References: <20261227-gpio-wdt-enable-gpios-v5-0-d9a0f9182e78@wizle.tech>
-In-Reply-To: <20261227-gpio-wdt-enable-gpios-v5-0-d9a0f9182e78@wizle.tech>
-To: Wim Van Sebroeck <wim@linux-watchdog.org>, 
- Guenter Roeck <linux@roeck-us.net>, Rob Herring <robh@kernel.org>, 
- Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Robert Marko <robert.marko@sartura.hr>
-Cc: linux-watchdog@vger.kernel.org, devicetree@vger.kernel.org, 
- Bartosz Golaszewski <brgl@kernel.org>, 
- Anatoliy Oleinikov <admin@wizle.tech>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798369461; l=8229;
- i=admin@wizle.tech; s=20261202; h=from:subject:message-id;
- bh=6Cl58gx1MaOuVcmTPNZ8V8g8QnIzYkhzF0PCkcA9CqE=;
- b=L8qiPM/LRMQ/02P+jFE2FWO4RWwJchE3vo0OlF+0nxgMt7tPCT5ogYg6n6gNpjP8fZ64K3hNK
- oHKqs4JUgGfAcQvUufIETxBbDJLlBfqLoVwMC+a4KLVtznOKkiSaWTY
-X-Developer-Key: i=admin@wizle.tech; a=ed25519;
- pk=hbyYTn3b70/Mc+SQK74Eisxf7NdLpEDQYKQqi8345mA=
-X-Endpoint-Received: by B4 Relay for admin@wizle.tech/20261202 with auth_id=1720
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798369512; l=4693;
+ i=luob87709@gmail.com; h=from:subject:message-id;
+ bh=zvmi+w813hsr4S1S8S3b8SUStEJ/aiD3NISsuCjHF1Y=;
+ b=bgrcuSTOj2qyV7K9HjhnG2lj82YveB30nzJyDZGs4ms7HXCryN6W7FYVXTn55fgkQnWzdut3X
+ FZRh1JOaFetD4DAlLuD+1H20NMzm9skm41zUbCBaPT/6/0mmqhmQCMH
+X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
+ pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
+X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Assert the optional reset-enable-gpios once the watchdog is fed, and
-deassert them before it stops. start() asserts them after its first
-feed. A watchdog that runs from probe on, started there or taken over
-from the bootloader, keeps the state of these lines until the first ping
-of the core, as its registration may be deferred and nothing feeds it
-before. With watchdog.handle_boot_enabled=0, it is thus enabled once
-user space opens it.
+unix_msg_wait_data() has several issues when waiting for data on an
+AF_UNIX socket in a sockmap:
 
-The reboot notifier stops the watchdog without the lock of the core
-while a ping may be pending. A driver lock serialises the operations,
-and a ping after the stop neither feeds nor enables the watchdog.
+1. unix_sk_has_data() counts psock->ingress_skb, which sk_msg_recvmsg()
+   cannot consume. Worse, because unix_msg_wait_data() leaves ret = 0
+   when unix_sk_has_data() is already true on entry, a stalled egress
+   redirect in ingress_skb (or data racing in after sk_msg_recvmsg())
+   causes unix_msg_wait_data() to skip sleeping and return 0, making a
+   blocking recv() fail immediately with -EAGAIN.
 
-Check the errors of the GPIO calls, so that the lines are asserted only
-for a watchdog that is really fed. If start() cannot assert all of them,
-it deasserts the others and disables the watchdog again. Set
-WDOG_HW_RUNNING only in probe(), so that a failed start() does not leave
-it set. If the lines cannot be deasserted, stop() fails, the core keeps
-feeding the watchdog, and the next ping asserts all of them again.
+2. unix_msg_wait_data() sleeps once with an if instead of looping until
+   data arrives, the socket is done receiving, a signal is pending, or
+   the timeout expires, and it only checks RCV_SHUTDOWN before waiting.
+   As a result, a blocking recv() returns -EAGAIN instead of 0 on peer
+   close, -EAGAIN instead of -EINTR/-ERESTARTSYS on a signal, and aborts
+   early with -EAGAIN on unrelated wakeups such as unix_write_space().
 
-If the registration fails, disable a watchdog started in probe(), as
-nothing would feed it.
+Stop counting psock->ingress_skb in unix_sk_has_data() (matching
+tcp_bpf and vsock_bpf), loop in unix_msg_wait_data() until data is
+readable, the socket is done receiving, a signal arrives, or the
+remaining timeout runs out, and return the proper error code to
+unix_bpf_recvmsg().
 
-On the TP-Link SG2218 switch (RTL8382M), the GPIO controller registers
-seconds before gpio_wdt probes, after the switch and its PHYs. A
-gpio-hog would arm the TPV706 there long before its first ping.
-
-Signed-off-by: Anatoliy Oleinikov <admin@wizle.tech>
+Fixes: 9825d866ce0d ("af_unix: Implement unix_dgram_bpf_recvmsg()")
+Cc: stable@vger.kernel.org
+Signed-off-by: Bin Luo <luob87709@gmail.com>
 ---
- drivers/watchdog/gpio_wdt.c | 164 +++++++++++++++++++++++++++++++++++++++-----
- 1 file changed, 148 insertions(+), 16 deletions(-)
+ net/unix/unix_bpf.c | 67 ++++++++++++++++++++++++++++-----------------
+ 1 file changed, 42 insertions(+), 25 deletions(-)
 
-diff --git a/drivers/watchdog/gpio_wdt.c b/drivers/watchdog/gpio_wdt.c
-index 4f4f9e9a7..c249a7c77 100644
---- a/drivers/watchdog/gpio_wdt.c
-+++ b/drivers/watchdog/gpio_wdt.c
-@@ -9,6 +9,7 @@
- #include <linux/err.h>
- #include <linux/gpio/consumer.h>
- #include <linux/module.h>
-+#include <linux/mutex.h>
- #include <linux/platform_device.h>
- #include <linux/property.h>
- #include <linux/stringify.h>
-@@ -31,12 +32,54 @@ enum {
- struct gpio_wdt_priv {
- 	struct gpio_desc	*gpiod;
- 	struct gpio_desc	*reset_from_wdt;
-+	struct gpio_descs	*reset_enable;
-+	struct mutex		lock;	/* the reboot notifier stops without the core's lock */
-+	bool			running;
-+	bool			reset_enabled;
- 	bool			state;
- 	bool			always_running;
- 	unsigned int		hw_algo;
- 	struct watchdog_device	wdd;
- };
+diff --git a/net/unix/unix_bpf.c b/net/unix/unix_bpf.c
+index f86ff19..9fcd44e 100644
+--- a/net/unix/unix_bpf.c
++++ b/net/unix/unix_bpf.c
+@@ -8,31 +8,47 @@
+ #include "af_unix.h"
  
-+static int gpio_wdt_set_reset_enable(struct gpio_wdt_priv *priv, bool value)
+ #define unix_sk_has_data(__sk, __psock)					\
+-		({	!skb_queue_empty(&__sk->sk_receive_queue) ||	\
+-			!skb_queue_empty(&__psock->ingress_skb) ||	\
++		({	!skb_queue_empty_lockless(&__sk->sk_receive_queue) || \
+ 			!list_empty(&__psock->ingress_msg);		\
+ 		})
+ 
++/* __unix_recvmsg() doesn't wait in these states. */
++static bool unix_rx_done(struct sock *sk)
 +{
-+	struct gpio_descs *lines = priv->reset_enable;
-+	unsigned int i;
-+	int err, ret = 0;
++	return READ_ONCE(sk->sk_err) ||
++	       (READ_ONCE(sk->sk_shutdown) & RCV_SHUTDOWN) ||
++	       sock_flag(sk, SOCK_DEAD) ||
++	       (sk->sk_type == SOCK_STREAM &&
++		READ_ONCE(sk->sk_state) != TCP_ESTABLISHED);
++}
 +
-+	if (!lines)
+ static int unix_msg_wait_data(struct sock *sk, struct sk_psock *psock,
+-			      long timeo)
++			      long *timeo)
+ {
+ 	DEFINE_WAIT_FUNC(wait, woken_wake_function);
+ 	struct unix_sock *u = unix_sk(sk);
+ 	int ret = 0;
+ 
+-	if (sk->sk_shutdown & RCV_SHUTDOWN)
+-		return 1;
++	if (unix_sk_has_data(sk, psock) || unix_rx_done(sk))
 +		return 0;
-+
-+	if (value) {
-+		for (i = 0; i < lines->ndescs; i++) {
-+			ret = gpiod_direction_output(lines->desc[i], 1);
-+			if (ret)
-+				goto err_deassert;
+ 
+-	if (!timeo)
+-		return ret;
++	if (!*timeo)
++		return -EAGAIN;
+ 
+ 	add_wait_queue(sk_sleep(sk), &wait);
+ 	sk_set_bit(SOCKWQ_ASYNC_WAITDATA, sk);
+-	if (!unix_sk_has_data(sk, psock)) {
++	while (!unix_sk_has_data(sk, psock) && !unix_rx_done(sk)) {
++		if (!*timeo) {
++			ret = -EAGAIN;
++			break;
 +		}
-+		priv->reset_enabled = true;
-+		return 0;
-+	}
-+
-+	/* Even if a line fails, the next ping has to assert all of them again */
-+	priv->reset_enabled = false;
-+
-+	/* Drive all lines even if one fails, and report the first error */
-+	for (i = 0; i < lines->ndescs; i++) {
-+		err = gpiod_direction_output(lines->desc[i], 0);
-+		if (err && !ret)
-+			ret = err;
-+	}
-+
-+	return ret;
-+
-+err_deassert:
-+	while (i--)
-+		gpiod_direction_output(lines->desc[i], 0);
-+
-+	return ret;
-+}
-+
- static void gpio_wdt_disable(struct gpio_wdt_priv *priv)
- {
- 	/* Eternal ping */
-@@ -47,62 +90,131 @@ static void gpio_wdt_disable(struct gpio_wdt_priv *priv)
- 		gpiod_direction_input(priv->gpiod);
- }
- 
--static int gpio_wdt_ping(struct watchdog_device *wdd)
-+static int gpio_wdt_feed(struct gpio_wdt_priv *priv)
- {
--	struct gpio_wdt_priv *priv = watchdog_get_drvdata(wdd);
-+	int ret;
- 
- 	switch (priv->hw_algo) {
- 	case HW_ALGO_TOGGLE:
- 		/* Toggle output pin */
-+		ret = gpiod_set_value_cansleep(priv->gpiod, !priv->state);
-+		if (ret)
-+			return ret;
- 		priv->state = !priv->state;
--		gpiod_set_value_cansleep(priv->gpiod, priv->state);
- 		break;
- 	case HW_ALGO_LEVEL:
- 		/* Pulse */
--		gpiod_set_value_cansleep(priv->gpiod, 1);
-+		ret = gpiod_set_value_cansleep(priv->gpiod, 1);
-+		if (ret)
-+			return ret;
- 		udelay(1);
--		gpiod_set_value_cansleep(priv->gpiod, 0);
--		break;
-+		return gpiod_set_value_cansleep(priv->gpiod, 0);
++		if (signal_pending(current)) {
++			ret = sock_intr_errno(*timeo);
++			break;
++		}
+ 		mutex_unlock(&u->iolock);
+-		wait_woken(&wait, TASK_INTERRUPTIBLE, timeo);
++		*timeo = wait_woken(&wait, TASK_INTERRUPTIBLE, *timeo);
+ 		mutex_lock(&u->iolock);
+-		ret = unix_sk_has_data(sk, psock);
  	}
- 	return 0;
- }
+ 	sk_clear_bit(SOCKWQ_ASYNC_WAITDATA, sk);
+ 	remove_wait_queue(sk_sleep(sk), &wait);
+@@ -66,29 +82,30 @@ static int unix_bpf_recvmsg(struct sock *sk, struct msghdr *msg,
+ 		return __unix_recvmsg(sk, msg, len, flags);
  
--static int gpio_wdt_start(struct watchdog_device *wdd)
-+static int gpio_wdt_ping(struct watchdog_device *wdd)
- {
- 	struct gpio_wdt_priv *priv = watchdog_get_drvdata(wdd);
-+	int ret;
-+
-+	guard(mutex)(&priv->lock);
-+
-+	/* The reboot notifier may have stopped the watchdog under a pending ping */
-+	if (!priv->running)
-+		return 0;
-+
-+	ret = gpio_wdt_feed(priv);
-+	if (ret)
-+		return ret;
-+
-+	/* A watchdog running since probe is enabled once the core feeds it */
-+	if (!priv->reset_enabled)
-+		return gpio_wdt_set_reset_enable(priv, true);
-+
-+	return 0;
-+}
-+
-+static int gpio_wdt_run(struct gpio_wdt_priv *priv)
-+{
-+	int ret;
- 
- 	priv->state = 0;
--	gpiod_direction_output(priv->gpiod, priv->state);
-+	ret = gpiod_direction_output(priv->gpiod, priv->state);
-+	if (ret)
-+		return ret;
- 
--	set_bit(WDOG_HW_RUNNING, &wdd->status);
-+	ret = gpio_wdt_feed(priv);
-+	if (ret) {
-+		gpio_wdt_disable(priv);
-+		return ret;
-+	}
- 
--	return gpio_wdt_ping(wdd);
-+	priv->running = true;
-+
-+	return 0;
-+}
-+
-+static int gpio_wdt_start(struct watchdog_device *wdd)
-+{
-+	struct gpio_wdt_priv *priv = watchdog_get_drvdata(wdd);
-+	int ret;
-+
-+	guard(mutex)(&priv->lock);
-+
-+	ret = gpio_wdt_run(priv);
-+	if (ret)
-+		return ret;
-+
-+	ret = gpio_wdt_set_reset_enable(priv, true);
-+	if (ret) {
-+		priv->running = false;
-+		gpio_wdt_disable(priv);
-+	}
-+
-+	return ret;
- }
- 
- /* Take over a running watchdog without changing the GPIO level */
- static int gpio_wdt_adopt(struct gpio_wdt_priv *priv)
- {
- 	int level = gpiod_get_value_cansleep(priv->gpiod);
-+	int ret;
- 
- 	if (level < 0)
- 		return level;
- 
- 	priv->state = level;
-+	ret = gpiod_direction_output(priv->gpiod, priv->state);
-+	if (ret)
-+		return ret;
-+
-+	priv->running = true;
- 	set_bit(WDOG_HW_RUNNING, &priv->wdd.status);
- 
--	return gpiod_direction_output(priv->gpiod, priv->state);
-+	return 0;
- }
- 
- static int gpio_wdt_stop(struct watchdog_device *wdd)
- {
- 	struct gpio_wdt_priv *priv = watchdog_get_drvdata(wdd);
-+	int ret;
- 
--	if (!priv->always_running) {
--		gpio_wdt_disable(priv);
--	} else {
-+	guard(mutex)(&priv->lock);
-+
-+	if (priv->always_running) {
- 		set_bit(WDOG_HW_RUNNING, &wdd->status);
-+		return 0;
+ 	mutex_lock(&u->iolock);
+-	if (!skb_queue_empty(&sk->sk_receive_queue) &&
++	if (!skb_queue_empty_lockless(&sk->sk_receive_queue) &&
+ 	    sk_psock_queue_empty(psock)) {
+ 		mutex_unlock(&u->iolock);
+ 		sk_psock_put(sk, psock);
+ 		return __unix_recvmsg(sk, msg, len, flags);
  	}
  
-+	/* A watchdog that cannot be disabled has to be fed on */
-+	ret = gpio_wdt_set_reset_enable(priv, false);
-+	if (ret)
-+		return ret;
+-msg_bytes_ready:
+ 	copied = sk_msg_recvmsg(sk, psock, msg, len, flags);
+ 	if (!copied) {
+-		long timeo;
+-		int data;
+-
+-		timeo = sock_rcvtimeo(sk, flags & MSG_DONTWAIT);
+-		data = unix_msg_wait_data(sk, psock, timeo);
+-		if (data) {
+-			if (!sk_psock_queue_empty(psock))
+-				goto msg_bytes_ready;
+-			mutex_unlock(&u->iolock);
+-			sk_psock_put(sk, psock);
+-			return __unix_recvmsg(sk, msg, len, flags);
+-		}
+-		copied = -EAGAIN;
++		long timeo = sock_rcvtimeo(sk, flags & MSG_DONTWAIT);
 +
-+	priv->running = false;
-+	gpio_wdt_disable(priv);
++		do {
++			copied = unix_msg_wait_data(sk, psock, &timeo);
++			if (copied)
++				break;
 +
- 	return 0;
- }
- 
-@@ -171,6 +283,14 @@ static int gpio_wdt_probe(struct platform_device *pdev)
- 		priv->wdd.bootstatus = val ? WDIOF_CARDRESET : 0;
++			if (sk_psock_queue_empty(psock)) {
++				mutex_unlock(&u->iolock);
++				sk_psock_put(sk, psock);
++				return __unix_recvmsg(sk, msg, len, flags);
++			}
++
++			copied = sk_msg_recvmsg(sk, psock, msg, len, flags);
++		} while (copied == 0);
  	}
- 
-+	/* A running watchdog keeps the state of these lines until it is fed */
-+	priv->reset_enable = devm_gpiod_get_array_optional(dev, "reset-enable",
-+							   priv->always_running ?
-+							   GPIOD_ASIS : GPIOD_OUT_LOW);
-+	if (IS_ERR(priv->reset_enable))
-+		return dev_err_probe(dev, PTR_ERR(priv->reset_enable),
-+				     "failed to get reset-enable-gpios\n");
-+
- 	ret = device_property_read_u32(dev, "hw_margin_ms", &hw_margin);
- 	if (ret)
- 		return ret;
-@@ -188,6 +308,10 @@ static int gpio_wdt_probe(struct platform_device *pdev)
- 			return -EINVAL;
- 	}
- 
-+	ret = devm_mutex_init(dev, &priv->lock);
-+	if (ret)
-+		return ret;
-+
- 	watchdog_set_drvdata(&priv->wdd, priv);
- 
- 	priv->wdd.info		= &gpio_wdt_ident;
-@@ -207,10 +331,18 @@ static int gpio_wdt_probe(struct platform_device *pdev)
- 		if (ret)
- 			return ret;
- 	} else if (priv->always_running) {
--		gpio_wdt_start(&priv->wdd);
-+		/* Not enabled before the core feeds it, as registration may be deferred */
-+		ret = gpio_wdt_run(priv);
-+		if (ret)
-+			return ret;
-+		set_bit(WDOG_HW_RUNNING, &priv->wdd.status);
- 	}
- 
--	return devm_watchdog_register_device(dev, &priv->wdd);
-+	ret = devm_watchdog_register_device(dev, &priv->wdd);
-+	if (ret && priv->always_running && !adopt)
-+		gpio_wdt_disable(priv);
-+
-+	return ret;
- }
- 
- static const struct of_device_id gpio_wdt_dt_ids[] = {
-
--- 
-2.47.3
+ 	mutex_unlock(&u->iolock);
+ 	sk_psock_put(sk, psock);
 
