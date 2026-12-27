@@ -1,89 +1,95 @@
 From: Jesse Guo <jesseguocn@qq.com>
-Subject: [PATCH 0/3] Input: xpad - add support for the Beitong BTP-KP20
- gamepad
-Date: Sun, 27 Dec 2026 23:57:41 +0800
-Message-Id: <20261227-xpad-kp20-v1-0-25261902da5a@outlook.com>
+Date: Sun, 27 Dec 2026 23:57:42 +0800
+Subject: [PATCH 1/3] Input: xpad - replace the bool quirk flag with a
+ bitmask in struct usb_xpad
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/x3MQQqAIBAF0KsMf52gsxDxKtHCcqwhKFGIILp70
- DvAe9ClqXREetDk0q7ngUhuICxbOlYxmhEJbNk7Zm/umrLZK1tj5+JDCSEtljEQapOi93+N0/t
- +y5s3IFsAAAA=
-X-Change-ID: 20261226-xpad-kp20-0bf68f88ac02
+Message-Id: <20261227-xpad-kp20-v1-1-25261902da5a@outlook.com>
+References: <20261227-xpad-kp20-v1-0-25261902da5a@outlook.com>
+In-Reply-To: <20261227-xpad-kp20-v1-0-25261902da5a@outlook.com>
 To: Dmitry Torokhov <dmitry.torokhov@gmail.com>
 Cc: linux-input@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Jesse Guo <JesseGuoTech@outlook.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2328; i=jesseguocn@qq.com;
- h=from:subject:message-id; bh=7uCs67XKvKemqiqgsdzV+LqbCWsByg8zkFgJrAhG7Vs=;
- b=owEBbQKS/ZANAwAKAdI5FmzbxivyAcsmYgBrMTV4BHiFr5x2xrQYinQM7G4+iuH8hBBY+gMKe
- D9ovYj3gZ+JAjMEAAEKAB0WIQQC4Tk8UXS6Y0KWYg3SORZs28Yr8gUCazE1eAAKCRDSORZs28Yr
- 8uKmD/9w1op2zhjwkCN/Nu5XoOoon/BYlHeLZmg25fqV4bcYXNai+CsfMy2quZummzG7cx7+v/J
- 2qsw7rbpqCkpH3Z5c/vs2SCp4OloQjLEonA+e4rBV0eL42EulgWcPU5/jTEsVISqqkbf4VCwWMD
- OFdU1yHGvL12mq6y0JGnt4X0yc/BYawThzHvLT1AiZ9wrFnu4TvkAOFTF0f4vHpyaeOYnIVE3vb
- a0r29GqcZAKRlL+zd/zkrjZlnDOhKRD94K6uQa62nc8V88tiQpIAeQBnIaIbNef8W6pbXKeBswN
- PLb7VnN+1P4Q0q4fwIBytnoTTvHzq3l3aZnNqbj2pbzNpzR6Ilq77b9meBlOyr9KkKaQOdAn0tN
- 6yGd6+EDmKSXBzw/rkS6t/pia/YxyR7J1/NvxgIY3k95NBGDebtKMNAa2dk3RzpNsOQRrIgqH/N
- w27Pivh75rhHmv6QgCFVa2y6fkpB2lHOq8d9XJlEIR1Kf1NnQTsVPmrBEcnAkywHf6s+fVDXs7A
- qLR4Ri7dfmR4nnHaTwTqhNwxmLE9JE4t2uTCx9a2SwKPNXfYim/iOzIVVAb9itog2V9HAtB22rQ
- DxtMGkE09L5LTMUJDpYqRVRX86metqCKemVryEtDgcBobNvDXL+m0AnmK9TTyEJVcMkWX9+ahjz
- ABhPk/rIm/HwqvQ==
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2362; i=jesseguocn@qq.com;
+ h=from:subject:message-id; bh=2PsDDRrchZHOeH07Bl9UcFwqfVX6dzvIsAC89rB59yg=;
+ b=owEBbQKS/ZANAwAKAdI5FmzbxivyAcsmYgBrMTV4uj4X91/yLH3cmqdU6MTh25lFLbgW8LFvt
+ 8b9rPqoeUuJAjMEAAEKAB0WIQQC4Tk8UXS6Y0KWYg3SORZs28Yr8gUCazE1eAAKCRDSORZs28Yr
+ 8tNoD/9c2j7z45dbiyoL5T73rJ+L5SEC28iLJzAQmePMBXls5nEYDQVNnTyCTaUcKOY6bv+pjd9
+ RK74aSl9/HPtOUsyNqx8HGJJz6Qyo2wPEw/EYtEysT9OA7LD4FRxyCS9Y3VyJA3TOgfPoEieHpj
+ BZJA3zfRUxqYS25/oSlgTzyappNjESLPyM4GK/uWUsmGASpSa0KlsSy2eud4csp1Dk2TdDa5RSx
+ HBv46ehMzSrNjHKWLHjPVdPBH8HCejPQuISDhZcrLYp+NM2NdxGI7cZeLzJRCu9YJ4ya38kp6jO
+ GlavR0oxGbYXlDJXFg3jvUZWnSbkBns52T2jxDgZxXKkMyTRcVeELcS9DkgcdAB7en5KaVDtkDN
+ aQMHLYndb6VoQy4Hx2+Iqx9GAqksb6z7YncbcwT9euMvEIqfx6Hk12SSeleiULFigu5nsLjdd2m
+ hMuvdbs0dj4j9L/3y8aEXk87ePT6SMD4GsreQJ0sLIusS16aIhwTFF8pKU9YhgRIW8+CRJ+AAR0
+ +sM2rRXZcN8wL79zIdkS9Ldn7k1Pd58XivOigizzbklq1mLt6WShtd5XM3jC8jOf3ScRp+nFU5w
+ 2Nk7OaJDissW/eWGc8JQbQnHwV2zRXUAyPLZTk2bHI7aWQqXfA6FgJ+sxpCM7QHljr6mdSTpDGK
+ EaHWLBfRlvtVQ5w==
 X-Developer-Key: i=jesseguocn@qq.com; a=openpgp;
  fpr=99FD0EC891CAE80A011478EB24068CA03442C4B1
 X-Endpoint-Received: by B4 Relay for jesseguocn@qq.com/default with auth_id=2015
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This series fixes an issue where the Beitong BTP-KP20 falls back
-to Nintendo Switch mode shortly after connecting, both over USB
-(20bc:5126) and via its 2.4 GHz wireless receiver (20bc:5128).
+From: Jesse Guo <JesseGuoTech@outlook.com>
 
-While investigating, I found two previous proposals: querying the
-Microsoft OS 1.0 Extended Compatible ID descriptors by VegetablCat
-[1], and sending a 7-packet interrupt OUT sequence by Zixing Liu [2].
-Only [2] worked on my hardware. Further testing showed that sending
-just the Xbox 360 steady player one LED command (01 03 06) during
-initialization is enough to keep the controller in XInput mode.
+xpad_probe() currently copies FLAG_DELAY_INIT from xpad_device[]
+into a dedicated boolean in struct usb_xpad. Adding more
+device-specific quirk flags would require additional booleans.
 
-The first two patches prepare the driver for this quirk by storing
-device-specific flags as a bitmask and factoring out the existing
-command submission logic. Neither is intended to change existing
-behavior.
+Store the flags bitmask directly in struct usb_xpad and test
+FLAG_DELAY_INIT against xpad->flags where needed. Keep
+delayed_init_done as a boolean since it tracks runtime state.
 
-The third patch introduces the KP20-specific initialization quirk,
-using the existing command slot (XPAD_OUT_CMD_IDX) independently
-of LED support.
-
-I've tested each of my patches incrementally on my hardware with both
-connection methods. The original fallback behavior was reproducible
-after each of the first two patches. With the full series applied,
-both devices remained in XInput mode throughout the 30-second
-observation period without re-enumerating.
-
-I also build-tested each patch with all four combinations of
-CONFIG_JOYSTICK_XPAD_LEDS and CONFIG_JOYSTICK_XPAD_FF Kconfig
-options.
-
-AI coding Agents including Codex and Antigravity assisted me with
-test automation, log analysis, code refactoring, and submission
-text.
-
-[1] https://lore.kernel.org/linux-input/tencent_72D4D10513DFB685733F4F75EDA62F6EE107@qq.com/
-[2] https://lore.kernel.org/linux-input/20260102030154.197749-3-liushuyu@aosc.io/
+No functional change intended.
 
 Signed-off-by: Jesse Guo <JesseGuoTech@outlook.com>
 ---
-Jesse Guo (3):
-      Input: xpad - replace the bool quirk flag with a bitmask in struct usb_xpad
-      Input: xpad - factor out the xpad_send_command() helper
-      Input: xpad - keep the Beitong BTP-KP20 in XInput mode
+ drivers/input/joystick/xpad.c | 9 ++++-----
+ 1 file changed, 4 insertions(+), 5 deletions(-)
 
- drivers/input/joystick/xpad.c | 87 +++++++++++++++++++++----------------------
- 1 file changed, 43 insertions(+), 44 deletions(-)
----
-base-commit: 3bfda387372dbf0fb6aca8d59d1dc16eab36c874
-change-id: 20261226-xpad-kp20-0bf68f88ac02
+diff --git a/drivers/input/joystick/xpad.c b/drivers/input/joystick/xpad.c
+index 4c17486d07dc..2281f4ef0ad3 100644
+--- a/drivers/input/joystick/xpad.c
++++ b/drivers/input/joystick/xpad.c
+@@ -796,7 +796,7 @@ struct usb_xpad {
+ 	const char *name;		/* name of the device */
+ 	struct work_struct work;	/* init/remove device from callback */
+ 	time64_t mode_btn_down_ts;
+-	bool delay_init;		/* init packets should be delayed */
++	u8 flags;			/* bitmap flags for device-specific quirks */
+ 	bool delayed_init_done;
+ };
+ 
+@@ -1090,7 +1090,7 @@ static void xpadone_process_packet(struct usb_xpad *xpad, u16 cmd, unsigned char
+ 	} else if (data[0] == GIP_CMD_ANNOUNCE) {
+ 		int error;
+ 
+-		if (xpad->delay_init && !xpad->delayed_init_done) {
++		if ((xpad->flags & FLAG_DELAY_INIT) && !xpad->delayed_init_done) {
+ 			xpad->delayed_init_done = true;
+ 			error = xpad_start_input(xpad);
+ 			if (error)
+@@ -1281,7 +1281,7 @@ static bool xpad_prepare_next_init_packet(struct usb_xpad *xpad)
+ 	 * controller connects. In these cases, we need to wait until we get
+ 	 * an announce packet from them to send the init packet sequence.
+ 	 */
+-	if (xpad->delay_init && !xpad->delayed_init_done)
++	if ((xpad->flags & FLAG_DELAY_INIT) && !xpad->delayed_init_done)
+ 		return false;
+ 
+ 	/* Perform initialization sequence for Xbox One pads that require it */
+@@ -2101,8 +2101,7 @@ static int xpad_probe(struct usb_interface *intf, const struct usb_device_id *id
+ 	xpad->mapping = xpad_device[i].mapping;
+ 	xpad->xtype = xpad_device[i].xtype;
+ 	xpad->name = xpad_device[i].name;
+-	if (xpad_device[i].flags & FLAG_DELAY_INIT)
+-		xpad->delay_init = true;
++	xpad->flags = xpad_device[i].flags;
+ 
+ 	xpad->packet_type = PKT_XB;
+ 	INIT_WORK(&xpad->work, xpad_presence_work);
 
-Best regards,
 -- 
-Jesse Guo <JesseGuoTech@outlook.com>
+2.98.0
 
