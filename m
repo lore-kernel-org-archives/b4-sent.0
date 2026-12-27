@@ -1,132 +1,166 @@
 From: Anatoliy Oleinikov <admin@wizle.tech>
-Date: Sun, 27 Dec 2026 10:10:33 +0000
-Subject: [PATCH net] net: bridge: switchdev: continue MDB deletion replay
- on error
+Subject: [PATCH net-next v3 0/4] net: bridge, dsa: track MDB memberships by
+ cookie
+Date: Sun, 27 Dec 2026 10:12:20 +0000
+Message-Id: <20261227-mdb-pair-v3-0-689979a9b9e6@wizle.tech>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261227-mdb-del-replay-v1-1-b24a991553da@wizle.tech>
-X-B4-Tracking: v=1; b=H4sIABjkMGsC/yWM0QrCMAxFf2Xk2aANOMVfER/SNHORrY52E2Xs3
- 2318RzOvStkTaYZLs0KSV+W7RkLuF0D0nO8K1ooDHSg1hGdcAwegw6YdBr4g+7ozyIdU0sOymh
- K2tn7d3iFqDPc/jIv/qEy16uaec6KPnGUvqoS7ke2CNv2BSLjvi2SAAAA
-X-Change-ID: 20261227-mdb-del-replay-15b8ccfa2621
-To: Nikolay Aleksandrov <razor@blackwall.org>, 
- Ido Schimmel <idosch@nvidia.com>, "David S. Miller" <davem@davemloft.net>, 
- Eric Dumazet <edumazet@kernel.org>, Jakub Kicinski <kuba@kernel.org>, 
- Paolo Abeni <pabeni@redhat.com>, Willem de Bruijn <willemb@google.com>, 
- Simon Horman <horms@kernel.org>, netdev@vger.kernel.org
-Cc: bridge@lists.linux.dev, netdev@vger.kernel.org, 
+Content-Transfer-Encoding: 8bit
+X-B4-Tracking: v=1; b=H4sIAITkMGsC/2WOzQ7CIBCEX6XhLMqCturJ9zAeoF3aNUoNYP1L3
+ 12oF43H2Zn5Zl8soCcMbFu8mMeBAvUuCTUrWN1p1yKnJmkmhSxBijU/N4ZfNHlerqRSQq2MNTV
+ L8YtHS/cJtWcOI3d4j+zwccLVHLGOmZSzRgfkxmtXd/nUe2rJLc6aXHY7CrH3j+mnASbe//wAX
+ HA0sMFKWAkN7m70POE8YmLm1UF+NQG+mjI1rbVgK7k0CuCnOY7jG5PER4wVAQAA
+X-Change-ID: 20261208-mdb-pair-65233035bfbc
+To: Jiri Pirko <jiri@resnulli.us>, Ivan Vecera <ivecera@redhat.com>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
+ Willem de Bruijn <willemb@google.com>, Simon Horman <horms@kernel.org>, 
  Nikolay Aleksandrov <razor@blackwall.org>, Ido Schimmel <idosch@nvidia.com>, 
- Vladimir Oltean <olteanv@gmail.com>, Andrew Lunn <andrew@lunn.ch>, 
+ Andrew Lunn <andrew@lunn.ch>, Vladimir Oltean <olteanv@gmail.com>, 
+ Jonathan Corbet <corbet@lwn.net>, Shuah Khan <skhan@linuxfoundation.org>, 
+ Randy Dunlap <rdunlap@infradead.org>, netdev@vger.kernel.org
+Cc: netdev@vger.kernel.org, bridge@lists.linux.dev, 
+ linux-doc@vger.kernel.org, Nikolay Aleksandrov <razor@blackwall.org>, 
+ Ido Schimmel <idosch@nvidia.com>, Vladimir Oltean <olteanv@gmail.com>, 
+ Andrew Lunn <andrew@lunn.ch>, 
  =?utf-8?q?Jens_Emil_Schulz_=C3=98stergaard?= <jensemil.schulzostergaard@microchip.com>, 
  Anatoliy Oleinikov <admin@wizle.tech>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798366234; l=3427;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798366349; l=6886;
  i=admin@wizle.tech; s=20261202; h=from:subject:message-id;
- bh=HBFPqKTqCnROfzJejKqcGXscZRLSvxvYrL7UGI/nQYk=;
- b=a8A6s/+xcbspAd3b4lCWM+1ha0Sx3opbzxNjg4CO6n+9khkGErYUVZhuxCNBI0xK4iuu5Ykag
- 8PU8ZgTIvncB2fgOQQq8W8HVYILi/4xBDY/8Di3tRKsEcclwxCalE/A
+ bh=j2SGj+VFJwZhY2G0uB0Cqf0V54VG4v+nAJwX7YUzqyc=;
+ b=a8XJ0lsMSsayKaMq9cDSCkjwJZFmQkAuhfhBEB9PrkJe9IXcJ/+grfQMc4dQcIqXSUTrpEgzp
+ blQIjD4+zCbBUG3HOIQRDoHN7x56+lLnrFjG2E6gR/O8bX7j4q4ZHVe
 X-Developer-Key: i=admin@wizle.tech; a=ed25519;
  pk=hbyYTn3b70/Mc+SQK74Eisxf7NdLpEDQYKQqi8345mA=
 X-Endpoint-Received: by B4 Relay for admin@wizle.tech/20261202 with auth_id=1720
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When a port stops offloading the bridge, br_switchdev_mdb_replay() replays
-the deletion of its port groups and of the host joins to its driver. The
-replay stops at the first deletion that fails, and delivers none if it
-runs out of memory while it collects them. The port leaves all the same,
-as nbp_switchdev_unsync_objs() has no use for the error, so the driver
-keeps every entry after the failed one, and nobody deletes them later. On
-DSA these also hold references on the entries of the CPU port and of the
-DSA links, which then outlive the last member of the group.
+A switch whose multicast entries are keyed by MAC address and VID cannot
+tell apart IP groups that share a MAC address: when a port leaves one of
+them, its driver removes the port from the entry the other group still
+needs. Jens Emil Schulz Østergaard showed in a review of the lan9645x
+driver [1] that the driver cannot count its way out of it, as the bridge
+also notifies switchdev of changes to an existing port group.
 
-Stopping makes sense for additions, where the error fails the offload.
-There is nothing to refuse in a deletion, so go on past the ones that
-fail, deliver what was collected before an allocation failed, and return
-the first error at the end.
+v2 made the bridge notify only when a group is joined or left, and counted
+the entries in DSA. Nikolay Aleksandrov showed on dsa_loop that a count
+per MAC address and VID cannot be exact: it cannot tell the failed
+addition of one group from the successful one of another, and neither can
+the check that keeps the replay from repeating a queued addition. He
+suggested to give each membership a cookie, which is what v3 does.
 
-Fixes: 7e8c18586daf ("net: bridge: allow the switchdev replay functions to be called for deletion")
-Signed-off-by: Anatoliy Oleinikov <admin@wizle.tech>
+Patch 1 gives each port group and each host join a u64 cookie and passes
+it in the MDB object. Patch 2 stops the notifications for changes that
+the MDB object does not carry. A replace still notifies, with the same
+cookie, so that it retries an offload that had failed. Patch 3 indexes
+the MDB entries of DSA ports in an rhashtable. Patch 4 makes DSA count the
+entries on all ports, and hold one reference per cookie: a repeated
+addition does not take another one, and the deletion of a membership that
+the port has not accepted does not drop the one of another group. What is
+left of them when a port leaves a bridge, or fails to join it, is deleted
+before the drivers are told that it leaves.
+
+Drivers other than DSA see one new field, which they can ignore, and fewer
+repeated additions.
+
+The fix for the replay of the deletions, which stops at the first one that
+fails, is sent separately to net: "net: bridge: switchdev: continue MDB
+deletion replay on error". The series does not depend on it, but both
+change the lines around the calls in br_switchdev_mdb_replay(), so merging
+net into net-next will conflict there.
+
+One case stays as it was. When the last port leaves an L2 group that the
+host has joined as well, br_multicast_sg_del_exclude_ports(), which is
+meant for (S, G) entries, clears host_joined without a notification. The
+host entry then stays in switchdev. With patch 4, DSA deletes it when the
+port leaves the bridge.
+
+Tested in an arm64 virtme-ng VM on net-next (all four patches build
+cleanly with W=1 individually):
+
+- bridge_mdb.sh, bridge_mdb_host.sh, bridge_mdb_port_down.sh,
+  bridge_igmp.sh (17/17) and bridge_mld.sh (15/15) all pass.
+  bridge_mdb_max.sh passes 67/73; the 6 failures are in
+  test_maxgroups_too_low() on ctl4/ctl6, where the test script itself
+  calls bridge_maxgroups_errmsg_check_cfg instead of ..._${CFG} on a
+  control-plane add that has no netlink extack.
+- On veth with ftrace on switchdev_port_obj_{add,del}: a port group
+  added, replaced twice (including source_list) and deleted makes 4
+  additions and 2 deletions; a host join added, replaced and deleted
+  makes 2 and 1; IGMPv3 EXCLUDE {}, BLOCK {S1}, ALLOW {S2} followed by
+  delete makes 3 additions and 3 deletions (down from 6 and 3).
+- On dsa_loop with test-only MDB ops (supporting -ENOSPC injection on
+  port_mdb_add) and a test-only knob to skip the deletion replay, traced
+  with dsa_mdb_* events:
+  - two groups sharing one MAC (239.1.1.1, 239.129.1.1) produce add_hw,
+    add_bump (refcount 2), del_drop (1), del_hw;
+  - failed add of G1 (-ENOSPC), successful add of G2 on the same MAC,
+    then del of G1 leaves G2 untouched (no driver call); del of G2 calls
+    del_hw;
+  - failed add of G1 (-ENOSPC), then replace retries and succeeds
+    (add_hw); a second replace on the offloaded G1 is a no-op (same
+    cookie); del calls del_hw;
+  - host join on br0 takes references on the CPU port, host replace is a
+    no-op, host del drops them cleanly;
+  - port leave with and without the deletion replay removes both
+    references, and re-joining and re-adding hits add_hw, with no kernel
+    warnings.
+
+The code, the changelogs and this letter were drafted with Claude
+(Anthropic).
+
+[1] https://lore.kernel.org/netdev/DN4BH0TO8KZ0.1PCZKO375ZQNV@microchip.com/
+
+Changes in v3:
+- Identify memberships by a u64 cookie in struct switchdev_obj_port_mdb
+  instead of counting per MAC address and VID (Nikolay Aleksandrov).
+- Compare the cookie in the replay's check for queued additions and on
+  the completion of an offload.
+- Notify switchdev of a replace again, with the same cookie, so that it
+  still retries a failed offload, as mlxsw needs. The changes of the
+  offload flags in v2's patch 1 are gone with that.
+- Do not pass the host joins that (S, G) entries inherit from (*, G) to
+  switchdev, neither in the replay nor in a deletion through netlink.
+- Drop v2's patch 2. The replay stays off while snooping is disabled, as
+  lan966x and mlxsw need. Its other part, going on past a failed
+  deletion, is the separate fix for net.
+- Look up the MDB entries of DSA ports in an rhashtable instead of a list.
+- Undo an addition on the other switches of the tree and on the conduit if
+  one of them refuses it, and let a deletion reach all switches even if
+  one fails it.
+- Delete the leftovers of a port before DSA_NOTIFIER_BRIDGE_LEAVE, also
+  when joining the bridge fails, and delete them from the DSA links of
+  other switches, the CPU port and the conduit too.
+- Update all comments on the address tracepoints, and dsa.rst.
+- Link to v2: https://lore.kernel.org/netdev/20261211-mdb-pair-v2-0-fff1f724b311@wizle.tech/
+
 ---
-This was a part of patch 2 of the mdb-pair series [1]. The other part,
-the replay with multicast snooping disabled, is dropped: Nikolay
-Aleksandrov pointed out that it breaks lan966x and mlxsw.
+Anatoliy Oleinikov (4):
+      net: switchdev, bridge: add membership cookie to MDB objects
+      net: bridge: mdb: notify switchdev only on membership changes
+      net: dsa: index port MDB entries in an rhashtable
+      net: dsa: track bridge MDB memberships by cookie on all ports
 
-[1] https://lore.kernel.org/netdev/20261211-mdb-pair-v2-0-fff1f724b311@wizle.tech/
+ Documentation/networking/dsa/dsa.rst |  16 ++-
+ include/net/dsa.h                    |  15 +-
+ include/net/switchdev.h              |   6 +
+ net/bridge/br_mdb.c                  |  12 +-
+ net/bridge/br_multicast.c            |  29 +++-
+ net/bridge/br_private.h              |   7 +-
+ net/bridge/br_switchdev.c            |  30 ++--
+ net/dsa/dsa.c                        |  20 +++
+ net/dsa/port.c                       | 259 +++++++++++++++++++++++++++--------
+ net/dsa/port.h                       |   9 +-
+ net/dsa/switch.c                     | 167 ++++++++++++++++++----
+ net/dsa/switch.h                     |   8 ++
+ net/dsa/trace.h                      |  24 ++--
+ net/dsa/user.c                       |   2 +-
+ net/switchdev/switchdev.c            |   1 +
+ 15 files changed, 477 insertions(+), 128 deletions(-)
 ---
- net/bridge/br_switchdev.c | 33 +++++++++++++++++++--------------
- 1 file changed, 19 insertions(+), 14 deletions(-)
-
-diff --git a/net/bridge/br_switchdev.c b/net/bridge/br_switchdev.c
-index 10f3aea6a..dafde15d3 100644
---- a/net/bridge/br_switchdev.c
-+++ b/net/bridge/br_switchdev.c
-@@ -703,7 +703,7 @@ br_switchdev_mdb_replay(struct net_device *br_dev, struct net_device *dev,
- 	struct net_bridge *br;
- 	unsigned long action;
- 	LIST_HEAD(mdb_list);
--	int err = 0;
-+	int err = 0, ret;
- 
- 	ASSERT_RTNL();
- 
-@@ -740,10 +740,8 @@ br_switchdev_mdb_replay(struct net_device *br_dev, struct net_device *dev,
- 			err = br_switchdev_mdb_queue_one(&mdb_list, dev, action,
- 							 SWITCHDEV_OBJ_ID_HOST_MDB,
- 							 mp, br_dev);
--			if (err) {
--				spin_unlock_bh(&br->multicast_lock);
--				goto out_free_mdb;
--			}
-+			if (err)
-+				goto out_unlock;
- 		}
- 
- 		for (pp = &mp->ports; (p = mlock_dereference(*pp, br)) != NULL;
-@@ -754,23 +752,30 @@ br_switchdev_mdb_replay(struct net_device *br_dev, struct net_device *dev,
- 			err = br_switchdev_mdb_queue_one(&mdb_list, dev, action,
- 							 SWITCHDEV_OBJ_ID_PORT_MDB,
- 							 mp, dev);
--			if (err) {
--				spin_unlock_bh(&br->multicast_lock);
--				goto out_free_mdb;
--			}
-+			if (err)
-+				goto out_unlock;
- 		}
- 	}
- 
-+out_unlock:
- 	spin_unlock_bh(&br->multicast_lock);
- 
-+	/* A failed addition fails the replay. A deletion cannot be refused and
-+	 * is not retried, so deliver as many of them as possible.
-+	 */
-+	if (err && adding)
-+		goto out_free_mdb;
-+
- 	list_for_each_entry(obj, &mdb_list, list) {
--		err = br_switchdev_mdb_replay_one(nb, dev,
-+		ret = br_switchdev_mdb_replay_one(nb, dev,
- 						  SWITCHDEV_OBJ_PORT_MDB(obj),
- 						  action, ctx, extack);
--		if (err == -EOPNOTSUPP)
--			err = 0;
--		if (err)
--			goto out_free_mdb;
-+		if (!ret || ret == -EOPNOTSUPP)
-+			continue;
-+		if (!err)
-+			err = ret;
-+		if (adding)
-+			break;
- 	}
- 
- out_free_mdb:
-
----
-base-commit: 9b5851b2827ebc361426082874a1d274aa989799
-change-id: 20261227-mdb-del-replay-15b8ccfa2621
+base-commit: 52ea7895c537e60cb3b6e15831ab729d3f9fac2e
+change-id: 20261208-mdb-pair-65233035bfbc
 
 Best regards,
 --  
