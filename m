@@ -1,83 +1,255 @@
-From: YuChia-Kan <raspberrykan@stu.hqu.edu.cn>
-Date: Mon, 28 Dec 2026 02:07:32 +0800
-Subject: [PATCH] arm64: dts: amlogic: fix Wi-Fi host-wake interrupt on
- Xiaomi Mi Box 4
+From: SahabeAtlas <sahabeatlas@gmail.com>
+Date: Sun, 27 Dec 2026 21:21:47 +0300
+Subject: [PATCH] selftests/x86: Add standalone minimal assembly debug shell
+ (BLuSH)
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261228-mibox4-fix-wifi-irq-v1-1-e88f31d6596e@stu.hqu.edu.cn>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMWQqDMBSF4a3IffZCkjrhVqQPDjf1CE5Jq4K49
- 6b28eNw/pO8OIinMjrJyQaPeQrQcURtX08vYXTBZJTJtDEFj2jmI2GLg3dYMNzKqerywtZKq+R
- B4bk4CftdrZ5/+08zSPv+pei6vqY5X5V3AAAA
-X-Change-ID: 20261228-mibox4-fix-wifi-irq-50d78fa01043
-To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, 
- Neil Armstrong <neil.armstrong@linaro.org>, 
- Kevin Hilman <khilman@baylibre.com>, Jerome Brunet <jbrunet@baylibre.com>, 
- Martin Blumenstingl <martin.blumenstingl@googlemail.com>
-Cc: devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- linux-amlogic@lists.infradead.org, YuChia-Kan <raspberrykan@stu.hqu.edu.cn>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1648;
- i=raspberrykan@stu.hqu.edu.cn; h=from:subject:message-id;
- bh=5dWnjaRz6blGYJGreZZd9HYQ0RxR+HRQSYG+3CxevAk=;
- b=owEBbQKS/ZANAwAKAZoNcluxItUHAcsmYgBrMVPoxkJH98oq6De1EsTBoBoRBt/q9Tw9sLooy
- h1nfSJruvyJAjMEAAEKAB0WIQTDd02egjFwFlgfDD2aDXJbsSLVBwUCazFT6AAKCRCaDXJbsSLV
- B6QED/9L9TYdFvcS2JvIPxRTMNuv7bwUchPxmUoaR0gUoKqmHIVT7apLMprwgzvSx2tRB0d8SmO
- aiG0B2xQv7+LLyw2wcPEAbf3jR3ZCYz3qkvKMDM6mQmYTX/jR2+mfZI1few8JSvoKwaKPhH1g/h
- 77gj39Yym03a5MlqgIpyxl2vBUyF/J2nDNk0Ueltu+ZQlOp0ZuJT6bv4bsARO58vkftKO9DEYPw
- uzLHOKEt1KZ5S4qceOVLODOq8Fd0xRYNAVoFr9f+GP+yqmxX6dxAlILA/bKz3uIRgu0FnPiPshO
- 9/7A31APKnsZLd/8Zx+a+h9WkohNGA/bYW4WPbBSQ6zyKYzQ3rMAP3w0N6igQjDIyXupYA3JgIV
- K5FrR7YRZi6Q6Zh9gis/sbGPCLICgPl4iRArdOAfAlTL7hFzbrJc4Gf2NXIOqEMwt825EECWsRn
- tqwuBicBFZyQ1exgkM8pxK85ifV4XQ8HbVCryspvP6hVMSlSctmks3Le6STEfhTYPp/ToUK/QtR
- rgVPTWKwJ6sDIrux2aQehcxvoyOi27yiOC7FlX/l3UY03vScbrDYtt2vzEzniwlNUw90X/Ff+rc
- RZKWF4wwHIK7zvBz1wzhvQt165C8eluuTjhuA8XdL4mR6xVEH17Y4d/mI8XXSNPM+D/p4SvUJbs
- hGHi0I0+mZ7KSRA==
-X-Developer-Key: i=raspberrykan@stu.hqu.edu.cn; a=openpgp;
- fpr=C3774D9E82317016581F0C3D9A0D725BB122D507
-X-Endpoint-Received: by B4 Relay for raspberrykan@stu.hqu.edu.cn/default with auth_id=2020
+Message-Id: <20261227-blush-dbg-v1-1-0c55ea5139a6@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDIyNz3aSc0uIM3ZSkdN20VIPEZGPTVKCogRJQfUFRalpmBdis6NjaWgD
+ 3tZl0WwAAAA==
+X-Change-ID: 20261227-blush-dbg-fe0ac35e2270
+To: shuah@kernel.org
+Cc: x86@kernel.org, SahabeAtlas <sahabeatlas@gmail.com>, mingo@redhat.com, 
+ bp@alien8.de, linux-kselftest@vger.kernel.org, 
+ Thomas Gleixner <tglx@kernel.org>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798395723; l=5089;
+ i=sahabeatlas@gmail.com; s=20261227; h=from:subject:message-id;
+ bh=+zlf+34Sw37hW7zu4TM6aIwXnQ0cWNdPp2YkXdWI3aI=;
+ b=o0crxA7vltXTxq2Z3bPuRBig+F3ClDoJjeOBO48XxyJNScrhSud2fNXFcckmPsjTv8oX8pV1A
+ IRSrJMMTw5dDGBlrH6Xlp+iQ37F/KUkOFn7DX7uLKiQnUGp5Q4eYZZq
+X-Developer-Key: i=sahabeatlas@gmail.com; a=ed25519;
+ pk=1pHbuqxekGXJGl+Sjg6F7KBwMQ5zMcqkpW7l/fpAurs=
+X-Endpoint-Received: by B4 Relay for sahabeatlas@gmail.com/20261227 with auth_id=2021
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The stock device tree uses GPIO offset 0x56 (86) for the Wi-Fi
-host-wake signal, corresponding to GPIOX_7.
+Add a zero-dependency, standalone x86_64 assembly debug shell (BLuSH)
+for quick kernel boot verification and basic runtime checks (version,
+uptime, supported filesystems) without requiring libc or an initramfs.
 
-However, the Meson GPIO interrupt controller uses a different
-numbering scheme. According to Table III.22.9 (GPIO Interrupt
-Sources) of the Amlogic S905X datasheet, GPIOX_0 through GPIOX_18
-map to interrupt inputs 89 through 107.
-
-Using GPIOX_7 directly as the interrupt specifier selects
-GPIODV_27 instead of GPIOX_7.
-
-Use interrupt input 96 to select GPIOX_7.
-
-Fixes: 36f28822232a ("arm64: dts: amlogic: add Xiaomi Mi Box 4 support")
-Link: https://dl.khadas.com/products/vim1/datasheet/s905x-datasheet-v0.3.pdf#page=94
-Signed-off-by: YuChia-Kan <raspberrykan@stu.hqu.edu.cn>
+Signed-off-by: SahabeAtlas <sahabeatlas@gmail.com>
+Cc: shuah@kernel.org
+Cc: tglx@linutronix.de
+Cc: mingo@redhat.com
+Cc: bp@alien8.de
+Cc: linux-kselftest@vger.kernel.org
+Cc: x86@kernel.org
 ---
- arch/arm64/boot/dts/amlogic/meson-gxlx-s905l-xiaomi-mibox4.dts | 3 ++-
- 1 file changed, 2 insertions(+), 1 deletion(-)
+ tools/testing/selftests/x86/BLuSH.asm | 186 ++++++++++++++++++++++++++++++++++
+ tools/testing/selftests/x86/Makefile  |   3 +
+ 2 files changed, 189 insertions(+)
 
-diff --git a/arch/arm64/boot/dts/amlogic/meson-gxlx-s905l-xiaomi-mibox4.dts b/arch/arm64/boot/dts/amlogic/meson-gxlx-s905l-xiaomi-mibox4.dts
-index 3b293dc31..9a07e1b52 100644
---- a/arch/arm64/boot/dts/amlogic/meson-gxlx-s905l-xiaomi-mibox4.dts
-+++ b/arch/arm64/boot/dts/amlogic/meson-gxlx-s905l-xiaomi-mibox4.dts
-@@ -286,7 +286,8 @@ rtl8723ds: wifi@1 {
- 		nvmem-cells = <&wifi_mac>;
- 		nvmem-cell-names = "mac-address";
- 		interrupt-parent = <&gpio_intc>;
--		interrupts = <GPIOX_7 IRQ_TYPE_LEVEL_HIGH>;
-+		/* WLAN_HOST_WAKE on GPIOX_7 */
-+		interrupts = <96 IRQ_TYPE_LEVEL_HIGH>;
- 		interrupt-names = "host-wake";
- 	};
- };
+diff --git a/tools/testing/selftests/x86/BLuSH.asm b/tools/testing/selftests/x86/BLuSH.asm
+new file mode 100644
+index 0000000..9d5cc44
+--- /dev/null
++++ b/tools/testing/selftests/x86/BLuSH.asm
+@@ -0,0 +1,186 @@
++/* SPDX-License-Identifier: GPL-2.0 */
++.section .data
++prompt:
++    .ascii "BLuSH> "
++    prompt_len = . - prompt
++
++help_msg:
++    .ascii "Commands: version, fsys, uptime, help, exit\n"
++    help_len = . - help_msg
++
++unknown_msg:
++    .ascii "Unknown command. Type 'help'.\n"
++    unknown_len = . - unknown_msg
++
++fs_path:
++    .asciz "/proc/filesystems"
++
++fs_err:
++    .ascii "Failed to read /proc/filesystems\n"
++    fs_err_len = . - fs_err
++
++up_prefix:
++    .ascii "Uptime (s): "
++    up_pref_len = . - up_prefix
++
++newline:
++    .byte 10
++
++.section .bss
++    .lcomm in_buf, 64
++    .lcomm uts_buf, 390
++    .lcomm sys_buf, 112
++    .lcomm fs_buf, 512
++    .lcomm num_buf, 24
++
++.section .text
++.global _start
++
++_start:
++    movq (%rsp), %rax
++    cmpq $1, %rax
++    je .auto_selftest
++
++.main_loop:
++    movq $1, %rax
++    movq $1, %rdi
++    leaq prompt(%rip), %rsi
++    movq $prompt_len, %rdx
++    syscall
++
++    xorq %rax, %rax
++    xorq %rdi, %rdi
++    leaq in_buf(%rip), %rsi
++    movq $63, %rdx
++    syscall
++    cmpq $1, %rax
++    jle .main_loop
++
++    movl in_buf(%rip), %eax
++    cmpl $0x74697865, %eax
++    je .cmd_exit
++    cmpl $0x706C6568, %eax
++    je .cmd_help
++    cmpl $0x73797366, %eax
++    je .cmd_fsys
++    cmpl $0x69747075, %eax
++    je .cmd_uptime
++    cmpl $0x73726576, %eax
++    je .cmd_version
++
++    movq $1, %rax
++    movq $1, %rdi
++    leaq unknown_msg(%rip), %rsi
++    movq $unknown_len, %rdx
++    syscall
++    jmp .main_loop
++
++.auto_selftest:
++    call .do_version
++    call .do_uptime
++    jmp .cmd_exit
++
++.cmd_help:
++    movq $1, %rax
++    movq $1, %rdi
++    leaq help_msg(%rip), %rsi
++    movq $help_len, %rdx
++    syscall
++    jmp .main_loop
++
++.cmd_version:
++    call .do_version
++    jmp .main_loop
++
++.do_version:
++    movq $63, %rax
++    leaq uts_buf(%rip), %rdi
++    syscall
++    leaq uts_buf+130(%rip), %rsi
++    xorq %rdx, %rdx
++.v_len:
++    cmpb $0, (%rsi,%rdx)
++    je .v_print
++    incq %rdx
++    jmp .v_len
++.v_print:
++    movq $1, %rax
++    movq $1, %rdi
++    syscall
++    movq $1, %rax
++    movq $1, %rdi
++    leaq newline(%rip), %rsi
++    movq $1, %rdx
++    syscall
++    ret
++
++.cmd_uptime:
++    call .do_uptime
++    jmp .main_loop
++
++.do_uptime:
++    movq $99, %rax
++    leaq sys_buf(%rip), %rdi
++    syscall
++    movq $1, %rax
++    movq $1, %rdi
++    leaq up_prefix(%rip), %rsi
++    movq $up_pref_len, %rdx
++    syscall
++    movq sys_buf(%rip), %rax
++    leaq num_buf+22(%rip), %rdi
++    movb $10, 1(%rdi)
++    movq $10, %rcx
++.u_conv:
++    xorq %rdx, %rdx
++    divq %rcx
++    addb $'0', %dl
++    movb %dl, (%rdi)
++    decq %rdi
++    testq %rax, %rax
++    jnz .u_conv
++    incq %rdi
++    leaq num_buf+24(%rip), %rdx
++    subq %rdi, %rdx
++    movq %rdi, %rsi
++    movq $1, %rax
++    movq $1, %rdi
++    syscall
++    ret
++
++.cmd_fsys:
++    movq $2, %rax
++    leaq fs_path(%rip), %rdi
++    xorq %rsi, %rsi
++    syscall
++    cmpq $0, %rax
++    jl .fs_fail
++    movq %rax, %r8
++    xorq %rax, %rax
++    movq %r8, %rdi
++    leaq fs_buf(%rip), %rsi
++    movq $511, %rdx
++    syscall
++    movq %rax, %r9
++    movq $3, %rax
++    movq %r8, %rdi
++    syscall
++    movq $1, %rax
++    movq $1, %rdi
++    leaq fs_buf(%rip), %rsi
++    movq %r9, %rdx
++    syscall
++    jmp .main_loop
++
++.fs_fail:
++    movq $1, %rax
++    movq $1, %rdi
++    leaq fs_err(%rip), %rsi
++    movq $fs_err_len, %rdx
++    syscall
++    jmp .main_loop
++
++.cmd_exit:
++    movq $60, %rax
++    xorq %rdi, %rdi
++    syscall
+diff --git a/tools/testing/selftests/x86/Makefile b/tools/testing/selftests/x86/Makefile
+index 7565d2c..bb82d6c 100644
+--- a/tools/testing/selftests/x86/Makefile
++++ b/tools/testing/selftests/x86/Makefile
+@@ -141,3 +141,6 @@ $(OUTPUT)/avx_64: EXTRA_FILES += xstate.c
+ $(OUTPUT)/apx_64: EXTRA_FILES += xstate.c
+ 
+ $(OUTPUT)/sigframe_fpu_portability_64: CFLAGS += -mno-avx -mno-avx512f
++
++$(OUTPUT)/blush: BLuSH.asm
++	$(AS) --64 $< -o $(OUTPUT)/blush.o && $(LD) -s $(OUTPUT)/blush.o -o $@
 
 ---
 base-commit: a79543c10b2022bbe6bc557a4c2f945f3b959e9e
-change-id: 20261228-mibox4-fix-wifi-irq-50d78fa01043
+change-id: 20261227-blush-dbg-fe0ac35e2270
 
 Best regards,
---  
-YuChia-Kan <raspberrykan@stu.hqu.edu.cn>
+-- 
+SahabeAtlas <sahabeatlas@gmail.com>
 
