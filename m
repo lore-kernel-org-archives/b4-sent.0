@@ -1,130 +1,123 @@
-From: Christopher Griffin <christophergriffin05@gmail.com>
-Date: Sat, 26 Dec 2026 23:23:29 -0600
-Subject: [PATCH ath-next] wifi: ath12k: fix a NULL ar in set_key when a
- restart fails
+From: Dmitry Bakhmatov <desmitry@gmail.com>
+Date: Sun, 27 Dec 2026 10:59:38 +0500
+Subject: [PATCH] module: load codetags before parsing parameters
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261226-b4-ath12k-set-key-null-ar-v1-1-70b1d97c5a06@gmail.com>
-X-B4-Tracking: v=1; b=H4sIANCgMGsC/yWMwQ6CMBAFf4Xs2U3oSoj4K8ZDWZ+yQqppi8EQ/
- t2qx8lkZqWEaEh0rFaKeFmyRyjgdhXp4MMNbJfCJLW0TqTlvmGfBycjJ2Qe8eYwTxP7yM2h03q
- vnUI9lf4ZcbXl9z5RaThgyXT+mzT3d2j+rmnbPmFh7p+HAAAA
-X-Change-ID: 20261226-b4-ath12k-set-key-null-ar-489c03c9ceca
-To: Jeff Johnson <jjohnson@kernel.org>
-Cc: Baochen Qiang <baochen.qiang@oss.qualcomm.com>, 
- Vasanthakumar Thiagarajan <vasanthakumar.thiagarajan@oss.qualcomm.com>, 
- Jose Ignacio Tornos Martinez <jtornosm@redhat.com>, 
- Jeff Johnson <jeff.johnson@oss.qualcomm.com>, 
- linux-wireless@vger.kernel.org, ath12k@lists.infradead.org, 
- linux-kernel@vger.kernel.org, 
- Christopher Griffin <christophergriffin05@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798349008; l=4007;
- i=christophergriffin05@gmail.com; s=20261024; h=from:subject:message-id;
- bh=jznLBl2CwVABbI81BH+FZlttQQ7L8t5I951IaYxkuOw=;
- b=rnzqcsr/mxoXenluvXfxk0eBOkYTGONJkN1RtV5AZ2cCWZBgMB2mzehkN8JR8epVMTRgu8CpB
- ZSvcf6AzL/EBSlqhZaB7loIleiMVATglMWvz15qb/hWDGmXvoC6qcRF
-X-Developer-Key: i=christophergriffin05@gmail.com; a=ed25519;
- pk=oa9tkTNpiGoFWdGvpDHXLSobApmsh9BfrJRJrRJAvWA=
-X-Endpoint-Received: by B4 Relay for christophergriffin05@gmail.com/20261024 with auth_id=1309
+Message-Id: <20261227-module-codetag-params-v1-1-f1d036a153fc@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQ6CQAxA0auQrm0CjULwKsZF6VQoEYZMwZgQ7
+ u6oy7f4fwfXZOpwLXZI+jK3OGdUpwJk4LlXtJANVFJdETU4xbA9FSUGXbnHhRNPjmeuqb00FEQ
+ 6yO2S9GHv3/d2/9u3blRZvzM4jg+QuGPdeQAAAA==
+X-Change-ID: 20261227-module-codetag-params-4a629572dccb
+To: Luis Chamberlain <mcgrof@kernel.org>, Petr Pavlu <petr.pavlu@suse.com>, 
+ Daniel Gomez <da.gomez@kernel.org>, Sami Tolvanen <samitolvanen@google.com>, 
+ Aaron Tomlin <atomlin@atomlin.com>, Suren Baghdasaryan <surenb@google.com>, 
+ Andrew Morton <akpm@linux-foundation.org>
+Cc: Kent Overstreet <kent.overstreet@linux.dev>, Hao Ge <hao.ge@linux.dev>, 
+ linux-mm@kvack.org, linux-modules@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, stable@vger.kernel.org, 
+ Dmitry Bakhmatov <desmitry@gmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798351178; l=3333;
+ i=desmitry@gmail.com; s=20261226; h=from:subject:message-id;
+ bh=rDSfPgSC+bHgCI7SUM+RVvJ64oHj3VBXfuZLy7jy0Vc=;
+ b=EFrQMsSlAeWKydFhF/C9MHI2xY8tjqYeExUC9Tf0MULva7K7Fyf2dZGGOFg6PSDbJt+hEU6Dk
+ bClMWvfHJC2CUmz3ZmnxM1RoE0Fzxv1OZhHsRFeXZ1yRBnrFvDtDBI0
+X-Developer-Key: i=desmitry@gmail.com; a=ed25519;
+ pk=lJv59z4AIW1AfI0D9dlxK1pliw24aDiWFTmi63+OrQI=
+X-Endpoint-Received: by B4 Relay for desmitry@gmail.com/20261226 with auth_id=2000
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When the firmware crashes a second time while mac80211 restarts the
-hardware after the first crash, ath12k_mac_vdev_create() fails with
--ESHUTDOWN and sets arvif->ar to NULL. ath12k_mac_op_sta_state() warns
-about that, skips the link and returns 0, so mac80211 goes on and
-installs the keys of the stations again. For a pairwise key,
-ath12k_mac_op_set_key() passes arvif->ar on without a check:
+The callback of a module parameter may allocate memory. With memory
+allocation profiling enabled, the allocation is accounted to a tag of the
+module, but load_module() calls parse_args() before codetag_load_module()
+allocates the per-CPU counters of the tags. The kernel then writes through
+a NULL per-CPU pointer:
 
-  Unable to handle kernel read from unreadable memory at virtual
-  address 0000000000000000
-  Workqueue: events_freezable ieee80211_restart_work [mac80211]
-  pc : ath12k_mac_op_set_key+0x58/0x328 [ath12k]
-  lr : drv_set_key+0x8c/0x120 [mac80211]
-  Call trace:
-   ath12k_mac_op_set_key
-   ieee80211_iter_keys_rcu
-   ieee80211_reenable_keys
-   ieee80211_reconfig
-   ieee80211_restart_work
+  BUG: unable to handle page fault for address: ffff88809db24008
+  RIP: 0010:__alloc_tagging_slab_alloc_hook+0xf7/0x130
+  Call Trace:
+   __kmalloc_noprof+0x17c/0x190
+   quirks_param_set+0xd7/0x340 [nvme]
+   parse_args+0x12c/0x260
+   load_module+0x168a/0x1890
 
-The commit below replaced a lookup of ar that had this check. The path
-for group keys still tests arvif->is_created.
+This one is nvme.quirks= with nvme built as a module. When it happens in
+the initramfs, the machine doesn't find its root disk.
 
-Refuse to set a pairwise key on a link that has no ar, and skip such a
-link of an MLO station. No key is lost: the restart that follows the
-second crash installs it again.
+Load the codetags right before parse_args(). Unload them when one of the
+steps that follow fails; that wasn't needed as long as
+codetag_load_module() came last.
 
-Tested on an access point with an IPQ9574 and three QCN9274 (ath12k from
-backports 7.2), by crashing the firmware of the 5 GHz radio again within
-10 ms of the restart request, with one WPA2 client. Without this patch
-the one run that got there ended in the oops above. With it, 4 of 4 such
-runs went through the new check and the radio was back after the next
-restart, with the client in the 3 runs where that was read. MLO stations
-were not tested. On ath-next this is compile-tested only.
-
-The change and this message were written with Claude, an AI coding
-assistant.
-
-Tested-on: QCN9274 hw2.0 PCI WLAN.WBE.1.6-01243-QCAHKSWPL_SILICONZ-1
-
-Fixes: 25e18b9d6b4b ("wifi: ath12k: modify ath12k_mac_op_set_key() for MLO")
-Signed-off-by: Christopher Griffin <christophergriffin05@gmail.com>
+Fixes: 12ca42c23775 ("alloc_tag: allocate percpu counters for module tags dynamically")
+Cc: stable@vger.kernel.org
+Assisted-by: Claude:claude-opus-5-6
+Signed-off-by: Dmitry Bakhmatov <desmitry@gmail.com>
 ---
-This is the oops that I mentioned below the patch "wifi: ath12k: fix a
-NULL peer table lookup during firmware recovery" [1]. The two patches
-do not depend on each other.
+Tested with 7.4.0 in QEMU, before and after: nvme.quirks=, and a small
+module with a parameter that allocates. Loading, a bad second parameter,
+a failing init function, loading again and unloading all work now.
 
-The tested modules had both of them, and the series "wifi: ath11k,
-ath12k: reconnect the stations of an AP after a restart" [2], which
-makes the client come back with a new key.
+A callback that frees its memory in .free is still reported as "has N
+allocated at module unload", because free_module() unloads the codetags
+before it calls module_destroy_params(). The same happens today when such a
+parameter is written through sysfs, so I left that alone.
 
-A second crash can also hit the restart earlier, in
-ath12k_mac_op_start(). mac80211 then gives up ("Hardware became
-unavailable during restart") and the radio stays down. That happened in
-one more run and is not addressed here.
-
-[1] https://lore.kernel.org/r/20261226-b4-ath12k-peer-table-recovery-v1-1-a4594ae44415@gmail.com
-[2] https://lore.kernel.org/r/20261226-b4-ath-recovery-reconnect-ap-clients-v1-0-4873737b2b2b@gmail.com
+Found when a laptop didn't boot with nvme.quirks=. Investigated and written
+with the help of Claude Code (Opus 5.6 Max).
 ---
- drivers/net/wireless/ath/ath12k/mac.c | 11 +++++++++++
- 1 file changed, 11 insertions(+)
+ kernel/module/main.c | 13 ++++++-------
+ 1 file changed, 6 insertions(+), 7 deletions(-)
 
-diff --git a/drivers/net/wireless/ath/ath12k/mac.c b/drivers/net/wireless/ath/ath12k/mac.c
-index 429925b6270d8..e8cdadcf28423 100644
---- a/drivers/net/wireless/ath/ath12k/mac.c
-+++ b/drivers/net/wireless/ath/ath12k/mac.c
-@@ -6465,6 +6465,10 @@ int ath12k_mac_op_set_key(struct ieee80211_hw *hw, enum set_key_cmd cmd,
- 					 */
- 					continue;
+diff --git a/kernel/module/main.c b/kernel/module/main.c
+index 3fda27a55a..367f4a75fd 100644
+--- a/kernel/module/main.c
++++ b/kernel/module/main.c
+@@ -3616,6 +3616,11 @@ static int load_module(struct load_info *info, const char __user *uargs,
+ 	if (err)
+ 		goto bug_cleanup;
  
-+				/* no vdev, see below */
-+				if (!arvif->ar)
-+					continue;
++	/* Parsing args may allocate memory in the module, so do this first. */
++	err = codetag_load_module(mod);
++	if (err)
++		goto coming_cleanup;
 +
- 				ret = ath12k_mac_set_key(arvif->ar, cmd, arvif,
- 							 arsta, key);
- 				if (ret)
-@@ -6479,6 +6483,13 @@ int ath12k_mac_op_set_key(struct ieee80211_hw *hw, enum set_key_cmd cmd,
- 		if (WARN_ON(!arvif))
- 			return -EINVAL;
+ 	mod->async_probe_requested = async_probe;
  
-+		/* The vdev could not be created again: the firmware crashed
-+		 * once more during the restart. There is no peer to set a key
-+		 * for, and the next restart sets it.
-+		 */
-+		if (!arvif->ar)
-+			return cmd == SET_KEY ? -ENOLINK : 0;
-+
- 		ret = ath12k_mac_set_key(arvif->ar, cmd, arvif, arsta, key);
- 		if (ret)
- 			return ret;
+ 	/* Module is ready to execute: parsing args may do that. */
+@@ -3643,10 +3648,6 @@ static int load_module(struct load_info *info, const char __user *uargs,
+ 			goto sysfs_cleanup;
+ 	}
+ 
+-	err = codetag_load_module(mod);
+-	if (err)
+-		goto livepatch_cleanup;
+-
+ 	/* Get rid of temporary copy. */
+ 	free_copy(info, flags);
+ 
+@@ -3655,14 +3656,12 @@ static int load_module(struct load_info *info, const char __user *uargs,
+ 
+ 	return do_init_module(mod);
+ 
+- livepatch_cleanup:
+-	if (is_livepatch_module(mod))
+-		free_module_elf(mod);
+  sysfs_cleanup:
+ 	mod_sysfs_teardown(mod);
+  coming_cleanup:
+ 	mod->state = MODULE_STATE_GOING;
+ 	module_destroy_params(mod->kp, mod->num_kp);
++	codetag_unload_module(mod);
+ 	blocking_notifier_call_chain(&module_notify_list,
+ 				     MODULE_STATE_GOING, mod);
+ 	klp_module_going(mod);
 
 ---
-base-commit: 6c17058df51333bde765894cdb421862187d8c9d
-change-id: 20261226-b4-ath12k-set-key-null-ar-489c03c9ceca
+base-commit: a79543c10b2022bbe6bc557a4c2f945f3b959e9e
+change-id: 20261227-module-codetag-params-4a629572dccb
 
 Best regards,
 --  
-Christopher Griffin <christophergriffin05@gmail.com>
+Dmitry Bakhmatov <desmitry@gmail.com>
 
