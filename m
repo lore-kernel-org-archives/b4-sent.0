@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Sun, 27 Dec 2026 05:55:30 +0200
-Subject: [PATCH RFC 26/48] leds: rgb: leds-qcom-lpg: Support SDAM described
- by the NVMEM cells
+Date: Sun, 27 Dec 2026 05:55:31 +0200
+Subject: [PATCH RFC 27/48] regulator: qcom_usb_vbus: Support devices
+ created by the PMIC driver
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261227-b4-spmi-pmic-flat-v1-26-b3488aad9392@oss.qualcomm.com>
+Message-Id: <20261227-b4-spmi-pmic-flat-v1-27-b3488aad9392@oss.qualcomm.com>
 References: <20261227-b4-spmi-pmic-flat-v1-0-b3488aad9392@oss.qualcomm.com>
 In-Reply-To: <20261227-b4-spmi-pmic-flat-v1-0-b3488aad9392@oss.qualcomm.com>
 To: Stephen Boyd <sboyd@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
@@ -43,185 +43,78 @@ Cc: linux-kernel@vger.kernel.org, devicetree@vger.kernel.org,
  linux-watchdog@vger.kernel.org, linux-usb@vger.kernel.org, 
  linux-sound@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=5660;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2116;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=EuUIB5cMXhHYbWrmYbmhrVKYbmPiSBXmCVZWmNb35xE=;
- b=owEBbAGT/pANAwAKAYs8ij4CKSjVAcsmYgBrMIw1pguZn2fzPBVjOSDuDg0aAe+8HHPwxuXI+
- wXi1zKStFaJATIEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazCMNQAKCRCLPIo+Aiko
- 1eLpB/d1WazpxhA1bGptZTqiseTnbWd/kEffovRyqXRD91wh2M2qdQv/3mSL7QBzg6jlkdnvn4H
- Xq3+GrmDBdtmN3qxcKDe6nNYvPspImf28EkVOJRdPgCW6nzh87LMm2B1d29wTrVxZ9ZEQz51cl2
- fSLLKFB6+y86RhngSjqzlzq/BV/dpEZXTECB8MG+oE+pKaFSjLZv8jAuXH+kW5ggqGCAYBt1hFi
- 9OvM2GtlzOhUPAkNd90o5w22oI13YHjoBmEqHBnhf451w10UIGbKwnmFcu0xKTnBiAt5ZmjC/4S
- 8BlzDE40POqOAuJ+hiW7ntTzYq3FufA0aaAtnLmaRTA47g4=
+ bh=yBJY2WgKisH3KMVTqn906yiuUCAQOSnFCrFhKgPEjKY=;
+ b=owGbwMvMwMXYbdNlx6SpcZXxtFoSQ7ZBj9mapxtYzDlu//6TONnzqhKP5bMFbwTmLGHNu9wfI
+ 3sjw/VlJ6MxCwMjF4OsmCKLT0HL1JhNyWEfdkythxnEygQyhYGLUwAmEqnK/r9miuRSV7U2/2n/
+ nbbsOb6RWzspeuOJhpiPPbXm/vyaKf9TtIzvvtJ9/OhPovpO5d27VzB0lZSxhm775JMS9PtnyYQ
+ iGSY5rZdpctnSC34/smiz9fIsztm85/UFm2juu8qdiv9jpGcy+DAqTJn1ISN8TvoTwa+SJ2KWZr
+ dduM/2/2frZaNg32cz1Q98fya2V8i6KYpFO4PVvOIlc7vXYtOi3WvXzL0ZkslTtK7gsFvy3RrF+
+ wEW3y/Hp77t7PZ7tF9Znt+97+tclcLTHqIn1x78alhewSeUybz+svQ6mQcFB9pfqj103rSaYc2F
+ s5GXlMvstxh0PpZO7DjIe4n91tyOWD63AgHWyU4lsnwfAQ==
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The driver expects each SDAM module to be a separate NVMEM device. The
-PMICs described by a single node have one NVMEM device for all SDAM
-modules, so the driver can't tell which part of it should be used. The PBS
-trigger registers are not accessible through that device either.
+The driver depends on the device node of the function for the register
+base and the match data. This prevents it from being used if the
+function is instantiated by the PMIC driver, as such a function has no
+reg or compatible properties.
 
-Get the modules from the NVMEM cells, if they are present, and use the
-function provided by the SDAM driver to control the trigger. Use the cells
-only to find the location of the module and write individual bytes: the
-module also contains the counters updated by the PMIC, so it can't be
-written as a whole.
-
-Existing DTs, which use the nvmem property, are handled as before.
+Use the helpers which support both cases and add a platform device ID
+table, so that the driver can be matched and loaded for such devices.
 
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/leds/rgb/Kconfig         |  1 +
- drivers/leds/rgb/leds-qcom-lpg.c | 57 +++++++++++++++++++++++++++++++---------
- 2 files changed, 46 insertions(+), 12 deletions(-)
+ drivers/regulator/qcom_usb_vbus-regulator.c | 13 +++++++++++--
+ 1 file changed, 11 insertions(+), 2 deletions(-)
 
-diff --git a/drivers/leds/rgb/Kconfig b/drivers/leds/rgb/Kconfig
-index 309282ea7401..423fe6643ea3 100644
---- a/drivers/leds/rgb/Kconfig
-+++ b/drivers/leds/rgb/Kconfig
-@@ -117,6 +117,7 @@ config LEDS_QCOM_LPG
- 	tristate "LED support for Qualcomm LPG"
- 	depends on OF
- 	depends on PWM
-+	depends on NVMEM_SPMI_SDAM || !NVMEM_SPMI_SDAM
- 	depends on QCOM_PBS || !QCOM_PBS
- 	depends on SPMI
- 	help
-diff --git a/drivers/leds/rgb/leds-qcom-lpg.c b/drivers/leds/rgb/leds-qcom-lpg.c
-index 2d85a8d33a4c..6186fdd5f44f 100644
---- a/drivers/leds/rgb/leds-qcom-lpg.c
-+++ b/drivers/leds/rgb/leds-qcom-lpg.c
-@@ -16,6 +16,7 @@
+diff --git a/drivers/regulator/qcom_usb_vbus-regulator.c b/drivers/regulator/qcom_usb_vbus-regulator.c
+index 6ead9820d7cc..056d2002ec1b 100644
+--- a/drivers/regulator/qcom_usb_vbus-regulator.c
++++ b/drivers/regulator/qcom_usb_vbus-regulator.c
+@@ -13,6 +13,8 @@
+ #include <linux/regulator/of_regulator.h>
  #include <linux/regmap.h>
- #include <linux/slab.h>
- #include <linux/soc/qcom/qcom-pbs.h>
-+#include <linux/soc/qcom/qcom-spmi-sdam.h>
  
- #define LPG_SUBTYPE_REG		0x05
- #define  LPG_SUBTYPE_LPG	0x2
-@@ -170,9 +171,13 @@ struct lpg_led {
- /**
-  * struct lpg_sdam - SDAM module used by the LPG
-  * @nvmem:	NVMEM device providing the module
-+ * @cell:	NVMEM cell covering the module, NULL if @nvmem is a single module
-+ * @offset:	offset of @cell in @nvmem
-  */
- struct lpg_sdam {
- 	struct nvmem_device *nvmem;
-+	struct nvmem_cell *cell;
-+	unsigned int offset;
- };
- 
- /**
-@@ -260,12 +265,23 @@ struct lpg_data {
- 
- static int lpg_sdam_write(struct lpg_sdam *sdam, unsigned int reg, u8 val)
- {
-+	if (sdam->cell)
-+		reg += sdam->offset - SDAM_START_BASE;
++#include <soc/qcom/qcom-spmi-pmic.h>
 +
- 	return nvmem_device_write(sdam->nvmem, reg, 1, &val);
- }
+ #define CMD_OTG				0x40
+ #define OTG_EN				BIT(0)
+ #define OTG_CURRENT_LIMIT_CFG		0x52
+@@ -136,13 +138,13 @@ static int qcom_usb_vbus_regulator_probe(struct platform_device *pdev)
+ 	int ret;
+ 	u32 base;
  
-+static int lpg_sdam_set_pbs_trigger(struct lpg_sdam *sdam, bool enable)
-+{
-+	if (sdam->cell)
-+		return qcom_sdam_set_pbs_trigger(sdam->cell, enable);
-+
-+	return lpg_sdam_write(sdam, enable ? SDAM_PBS_TRIG_SET : SDAM_PBS_TRIG_CLR,
-+			      PBS_SW_TRIG_BIT);
-+}
-+
- static int lpg_clear_pbs_trigger(struct lpg *lpg, unsigned int lut_mask)
- {
--	u8 val = 0;
- 	int rc;
- 
- 	if (!lpg->chan_sdam.nvmem)
-@@ -273,13 +289,12 @@ static int lpg_clear_pbs_trigger(struct lpg *lpg, unsigned int lut_mask)
- 
- 	lpg->pbs_en_bitmap &= (~lut_mask);
- 	if (!lpg->pbs_en_bitmap) {
--		rc = lpg_sdam_write(&lpg->chan_sdam, SDAM_REG_PBS_SEQ_EN, val);
-+		rc = lpg_sdam_write(&lpg->chan_sdam, SDAM_REG_PBS_SEQ_EN, 0);
- 		if (rc < 0)
- 			return rc;
- 
- 		if (lpg->lut_sdam.nvmem) {
--			val = PBS_SW_TRIG_BIT;
--			rc = lpg_sdam_write(&lpg->chan_sdam, SDAM_PBS_TRIG_CLR, val);
-+			rc = lpg_sdam_set_pbs_trigger(&lpg->chan_sdam, false);
- 			if (rc < 0)
- 				return rc;
- 		}
-@@ -302,7 +317,7 @@ static int lpg_set_pbs_trigger(struct lpg *lpg, unsigned int lut_mask)
- 			return rc;
- 
- 		if (lpg->lut_sdam.nvmem) {
--			rc = lpg_sdam_write(&lpg->chan_sdam, SDAM_PBS_TRIG_SET, val);
-+			rc = lpg_sdam_set_pbs_trigger(&lpg->chan_sdam, true);
- 			if (rc < 0)
- 				return rc;
- 		} else {
-@@ -1560,21 +1575,39 @@ static int lpg_init_lut(struct lpg *lpg)
- 	return 0;
- }
- 
-+static int lpg_get_sdam(struct lpg *lpg, struct lpg_sdam *sdam, const char *id)
-+{
-+	if (!of_property_present(lpg->dev->of_node, "nvmem-cells")) {
-+		sdam->nvmem = devm_nvmem_device_get(lpg->dev, id);
-+		return PTR_ERR_OR_ZERO(sdam->nvmem);
-+	}
-+
-+	sdam->cell = devm_nvmem_cell_get(lpg->dev, id);
-+	if (IS_ERR(sdam->cell))
-+		return PTR_ERR(sdam->cell);
-+
-+	sdam->nvmem = nvmem_cell_device(sdam->cell, &sdam->offset);
-+
-+	return PTR_ERR_OR_ZERO(sdam->nvmem);
-+}
-+
- static int lpg_init_sdam(struct lpg *lpg)
- {
- 	int i, sdam_count, rc;
- 	u8 val = 0;
- 
--	sdam_count = of_property_count_strings(lpg->dev->of_node, "nvmem-names");
-+	sdam_count = of_property_count_strings(lpg->dev->of_node, "nvmem-cell-names");
-+	if (sdam_count <= 0)
-+		sdam_count = of_property_count_strings(lpg->dev->of_node, "nvmem-names");
- 	if (sdam_count <= 0)
- 		return 0;
- 	if (sdam_count > SDAM_MAX_DEVICES)
- 		return -EINVAL;
- 
- 	/* Get the 1st SDAM device for LPG/LUT config */
--	lpg->chan_sdam.nvmem = devm_nvmem_device_get(lpg->dev, "lpg_chan_sdam");
--	if (IS_ERR(lpg->chan_sdam.nvmem))
--		return dev_err_probe(lpg->dev, PTR_ERR(lpg->chan_sdam.nvmem),
-+	rc = lpg_get_sdam(lpg, &lpg->chan_sdam, "lpg_chan_sdam");
-+	if (rc)
-+		return dev_err_probe(lpg->dev, rc,
- 				"Failed to get LPG chan SDAM device\n");
- 
- 	if (sdam_count == 1) {
-@@ -1585,9 +1618,9 @@ static int lpg_init_sdam(struct lpg *lpg)
- 					"Failed to get PBS client device\n");
- 	} else if (sdam_count == 2) {
- 		/* Get the 2nd SDAM device for LUT pattern */
--		lpg->lut_sdam.nvmem = devm_nvmem_device_get(lpg->dev, "lut_sdam");
--		if (IS_ERR(lpg->lut_sdam.nvmem))
--			return dev_err_probe(lpg->dev, PTR_ERR(lpg->lut_sdam.nvmem),
-+		rc = lpg_get_sdam(lpg, &lpg->lut_sdam, "lut_sdam");
-+		if (rc)
-+			return dev_err_probe(lpg->dev, rc,
- 					"Failed to get LPG LUT SDAM device\n");
+-	ret = of_property_read_u32(dev->of_node, "reg", &base);
++	ret = qcom_pmic_get_base(pdev, 0, &base);
+ 	if (ret < 0) {
+ 		dev_err(dev, "no base address found\n");
+ 		return ret;
  	}
  
+-	data = of_device_get_match_data(dev);
++	data = platform_get_match_data(pdev);
+ 	if (!data)
+ 		return -EINVAL;
+ 
+@@ -207,7 +209,14 @@ static const struct of_device_id qcom_usb_vbus_regulator_match[] = {
+ };
+ MODULE_DEVICE_TABLE(of, qcom_usb_vbus_regulator_match);
+ 
++static const struct platform_device_id qcom_usb_vbus_regulator_id_table[] = {
++	{ .name = "pm8150b-vbus-reg", .driver_data = (kernel_ulong_t)&pm8150b_data },
++	{ }
++};
++MODULE_DEVICE_TABLE(platform, qcom_usb_vbus_regulator_id_table);
++
+ static struct platform_driver qcom_usb_vbus_regulator_driver = {
++	.id_table = qcom_usb_vbus_regulator_id_table,
+ 	.driver		= {
+ 		.name	= "qcom-usb-vbus-regulator",
+ 		.probe_type = PROBE_PREFER_ASYNCHRONOUS,
 
 -- 
 2.47.3
