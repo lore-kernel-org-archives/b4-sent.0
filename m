@@ -1,73 +1,134 @@
-From: Bin Luo <luob87709@gmail.com>
-Date: Sun, 27 Dec 2026 17:55:26 +0800
-Subject: [PATCH] scsi: iscsi_tcp: queue xmit under sk_callback_lock in
- iscsi_sw_tcp_write_space()
-To: Lee Duncan <lduncan@suse.com>, Chris Leech <cleech@redhat.com>, 
- Mike Christie <michael.christie@oracle.com>, 
- "James E.J. Bottomley" <James.Bottomley@HansenPartnership.com>, 
- "Martin K. Petersen" <mkp@kernel.org>
-Cc: open-iscsi@googlegroups.com, linux-scsi@vger.kernel.org, 
- linux-kernel@vger.kernel.org, stable@vger.kernel.org
-Message-ID: <179836559395.358.4098647682471268884.iscsi-tcp-write-space-uaf-v1@b4>
-X-Mailer: b4 0.16.0
+From: Anatoliy Oleinikov <admin@wizle.tech>
+Date: Sun, 27 Dec 2026 10:10:33 +0000
+Subject: [PATCH net] net: bridge: switchdev: continue MDB deletion replay
+ on error
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798365593; l=1807;
- i=luob87709@gmail.com; h=from:subject:message-id;
- bh=B98UQQOOAPcTTuXe5dpIPQWHziKKVYCw8ILd7gwG7fw=;
- b=63kAP7Rf50Sghwv+Ywb7Pn0eBRDXi6DR0S8JhewEMixacUMRgVA4MSirgcP/JqJjMFKuy3GG7
- +S8nW4Jmt3OCFr49HZXmtvHa8TiSwjeeIcivlXDh20ZRaU6I1WETsVh
-X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
- pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
-X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
+Message-Id: <20261227-mdb-del-replay-v1-1-b24a991553da@wizle.tech>
+X-B4-Tracking: v=1; b=H4sIABjkMGsC/yWM0QrCMAxFf2Xk2aANOMVfER/SNHORrY52E2Xs3
+ 2318RzOvStkTaYZLs0KSV+W7RkLuF0D0nO8K1ooDHSg1hGdcAwegw6YdBr4g+7ozyIdU0sOymh
+ K2tn7d3iFqDPc/jIv/qEy16uaec6KPnGUvqoS7ke2CNv2BSLjvi2SAAAA
+X-Change-ID: 20261227-mdb-del-replay-15b8ccfa2621
+To: Nikolay Aleksandrov <razor@blackwall.org>, 
+ Ido Schimmel <idosch@nvidia.com>, "David S. Miller" <davem@davemloft.net>, 
+ Eric Dumazet <edumazet@kernel.org>, Jakub Kicinski <kuba@kernel.org>, 
+ Paolo Abeni <pabeni@redhat.com>, Willem de Bruijn <willemb@google.com>, 
+ Simon Horman <horms@kernel.org>, netdev@vger.kernel.org
+Cc: bridge@lists.linux.dev, netdev@vger.kernel.org, 
+ Nikolay Aleksandrov <razor@blackwall.org>, Ido Schimmel <idosch@nvidia.com>, 
+ Vladimir Oltean <olteanv@gmail.com>, Andrew Lunn <andrew@lunn.ch>, 
+ =?utf-8?q?Jens_Emil_Schulz_=C3=98stergaard?= <jensemil.schulzostergaard@microchip.com>, 
+ Anatoliy Oleinikov <admin@wizle.tech>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798366234; l=3427;
+ i=admin@wizle.tech; s=20261202; h=from:subject:message-id;
+ bh=HBFPqKTqCnROfzJejKqcGXscZRLSvxvYrL7UGI/nQYk=;
+ b=a8A6s/+xcbspAd3b4lCWM+1ha0Sx3opbzxNjg4CO6n+9khkGErYUVZhuxCNBI0xK4iuu5Ykag
+ 8PU8ZgTIvncB2fgOQQq8W8HVYILi/4xBDY/8Di3tRKsEcclwxCalE/A
+X-Developer-Key: i=admin@wizle.tech; a=ed25519;
+ pk=hbyYTn3b70/Mc+SQK74Eisxf7NdLpEDQYKQqi8345mA=
+X-Endpoint-Received: by B4 Relay for admin@wizle.tech/20261202 with auth_id=1720
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-iscsi_sw_tcp_write_space() drops sk_callback_lock before calling
-old_write_space(), and then dereferences conn in ISCSI_SW_TCP_DBG()
-and iscsi_conn_queue_xmit() without holding sk_callback_lock or a
-reference on conn.
+When a port stops offloading the bridge, br_switchdev_mdb_replay() replays
+the deletion of its port groups and of the host joins to its driver. The
+replay stops at the first deletion that fails, and delivers none if it
+runs out of memory while it collects them. The port leaves all the same,
+as nbp_switchdev_unsync_objs() has no use for the error, so the driver
+keeps every entry after the failed one, and nobody deletes them later. On
+DSA these also hold references on the entries of the CPU port and of the
+DSA links, which then outlive the last member of the group.
 
-Because iscsi_sw_tcp_release_conn() relies on
-iscsi_sw_tcp_conn_restore_callbacks() taking
-write_lock_bh(&sk->sk_callback_lock) to synchronize against socket
-callbacks before iscsi_conn_teardown() flushes conn->xmitwork and
-frees conn, a concurrent teardown (for example when
-setsockopt(SO_SNDBUF) invokes sk_write_space() after
-kernel_sock_shutdown() has released lock_sock()) can free conn while
-iscsi_sw_tcp_write_space() still accesses it and re-queues
-conn->xmitwork.
+Stopping makes sense for additions, where the error fails the offload.
+There is nothing to refuse in a deletion, so go on past the ones that
+fail, deliver what was collected before an allocation failed, and return
+the first error at the end.
 
-Move ISCSI_SW_TCP_DBG() and iscsi_conn_queue_xmit() under
-sk_callback_lock, matching iscsi_sw_tcp_data_ready() and
-iscsi_sw_tcp_state_change(), and call old_write_space() after
-unlocking.
-
-Fixes: 03adb5f91280 ("[SCSI] iscsi_tcp: fix locking around iscsi sk user data")
-Cc: stable@vger.kernel.org
-Signed-off-by: Bin Luo <luob87709@gmail.com>
+Fixes: 7e8c18586daf ("net: bridge: allow the switchdev replay functions to be called for deletion")
+Signed-off-by: Anatoliy Oleinikov <admin@wizle.tech>
 ---
- drivers/scsi/iscsi_tcp.c | 6 +++---
- 1 file changed, 3 insertions(+), 3 deletions(-)
+This was a part of patch 2 of the mdb-pair series [1]. The other part,
+the replay with multicast snooping disabled, is dropped: Nikolay
+Aleksandrov pointed out that it breaks lan966x and mlxsw.
 
-diff --git a/drivers/scsi/iscsi_tcp.c b/drivers/scsi/iscsi_tcp.c
-index 9260b1c..27f5a45 100644
---- a/drivers/scsi/iscsi_tcp.c
-+++ b/drivers/scsi/iscsi_tcp.c
-@@ -234,12 +234,12 @@ static void iscsi_sw_tcp_write_space(struct sock *sk)
- 	tcp_conn = conn->dd_data;
- 	tcp_sw_conn = tcp_conn->dd_data;
- 	old_write_space = tcp_sw_conn->old_write_space;
--	read_unlock_bh(&sk->sk_callback_lock);
--
--	old_write_space(sk);
+[1] https://lore.kernel.org/netdev/20261211-mdb-pair-v2-0-fff1f724b311@wizle.tech/
+---
+ net/bridge/br_switchdev.c | 33 +++++++++++++++++++--------------
+ 1 file changed, 19 insertions(+), 14 deletions(-)
+
+diff --git a/net/bridge/br_switchdev.c b/net/bridge/br_switchdev.c
+index 10f3aea6a..dafde15d3 100644
+--- a/net/bridge/br_switchdev.c
++++ b/net/bridge/br_switchdev.c
+@@ -703,7 +703,7 @@ br_switchdev_mdb_replay(struct net_device *br_dev, struct net_device *dev,
+ 	struct net_bridge *br;
+ 	unsigned long action;
+ 	LIST_HEAD(mdb_list);
+-	int err = 0;
++	int err = 0, ret;
  
- 	ISCSI_SW_TCP_DBG(conn, "iscsi_write_space\n");
- 	iscsi_conn_queue_xmit(conn);
-+	read_unlock_bh(&sk->sk_callback_lock);
+ 	ASSERT_RTNL();
+ 
+@@ -740,10 +740,8 @@ br_switchdev_mdb_replay(struct net_device *br_dev, struct net_device *dev,
+ 			err = br_switchdev_mdb_queue_one(&mdb_list, dev, action,
+ 							 SWITCHDEV_OBJ_ID_HOST_MDB,
+ 							 mp, br_dev);
+-			if (err) {
+-				spin_unlock_bh(&br->multicast_lock);
+-				goto out_free_mdb;
+-			}
++			if (err)
++				goto out_unlock;
+ 		}
+ 
+ 		for (pp = &mp->ports; (p = mlock_dereference(*pp, br)) != NULL;
+@@ -754,23 +752,30 @@ br_switchdev_mdb_replay(struct net_device *br_dev, struct net_device *dev,
+ 			err = br_switchdev_mdb_queue_one(&mdb_list, dev, action,
+ 							 SWITCHDEV_OBJ_ID_PORT_MDB,
+ 							 mp, dev);
+-			if (err) {
+-				spin_unlock_bh(&br->multicast_lock);
+-				goto out_free_mdb;
+-			}
++			if (err)
++				goto out_unlock;
+ 		}
+ 	}
+ 
++out_unlock:
+ 	spin_unlock_bh(&br->multicast_lock);
+ 
++	/* A failed addition fails the replay. A deletion cannot be refused and
++	 * is not retried, so deliver as many of them as possible.
++	 */
++	if (err && adding)
++		goto out_free_mdb;
 +
-+	old_write_space(sk);
- }
+ 	list_for_each_entry(obj, &mdb_list, list) {
+-		err = br_switchdev_mdb_replay_one(nb, dev,
++		ret = br_switchdev_mdb_replay_one(nb, dev,
+ 						  SWITCHDEV_OBJ_PORT_MDB(obj),
+ 						  action, ctx, extack);
+-		if (err == -EOPNOTSUPP)
+-			err = 0;
+-		if (err)
+-			goto out_free_mdb;
++		if (!ret || ret == -EOPNOTSUPP)
++			continue;
++		if (!err)
++			err = ret;
++		if (adding)
++			break;
+ 	}
  
- static void iscsi_sw_tcp_conn_set_callbacks(struct iscsi_conn *conn)
+ out_free_mdb:
+
+---
+base-commit: 9b5851b2827ebc361426082874a1d274aa989799
+change-id: 20261227-mdb-del-replay-15b8ccfa2621
+
+Best regards,
+--  
+Anatoliy Oleinikov <admin@wizle.tech>
 
