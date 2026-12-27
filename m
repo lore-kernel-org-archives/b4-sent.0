@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Sun, 27 Dec 2026 05:55:13 +0200
-Subject: [PATCH RFC 09/48] nvmem: core: Add a way to get the device and the
- offset of a cell
+Date: Sun, 27 Dec 2026 05:55:14 +0200
+Subject: [PATCH RFC 10/48] nvmem: qcom-spmi-sdam: Support devices created
+ by the PMIC driver
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261227-b4-spmi-pmic-flat-v1-9-b3488aad9392@oss.qualcomm.com>
+Message-Id: <20261227-b4-spmi-pmic-flat-v1-10-b3488aad9392@oss.qualcomm.com>
 References: <20261227-b4-spmi-pmic-flat-v1-0-b3488aad9392@oss.qualcomm.com>
 In-Reply-To: <20261227-b4-spmi-pmic-flat-v1-0-b3488aad9392@oss.qualcomm.com>
 To: Stephen Boyd <sboyd@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
@@ -43,95 +43,219 @@ Cc: linux-kernel@vger.kernel.org, devicetree@vger.kernel.org,
  linux-watchdog@vger.kernel.org, linux-usb@vger.kernel.org, 
  linux-sound@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2933;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=6517;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=Q3Ab94sm7JudQnU12n3cTOGV5GdxEx3bsPt83zM/PrU=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrMIwkUI3wpF2jH2Zqnuxw1owWzRSqtgF8U47z9
- XaYyUL29XOJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazCMJAAKCRCLPIo+Aiko
- 1RqZB/9WcHS/I3A3WPmzvRckSr7JkU7b47a4DtEHGFGxIqdGBODAA2msyGNJt6vWTyfpAfa6Ex9
- evAp2fp9NV7C+82innYb6O+l2adaRCpsZTQLH0XQsYiFpUi2flzrq8W61F9fzRqhJqZ6GCra1vF
- ImhwEalwPSYXUWKAcH+VHkHu319qVnlbNGlMrsEPxNrDYn1KLszLnAWLoO4PGlw7UWE1r7Wx5mI
- W1yIfy7JZdv8GmdZUy1pOb8mV+v9JW222i9rIfGuHKLePtNepQ1u7rpeu0XgItP5iUypEj++wcp
- ou3+MO55OHAS4CMlLlBIxnZQBOIROhFUIY0ShuelO9lY7sMT
+ bh=XxIO4yspq3OpQ9zfZwxWQbYRveTD3TPUluJWBZaNVJU=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrMIwlIHUPnvkbB5jSfdTXRDqvXMKW26ncTowPm
+ eKidDLO8IOJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazCMJQAKCRCLPIo+Aiko
+ 1e+kB/9eEni7EGjvndUHU9JxvT0jIbmrxuXfELXYSOB/knL/AIZHa04H5IeV4MUEZDicC2A0fX5
+ nbM8Qmhjimqz+gp7DI0uAxbHBPToueDcbLnYO4MMSMWtcLFf6jr5FYLhOfp+TRoJSYL+Kdudpo8
+ JdXB2srDx32PDG5NifnpXKIpCSy/SYyn4XNedlZQLRFDzPkJYAyYg2hjoTq22MvPEdDIMa6r2k/
+ EVE0giZKXKbn3YKMjlFCbIBpZhkCRNurK/XCtTGzBJJUMtp3/NAn/NMB/wOTwoNadcx4nQgeq3l
+ /hOHRXxBdxh6oEKJWaz3CUH4PaBp3gzeFyC1kYOrLfHt69Qc
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A cell can only be written as a whole. This doesn't work for the cells
-which are shared with the hardware or the firmware: updating a single byte
-requires rewriting all other bytes, overwriting the changes made by the
-other side in the meantime. For example, the Qualcomm LPG driver uses a
-block of the PMIC memory, which also contains the counters updated by the
-PMIC.
+The SDAM driver requires a device node with the register offset of the SDAM
+module. This makes it impossible to use it if the PMIC is described by a
+single node without the register offsets.
 
-The functions reading and writing a part of the NVMEM device already exist,
-but the consumer of a cell has no way to use them, since it knows neither
-the device nor the location of the cell.
+A PMIC can have several SDAM modules. They are identical and use
+consecutive register blocks, but only 128 bytes in each of the blocks are
+the memory. The existing bindings use a device per module and the register
+offsets, starting from 0x40, to describe the cells.
 
-Add a function returning both of them.
+Provide a single NVMEM device for all SDAM modules of the PMIC, combining
+their memories into a contiguous space of 128-byte pages. The registers
+outside of the memory are not accessible through this device. The number of
+modules depends on the PMIC, so get it from the platform device ID.
+
+The devices using the existing bindings are not changed.
 
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/nvmem/core.c           | 19 +++++++++++++++++++
- include/linux/nvmem-consumer.h |  7 +++++++
- 2 files changed, 26 insertions(+)
+ drivers/nvmem/qcom-spmi-sdam.c | 100 +++++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 96 insertions(+), 4 deletions(-)
 
-diff --git a/drivers/nvmem/core.c b/drivers/nvmem/core.c
-index 0da4c509ad40..acd7dcf0e5c3 100644
---- a/drivers/nvmem/core.c
-+++ b/drivers/nvmem/core.c
-@@ -2283,6 +2283,25 @@ size_t nvmem_dev_size(struct nvmem_device *nvmem)
- }
- EXPORT_SYMBOL_GPL(nvmem_dev_size);
+diff --git a/drivers/nvmem/qcom-spmi-sdam.c b/drivers/nvmem/qcom-spmi-sdam.c
+index 1b89e944ca86..21e7f49df229 100644
+--- a/drivers/nvmem/qcom-spmi-sdam.c
++++ b/drivers/nvmem/qcom-spmi-sdam.c
+@@ -4,19 +4,33 @@
+  */
  
+ #include <linux/device.h>
++#include <linux/minmax.h>
+ #include <linux/module.h>
+ #include <linux/of.h>
++#include <linux/nvmem-consumer.h>
+ #include <linux/nvmem-provider.h>
+ #include <linux/platform_device.h>
+ #include <linux/regmap.h>
+ #include <linux/spmi.h>
+ 
++#include <soc/qcom/qcom-spmi-pmic.h>
++
+ #define SDAM_MEM_START			0x40
+ #define REGISTER_MAP_ID			0x40
+ #define REGISTER_MAP_VERSION		0x41
+ #define SDAM_SIZE			0x44
+ #define SDAM_PBS_TRIG_SET		0xE5
+ #define SDAM_PBS_TRIG_CLR		0xE6
++#define SDAM_PERIPH_SIZE		0x100
++#define SDAM_PAGE_SIZE			0x80
++
 +/**
-+ * nvmem_cell_device() - Get the nvmem device and the location of a given cell.
-+ *
-+ * @cell: nvmem cell.
-+ * @offset: returned offset of the cell in the nvmem device.
-+ *
-+ * The device can be used with nvmem_device_read() and nvmem_device_write() to
-+ * access a part of the cell. It is valid until the cell is put.
-+ *
-+ * Return: nvmem device containing the cell.
++ * struct sdam_data - SDAM modules of a PMIC
++ * @num_pages:	number of the modules, each of them is a single page
 + */
-+struct nvmem_device *nvmem_cell_device(struct nvmem_cell *cell, unsigned int *offset)
-+{
-+	*offset = cell->entry->offset;
-+
-+	return cell->entry->nvmem;
-+}
-+EXPORT_SYMBOL_GPL(nvmem_cell_device);
-+
- static int __init nvmem_init(void)
- {
- 	int ret;
-diff --git a/include/linux/nvmem-consumer.h b/include/linux/nvmem-consumer.h
-index 5315bd862f5f..c4d3d737823d 100644
---- a/include/linux/nvmem-consumer.h
-+++ b/include/linux/nvmem-consumer.h
-@@ -57,6 +57,7 @@ void nvmem_cell_put(struct nvmem_cell *cell);
- void devm_nvmem_cell_put(struct device *dev, struct nvmem_cell *cell);
- void *nvmem_cell_read(struct nvmem_cell *cell, size_t *len);
- int nvmem_cell_write(struct nvmem_cell *cell, void *buf, size_t len);
-+struct nvmem_device *nvmem_cell_device(struct nvmem_cell *cell, unsigned int *offset);
- int nvmem_cell_read_u8(struct device *dev, const char *cell_id, u8 *val);
- int nvmem_cell_read_u16(struct device *dev, const char *cell_id, u16 *val);
- int nvmem_cell_read_u32(struct device *dev, const char *cell_id, u32 *val);
-@@ -129,6 +130,12 @@ static inline int nvmem_cell_write(struct nvmem_cell *cell,
- 	return -EOPNOTSUPP;
++struct sdam_data {
++	unsigned int num_pages;
++};
+ 
+ struct sdam_chip {
+ 	struct regmap			*regmap;
+@@ -108,12 +122,50 @@ static int sdam_write(void *priv, unsigned int offset, void *val,
+ 	return rc;
  }
  
-+static inline struct nvmem_device *nvmem_cell_device(struct nvmem_cell *cell,
-+						     unsigned int *offset)
++static unsigned int sdam_page_to_reg(unsigned int offset)
 +{
-+	return ERR_PTR(-EOPNOTSUPP);
++	return offset / SDAM_PAGE_SIZE * SDAM_PERIPH_SIZE + SDAM_MEM_START +
++	       offset % SDAM_PAGE_SIZE;
 +}
 +
- static inline int nvmem_cell_read_u8(struct device *dev,
- 				     const char *cell_id, u8 *val)
++static int sdam_paged_read(void *priv, unsigned int offset, void *val, size_t bytes)
++{
++	struct sdam_chip *sdam = priv;
++	size_t len;
++	int rc;
++
++	for (; bytes; bytes -= len, offset += len, val += len) {
++		len = min_t(size_t, bytes, SDAM_PAGE_SIZE - offset % SDAM_PAGE_SIZE);
++
++		rc = regmap_bulk_read(sdam->regmap, sdam_page_to_reg(offset), val, len);
++		if (rc)
++			return rc;
++	}
++
++	return 0;
++}
++
++static int sdam_paged_write(void *priv, unsigned int offset, void *val, size_t bytes)
++{
++	unsigned int page_offset = offset % SDAM_PAGE_SIZE;
++	struct sdam_chip *sdam = priv;
++
++	/* Each page starts with the read-only registers */
++	if (page_offset + bytes > SDAM_PAGE_SIZE ||
++	    sdam_is_ro(SDAM_MEM_START + page_offset, bytes))
++		return -EINVAL;
++
++	return regmap_bulk_write(sdam->regmap, sdam_page_to_reg(offset), val, bytes);
++}
++
+ static int sdam_probe(struct platform_device *pdev)
  {
++	const struct sdam_data *data = platform_get_match_data(pdev);
++	unsigned int num_pages = data ? data->num_pages : 1;
+ 	struct regmap_config sdam_regmap_config = {
+ 		.reg_bits = 16,
+ 		.val_bits = 8,
+-		.max_register = 0xff,
++		.max_register = num_pages * SDAM_PERIPH_SIZE - 1,
+ 		.fast_io = true,
+ 	};
+ 	struct sdam_chip *sdam;
+@@ -136,7 +188,7 @@ static int sdam_probe(struct platform_device *pdev)
+ 	if (IS_ERR(sub_sdev))
+ 		return PTR_ERR(sub_sdev);
+ 
+-	rc = device_property_read_u32(dev, "reg", &sdam_regmap_config.reg_base);
++	rc = qcom_pmic_get_base(pdev, 0, &sdam_regmap_config.reg_base);
+ 	if (rc < 0) {
+ 		dev_err(dev, "Failed to get SDAM base, rc=%d\n", rc);
+ 		return -EINVAL;
+@@ -153,6 +205,8 @@ static int sdam_probe(struct platform_device *pdev)
+ 		return -EINVAL;
+ 	}
+ 	sdam->size = val * 32;
++	if (data && sdam->size != SDAM_PAGE_SIZE)
++		return dev_err_probe(dev, -EINVAL, "Unexpected SDAM size %u\n", sdam->size);
+ 
+ 	sdam->sdam_config.dev = &pdev->dev;
+ 	sdam->sdam_config.name = "spmi_sdam";
+@@ -166,6 +220,13 @@ static int sdam_probe(struct platform_device *pdev)
+ 	sdam->sdam_config.reg_write = sdam_write;
+ 	sdam->sdam_config.priv = sdam;
+ 
++	if (data) {
++		sdam->sdam_config.add_legacy_fixed_of_cells = false;
++		sdam->sdam_config.size = num_pages * SDAM_PAGE_SIZE;
++		sdam->sdam_config.reg_read = sdam_paged_read;
++		sdam->sdam_config.reg_write = sdam_paged_write;
++	}
++
+ 	nvmem = devm_nvmem_register(&pdev->dev, &sdam->sdam_config);
+ 	if (IS_ERR(nvmem)) {
+ 		dev_err(&pdev->dev,
+@@ -174,8 +235,8 @@ static int sdam_probe(struct platform_device *pdev)
+ 		return -ENXIO;
+ 	}
+ 	dev_dbg(&pdev->dev,
+-		"SDAM base=%#x size=%u registered successfully\n",
+-		sdam_regmap_config.reg_base, sdam->size);
++		"SDAM base=%#x size=%zu registered successfully\n",
++		sdam_regmap_config.reg_base, nvmem_dev_size(nvmem));
+ 
+ 	return 0;
+ }
+@@ -186,12 +247,43 @@ static const struct of_device_id sdam_match_table[] = {
+ };
+ MODULE_DEVICE_TABLE(of, sdam_match_table);
+ 
++static const struct sdam_data pm6125_sdam_data = {
++	.num_pages = 5,
++};
++
++static const struct sdam_data pm8150_sdam_data = {
++	.num_pages = 8,
++};
++
++static const struct sdam_data pm8150b_sdam_data = {
++	.num_pages = 1,
++};
++
++static const struct sdam_data pmi632_sdam_data = {
++	.num_pages = 8,
++};
++
++static const struct sdam_data pmk8350_sdam_data = {
++	.num_pages = 46,
++};
++
++static const struct platform_device_id sdam_id_table[] = {
++	{ .name = "pm6125-sdam", .driver_data = (kernel_ulong_t)&pm6125_sdam_data },
++	{ .name = "pm8150-sdam", .driver_data = (kernel_ulong_t)&pm8150_sdam_data },
++	{ .name = "pm8150b-sdam", .driver_data = (kernel_ulong_t)&pm8150b_sdam_data },
++	{ .name = "pmi632-sdam", .driver_data = (kernel_ulong_t)&pmi632_sdam_data },
++	{ .name = "pmk8350-sdam", .driver_data = (kernel_ulong_t)&pmk8350_sdam_data },
++	{ }
++};
++MODULE_DEVICE_TABLE(platform, sdam_id_table);
++
+ static struct platform_driver sdam_driver = {
+ 	.driver = {
+ 		.name = "qcom,spmi-sdam",
+ 		.of_match_table = sdam_match_table,
+ 	},
+ 	.probe		= sdam_probe,
++	.id_table	= sdam_id_table,
+ };
+ module_platform_driver(sdam_driver);
+ 
 
 -- 
 2.47.3
