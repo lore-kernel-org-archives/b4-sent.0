@@ -1,10 +1,10 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Sun, 27 Dec 2026 05:55:42 +0200
-Subject: [PATCH RFC 38/48] mfd: qcom-spmi-pmic: Describe PM8350C functions
+Date: Sun, 27 Dec 2026 05:55:43 +0200
+Subject: [PATCH RFC 39/48] mfd: qcom-spmi-pmic: Describe PMK8350 functions
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261227-b4-spmi-pmic-flat-v1-38-b3488aad9392@oss.qualcomm.com>
+Message-Id: <20261227-b4-spmi-pmic-flat-v1-39-b3488aad9392@oss.qualcomm.com>
 References: <20261227-b4-spmi-pmic-flat-v1-0-b3488aad9392@oss.qualcomm.com>
 In-Reply-To: <20261227-b4-spmi-pmic-flat-v1-0-b3488aad9392@oss.qualcomm.com>
 To: Stephen Boyd <sboyd@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
@@ -42,60 +42,84 @@ Cc: linux-kernel@vger.kernel.org, devicetree@vger.kernel.org,
  linux-watchdog@vger.kernel.org, linux-usb@vger.kernel.org, 
  linux-sound@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1541;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2223;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=V4LFxMdSTm9G2jnYleKnbaO+a+GkZeVb3iyA4/5avss=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrMIxAbbD3r52uPo11ztuJBLPn8RHKnHUu3Vm/n
- 4JNjOD/N2GJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazCMQAAKCRCLPIo+Aiko
- 1aCfB/9ps6aO8VeFtaY5u7ejgOHb6KZaqksYGCu4gywqoAMHYKunL0c3pGypi9FZ2OgIjePBToA
- pn6fjPySMFdKl5JKsBVrKi/d1qjs7LUQx6C9FWRTDoAfw6IEHTxU3s+ZR2Bc+MF5dMe2wDReYyF
- UhqVhBts+7S61EGUnZdcEZ1KjFW6KSbBKR7ZTZ4cA2sT8CwjJXQM5JwdKPR/KPLYMU8ZAQ/q12q
- NyaNkS7yCqHvfdXwcySFAtvWbOCTyQh0jq9dmdRY7QBVOAx+ER/Di2JXqNnhLihBa+bug42OlK8
- LOSz6rgDpO7Z8rMFarydjHVHhGQ6RG6dzRU4jZNtImlqJrb3
+ bh=bPiRDpGdM3rxKmtYj+5dcs/jcjaYWACIeQYGo9+3e9k=;
+ b=owEBbAGT/pANAwAKAYs8ij4CKSjVAcsmYgBrMIxBtLhwRMPjokG/WEL69rtBBaHEHNACXyMmo
+ kTIlzIBP0qJATIEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazCMQQAKCRCLPIo+Aiko
+ 1fEAB/ik9pqgEWBDisRvCr2PJmPyPsRYu/ELv77AuUtJTXHvqieOMDfeVYD/X/xPTJyiI5jNSsS
+ ULMZ/acBc0t0SNMy6r+C+SSlcJFV1sxcvK6q/DbIPif7TCfj734H2/zJAm/5NvqVjSD9d99yOZW
+ 2FcJf5rwuRyTOs1du2gqyTxKzBRq9YO8Y5f+VUWOuhNyqW9DHGy4Bv1Rr2zKB86S3ktrAGeEMp0
+ E2p6q43sqmqjAfO0Qx69bOdPOoq5OYufoF5jm4dkvm2RBymU6MAWaIK2pg6vez24qhrx85JLq82
+ ac0xmpPNvMAH6tNj2KIeqXconAwfgqE1QmKcmxvOvIN7LAk=
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-RB3 Gen 2 can't use the new bindings for PM8350C, since the driver has no
+RB3 Gen 2 can't use the new bindings for PMK8350, since the driver has no
 description of its functions.
 
-Add one, covering the GPIOs, the temperature alarm and the LPG. The flash
-LED controller is not covered yet.
+Add one, covering the GPIOs, SDAM, ADC, thermal monitoring, the keys and
+the RTC. The reboot mode is stored in SDAM, so it doesn't need a function
+of its own.
 
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/mfd/qcom-spmi-pmic.c | 10 ++++++++++
- 1 file changed, 10 insertions(+)
+ drivers/mfd/qcom-spmi-pmic.c | 33 +++++++++++++++++++++++++++++++++
+ 1 file changed, 33 insertions(+)
 
 diff --git a/drivers/mfd/qcom-spmi-pmic.c b/drivers/mfd/qcom-spmi-pmic.c
-index db28d3815a23..f75af16bd746 100644
+index f75af16bd746..50295a64b1f0 100644
 --- a/drivers/mfd/qcom-spmi-pmic.c
 +++ b/drivers/mfd/qcom-spmi-pmic.c
-@@ -275,6 +275,15 @@ static const struct pmic_spmi_cell pm8150l_cells[] = {
- 	PMIC_CELL_LPG("pm8150l-lpg"),
+@@ -321,6 +321,38 @@ static const struct pmic_spmi_cell pm8916_cells[] = {
+ 	},
  };
  
-+static const struct pmic_spmi_cell pm8350c_cells[] = {
-+	PMIC_CELL_GPIO_BASE("pm8350c-gpio", 0x8800),
-+	PMIC_CELL_TEMP_ALARM_A00,
++static const struct pmic_spmi_cell pmk8350_cells[] = {
++	PMIC_CELL_GPIO_BASE("pmk8350-gpio", 0xb000),
++	PMIC_CELL_SDAM("pmk8350-sdam", 0x7000),
 +	{
-+		.name = "pm8350c-pwm",
-+		.node = "pwm",
++		.name = "qcom-spmi-adc7",
++		.node = "adc",
++		.reg = { 0x3100 },
++		PMIC_IRQS(PMIC_IRQ(0x31, 0, IRQ_TYPE_EDGE_RISING)),
++	}, {
++		.name = "qcom-spmi-adc-tm5-gen2",
++		.node = "adc-tm",
++		.reg = { 0x3400 },
++		PMIC_IRQS(PMIC_IRQ(0x34, 0, IRQ_TYPE_EDGE_RISING)),
++	}, {
++		.name = "pmk8350-pwrkey",
++		.node = "pwrkey",
++		.reg = { 0x1300, 0x800 },
++		PMIC_IRQS(PMIC_IRQ(0x13, 7, IRQ_TYPE_EDGE_BOTH)),
++	}, {
++		.name = "pmk8350-resin",
++		.node = "resin",
++		.reg = { 0x1300, 0x800 },
++		PMIC_IRQS(PMIC_IRQ(0x13, 6, IRQ_TYPE_EDGE_BOTH)),
++	}, {
++		.name = "pmk8350-rtc",
++		.node = "rtc",
++		.optional = true,
++		.reg = { 0x6100, 0x6200 },
++		PMIC_IRQS(PMIC_IRQ(0x62, 1, IRQ_TYPE_EDGE_RISING)),
 +	},
 +};
 +
- static const struct pmic_spmi_cell pm8916_cells[] = {
- 	PMIC_CELL_GPIO("pm8916-gpio"),
- 	PMIC_CELL_TEMP_ALARM,
-@@ -337,6 +346,7 @@ static const struct of_device_id pmic_spmi_id_table[] = {
- 	{ .compatible = "qcom,pm8150c", .data = PMIC_CELLS(2, pm8150c_cells) },
- 	{ .compatible = "qcom,pm8150l", .data = PMIC_CELLS(2, pm8150l_cells) },
- 	{ .compatible = "qcom,pm8226", .data = N_USIDS(2) },
-+	{ .compatible = "qcom,pm8350c", .data = PMIC_CELLS(1, pm8350c_cells) },
- 	{ .compatible = "qcom,pm8841", .data = N_USIDS(2) },
- 	{ .compatible = "qcom,pm8901", .data = N_USIDS(2) },
- 	{ .compatible = "qcom,pm8909", .data = N_USIDS(2) },
+ #define N_USIDS(n)							\
+ 	(&(const struct pmic_spmi_data) { .num_usids = (n) })
+ 
+@@ -363,6 +395,7 @@ static const struct of_device_id pmic_spmi_id_table[] = {
+ 	{ .compatible = "qcom,pmi8994", .data = N_USIDS(2) },
+ 	{ .compatible = "qcom,pmi8998", .data = N_USIDS(2) },
+ 	{ .compatible = "qcom,pmk8002", .data = N_USIDS(2) },
++	{ .compatible = "qcom,pmk8350", .data = PMIC_CELLS(1, pmk8350_cells) },
+ 	{ .compatible = "qcom,pmp8074", .data = N_USIDS(2) },
+ 	{ .compatible = "qcom,smb2351", .data = N_USIDS(2) },
+ 	{ .compatible = "qcom,spmi-pmic", .data = N_USIDS(1) },
 
 -- 
 2.47.3
