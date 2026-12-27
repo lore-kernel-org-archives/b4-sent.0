@@ -1,63 +1,139 @@
 From: Egor Demkin <proshkapro25@gmail.com>
-Subject: [PATCH 0/2] unwind: Fix work->bit handling and return truncation
- in deferred unwinding
-Date: Sun, 27 Dec 2026 17:51:36 +0300
-Message-Id: <20261227-fix-unwind-deferred-bit-handling-v1-0-5b39ef9cb7c7@gmail.com>
+Date: Sun, 27 Dec 2026 17:51:37 +0300
+Subject: [PATCH 1/2] unwind: Fix negative work->bit handling in deferred
+ unwinding
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWNQQrCQAxFr1KyNuBE64hXkS7aJq0RiZJpVSi9u
- 1GXD95/f4EirlLgVC3g8tSidwtImwr6S2ujoHIw0JYOiSjjoG+c7aXGyDKIuzB2OmHIfFMbsc6
- UWql3+yNliMzDJTa/i3Pz5zJ3V+mnbxfW9QNzUQHRhAAAAA==
-X-Change-ID: 20261227-fix-unwind-deferred-bit-handling-5721ae534827
+Message-Id: <20261227-fix-unwind-deferred-bit-handling-v1-1-5b39ef9cb7c7@gmail.com>
+References: <20261227-fix-unwind-deferred-bit-handling-v1-0-5b39ef9cb7c7@gmail.com>
+In-Reply-To: <20261227-fix-unwind-deferred-bit-handling-v1-0-5b39ef9cb7c7@gmail.com>
 To: Josh Poimboeuf <jpoimboe@kernel.org>, 
  Steven Rostedt <rostedt@goodmis.org>
 Cc: linux-kernel@vger.kernel.org, Egor Demkin <proshkapro25@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798383098; l=1625;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798383098; l=4157;
  i=proshkapro25@gmail.com; s=default; h=from:subject:message-id;
- bh=jUL3byfb5X+VI6BFY6EkDbu2NNtjSLEU+7Xq761zj3c=;
- b=7mNj45BhdCgGjcqDH5pAbKGKyh2kfZ1EPILOdYvRz1IOq8Su5dtMy9G8fYjrMITLFcOwTAyBa
- iptlxkdzCg9C8iQbZH8SqEbPZEwGf09suDM6EtA830EfC6qjxGdvMk3
+ bh=Sq4Oxx+gSR3gK8fZBeV7TJYyj+sytXINZCpAPp4VMFA=;
+ b=R12ElCksgmN8jm/jUbfiLChYp/WZmb5GK8P6rEssvyiJKOVZWdlaRZxRAJ0zC0l1H2IRgZPUs
+ 96sO5xZgA0nCHABZv23s1WFxvhsZv8+j7ddP1GkrL6bpslYWgNOi9oW
 X-Developer-Key: i=proshkapro25@gmail.com; a=ed25519;
  pk=lPvmeHvlHeXJlyelj/bUyf9EGXhEGGv1OIf1eEnVyME=
 X-Endpoint-Received: by B4 Relay for proshkapro25@gmail.com/default with auth_id=2012
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This two-patch series fixes two bugs in kernel/unwind/deferred.c
-against commit a79543c10b20:
+Commit 357eda2d7450 ("unwind deferred: Use SRCU
+unwind_deferred_task_work()") introduced setting work->bit = -1 in
+unwind_deferred_cancel() to prevent cancelled works from issuing new
+requests or running callbacks. However, negative work->bit values are
+mishandled in three places in kernel/unwind/deferred.c:
 
-1. Cancelled unwind_work entries (work->bit == -1) are mishandled in
-   unwind_deferred_request() (unsigned `bit < 0` check optimized away),
-   process_unwind_deferred() (concurrent test_bit(-1, &bits) and
-   re-read BIT(work->bit) under SRCU), and unwind_deferred_cancel()
-   (unlocked read and missing bit < 0 guard before BIT(bit)).
-2. unwind_deferred_request() returns `old & bit` (unsigned long) as
-   `int`, which returns INT_MIN for bit 31 and truncates to 0 for
-   bits >= 32 on 64-bit architectures instead of returning 0 or 1.
+1. In unwind_deferred_request(), `bit` is declared as `unsigned long`,
+   so `bit = READ_ONCE(work->bit)` sign-extends -1 to ULONG_MAX and
+   `if (WARN_ON_ONCE(bit < 0))` is always false and optimized away by
+   the compiler. Execution falls through to `BIT(bit)` (undefined shift
+   behavior; on x86_64 this wraps to BIT(63)), silently setting bit 63
+   in info->unwind_mask and scheduling spurious deferred unwind work
+   instead of warning and returning -EINVAL.
 
-Testing & Tooling Disclosure (Documentation/process/generated-content.rst):
-- Initial detection was performed with a Python static pattern scan
-  (unsigned `< 0` comparisons), followed by AI-assisted code review
-  and patch drafting (Gemini).
-- Verified with x86_64 defconfig + CONFIG_UNWIND_USER=y build
-  (`make W=1 kernel/unwind/deferred.o`, 0 warnings),
-  `scripts/checkpatch.pl --strict`, and `llvm-objdump -d` before/after
-  inspection.
-- Not runtime-tested in a booted kernel or with a reproducer.
+2. In process_unwind_deferred(), work->bit is passed directly to
+   test_bit(work->bit, &bits) and reloaded for BIT(work->bit) while
+   unwind_deferred_cancel() sets work->bit = -1 before
+   synchronize_srcu(&unwind_srcu). A concurrent reader can observe -1,
+   causing an out-of-bounds read in test_bit(-1, &bits) (and undefined
+   shift behavior in BIT(-1) if work->bit changes to -1 while
+   work->func() runs).
 
+3. In unwind_deferred_cancel(), work->bit is read outside callback_mutex
+   without checking for bit < 0 before evaluating BIT(bit) & RESERVED_BITS,
+   and written without WRITE_ONCE().
+
+Fix these issues by:
+- Reading READ_ONCE(work->bit) into a signed `int` in
+  unwind_deferred_request() before checking `bit_nr < 0` and computing
+  `BIT(bit_nr)`.
+- Reading READ_ONCE(work->bit) once into a signed `int` in
+  process_unwind_deferred(), checking `bit >= 0` before calling
+  test_bit(), and reusing the local `bit` when updating
+  info->cache->unwind_completed.
+- Holding callback_mutex before reading work->bit in
+  unwind_deferred_cancel(), guarding against `bit < 0` before
+  evaluating BIT(bit), and using WRITE_ONCE(work->bit, -1).
+
+Fixes: 357eda2d7450 ("unwind deferred: Use SRCU unwind_deferred_task_work()")
+Signed-off-by: Egor Demkin <proshkapro25@gmail.com>
 ---
-Egor Demkin (2):
-      unwind: Fix negative work->bit handling in deferred unwinding
-      unwind: Fix return value truncation in unwind_deferred_request()
+ kernel/unwind/deferred.c | 23 +++++++++++++----------
+ 1 file changed, 13 insertions(+), 10 deletions(-)
 
- kernel/unwind/deferred.c | 25 ++++++++++++++-----------
- 1 file changed, 14 insertions(+), 11 deletions(-)
----
-base-commit: a79543c10b2022bbe6bc557a4c2f945f3b959e9e
-change-id: 20261227-fix-unwind-deferred-bit-handling-5721ae534827
+diff --git a/kernel/unwind/deferred.c b/kernel/unwind/deferred.c
+index 5bea47314..fe5f03c61 100644
+--- a/kernel/unwind/deferred.c
++++ b/kernel/unwind/deferred.c
+@@ -176,10 +176,12 @@ static void process_unwind_deferred(struct task_struct *task)
+ 	guard(srcu)(&unwind_srcu);
+ 	list_for_each_entry_srcu(work, &callbacks, list,
+ 				 srcu_read_lock_held(&unwind_srcu)) {
+-		if (test_bit(work->bit, &bits)) {
++		int bit = READ_ONCE(work->bit);
++
++		if (bit >= 0 && test_bit(bit, &bits)) {
+ 			work->func(work, &trace, cookie);
+ 			if (info->cache)
+-				info->cache->unwind_completed |= BIT(work->bit);
++				info->cache->unwind_completed |= BIT(bit);
+ 		}
+ 	}
+ }
+@@ -232,7 +234,7 @@ int unwind_deferred_request(struct unwind_work *work, u64 *cookie)
+ 	int twa_mode = TWA_RESUME;
+ 	unsigned long old, bits;
+ 	unsigned long bit;
+-	int ret;
++	int bit_nr, ret;
+ 
+ 	*cookie = 0;
+ 
+@@ -252,12 +254,12 @@ int unwind_deferred_request(struct unwind_work *work, u64 *cookie)
+ 	}
+ 
+ 	/* Do not allow cancelled works to request again */
+-	bit = READ_ONCE(work->bit);
+-	if (WARN_ON_ONCE(bit < 0))
++	bit_nr = READ_ONCE(work->bit);
++	if (WARN_ON_ONCE(bit_nr < 0))
+ 		return -EINVAL;
+ 
+ 	/* Only need the mask now */
+-	bit = BIT(bit);
++	bit = BIT(bit_nr);
+ 
+ 	guard(irqsave)();
+ 
+@@ -303,17 +305,18 @@ void unwind_deferred_cancel(struct unwind_work *work)
+ 	if (!work)
+ 		return;
+ 
++	guard(mutex)(&callback_mutex);
++
+ 	bit = work->bit;
+ 
+-	/* No work should be using a reserved bit */
+-	if (WARN_ON_ONCE(BIT(bit) & RESERVED_BITS))
++	/* No work should be cancelled twice or using a reserved bit */
++	if (WARN_ON_ONCE(bit < 0 || (BIT(bit) & RESERVED_BITS)))
+ 		return;
+ 
+-	guard(mutex)(&callback_mutex);
+ 	list_del_rcu(&work->list);
+ 
+ 	/* Do not allow any more requests and prevent callbacks */
+-	work->bit = -1;
++	WRITE_ONCE(work->bit, -1);
+ 
+ 	__clear_bit(bit, &unwind_mask);
+ 
 
-Best regards,
---  
-Egor Demkin <proshkapro25@gmail.com>
+-- 
+2.56.1
 
