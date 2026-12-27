@@ -1,163 +1,64 @@
-From: Peter Favrholdt <linux@how.dk>
-Date: Sun, 27 Dec 2026 16:21:22 +0100
-Subject: [PATCH 6/6] platform/lenovo: ideapad-laptop: Support WMI keyboard
- backlight OSD events
+From: Brad Fitzpatrick <brad@danga.com>
+Subject: [PATCH 0/2] drm/rockchip: vop2 endpoint ids and NanoPi R3S HDMI
+Date: Sun, 27 Dec 2026 15:29:50 +0000
+Message-Id: <20261227-bradfitz-vop2-endpoint-interface-id-v1-0-e8f250e11f17@danga.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261227-lenovo-arm64-83sr-v1-6-8e873b6646fc@how.dk>
-References: <20261227-lenovo-arm64-83sr-v1-0-8e873b6646fc@how.dk>
-In-Reply-To: <20261227-lenovo-arm64-83sr-v1-0-8e873b6646fc@how.dk>
-To: Sergio Melas <sergiomelas@gmail.com>, 
- Guenter Roeck <linux@roeck-us.net>, Jonathan Corbet <corbet@lwn.net>, 
- Shuah Khan <skhan@linuxfoundation.org>, 
- Randy Dunlap <rdunlap@infradead.org>, 
- Mark Pearson <mpearson-lenovo@squebb.ca>, 
- "Derek J. Clark" <derekjohn.clark@gmail.com>, Rong Zhang <i@rong.moe>, 
- Hans de Goede <hansg@kernel.org>, 
- =?utf-8?q?Ilpo_J=C3=A4rvinen?= <ilpo.jarvinen@linux.intel.com>, 
- Ike Panhc <ikepanhc@gmail.com>, 
- Henrique de Moraes Holschuh <hmh@hmh.eng.br>, 
- Jackie Dong <xy-jackie@139.com>, Dave Carey <carvsdriver@gmail.com>
-Cc: linux-hwmon@vger.kernel.org, linux-doc@vger.kernel.org, 
- linux-kernel@vger.kernel.org, platform-driver-x86@vger.kernel.org, 
- ibm-acpi-devel@lists.sourceforge.net, Peter Favrholdt <linux@how.dk>
+X-B4-Tracking: v=1; b=H4sIAO4uMWsC/yWNywrCMBBFf6XM2oFmsKb4K+Iij4mOiyQksYil/
+ 95UF3dx4HLOCpWLcIXrsELhRaqk2EGdBnBPEx+M4jsDjXRRRBptMT5I++KSMiFHn5PEhn1cgnH
+ HH0c1nz3ZWU9aQzflwkE+v8rt/uf6ti927VDDtu0fm9mShwAAAA==
+X-Change-ID: 20261227-bradfitz-vop2-endpoint-interface-id-0184d2b87577
+To: devicetree@vger.kernel.org, Sandy Huang <hjc@rock-chips.com>, 
+ =?utf-8?q?Heiko_St=C3=BCbner?= <heiko@sntech.de>, 
+ Andy Yan <andyshrk@163.com>, Chaoyi Chen <chaoyi.chen@rock-chips.com>, 
+ Damon Ding <damon.ding@rock-chips.com>, David Airlie <airlied@gmail.com>, 
+ Simona Vetter <simona@ffwll.ch>, 
+ Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
+ Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, devicetree@vger.kernel.org
+Cc: Shawn Lin <shawn.lin@rock-chips.com>, dri-devel@lists.freedesktop.org, 
+ linux-rockchip@lists.infradead.org, linux-arm-kernel@lists.infradead.org, 
+ Shawn Lin <shawn.lin@rock-chips.com>, Brad Fitzpatrick <brad@danga.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798384877; l=4406;
- i=linux@how.dk; s=20261224; h=from:subject:message-id;
- bh=LimXKPOxFJf8iHq2v9rp1cqaHsWKHZMWK7I9aHfRjnM=;
- b=0b6R8sRFqvHUfBX90axe8aMxX9SkZZBFY7RUhVCaaqXNlAZ1jcejvf5piCKLnvVIhlRIXcfnm
- nXdNYn5eTloD2ZnmBFZzUchK8dwTsAZm1HVk9Rkm3US09KaCF/6Dki/
-X-Developer-Key: i=linux@how.dk; a=ed25519;
- pk=cbkfs6tFdODedO7bUx/BY9J8nSjRKU9ajNzIcwblsC8=
-X-Endpoint-Received: by B4 Relay for linux@how.dk/20261224 with auth_id=1987
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798385390; l=1265;
+ i=brad@danga.com; s=20261011; h=from:subject:message-id;
+ bh=bUbgwuxJj1C9n/2N+OwGJXgWq5oiIA6yEbng5FGv0cY=;
+ b=yANmMjeTtujm1bfdZp2bqkN6OpgmO1+OwmFjOFMwkWDUncOKMGx64v3oTPgv0DxBAC9R342tl
+ L6FX4sntfPJBZqIplNz5BBrwmMuO7psSxtj51i1b+dJ1NkOc7UGEu2B
+X-Developer-Key: i=brad@danga.com; a=ed25519;
+ pk=RL25YdOUenVJzQaiZDrw/Aqu9ZEwUQBon30yMHGsIKY=
+X-Endpoint-Received: by B4 Relay for brad@danga.com/20261011 with auth_id=2018
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On the Lenovo Yoga Pro 9 15N1X11 (83SR), the embedded controller manages
-the tristate/auto keyboard backlight directly on Fn+Space and reports
-state transitions over the Lenovo WMI event GUID
-(8FC0DE0C-B4E4-43FD-B0F3-8871711C1294) using event codes 0x40..0x43
-(Off, Low, High, Auto), without exposing ACPI read/write methods.
+Two related pieces from bringing up HDMI on a NanoPi R3S (RK3566),
+whose board dts ships the port disabled with no endpoints.
 
-Register platform::kbd_backlight at probe time on DMI-matched models
-when this WMI event GUID is present without EC VPC/KBLC methods
-(treating software brightness writes as no-ops so systemd-backlight and
-UPower/desktop OSD daemons bind cleanly at login), and report hardware
-state transitions via led_classdev_notify_brightness_hw_changed().
+Patch 1 makes the vop2 binding require the output interface id on
+video port endpoints, so an accidentally miswritten zero reg fails
+dtbs_check at build time. (Which is what bit me while trying to write
+an overlay until I wrote patch 2 in the series, leading to mysterious
+port mux timeouts that look like a VOP2 timing bug.)
 
-Signed-off-by: Peter Favrholdt <linux@how.dk>
+Patch 2 wires the R3S's HDMI output. My little SBC's HDMI video and
+audio work on my TV now, both running current Linux master (after the
+7.5 merge window opened, and on 6.18 with the in-tree dts)
+
+Signed-off-by: Brad Fitzpatrick <brad@danga.com>
 ---
- drivers/platform/lenovo/ideapad-laptop.c | 54 ++++++++++++++++++++++++++++++++
- 1 file changed, 54 insertions(+)
+Brad Fitzpatrick (2):
+      dt-bindings: display: vop2: require the output interface id in port endpoints
+      arm64: dts: rockchip: enable HDMI on rk3566-nanopi-r3s
 
-diff --git a/drivers/platform/lenovo/ideapad-laptop.c b/drivers/platform/lenovo/ideapad-laptop.c
-index 830359d99a..658110ba86 100644
---- a/drivers/platform/lenovo/ideapad-laptop.c
-+++ b/drivers/platform/lenovo/ideapad-laptop.c
-@@ -238,6 +238,7 @@ struct ideapad_private {
- 		bool usb_charging         : 1;
- 		bool ymc_ec_trigger       : 1;
- 		bool has_vpc_ec           : 1;
-+		bool kbd_bl_wmi_osd       : 1;
- 	} features;
- 	struct {
- 		int initialized; /*  0: initializion pending/ongoing/failed
-@@ -1902,6 +1903,9 @@ static int ideapad_kbd_bl_brightness_parse(struct ideapad_private *priv, unsigne
- 
- static int ideapad_kbd_bl_hw_brightness_get(struct ideapad_private *priv)
- {
-+	if (priv->features.kbd_bl_wmi_osd)
-+		return priv->kbd_bl.last_hw_brightness;
-+
- 	return ideapad_kbd_bl_kblc(priv, KBD_BL_OP_GET_BRIGHTNESS, 0);
- }
- 
-@@ -1927,6 +1931,9 @@ static int ideapad_kbd_bl_hw_brightness_set(struct ideapad_private *priv,
- {
- 	int ret;
- 
-+	if (priv->features.kbd_bl_wmi_osd)
-+		return 0;
-+
- 	guard(mutex)(&priv->kbd_bl.mutex);
- 
- 	ret = ideapad_kbd_bl_kblc(priv, KBD_BL_OP_SET_BRIGHTNESS, hw_brightness);
-@@ -2107,6 +2114,25 @@ static int ideapad_kbd_bl_init(struct ideapad_private *priv)
- 	return 0;
- }
- 
-+static void ideapad_kbd_bl_wmi_notify(struct ideapad_private *priv,
-+				      unsigned int hw_brightness)
-+{
-+	int brightness;
-+
-+	if (unlikely(priv->kbd_bl.initialized <= 0))
-+		return;
-+
-+	guard(mutex)(&priv->kbd_bl.mutex);
-+
-+	brightness = ideapad_kbd_bl_brightness_parse(priv, hw_brightness);
-+	if (brightness < 0 || priv->kbd_bl.last_hw_brightness == hw_brightness)
-+		return;
-+
-+	ideapad_kbd_bl_notify_hw_control(priv, hw_brightness);
-+	priv->kbd_bl.last_hw_brightness = hw_brightness;
-+	led_classdev_notify_brightness_hw_changed(&priv->kbd_bl.led, brightness);
-+}
-+
- static void ideapad_kbd_bl_exit(struct ideapad_private *priv)
- {
- 	if (priv->kbd_bl.initialized <= 0)
-@@ -2213,6 +2239,17 @@ static void ideapad_sync_touchpad_state(struct ideapad_private *priv, bool send_
- 	priv->r_touchpad_val = value;
- }
- 
-+static const struct dmi_system_id kbd_bl_wmi_osd_dmi_table[] = {
-+	{
-+		/* Lenovo Yoga Pro 9 15N1X11 */
-+		.matches = {
-+			DMI_MATCH(DMI_SYS_VENDOR, "LENOVO"),
-+			DMI_MATCH(DMI_PRODUCT_NAME, "83SR"),
-+		},
-+	},
-+	{ }
-+};
-+
- static const struct dmi_system_id ymc_ec_trigger_quirk_dmi_table[] = {
- 	{
- 		/* Lenovo Yoga 7 14ARB7 */
-@@ -2739,6 +2776,17 @@ static int ideapad_check_features(struct ideapad_private *priv)
- 		}
- 	}
- 
-+#if IS_ENABLED(CONFIG_ACPI_WMI)
-+	if (!priv->features.kbd_bl && !priv->features.has_vpc_ec &&
-+	    dmi_check_system(kbd_bl_wmi_osd_dmi_table) &&
-+	    wmi_has_guid("8FC0DE0C-B4E4-43FD-B0F3-8871711C1294")) {
-+		priv->features.kbd_bl = true;
-+		priv->features.kbd_bl_wmi_osd = true;
-+		priv->kbd_bl.type = KBD_BL_TRISTATE_AUTO;
-+		priv->kbd_bl.last_hw_brightness = KBD_BL_AUTO_MODE_HW_BRIGHTNESS;
-+	}
-+#endif
-+
- 	return 0;
- }
- 
-@@ -2813,6 +2861,12 @@ static void ideapad_wmi_notify(struct wmi_device *wdev, union acpi_object *data)
- 		if (data->integer.value == 0x02 || data->integer.value == 0x03)
- 			ideapad_fn_lock_led_notify(priv, data->integer.value == 0x02);
- 
-+		/* 0x40..0x43 keyboard backlight OSD (Off / Low / High / Auto) */
-+		if (data->integer.value >= 0x40 && data->integer.value <= 0x43) {
-+			ideapad_kbd_bl_wmi_notify(priv, data->integer.value - 0x40);
-+			break;
-+		}
-+
- 		ideapad_input_report(priv,
- 				     data->integer.value | IDEAPAD_WMI_KEY);
- 
+ .../bindings/display/rockchip/rockchip-vop2.yaml   | 18 +++++++++
+ arch/arm64/boot/dts/rockchip/rk3566-nanopi-r3s.dts | 44 ++++++++++++++++++++++
+ 2 files changed, 62 insertions(+)
+---
+base-commit: 4dce97c6c265544342e716e62fd24bbb232590c5
+change-id: 20261227-bradfitz-vop2-endpoint-interface-id-0184d2b87577
 
--- 
-2.55.0
+Best regards,
+--  
+Brad Fitzpatrick <brad@danga.com>
 
