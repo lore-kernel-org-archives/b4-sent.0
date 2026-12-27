@@ -1,77 +1,82 @@
-From: Dmitry Bakhmatov <desmitry@gmail.com>
-Date: Sun, 27 Dec 2026 18:39:48 +0500
-Subject: [PATCH v4 3/3] drm/amdgpu: Don't cut the scanout position to 13
- bits
+From: =?utf-8?q?Jessica_H=C3=B6ck?= <thedirtypanda001@gmail.com>
+Subject: [PATCH v2 0/2] EDITME: cover title for
+ kernel-fix-atomisp-remove-redumdamt-return
+Date: Sun, 27 Dec 2026 15:28:16 +0100
+Message-Id: <20261227-kernel-fix-atomisp-remove-redumdamt-return-v2-0-da81acff33b4@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261227-amdgpu-vrr-flips-v4-3-a89a17af9bf2@gmail.com>
-References: <20261227-amdgpu-vrr-flips-v4-0-a89a17af9bf2@gmail.com>
-In-Reply-To: <20261227-amdgpu-vrr-flips-v4-0-a89a17af9bf2@gmail.com>
-To: Harry Wentland <harry.wentland@amd.com>, Leo Li <sunpeng.li@amd.com>, 
- Rodrigo Siqueira <siqueira@igalia.com>, 
- Alex Deucher <alexander.deucher@amd.com>, 
- =?utf-8?q?Christian_K=C3=B6nig?= <christian.koenig@amd.com>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
- Matthew Schwartz <matthew.schwartz@linux.dev>, 
- "Mario Limonciello (AMD)" <superm1@kernel.org>
-Cc: amd-gfx@lists.freedesktop.org, dri-devel@lists.freedesktop.org, 
- Dmitry Bakhmatov <desmitry@gmail.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798378785; l=1895;
- i=desmitry@gmail.com; s=20261226; h=from:subject:message-id;
- bh=6WDtW1QKCKSXiMuvmvaynpMFY1VhHzgx+6sjl4VLoCU=;
- b=H8lowF3wh8j40mbsSHt6uU0Z3wE5UtToQ+6SywYmPGseWio1PMIUrysE4QU73BshRuAJMO0Xl
- E+Y9JpIL/CFA9LHPwI2eMXQt5heYjRdHTP5M3OSFgIfvayneZxoqAQ0
-X-Developer-Key: i=desmitry@gmail.com; a=ed25519;
- pk=lJv59z4AIW1AfI0D9dlxK1pliw24aDiWFTmi63+OrQI=
-X-Endpoint-Received: by B4 Relay for desmitry@gmail.com/20261226 with auth_id=2000
+Content-Transfer-Encoding: 8bit
+X-B4-Tracking: v=1; b=H4sIAIAgMWsC/52OTQ6CMBBGr0K6tsY2hh9X3sOwGNoBRmlL2tJoC
+ He34A1czbzkm3nfygJ6wsBuxco8JgrkbAZ5KpgawQ7ISWdm8iJLIaXgL/QWJ97Tm0N0hsLMPRq
+ XMA+9GA0m5i0u3nKs4SprrDqQJcsPZ4/57JA92h+HpXuiirthT4wUovOfo00Se+4vcRJccGhU0
+ 4PQZdX198EATWflDGu3bfsCshDOWPYAAAA=
+X-Change-ID: 20261221-kernel-fix-atomisp-remove-redumdamt-return-e8a428e7ba26
+To: Andy Shevchenko <andy@kernel.org>, Hans de Goede <hansg@kernel.org>, 
+ Mauro Carvalho Chehab <mchehab@kernel.org>, 
+ Sakari Ailus <sakari.ailus@linux.intel.com>, 
+ Greg Kroah-Hartman <gregkh@linuxfoundation.org>
+Cc: linux-kernel@vger.kernel.org, linux-media@vger.kernel.org, 
+ linux-staging@lists.linux.dev, 
+ =?utf-8?q?Jessica_H=C3=B6ck?= <thedirtypanda001@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798381706; l=2586;
+ i=thedirtypanda001@gmail.com; h=from:subject:message-id;
+ bh=XOvipDS0GJhOV/ywjFM4ffAiXsqA7hxUzrjlZoCoc7k=;
+ b=3dpmYG75PwPaiCxmv/wpW5ZMK7dF8I1lQzD69OJ86yWctzQeWaTsHOpjpqiY+qz9Z38ovTRtE
+ MT7l1IKvfVQBqJBZ3edfrelDzdP2A2LWlqq2bK9/B5HCkxW0+Vyd34p
+X-Developer-Key: i=thedirtypanda001@gmail.com; a=ed25519;
+ pk=r3RWSQDcZ1ZPSZzOZaryoWMxxfJPBDViV6zfaRNeO6Q=
+X-Endpoint-Received: by B4 Relay for thedirtypanda001@gmail.com/default with auth_id=1840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-DCN counts the lines with 15 bits, and a frame that VRR stretches can have
-more than 8191 of them: 3840x2160 at 240 Hz has over 11000 at 48 Hz. But
-amdgpu_display_get_crtc_scanoutpos() takes only 13 bits, the width of the
-registers in old versions of DCE. Line 9000 is read as line 808, as if the
-picture was being sent. The vblank counter goes back by one then, and a
-flip that comes too late to end the front porch is not throttled.
-
-All positions come from dm_crtc_get_scanoutpos() now, which packs two
-values of 16 bits. Take all the bits.
-
-Found by sashiko in a review of the first patch of this series. I could
-only compile it: the longest frame of my display has 7680 lines.
-
-Assisted-by: Claude:claude-opus-5-6
-Signed-off-by: Dmitry Bakhmatov <desmitry@gmail.com>
+Signed-off-by: Jessica Höck <thedirtypanda001@gmail.com>
 ---
- drivers/gpu/drm/amd/amdgpu/amdgpu_display.c | 8 ++++----
- 1 file changed, 4 insertions(+), 4 deletions(-)
+Changes in v2:
+- EDITME: describe what is new in this series revision.
+- EDITME: use bulletpoints and terse descriptions.
+- Link to v1: https://patch.msgid.link/20261221-kernel-fix-atomisp-remove-redumdamt-return-v1-1-a9c9fa1d67bf@gmail.com
 
-diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_display.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_display.c
-index 2a54ca66c7..1d8cd66f97 100644
---- a/drivers/gpu/drm/amd/amdgpu/amdgpu_display.c
-+++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_display.c
-@@ -1208,15 +1208,15 @@ int amdgpu_display_get_crtc_scanoutpos(struct drm_device *dev,
- 	/* preempt_enable_rt() should go right here in PREEMPT_RT patchset. */
- 
- 	/* Decode into vertical and horizontal scanout position. */
--	*vpos = position & 0x1fff;
--	*hpos = (position >> 16) & 0x1fff;
-+	*vpos = position & 0xffff;
-+	*hpos = position >> 16;
- 
- 	/* Valid vblank area boundaries from gpu retrieved? */
- 	if (vbl > 0) {
- 		/* Yes: Decode. */
- 		ret |= DRM_SCANOUTPOS_ACCURATE;
--		vbl_start = vbl & 0x1fff;
--		vbl_end = (vbl >> 16) & 0x1fff;
-+		vbl_start = vbl & 0xffff;
-+		vbl_end = vbl >> 16;
- 	} else {
- 		/* No: Fake something reasonable which gives at least ok results. */
- 		vbl_start = mode->crtc_vdisplay;
+To: Andy Shevchenko <andy@kernel.org>
+To: Hans de Goede <hansg@kernel.org>
+To: Mauro Carvalho Chehab <mchehab@kernel.org>
+To: Sakari Ailus <sakari.ailus@linux.intel.com>
+To: Greg Kroah-Hartman <gregkh@linuxfoundation.org>
+Cc: linux-media@vger.kernel.org
+Cc: linux-kernel@vger.kernel.org
+Cc: linux-staging@lists.linux.dev
 
--- 
-2.56.1
+---
+Jessica Höck (2):
+      staging: media: atomisp: remove unnecessary return statements
+      staging: media: atomisp: remove unnecessary return statements in host helpers
+
+ .../pci/hive_isp_css_common/host/event_fifo_private.h        |  1 -
+ .../atomisp/pci/hive_isp_css_common/host/fifo_monitor.c      |  5 -----
+ .../pci/hive_isp_css_common/host/fifo_monitor_private.h      |  3 ---
+ .../atomisp/pci/hive_isp_css_common/host/gp_device_private.h |  1 -
+ .../atomisp/pci/hive_isp_css_common/host/gpio_private.h      |  1 -
+ .../atomisp/pci/hive_isp_css_common/host/input_formatter.c   |  8 --------
+ .../pci/hive_isp_css_common/host/input_formatter_private.h   |  1 -
+ .../staging/media/atomisp/pci/hive_isp_css_common/host/irq.c | 12 ------------
+ .../media/atomisp/pci/hive_isp_css_common/host/irq_private.h |  1 -
+ .../staging/media/atomisp/pci/hive_isp_css_common/host/isp.c |  1 -
+ .../media/atomisp/pci/hive_isp_css_common/host/isp_private.h |  2 --
+ .../staging/media/atomisp/pci/hive_isp_css_common/host/mmu.c |  2 --
+ .../media/atomisp/pci/hive_isp_css_common/host/sp_private.h  |  8 --------
+ drivers/staging/media/atomisp/pci/hmm/hmm_bo.c               |  2 --
+ .../staging/media/atomisp/pci/runtime/binary/src/binary.c    |  1 -
+ drivers/staging/media/atomisp/pci/runtime/bufq/src/bufq.c    |  1 -
+ .../media/atomisp/pci/runtime/debug/src/ia_css_debug.c       |  7 -------
+ drivers/staging/media/atomisp/pci/runtime/frame/src/frame.c  |  4 ----
+ drivers/staging/media/atomisp/pci/runtime/ifmtr/src/ifmtr.c  |  2 --
+ drivers/staging/media/atomisp/pci/runtime/isys/src/rx.c      |  7 -------
+ drivers/staging/media/atomisp/pci/sh_css.c                   |  4 ----
+ 21 files changed, 74 deletions(-)
+---
+base-commit: 56a798102047d888d67c291556c659daff140593
+change-id: 20261221-kernel-fix-atomisp-remove-redumdamt-return-e8a428e7ba26
+
+Best regards,
+--  
+Jessica Höck <thedirtypanda001@gmail.com>
 
