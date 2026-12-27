@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Sun, 27 Dec 2026 05:55:24 +0200
-Subject: [PATCH RFC 20/48] rtc: pm8xxx: Support devices created by the PMIC
- driver
+Date: Sun, 27 Dec 2026 05:55:25 +0200
+Subject: [PATCH RFC 21/48] power: reset: qcom-pon: Support devices created
+ by the PMIC driver
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261227-b4-spmi-pmic-flat-v1-20-b3488aad9392@oss.qualcomm.com>
+Message-Id: <20261227-b4-spmi-pmic-flat-v1-21-b3488aad9392@oss.qualcomm.com>
 References: <20261227-b4-spmi-pmic-flat-v1-0-b3488aad9392@oss.qualcomm.com>
 In-Reply-To: <20261227-b4-spmi-pmic-flat-v1-0-b3488aad9392@oss.qualcomm.com>
 To: Stephen Boyd <sboyd@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
@@ -43,85 +43,93 @@ Cc: linux-kernel@vger.kernel.org, devicetree@vger.kernel.org,
  linux-watchdog@vger.kernel.org, linux-usb@vger.kernel.org, 
  linux-sound@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2178;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2568;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=78uzlh4LgtATs2gkWueZOZmknx/V6ELoSRxvF8WDiCs=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrMIwviV96dqED+IrtzRjZlHTf2a+po9fRllIC6
- pvesXIqRGiJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazCMLwAKCRCLPIo+Aiko
- 1dTRB/9rVJEC9FxiaNHK24fIoIccc+8J8TCvg9e6ox79IBGIjVr+rBSul6pnXymQ7oE0g5d6gGt
- wyWG+7T2IHIelrdArcgiut5Al5wzr+TUKge+LjUR1jSvLoexSOR6t5VOOmfOqLi4DBpx7A7Wad7
- +9TdIPTWEIMKNaVzPTgtLa3Hbj9UbYVxVA/vOK5bnDkFO4EY9ixUiyEKmdT1tzJ3CnKjqRT9PPT
- hN4qTMyMrtBXZ4RXtLqkj07mcBmJd3Y59+qacr86AiJFC5fCgOTqZZLgzLxf9CDK0FAPqVMg9H8
- 7XDqqeWFKjHAxXgWbxUOeUPYcYeD7YBaREjtGkmAwSmdFzOB
+ bh=s2Pr5WvPswMisHE9ER9WTB9DwhmFfCQD7/AyNCypCwE=;
+ b=owGbwMvMwMXYbdNlx6SpcZXxtFoSQ7ZBj4FQgcCvy7zCYhZs2efchV+qvnH57sZSdP+2jqTqS
+ asZR+d0MhqzMDByMciKKbL4FLRMjdmUHPZhx9R6mEGsTCBTGLg4BWAil/zZ/0qtiSsqnbp/y64A
+ vY6wla8EmcM1qypSXglYdXhyeObJ/wxfsaRj6c/TH/gOMd/Lt+UXyz0/qbUnxWBxwm6bB60Wm5R
+ +ljdkrzuq5VZndC5x5f0ffZavVs46tEjoCv+OTz+kAkxtu3t++LB55j3Zq/Y8g312mOvHvwczdv
+ mHuIofmDf3+f9umehLdcX3tb5UH7CZ5pvHOiuyUtdqibnPsceGgt95vz/KiVvAWvEhlfNRbtZvk
+ 3l8HmqlTQlcr0XaGxIsqjfq3GFrtOFrVkh4yeXD9HfTu2gbl4rAA1VHbod0uJ73ruvVWunmmd18
+ eO/f/MSF8U7f2HyMfinm1rX3n7xv3TCxYauUc9au7D0A
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The driver depends on the device node of the function for the match
-data. This prevents it from being used if the function is instantiated
-by the PMIC driver, as such a function has no reg or compatible
-properties.
+The driver depends on the device node of the function for the register
+base and the match data. This prevents it from being used if the
+function is instantiated by the PMIC driver, as such a function has no
+reg or compatible properties.
 
-Use platform_get_match_data(), which supports both cases, and add a
-platform device ID table, so that the driver can be matched and loaded
-for such devices.
+Use the helpers which support both cases and add a platform device ID
+table, so that the driver can be matched and loaded for such devices.
+
+The device node might be shared with the PMIC, so don't try to populate
+its children in this case. The PMIC driver creates power key devices.
 
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/rtc/rtc-pm8xxx.c | 16 ++++++++++++----
- 1 file changed, 12 insertions(+), 4 deletions(-)
+ drivers/power/reset/qcom-pon.c | 16 ++++++++++++++--
+ 1 file changed, 14 insertions(+), 2 deletions(-)
 
-diff --git a/drivers/rtc/rtc-pm8xxx.c b/drivers/rtc/rtc-pm8xxx.c
-index 40b6b62116dc..38b0e19993d8 100644
---- a/drivers/rtc/rtc-pm8xxx.c
-+++ b/drivers/rtc/rtc-pm8xxx.c
-@@ -561,6 +561,13 @@ static const struct of_device_id pm8xxx_id_table[] = {
- };
- MODULE_DEVICE_TABLE(of, pm8xxx_id_table);
+diff --git a/drivers/power/reset/qcom-pon.c b/drivers/power/reset/qcom-pon.c
+index 112d1bcefedf..600d08a9f6b5 100644
+--- a/drivers/power/reset/qcom-pon.c
++++ b/drivers/power/reset/qcom-pon.c
+@@ -12,6 +12,7 @@
+ #include <linux/reboot-mode.h>
+ #include <linux/regmap.h>
+ #include <linux/spmi.h>
++#include <soc/qcom/qcom-spmi-pmic.h>
  
-+static const struct platform_device_id pm8xxx_platform_id_table[] = {
-+	{ .name = "pm8941-rtc", .driver_data = (kernel_ulong_t)&pm8941_regs },
-+	{ .name = "pmk8350-rtc", .driver_data = (kernel_ulong_t)&pmk8350_regs },
-+	{ }
-+};
-+MODULE_DEVICE_TABLE(platform, pm8xxx_platform_id_table);
+ #define PON_SOFT_RB_SPARE		0x8f
+ 
+@@ -73,7 +74,7 @@ static int qcom_pon_probe(struct platform_device *pdev)
+ 	if (IS_ERR(sub_sdev))
+ 		return PTR_ERR(sub_sdev);
+ 
+-	error = device_property_read_u32(dev, "reg", &qcom_pon_regmap_config.reg_base);
++	error = qcom_pmic_get_base(pdev, 0, &qcom_pon_regmap_config.reg_base);
+ 	if (error)
+ 		return error;
+ 
+@@ -81,7 +82,7 @@ static int qcom_pon_probe(struct platform_device *pdev)
+ 	if (IS_ERR(pon->regmap))
+ 		return PTR_ERR(pon->regmap);
+ 
+-	reason_shift = (long)of_device_get_match_data(&pdev->dev);
++	reason_shift = (long)platform_get_match_data(pdev);
+ 
+ 	if (reason_shift != NO_REASON_SHIFT) {
+ 		pon->reboot_mode.dev = &pdev->dev;
+@@ -96,6 +97,9 @@ static int qcom_pon_probe(struct platform_device *pdev)
+ 
+ 	platform_set_drvdata(pdev, pon);
+ 
++	if (dev_of_node_reused(dev))
++		return 0;
 +
- static int pm8xxx_rtc_probe_offset(struct pm8xxx_rtc *rtc_dd)
- {
- 	int rc;
-@@ -594,19 +601,19 @@ static int pm8xxx_rtc_probe_offset(struct pm8xxx_rtc *rtc_dd)
- 
- static int pm8xxx_rtc_probe(struct platform_device *pdev)
- {
--	const struct of_device_id *match;
-+	const struct pm8xxx_rtc_regs *regs;
- 	struct pm8xxx_rtc *rtc_dd;
- 	int rc;
- 
--	match = of_match_node(pm8xxx_id_table, pdev->dev.of_node);
--	if (!match)
-+	regs = platform_get_match_data(pdev);
-+	if (!regs)
- 		return -ENXIO;
- 
- 	rtc_dd = devm_kzalloc_obj(&pdev->dev, *rtc_dd);
- 	if (rtc_dd == NULL)
- 		return -ENOMEM;
- 
--	rtc_dd->regs = match->data;
-+	rtc_dd->regs = regs;
- 	rtc_dd->dev = &pdev->dev;
- 
- 	rtc_dd->regmap = dev_get_regmap(pdev->dev.parent, NULL);
-@@ -673,6 +680,7 @@ static void pm8xxx_shutdown(struct platform_device *pdev)
+ 	return devm_of_platform_populate(&pdev->dev);
  }
  
- static struct platform_driver pm8xxx_rtc_driver = {
-+	.id_table = pm8xxx_platform_id_table,
- 	.probe		= pm8xxx_rtc_probe,
- 	.shutdown	= pm8xxx_shutdown,
- 	.driver	= {
+@@ -109,7 +113,15 @@ static const struct of_device_id qcom_pon_id_table[] = {
+ };
+ MODULE_DEVICE_TABLE(of, qcom_pon_id_table);
+ 
++static const struct platform_device_id qcom_pon_platform_id_table[] = {
++	{ .name = "pm8916-pon", .driver_data = GEN1_REASON_SHIFT },
++	{ .name = "pm8998-pon", .driver_data = GEN2_REASON_SHIFT },
++	{ }
++};
++MODULE_DEVICE_TABLE(platform, qcom_pon_platform_id_table);
++
+ static struct platform_driver qcom_pon_driver = {
++	.id_table = qcom_pon_platform_id_table,
+ 	.probe = qcom_pon_probe,
+ 	.driver = {
+ 		.name = "qcom-pon",
 
 -- 
 2.47.3
