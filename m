@@ -1,121 +1,88 @@
 From: Dmitry Bakhmatov <desmitry@gmail.com>
-Date: Sun, 27 Dec 2026 10:59:38 +0500
-Subject: [PATCH] module: load codetags before parsing parameters
+Subject: [PATCH v2 0/2] drm/amd/display: Flips that wait for the longest
+ frame with VRR
+Date: Sun, 27 Dec 2026 10:59:59 +0500
+Message-Id: <20261227-amdgpu-vrr-flips-v2-0-973f2eac8335@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261227-module-codetag-params-v1-1-f1d036a153fc@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQ6CQAxA0auQrm0CjULwKsZF6VQoEYZMwZgQ7
- u6oy7f4fwfXZOpwLXZI+jK3OGdUpwJk4LlXtJANVFJdETU4xbA9FSUGXbnHhRNPjmeuqb00FEQ
- 6yO2S9GHv3/d2/9u3blRZvzM4jg+QuGPdeQAAAA==
-X-Change-ID: 20261227-module-codetag-params-4a629572dccb
-To: Luis Chamberlain <mcgrof@kernel.org>, Petr Pavlu <petr.pavlu@suse.com>, 
- Daniel Gomez <da.gomez@kernel.org>, Sami Tolvanen <samitolvanen@google.com>, 
- Aaron Tomlin <atomlin@atomlin.com>, Suren Baghdasaryan <surenb@google.com>, 
- Andrew Morton <akpm@linux-foundation.org>
-Cc: Kent Overstreet <kent.overstreet@linux.dev>, Hao Ge <hao.ge@linux.dev>, 
- linux-mm@kvack.org, linux-modules@vger.kernel.org, 
- linux-kernel@vger.kernel.org, stable@vger.kernel.org, 
- Dmitry Bakhmatov <desmitry@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/32NOw6DMBAFr4K2zka2C+Kkyj0iCmOvYSN+ssEiQ
+ tw9mPQpR5o3b4NIgSnCo9ggUOLI43CAuhRgWzM0hOwOBiVUKZUq0fSumRZMIaDveIpIWitZmto
+ b6+CYTYE8r2fyVf04LvWb7Jw72Wg5zmP4nJ9JZu9PPkkUeCMtpL/XQkvxbHrD3dWOPVT7vn8Bn
+ KPhm8IAAAA=
+X-Change-ID: 20261226-amdgpu-vrr-flips-e88216abfacd
+To: Harry Wentland <harry.wentland@amd.com>, Leo Li <sunpeng.li@amd.com>, 
+ Rodrigo Siqueira <siqueira@igalia.com>, 
+ Alex Deucher <alexander.deucher@amd.com>, 
+ =?utf-8?q?Christian_K=C3=B6nig?= <christian.koenig@amd.com>, 
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
+ Matthew Schwartz <matthew.schwartz@linux.dev>, 
+ "Mario Limonciello (AMD)" <superm1@kernel.org>
+Cc: amd-gfx@lists.freedesktop.org, dri-devel@lists.freedesktop.org, 
+ stable@vger.kernel.org, Dmitry Bakhmatov <desmitry@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798351178; l=3333;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798351200; l=2591;
  i=desmitry@gmail.com; s=20261226; h=from:subject:message-id;
- bh=rDSfPgSC+bHgCI7SUM+RVvJ64oHj3VBXfuZLy7jy0Vc=;
- b=EFrQMsSlAeWKydFhF/C9MHI2xY8tjqYeExUC9Tf0MULva7K7Fyf2dZGGOFg6PSDbJt+hEU6Dk
- bClMWvfHJC2CUmz3ZmnxM1RoE0Fzxv1OZhHsRFeXZ1yRBnrFvDtDBI0
+ bh=t6pkhfYZ1xMWG5z7VSOdNUoBi9+8t06dXf3qDuZKUKA=;
+ b=zSn6yasH/BZEwwf887eQbhpkQhaKlz+QUwwL5FXVVsLtSTO4kP7TsnDRSbq0wvZFCPzZnqYWn
+ +WAZeHYmftDBQQ3Mr/jfFzf0py2UfQwB5PdDS8EftFIf8lf4EnofLMG
 X-Developer-Key: i=desmitry@gmail.com; a=ed25519;
  pk=lJv59z4AIW1AfI0D9dlxK1pliw24aDiWFTmi63+OrQI=
 X-Endpoint-Received: by B4 Relay for desmitry@gmail.com/20261226 with auth_id=2000
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The callback of a module parameter may allocate memory. With memory
-allocation profiling enabled, the allocation is accounted to a tag of the
-module, but load_module() calls parse_args() before codetag_load_module()
-allocates the per-CPU counters of the tags. The kernel then writes through
-a NULL per-CPU pointer:
+With adaptive sync, two things make a new frame wait on DCN for up to the
+longest refresh of the display, 33 ms on a 30-120 Hz panel:
 
-  BUG: unable to handle page fault for address: ffff88809db24008
-  RIP: 0010:__alloc_tagging_slab_alloc_hook+0xf7/0x130
-  Call Trace:
-   __kmalloc_noprof+0x17c/0x190
-   quirks_param_set+0xd7/0x340 [nvme]
-   parse_args+0x12c/0x260
-   load_module+0x168a/0x1890
+- since 7.2, a flip that is queued right after the one before it;
+- a flip that comes while BTR repeats a frame, for instance the first one
+  after a key press on an idle desktop.
 
-This one is nvme.quirks= with nvme built as a module. When it happens in
-the initramfs, the machine doesn't find its root disk.
+The first showed up as a stutter: a compositor that scans out the buffers
+of a fullscreen client directly commits right after the flip event.
 
-Load the codetags right before parse_args(). Unload them when one of the
-steps that follow fails; that wasn't needed as long as
-codetag_load_module() came last.
+Tested with 7.4.0 on a Lenovo XiaoXin Pro 14 (83LR, Radeon 880M, DCN 3.5,
+eDP 2880x1800, 30-120 Hz). A small program is the DRM master, flips
+between black buffers at given moments and compares the timestamps of the
+flip events. It can be shared.
 
-Fixes: 12ca42c23775 ("alloc_tag: allocate percpu counters for module tags dynamically")
-Cc: stable@vger.kernel.org
-Assisted-by: Claude:claude-opus-5-6
-Signed-off-by: Dmitry Bakhmatov <desmitry@gmail.com>
+The cases that the review of v1 asked about were tested as well: a flip
+right after the first one after a pause, around the flip that switches VRR
+on, and on the event of a vblank. None of 4000 flips got stuck.
+
+KUnit tests of amdgpu_dm: the new one passes, the others pass and fail with
+and without the patches alike. Built as modules, they link.
+
+Not tested: other generations of DCN, DCE, external displays.
+
+Investigated and written with the help of Claude Code (Opus 5.6 Max).
+
 ---
-Tested with 7.4.0 in QEMU, before and after: nvme.quirks=, and a small
-module with a parameter that allocates. Loading, a bad second parameter,
-a failing init function, loading again and unloading all work now.
+Changes in v2, all for defects that sashiko-bot found:
+- 1/2: Take the last vblank that DRM has counted instead of recording one
+  in the interrupt handler. It is known before anyone who waits for that
+  vblank is woken up, also when amdgpu_dm_commit_planes() sends the flip
+  event itself, and it needs no additional register reads.
+- 1/2: Drop the KUnit test. It compared two error codes and did not link
+  as a module, and what it tested is gone.
+- 2/2: Keep v_total_max of an inserted frame from getting one line below
+  v_total_min by rounding, and test that.
+- 2/2: Export the functions that the KUnit test calls, so that it links
+  with CONFIG_DRM_AMD_DC_KUNIT_TEST=m.
+- Link to v1: https://patch.msgid.link/20261226-amdgpu-vrr-flips-v1-0-7e801f9b0810@gmail.com
 
-A callback that frees its memory in .free is still reported as "has N
-allocated at module unload", because free_module() unloads the codetags
-before it calls module_destroy_params(). The same happens today when such a
-parameter is written through sysfs, so I left that alone.
-
-Found when a laptop didn't boot with nvme.quirks=. Investigated and written
-with the help of Claude Code (Opus 5.6 Max).
 ---
- kernel/module/main.c | 13 ++++++-------
- 1 file changed, 6 insertions(+), 7 deletions(-)
+Dmitry Bakhmatov (2):
+      drm/amd/display: Restore flip throttling with VRR on DCN
+      drm/amd/display: Let a flip end a BTR frame early
 
-diff --git a/kernel/module/main.c b/kernel/module/main.c
-index 3fda27a55a..367f4a75fd 100644
---- a/kernel/module/main.c
-+++ b/kernel/module/main.c
-@@ -3616,6 +3616,11 @@ static int load_module(struct load_info *info, const char __user *uargs,
- 	if (err)
- 		goto bug_cleanup;
- 
-+	/* Parsing args may allocate memory in the module, so do this first. */
-+	err = codetag_load_module(mod);
-+	if (err)
-+		goto coming_cleanup;
-+
- 	mod->async_probe_requested = async_probe;
- 
- 	/* Module is ready to execute: parsing args may do that. */
-@@ -3643,10 +3648,6 @@ static int load_module(struct load_info *info, const char __user *uargs,
- 			goto sysfs_cleanup;
- 	}
- 
--	err = codetag_load_module(mod);
--	if (err)
--		goto livepatch_cleanup;
--
- 	/* Get rid of temporary copy. */
- 	free_copy(info, flags);
- 
-@@ -3655,14 +3656,12 @@ static int load_module(struct load_info *info, const char __user *uargs,
- 
- 	return do_init_module(mod);
- 
-- livepatch_cleanup:
--	if (is_livepatch_module(mod))
--		free_module_elf(mod);
-  sysfs_cleanup:
- 	mod_sysfs_teardown(mod);
-  coming_cleanup:
- 	mod->state = MODULE_STATE_GOING;
- 	module_destroy_params(mod->kp, mod->num_kp);
-+	codetag_unload_module(mod);
- 	blocking_notifier_call_chain(&module_notify_list,
- 				     MODULE_STATE_GOING, mod);
- 	klp_module_going(mod);
-
+ drivers/gpu/drm/amd/display/amdgpu_dm/amdgpu_dm.c  | 12 ++++-
+ .../amd/display/amdgpu_dm/tests/amdgpu_dm_test.c   | 58 ++++++++++++++++++++++
+ .../drm/amd/display/modules/freesync/freesync.c    | 18 +++++--
+ 3 files changed, 83 insertions(+), 5 deletions(-)
 ---
 base-commit: a79543c10b2022bbe6bc557a4c2f945f3b959e9e
-change-id: 20261227-module-codetag-params-4a629572dccb
+change-id: 20261226-amdgpu-vrr-flips-e88216abfacd
 
 Best regards,
 --  
