@@ -1,145 +1,94 @@
-From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Sun, 27 Dec 2026 05:55:52 +0200
-Subject: [PATCH RFC 48/48] arm64: dts: qcom: apq8016-sbc: Switch to the new
- PM8916 bindings
+From: Matt Cabrices <mattcabrices@gmail.com>
+Date: Sat, 26 Dec 2026 23:01:32 -0500
+Subject: [PATCH] iommu/mediatek: Hold a reference to the cached groups
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261227-b4-spmi-pmic-flat-v1-48-b3488aad9392@oss.qualcomm.com>
-References: <20261227-b4-spmi-pmic-flat-v1-0-b3488aad9392@oss.qualcomm.com>
-In-Reply-To: <20261227-b4-spmi-pmic-flat-v1-0-b3488aad9392@oss.qualcomm.com>
-To: Stephen Boyd <sboyd@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Lee Jones <lee@kernel.org>, 
- Pavel Machek <pavel@kernel.org>, Griffin Kroah-Hartman <griffin@kroah.com>, 
- Bjorn Andersson <andersson@kernel.org>, Dmitry Baryshkov <lumag@kernel.org>, 
- Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
- "Rafael J. Wysocki" <rafael@kernel.org>, Danilo Krummrich <dakr@kernel.org>, 
- Johan Hovold <johan@kernel.org>, Saravana Kannan <saravanak@kernel.org>, 
- Marek Szyprowski <m.szyprowski@samsung.com>, 
- Konrad Dybcio <konradybcio@kernel.org>, 
- Srinivas Kandagatla <srini@kernel.org>, Amit Kucheria <amitk@kernel.org>, 
- Thara Gopinath <thara.gopinath@gmail.com>, 
- Daniel Lezcano <daniel.lezcano@kernel.org>, Zhang Rui <rui.zhang@intel.com>, 
- Lukasz Luba <lukasz.luba@arm.com>, Bartosz Golaszewski <brgl@kernel.org>, 
- Linus Walleij <linusw@kernel.org>, Jonathan Cameron <jic23@kernel.org>, 
- David Lechner <dlechner@baylibre.com>, 
- =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
- Andy Shevchenko <andy@kernel.org>, 
- Alexandre Belloni <alexandre.belloni@bootlin.com>, 
- Sebastian Reichel <sre@kernel.org>, 
- Dmitry Torokhov <dmitry.torokhov@gmail.com>, 
- Wim Van Sebroeck <wim@linux-watchdog.org>, 
- Guenter Roeck <linux@roeck-us.net>, Nam Tran <trannamatk@gmail.com>, 
- Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
- Bryan O'Donoghue <bryan.odonoghue@linaro.org>, 
- Heikki Krogerus <heikki.krogerus@linux.intel.com>, 
- Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>
-Cc: linux-kernel@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-leds@vger.kernel.org, linux-arm-msm@vger.kernel.org, 
- mfd@lists.linux.dev, driver-core@lists.linux.dev, linux-pm@vger.kernel.org, 
- linux-gpio@vger.kernel.org, linux-iio@vger.kernel.org, 
- linux-rtc@vger.kernel.org, linux-input@vger.kernel.org, 
- linux-watchdog@vger.kernel.org, linux-usb@vger.kernel.org, 
- linux-sound@vger.kernel.org
+Message-Id: <20261226-iommu-mediatek-group-ref-v1-1-d00195c7bf8f@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqDMBCF4avIrDugIyTgVaSL1IzpVJJIYkQQ7
+ 960Lr8H7z8hcxLOMDQnJN4lSwwV3aOB6W2CYxRbDdSS6ogUSvS+oGcrZuMFXYplxcQz9qSs0rr
+ XxhDU+1pHOf7p8Xk7l9eHp+3Xg+v6AmfNkN98AAAA
+X-Change-ID: 20261226-iommu-mediatek-group-ref-326d67737aa2
+To: Yong Wu <yong.wu@mediatek.com>, Joerg Roedel <joro@8bytes.org>, 
+ Will Deacon <will@kernel.org>, Robin Murphy <robin.murphy@arm.com>, 
+ Matthias Brugger <matthias.bgg@gmail.com>, 
+ AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>
+Cc: iommu@lists.linux.dev, linux-mediatek@lists.infradead.org, 
+ linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org, Matt Cabrices <mattcabrices@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2412;
- i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=ycz8spqCHmjm47LNsT0OcRZlf7w5fuWHlhLStCxUo6Q=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrMIxLALJvhlWnQHZpaiNVJ3YDxuiswIxgLj4Z7
- s0PEi7hDMiJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazCMSwAKCRCLPIo+Aiko
- 1ZeFCACJ109roc57vlcPuBIWBGEY98HrRlSxxv4sOg8YCpRcNcbnRADnUm/F4e6x+eUFP2ouW2+
- yvKogG6UfnYNwMFB0aClPP7esP7px/7BbTdGmz6YtmX0AiZRh/pNSXQ4B2kRRAo+8j3JlkGJnZz
- zbfTCxgmWC34SixrWUqJAraWRY+ihj/SiwhBx7IIH31OK+A/STkOqO+N4trquqv2WEqUZVALCPB
- 29TROM7NwsV7b7f457NYOJjz8mMUU/JBxafdAUySfFZDiK9ixzX0vzLofDCtQpzn2Tt1VT6oCG+
- 4dvDYwUst3TrUxqr66Z+oa+ZxkawJRd8/C2skLSM5wWRq6Qw
-X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
- fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
-X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798344092; l=2353;
+ i=mattcabrices@gmail.com; s=20261227; h=from:subject:message-id;
+ bh=tfrwnxfMLgs7OrH8jSFGvfbTPdwxDysEOXtK1dpvzSU=;
+ b=v6lNh0HDk07xer3NVy4wrXUum1kYItHGNsnXuWtms1gDOZrFkLgL7gmZoyZI9EUybhwMCiAqo
+ Xg8MInytNtGAJQezfc1XGpiJdXZCAa6ZAVn53mSH5EKUCqPXGxJAgNv
+X-Developer-Key: i=mattcabrices@gmail.com; a=ed25519;
+ pk=O3EYwFJ6RGuQV3rCuhEBLpdFyMKFDsZy/HLXUaj1LU8=
+X-Endpoint-Received: by B4 Relay for mattcabrices@gmail.com/20261227 with auth_id=2005
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-DB410c uses the deprecated PM8916 bindings, which describe the PMIC with
-two device nodes and a subnode for each function.
+The driver remembers the group of each IOVA region in m4u_group[], but
+the only references to it are those of the devices. Once the last device
+of a group is removed, the group is freed, and the next device of that
+region gets the stale pointer:
 
-Use the PM8916 described with a single node. The GPIOs are now provided
-by the PMIC node, while the MPPs still have a subnode.
+  BUG: KASAN: slab-use-after-free in iommu_group_ref_get+0x30/0x48
+   iommu_group_ref_get
+   mtk_iommu_device_group
+   __iommu_probe_device
+   iommu_bus_notifier
 
-Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
+This needs a master that comes and goes, such as a platform device which
+a driver creates for one of its ports, and unregisters when it is unbound
+or its probe is deferred.
+
+Take a reference for m4u_group[], and drop it when the IOMMU is removed.
+
+Found by unloading and loading a video decoder driver, still out of tree,
+that registers such devices, under QEMU with KASAN. With this change the
+report is gone, and the driver can be reloaded on an MT6835 tablet.
+
+Found and written with Claude (Anthropic), which also wrote this
+changelog.
+
+Fixes: 0df4fabe208d ("iommu/mediatek: Add mt8173 IOMMU driver")
+Cc: stable@vger.kernel.org
+Signed-off-by: Matt Cabrices <mattcabrices@gmail.com>
 ---
- arch/arm64/boot/dts/qcom/apq8016-sbc.dts | 24 +++++++++++++-----------
- 1 file changed, 13 insertions(+), 11 deletions(-)
+ drivers/iommu/mtk_iommu.c | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
 
-diff --git a/arch/arm64/boot/dts/qcom/apq8016-sbc.dts b/arch/arm64/boot/dts/qcom/apq8016-sbc.dts
-index d3520696168f..f442ce6a08ae 100644
---- a/arch/arm64/boot/dts/qcom/apq8016-sbc.dts
-+++ b/arch/arm64/boot/dts/qcom/apq8016-sbc.dts
-@@ -5,7 +5,7 @@
+diff --git a/drivers/iommu/mtk_iommu.c b/drivers/iommu/mtk_iommu.c
+index 0e03959..3eb3598 100644
+--- a/drivers/iommu/mtk_iommu.c
++++ b/drivers/iommu/mtk_iommu.c
+@@ -990,8 +990,9 @@ static struct iommu_group *mtk_iommu_device_group(struct device *dev)
+ 	group = data->m4u_group[groupid];
+ 	if (!group) {
+ 		group = iommu_group_alloc();
++		/* m4u_group keeps a reference of its own: the devices may go and come back */
+ 		if (!IS_ERR(group))
+-			data->m4u_group[groupid] = group;
++			data->m4u_group[groupid] = iommu_group_ref_get(group);
+ 	} else {
+ 		iommu_group_ref_get(group);
+ 	}
+@@ -1470,6 +1471,9 @@ static void mtk_iommu_remove(struct platform_device *pdev)
+ 	iommu_device_sysfs_remove(&data->iommu);
+ 	iommu_device_unregister(&data->iommu);
  
- /dts-v1/;
- 
--#include "msm8916-pm8916-legacy.dtsi"
-+#include "msm8916-pm8916.dtsi"
- #include <dt-bindings/gpio/gpio.h>
- #include <dt-bindings/input/input.h>
- #include <dt-bindings/leds/common.h>
-@@ -46,7 +46,7 @@ ramoops@bff00000 {
- 
- 	usb2513 {
- 		compatible = "smsc,usb3503";
--		reset-gpios = <&pm8916_gpios 3 GPIO_ACTIVE_LOW>;
-+		reset-gpios = <&pm8916 3 GPIO_ACTIVE_LOW>;
- 		initial-mode = <1>;
- 	};
- 
-@@ -112,7 +112,7 @@ led-3 {
- 			label = "apq8016-sbc:green:user3";
- 			function = LED_FUNCTION_DISK_ACTIVITY;
- 			color = <LED_COLOR_ID_GREEN>;
--			gpios = <&pm8916_gpios 1 GPIO_ACTIVE_HIGH>;
-+			gpios = <&pm8916 1 GPIO_ACTIVE_HIGH>;
- 			linux,default-trigger = "mmc1";
- 			default-state = "off";
- 		};
-@@ -120,7 +120,7 @@ led-3 {
- 		led-4 {
- 			label = "apq8016-sbc:green:user4";
- 			color = <LED_COLOR_ID_GREEN>;
--			gpios = <&pm8916_gpios 2 GPIO_ACTIVE_HIGH>;
-+			gpios = <&pm8916 2 GPIO_ACTIVE_HIGH>;
- 			linux,default-trigger = "none";
- 			panic-indicator;
- 			default-state = "off";
-@@ -280,6 +280,14 @@ &mpss_mem {
- 	reg = <0x0 0x86800000 0x0 0x2b00000>;
- };
- 
-+&pm8916 {
-+	gpio-line-names =
-+		"USR_LED_3_CTRL",
-+		"USR_LED_4_CTRL",
-+		"USB_HUB_RESET_N_PM",
-+		"USB_SW_SEL_PM";
-+};
++	for (i = 0; i < MTK_IOMMU_GROUP_MAX; i++)
++		iommu_group_put(data->m4u_group[i]);
 +
- &pm8916_codec {
- 	status = "okay";
- 	qcom,mbhc-vthreshold-low = <75 150 237 450 500>;
-@@ -680,13 +688,7 @@ msm_key_volp_n_default: msm-key-volp-n-default-state {
- 	};
- };
+ 	list_del(&data->list);
  
--&pm8916_gpios {
--	gpio-line-names =
--		"USR_LED_3_CTRL",
--		"USR_LED_4_CTRL",
--		"USB_HUB_RESET_N_PM",
--		"USB_SW_SEL_PM";
--
-+&pm8916_pinctrl {
- 	usb_hub_reset_pm: usb-hub-reset-pm-state {
- 		pins = "gpio3";
- 		function = PMIC_GPIO_FUNC_NORMAL;
+ 	if (MTK_IOMMU_IS_TYPE(data->plat_data, MTK_IOMMU_TYPE_MM)) {
 
--- 
-2.47.3
+---
+base-commit: a79543c10b2022bbe6bc557a4c2f945f3b959e9e
+change-id: 20261226-iommu-mediatek-group-ref-326d67737aa2
+
+Best regards,
+--  
+Matt Cabrices <mattcabrices@gmail.com>
 
