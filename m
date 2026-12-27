@@ -1,11 +1,10 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Sun, 27 Dec 2026 05:55:16 +0200
-Subject: [PATCH RFC 12/48] soc: qcom: pbs: Support devices created by the
- PMIC driver
+Date: Sun, 27 Dec 2026 05:55:17 +0200
+Subject: [PATCH RFC 13/48] soc: qcom: pbs: Find the PBS of the same PMIC
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261227-b4-spmi-pmic-flat-v1-12-b3488aad9392@oss.qualcomm.com>
+Message-Id: <20261227-b4-spmi-pmic-flat-v1-13-b3488aad9392@oss.qualcomm.com>
 References: <20261227-b4-spmi-pmic-flat-v1-0-b3488aad9392@oss.qualcomm.com>
 In-Reply-To: <20261227-b4-spmi-pmic-flat-v1-0-b3488aad9392@oss.qualcomm.com>
 To: Stephen Boyd <sboyd@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
@@ -43,70 +42,95 @@ Cc: linux-kernel@vger.kernel.org, devicetree@vger.kernel.org,
  linux-watchdog@vger.kernel.org, linux-usb@vger.kernel.org, 
  linux-sound@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1775;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2683;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=oUHDbpA1TaOyOeAfY81HRt8Wys5pcNhS26K4okBMpr8=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrMIwnpKxVwPBGhLsaIKQEQFonTjQ0rDZG076Cc
- 1AGyyDi2yWJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazCMJwAKCRCLPIo+Aiko
- 1e7fCACpmfN5c12daXtNOa+WQHQsdDVHk5S+c7nk3f0/Y3d8brMotFx7R5snsvI80h9VViqiI2f
- zaiZx9qEyDO8iaE55pBVuZj5/EEvmsNwllHSJlNvQFHV6JfeHw91rmMnk96Ms2Ay7A69dxFnv7B
- VEXxqB8KFg42TIAVRcxl+BA/YSn5NrSghtN8VNiid91+1+MtVB3ZeQlDnRTnrOAyuc/KYSURxwE
- zEI0Fg53sx3KaRLnediQtWVsxOeK+hDo9BGHyoTvIvlhOR6AsyJYlNijFNNyE7CV7yx5qxpDG3H
- 1AMQOQG8tfHArBpYuJWlat+vZ0e8b6ElaQC9o3cMrcI+q3rt
+ bh=wptt51dNNBi1+MBGVkNEZBOO6xVC6IIE29Z/3YCY9rA=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrMIwolGl29bgoEPsfGJS6p5w1HowEK8Yk7FZ2F
+ fXIbJCrl16JATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazCMKAAKCRCLPIo+Aiko
+ 1Z02B/0VZf4T+vD6EOFPR1p0cTBa0xKdOSW+gE3+oXjV+XATRu5XD1+nHnyeeqTNfQSs1qNP0Sn
+ JWYFoZdVRVX6dmrJXpMICh/8I5EkUv5ld155n4/SdUBi/Jrju3oiD2lxjjxkuZIccvQeuU5A6XM
+ KjBIcKy1VnrPWklKK3DDkVCm0eQ09CNpLj1BfaCbdPkY+1YBqJ+14qcyugkPY8bWvzHTnyLcRA4
+ 9PY8E2rwZ6FwtnIqtnGZIzxAHLjrtWrT7H+vZaTIDh+Y0JwXBp5efXYo38Fir8hLlLbtkIwD3nB
+ K1/iLqsndiHjNuWWo8OZqsOqw53P/0JVmPC8W6ovBVFIG7Vz
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The driver depends on the device node of the function for the register base
-and matches only by the compatible. This prevents it from being used if the
-function is instantiated by the PMIC driver, as such a function has no reg
-or compatible properties.
+The clients find the PBS using the qcom,pbs phandle. PMICs described by a
+single device node have no node for the PBS, since there is nothing in it
+which depends on the board, so there is nothing to point the phandle to.
 
-Use the helper which supports both cases and add a platform device ID
-table, so that the driver can be matched and loaded for such devices.
+The PBS is always a part of the same PMIC as its client. If the client was
+created by the PMIC driver, find the PBS device sharing the node of the
+PMIC.
 
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/soc/qcom/qcom-pbs.c | 10 +++++++++-
- 1 file changed, 9 insertions(+), 1 deletion(-)
+ drivers/soc/qcom/qcom-pbs.c | 38 +++++++++++++++++++++++++++++---------
+ 1 file changed, 29 insertions(+), 9 deletions(-)
 
 diff --git a/drivers/soc/qcom/qcom-pbs.c b/drivers/soc/qcom/qcom-pbs.c
-index e71c91b551f4..878f1704b148 100644
+index 878f1704b148..5e9abf454398 100644
 --- a/drivers/soc/qcom/qcom-pbs.c
 +++ b/drivers/soc/qcom/qcom-pbs.c
-@@ -13,6 +13,7 @@
- #include <linux/regmap.h>
- #include <linux/spmi.h>
- #include <linux/soc/qcom/qcom-pbs.h>
-+#include <soc/qcom/qcom-spmi-pmic.h>
+@@ -138,12 +138,37 @@ int qcom_pbs_trigger_event(struct pbs_dev *pbs, u8 bitmap)
+ }
+ EXPORT_SYMBOL_GPL(qcom_pbs_trigger_event);
  
- #define PBS_CLIENT_TRIG_CTL		0x42
- #define PBS_CLIENT_SW_TRIG_BIT		BIT(7)
-@@ -201,7 +202,7 @@ static int qcom_pbs_probe(struct platform_device *pdev)
- 		return -EINVAL;
- 	}
- 
--	ret = device_property_read_u32(pbs->dev, "reg", &val);
-+	ret = qcom_pmic_get_base(pdev, 0, &val);
- 	if (ret < 0) {
- 		dev_err(pbs->dev, "Couldn't find reg, ret = %d\n", ret);
- 		return ret;
-@@ -220,7 +221,14 @@ static const struct of_device_id qcom_pbs_match_table[] = {
- };
- MODULE_DEVICE_TABLE(of, qcom_pbs_match_table);
- 
-+static const struct platform_device_id qcom_pbs_id_table[] = {
-+	{ .name = "pmi632-pbs" },
-+	{ }
-+};
-+MODULE_DEVICE_TABLE(platform, qcom_pbs_id_table);
++static struct platform_driver qcom_pbs_driver;
 +
- static struct platform_driver qcom_pbs_driver = {
-+	.id_table = qcom_pbs_id_table,
- 	.driver = {
- 		.name		= "qcom-pbs",
- 		.of_match_table	= qcom_pbs_match_table,
++static struct platform_device *qcom_pbs_find_device(struct device *dev)
++{
++	struct device_node *pbs_dev_node __free(device_node) = of_parse_phandle(dev->of_node,
++										"qcom,pbs", 0);
++	if (pbs_dev_node)
++		return of_find_device_by_node(pbs_dev_node);
++
++	/* Clients created by the PMIC driver use the PBS of the same PMIC */
++	if (!of_property_present(dev->of_node, "compatible")) {
++		struct device_node *pmic_node __free(device_node) = of_get_parent(dev->of_node);
++		struct device *pbs_dev;
++
++		pbs_dev = driver_find_device_by_of_node(&qcom_pbs_driver.driver, pmic_node);
++
++		return pbs_dev ? to_platform_device(pbs_dev) : NULL;
++	}
++
++	dev_err(dev, "Missing qcom,pbs property\n");
++
++	return ERR_PTR(-ENODEV);
++}
++
+ /**
+  * get_pbs_client_device() - Get the PBS device used by client
+  * @dev: Client device
+  *
+  * This function is used to get the PBS device that is being
+- * used by the client.
++ * used by the client. It is either specified by the qcom,pbs property or
++ * is a part of the same PMIC.
+  *
+  * Return: pbs_dev on success, ERR_PTR on failure
+  */
+@@ -152,14 +177,9 @@ struct pbs_dev *get_pbs_client_device(struct device *dev)
+ 	struct platform_device *pdev;
+ 	struct pbs_dev *pbs;
+ 
+-	struct device_node *pbs_dev_node __free(device_node) = of_parse_phandle(dev->of_node,
+-										"qcom,pbs", 0);
+-	if (!pbs_dev_node) {
+-		dev_err(dev, "Missing qcom,pbs property\n");
+-		return ERR_PTR(-ENODEV);
+-	}
+-
+-	pdev = of_find_device_by_node(pbs_dev_node);
++	pdev = qcom_pbs_find_device(dev);
++	if (IS_ERR(pdev))
++		return ERR_CAST(pdev);
+ 	if (!pdev) {
+ 		dev_err(dev, "Unable to find PBS dev_node\n");
+ 		return ERR_PTR(-EPROBE_DEFER);
 
 -- 
 2.47.3
