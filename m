@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Sun, 27 Dec 2026 05:55:10 +0200
-Subject: [PATCH RFC 06/48] of: device: Do not report a modalias for nodes
- without a compatible
+Date: Sun, 27 Dec 2026 05:55:11 +0200
+Subject: [PATCH RFC 07/48] mfd: core: Allow cells to share the OF node of
+ the parent
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261227-b4-spmi-pmic-flat-v1-6-b3488aad9392@oss.qualcomm.com>
+Message-Id: <20261227-b4-spmi-pmic-flat-v1-7-b3488aad9392@oss.qualcomm.com>
 References: <20261227-b4-spmi-pmic-flat-v1-0-b3488aad9392@oss.qualcomm.com>
 In-Reply-To: <20261227-b4-spmi-pmic-flat-v1-0-b3488aad9392@oss.qualcomm.com>
 To: Stephen Boyd <sboyd@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
@@ -43,78 +43,82 @@ Cc: linux-kernel@vger.kernel.org, devicetree@vger.kernel.org,
  linux-watchdog@vger.kernel.org, linux-usb@vger.kernel.org, 
  linux-sound@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2391;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2268;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=KxdwmPhs4QcSIs2fl+bIhYCznXnrT610v5VteUkd0y4=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrMIwitpkiBKxBvVujNes6bD148ZJPhS1g304Nt
- 5M00JPD6ZSJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazCMIgAKCRCLPIo+Aiko
- 1dY2B/9Q8M4/FZrD4qb6nsnD4woYGxNRkQliGBFRccPnMV/PpuhVzbtFR0AcWQ/uWvVs/5QiAtQ
- pgNk1zVOWsMzOltRtD0vnoCWUupjjQgGOLNd3RvYr0XwsWXwmvZLJbwvQ7vCu7o8OrO2PVg6zoD
- wQbo5EXz1WFqHa3NPvUwjVWXVJKFgeSe0XVOixA0VFofczTvkeKBcPxGjZ5+7fhaYRlbblkkAu3
- taY36YCIErkOmEETjo5fZGpATTdtXHD2CTI9OYi7l8gMwmYaVJ0UhZzM4fMQW/ipKLw73+j9A8Z
- KSh6VlvLJRDQ7KbUUS8dHl7UQ9URFDB0nT+FlX1zkzWuuKpA
+ bh=0NGFfO74JoetS0bcvI8A4fPh6lTov99O2iOlTwoi+m0=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrMIwjPNfCRlQhYcBFnBT4K7YXV5daWUAS6fmeu
+ FRurWqPhrCJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazCMIwAKCRCLPIo+Aiko
+ 1asVB/9K7Q0P3sVdnju/j8XxZjeCmtrSXT15/7G1Izmo4gqPKe8sIZWBzIXDEC6qIUSwE6JAoAH
+ 59sH0AKLpERcG1twHjt/88kOWgDLfTXXKyzoCz6Td3719nwzvzKPabhuOGTOlVnQz26IkjvsY4K
+ 5KptD1G44EczP8rNXh+O4z+ts11/fLYzKDUF2EuhcyYGqD2jI5mDLpFzxugV91DDNm+rgN6hpwt
+ sh+YEI/w0gA+g0XwTSqLicZgArRpK9zJhPj6TsCz/N6nwPhf/juuDFAagHtH8ATZjWKOtQuUtK3
+ /iCmNY/IB6NA9K1mDxiPunb8F+Qf1LopwT6oHHlnXNnsTgKu
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Modules are not loaded automatically for platform devices which are
-created by the parent driver, but use a device tree subnode without a
-compatible for their configuration. For example, the Qualcomm SPMI PMIC
-driver is going to create the ADC, RTC, PWM and Type-C devices in this
-way. If their drivers are built as modules, udev never loads them and the
-devices stay unbound.
+If the functions of an MFD device have no OF nodes of their own, the cells
+are created without a node. However, a function still needs one if it is a
+provider, like a thermal sensor or a PWM controller, as its consumers
+refer to the node of the parent. The function drivers have to replace the
+node of the device while probing it.
 
-Such devices are matched by the platform device ID, so they need the
-"platform:<name>" modalias. However, platform_uevent() and modalias_show()
-report it only if the OF code returns -ENODEV, which it doesn't do for a
-device with its own of_node. Without a compatible the resulting modalias
-consists only of the node name and an empty type, "of:NadcT(null)", which
-no module can match.
-
-Return -ENODEV for the nodes which have neither compatible nor
-device_type, so that the bus code falls back to its own modalias.
+Add a flag to share the OF node of the parent with the cell and a macro to
+define such cells.
 
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/of/device.c | 10 ++++++++--
- 1 file changed, 8 insertions(+), 2 deletions(-)
+ drivers/mfd/mfd-core.c   |  3 +++
+ include/linux/mfd/core.h | 14 ++++++++++++++
+ 2 files changed, 17 insertions(+)
 
-diff --git a/drivers/of/device.c b/drivers/of/device.c
-index b3dc78f2fa3a..a2f5d19b0307 100644
---- a/drivers/of/device.c
-+++ b/drivers/of/device.c
-@@ -181,6 +181,12 @@ const void *of_device_get_match_data(const struct device *dev)
- }
- EXPORT_SYMBOL(of_device_get_match_data);
+diff --git a/drivers/mfd/mfd-core.c b/drivers/mfd/mfd-core.c
+index 16ad4fd26357..7f5dae618568 100644
+--- a/drivers/mfd/mfd-core.c
++++ b/drivers/mfd/mfd-core.c
+@@ -191,6 +191,9 @@ static int mfd_add_device(struct device *parent, int id,
+ 	if (ret < 0)
+ 		goto fail_res;
  
-+/* Nodes holding only the configuration of a device can't be used to match it */
-+static bool of_node_has_modalias(const struct device_node *np)
-+{
-+	return of_property_present(np, "compatible") || of_node_get_device_type(np);
-+}
++	if (cell->use_parent_of_node)
++		platform_device_set_of_node_from_dev(pdev, parent);
 +
- /**
-  * of_device_modalias - Fill buffer with newline terminated modalias string
-  * @dev:	Calling device
-@@ -191,7 +197,7 @@ ssize_t of_device_modalias(struct device *dev, char *str, ssize_t len)
- {
- 	ssize_t sl;
+ 	if (IS_ENABLED(CONFIG_OF) && parent->of_node && cell->of_compatible) {
+ 		for_each_child_of_node_scoped(parent->of_node, np) {
+ 			if (of_device_is_compatible(np, cell->of_compatible)) {
+diff --git a/include/linux/mfd/core.h b/include/linux/mfd/core.h
+index faeea7abd688..12bb550413f8 100644
+--- a/include/linux/mfd/core.h
++++ b/include/linux/mfd/core.h
+@@ -43,6 +43,14 @@
+ #define MFD_CELL_RES(_name, _res) \
+ 	MFD_CELL_ALL(_name, _res, NULL, 0, 0, NULL, 0, false, NULL)
  
--	if (!dev || !dev->of_node || dev_of_node_reused(dev))
-+	if (!dev || !of_node_has_modalias(dev->of_node) || dev_of_node_reused(dev))
- 		return -ENODEV;
++#define MFD_CELL_PARENT_OF(_name, _res)					\
++	{								\
++		.name = (_name),					\
++		.resources = (_res),					\
++		.num_resources = MFD_RES_SIZE((_res)),			\
++		.use_parent_of_node = true,				\
++	}
++
+ #define MFD_CELL_NAME(_name) \
+ 	MFD_CELL_ALL(_name, NULL, NULL, 0, 0, NULL, 0, false, NULL)
  
- 	sl = of_modalias(dev->of_node, str, len - 2);
-@@ -253,7 +259,7 @@ int of_device_uevent_modalias(const struct device *dev, struct kobj_uevent_env *
- {
- 	int sl;
+@@ -97,6 +105,12 @@ struct mfd_cell {
+ 	/* Set to 'true' to use 'of_reg' (above) - allows for of_reg=0 */
+ 	bool use_of_reg;
  
--	if ((!dev) || (!dev->of_node) || dev_of_node_reused(dev))
-+	if (!dev || !of_node_has_modalias(dev->of_node) || dev_of_node_reused(dev))
- 		return -ENODEV;
- 
- 	/* Devicetree modalias is tricky, we add it in 2 steps */
++	/*
++	 * Set to 'true' to share the OF node of the parent, if the cell is
++	 * described by it rather than by a node of its own
++	 */
++	bool use_parent_of_node;
++
+ 	/*
+ 	 * These resources can be specified relative to the parent device.
+ 	 * For accessing hardware you should use resources from the platform dev
 
 -- 
 2.47.3
