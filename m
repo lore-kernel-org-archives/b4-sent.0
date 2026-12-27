@@ -1,11 +1,11 @@
 From: Peter Favrholdt <linux@how.dk>
-Date: Sun, 27 Dec 2026 16:21:17 +0100
-Subject: [PATCH 1/6] platform/lenovo: Move Lenovo platform drivers out of
- drivers/platform/x86
+Date: Sun, 27 Dec 2026 16:21:18 +0100
+Subject: [PATCH 2/6] platform/lenovo: ideapad-laptop: Add support for
+ IDEA4003 ACPI VPC
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261227-lenovo-arm64-83sr-v1-1-8e873b6646fc@how.dk>
+Message-Id: <20261227-lenovo-arm64-83sr-v1-2-8e873b6646fc@how.dk>
 References: <20261227-lenovo-arm64-83sr-v1-0-8e873b6646fc@how.dk>
 In-Reply-To: <20261227-lenovo-arm64-83sr-v1-0-8e873b6646fc@how.dk>
 To: Sergio Melas <sergiomelas@gmail.com>, 
@@ -23,303 +23,187 @@ Cc: linux-hwmon@vger.kernel.org, linux-doc@vger.kernel.org,
  linux-kernel@vger.kernel.org, platform-driver-x86@vger.kernel.org, 
  ibm-acpi-devel@lists.sourceforge.net, Peter Favrholdt <linux@how.dk>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798384877; l=12999;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798384877; l=6068;
  i=linux@how.dk; s=20261224; h=from:subject:message-id;
- bh=R4/NaIPm5Q16m3uvllbb0byt1iJwgrOft07yCPr2Gp0=;
- b=CuP9C+q7io7Iycbw9+PExHgWK/LNmKgsokxy1nH/9V0no2imPYUAw9/XZxkuuVPHCpOCZkIL4
- FgrSVaYgZhHCV+8LZHc8BpkB8Ja5fcEY1P2lxa1beUsGwjdWMnNPnsU
+ bh=ieeLFssBDCF7Yyk5Spjy8BiezvqlgU7CrBlxSTdJC78=;
+ b=pZHMQK2tKxGupKFHpJYsg7wmO7QrrKzE0uDMzqhblU1ZmIA+5PUc37aF5YXWsN05jEKGuEmg+
+ 9/T/I3uUGWCBSnd3s4j0R04ZiLHf7YD4urzxAbUigopoKN3JxOCQa63
 X-Developer-Key: i=linux@how.dk; a=ed25519;
  pk=cbkfs6tFdODedO7bUx/BY9J8nSjRKU9ajNzIcwblsC8=
 X-Endpoint-Received: by B4 Relay for linux@how.dk/20261224 with auth_id=1987
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Following the same layout as drivers/platform/asus, move the Lenovo
-platform drivers out of drivers/platform/x86/ into
-drivers/platform/lenovo/ so the architecture-independent ACPI and
-ACPI-WMI drivers (ideapad-laptop and the lenovo-wmi-* drivers) can be
-built on arm64 laptops as well as x86.
+Arm64 Lenovo laptops such as the Lenovo Yoga Pro 9 15N1X11 expose their
+Virtual Power Controller under ACPI HID IDEA4003 instead of VPC2004.
+IDEA4003 implements GBMD/SBMC battery conservation mode and pairs with
+the standard Lenovo WMI event GUID (8FC0DE0C-B4E4-43FD-B0F3-8871711C1294)
+for hotkeys and the physical camera privacy shutter switch
+(SW_CAMERA_LENS_COVER, events 0x0c/0x0d), but does not expose the legacy
+x86 _CFG, VPCR, or VPCW methods.
 
-Keep the x86-specific drivers (THINKPAD_ACPI, THINKPAD_LMI, YOGABOOK,
-and YT2_1380) gated behind X86_PLATFORM_DEVICES, and update MAINTAINERS
-entries accordingly.
+Allow IDEA4003 to probe without _CFG, gate legacy VPCR/VPCW operations
+behind method availability, and add IDEA4003 to ideapad_device_ids so
+battery conservation mode and WMI input switch events work on arm64
+Lenovo laptops.
 
 Signed-off-by: Peter Favrholdt <linux@how.dk>
 ---
- Documentation/hwmon/yogafan.rst                             |  2 +-
- MAINTAINERS                                                 | 13 +++++++------
- drivers/platform/Kconfig                                    |  2 ++
- drivers/platform/Makefile                                   |  1 +
- drivers/platform/{x86 => }/lenovo/Kconfig                   |  6 +++++-
- drivers/platform/{x86 => }/lenovo/Makefile                  |  2 +-
- drivers/platform/{x86 => }/lenovo/ideapad-laptop.c          |  0
- drivers/platform/{x86 => }/lenovo/ideapad-laptop.h          |  0
- drivers/platform/{x86 => }/lenovo/think-lmi.c               |  0
- drivers/platform/{x86 => }/lenovo/think-lmi.h               |  0
- drivers/platform/{x86 => }/lenovo/thinkpad_acpi.c           |  0
- drivers/platform/{x86 => }/lenovo/wmi-camera.c              |  0
- drivers/platform/{x86 => }/lenovo/wmi-capdata.c             |  0
- drivers/platform/{x86 => }/lenovo/wmi-capdata.h             |  0
- drivers/platform/{x86 => }/lenovo/wmi-events.c              |  0
- drivers/platform/{x86 => }/lenovo/wmi-events.h              |  0
- drivers/platform/{x86 => }/lenovo/wmi-gamezone.c            |  0
- drivers/platform/{x86 => }/lenovo/wmi-helpers.c             |  0
- drivers/platform/{x86 => }/lenovo/wmi-helpers.h             |  0
- drivers/platform/{x86 => }/lenovo/wmi-hotkey-utilities.c    |  0
- drivers/platform/{x86 => }/lenovo/wmi-other.c               |  0
- drivers/platform/{x86 => }/lenovo/yb9-kbdock.c              |  0
- drivers/platform/{x86 => }/lenovo/ymc.c                     |  0
- .../{x86 => }/lenovo/yoga-tab2-pro-1380-fastcharger.c       |  0
- drivers/platform/{x86 => }/lenovo/yogabook.c                |  0
- drivers/platform/x86/Kconfig                                |  1 -
- drivers/platform/x86/Makefile                               |  3 ---
- 27 files changed, 17 insertions(+), 13 deletions(-)
+ drivers/platform/lenovo/ideapad-laptop.c | 77 ++++++++++++++++++++------------
+ 1 file changed, 49 insertions(+), 28 deletions(-)
 
-diff --git a/Documentation/hwmon/yogafan.rst b/Documentation/hwmon/yogafan.rst
-index b49dbb3ad1..ab622c9007 100644
---- a/Documentation/hwmon/yogafan.rst
-+++ b/Documentation/hwmon/yogafan.rst
-@@ -155,7 +155,7 @@ References
+diff --git a/drivers/platform/lenovo/ideapad-laptop.c b/drivers/platform/lenovo/ideapad-laptop.c
+index bc41e7a328..830359d99a 100644
+--- a/drivers/platform/lenovo/ideapad-laptop.c
++++ b/drivers/platform/lenovo/ideapad-laptop.c
+@@ -237,6 +237,7 @@ struct ideapad_private {
+ 		bool ctrl_ps2_aux_port    : 1;
+ 		bool usb_charging         : 1;
+ 		bool ymc_ec_trigger       : 1;
++		bool has_vpc_ec           : 1;
+ 	} features;
+ 	struct {
+ 		int initialized; /*  0: initializion pending/ongoing/failed
+@@ -2668,7 +2669,11 @@ static int ideapad_check_features(struct ideapad_private *priv)
+ 	priv->features.ymc_ec_trigger =
+ 		ymc_ec_trigger || dmi_check_system(ymc_ec_trigger_quirk_dmi_table);
  
- 4. **Lenovo IdeaPad Laptop Driver:** Reference for DMI-based hardware
-    feature gating in Lenovo laptops.
--   https://github.com/torvalds/linux/blob/master/drivers/platform/x86/lenovo/ideapad-laptop.c
-+   https://github.com/torvalds/linux/blob/master/drivers/platform/lenovo/ideapad-laptop.c
- 
- 5. **Lenovo Product Specifications Reference (PSREF):** Official hardware layout index
-    and spec sheets for active and withdrawn Lenovo laptop models.
-diff --git a/MAINTAINERS b/MAINTAINERS
-index 13dfb6e45c..5e4d0c1f6f 100644
---- a/MAINTAINERS
-+++ b/MAINTAINERS
-@@ -12944,7 +12944,7 @@ M:	Ike Panhc <ikepanhc@gmail.com>
- L:	platform-driver-x86@vger.kernel.org
- S:	Maintained
- W:	http://launchpad.net/ideapad-laptop
--F:	drivers/platform/x86/lenovo/ideapad-laptop.c
-+F:	drivers/platform/lenovo/ideapad-laptop.?
- 
- IDEAPAD LAPTOP SLIDEBAR DRIVER
- M:	Andrey Moiseev <o2g.org.ru@gmail.com>
-@@ -15329,13 +15329,13 @@ L:	platform-driver-x86@vger.kernel.org
- S:	Maintained
- F:	Documentation/wmi/devices/lenovo-wmi-gamezone.rst
- F:	Documentation/wmi/devices/lenovo-wmi-other.rst
--F:	drivers/platform/x86/lenovo/*
-+F:	drivers/platform/lenovo/*
- 
- LENOVO WMI HOTKEY UTILITIES DRIVER
- M:	Jackie Dong <xy-jackie@139.com>
- L:	platform-driver-x86@vger.kernel.org
- S:	Maintained
--F:	drivers/platform/x86/lenovo/wmi-hotkey-utilities.c
-+F:	drivers/platform/lenovo/wmi-hotkey-utilities.c
- 
- LENOVO HID drivers
- M:	Derek J. Clark <derekjohn.clark@gmail.com>
-@@ -15353,7 +15353,7 @@ M:	Dave Carey <carvsdriver@gmail.com>
- L:	platform-driver-x86@vger.kernel.org
- S:	Maintained
- F:	Documentation/ABI/testing/sysfs-driver-lenovo-yb9-kbdock
--F:	drivers/platform/x86/lenovo/yb9-kbdock.c
-+F:	drivers/platform/lenovo/yb9-kbdock.c
- 
- LENOVO YOGA SLIM 7X GEN 11 EMBEDDED CONTROLLER DRIVER
- M:	Oleg Keri <okerixx@gmail.com>
-@@ -28281,7 +28281,7 @@ S:	Maintained
- W:	http://ibm-acpi.sourceforge.net
- W:	http://thinkwiki.org/wiki/Ibm-acpi
- T:	git git://repo.or.cz/linux-2.6/linux-acpi-2.6/ibm-acpi-2.6.git
--F:	drivers/platform/x86/lenovo/thinkpad_acpi.c
-+F:	drivers/platform/lenovo/thinkpad_acpi.c
- 
- THINKPAD T14S EMBEDDED CONTROLLER DRIVER
- M:	Sebastian Reichel <sre@kernel.org>
-@@ -28294,7 +28294,7 @@ M:	Mark Pearson <mpearson-lenovo@squebb.ca>
- L:	platform-driver-x86@vger.kernel.org
- S:	Maintained
- F:	Documentation/ABI/testing/sysfs-class-firmware-attributes
--F:	drivers/platform/x86/lenovo/think-lmi.?
-+F:	drivers/platform/lenovo/think-lmi.?
- 
- THP7312 ISP DRIVER
- M:	Laurent Pinchart <laurent.pinchart@ideasonboard.com>
-@@ -30870,6 +30870,7 @@ S:	Maintained
- Q:	https://patchwork.kernel.org/project/platform-driver-x86/list/
- T:	git git://git.kernel.org/pub/scm/linux/kernel/git/pdx86/platform-drivers-x86.git
- F:	drivers/platform/asus/
-+F:	drivers/platform/lenovo/
- F:	drivers/platform/olpc/
- F:	drivers/platform/x86/
- F:	include/linux/platform_data/x86/
-diff --git a/drivers/platform/Kconfig b/drivers/platform/Kconfig
-index 952aaac6b9..6b544af554 100644
---- a/drivers/platform/Kconfig
-+++ b/drivers/platform/Kconfig
-@@ -59,3 +59,5 @@ source "drivers/platform/raspberrypi/Kconfig"
- source "drivers/platform/wmi/Kconfig"
- 
- source "drivers/platform/asus/Kconfig"
+-	if (!read_ec_data(handle, VPCCMD_R_FAN, &val))
++	priv->features.has_vpc_ec = acpi_has_method(handle, "VPCR") &&
++				    acpi_has_method(handle, "VPCW");
 +
-+source "drivers/platform/lenovo/Kconfig"
-diff --git a/drivers/platform/Makefile b/drivers/platform/Makefile
-index 24454f0cc9..9ee4730aec 100644
---- a/drivers/platform/Makefile
-+++ b/drivers/platform/Makefile
-@@ -18,3 +18,4 @@ obj-$(CONFIG_ARM64_PLATFORM_DEVICES)	+= arm64/
- obj-$(CONFIG_BCM2835_VCHIQ)	+= raspberrypi/
- obj-$(CONFIG_ACPI_WMI)		+= wmi/
- obj-y				+= asus/
-+obj-y				+= lenovo/
-diff --git a/drivers/platform/x86/lenovo/Kconfig b/drivers/platform/lenovo/Kconfig
-similarity index 99%
-rename from drivers/platform/x86/lenovo/Kconfig
-rename to drivers/platform/lenovo/Kconfig
-index fd0daef830..7aa706aed7 100644
---- a/drivers/platform/x86/lenovo/Kconfig
-+++ b/drivers/platform/lenovo/Kconfig
-@@ -1,6 +1,6 @@
- # SPDX-License-Identifier: GPL-2.0-only
- #
--# Lenovo X86 Platform Specific Drivers
-+# Lenovo Platform Specific Drivers
- #
++	if (priv->features.has_vpc_ec &&
++	    !read_ec_data(handle, VPCCMD_R_FAN, &val))
+ 		priv->features.fan_mode = true;
  
- config IDEAPAD_LAPTOP
-@@ -69,6 +69,8 @@ config LENOVO_YMC
- 	  This driver maps the Tablet Mode Control switch to SW_TABLET_MODE input
- 	  events for Lenovo Yoga notebooks.
+ 	if (acpi_has_method(handle, "GBMD") && acpi_has_method(handle, "SBMC")) {
+@@ -2867,9 +2872,15 @@ static int ideapad_acpi_add(struct platform_device *pdev)
+ 	unsigned long cfg;
+ 	int err, i;
  
-+if X86_PLATFORM_DEVICES
+-	if (!adev || eval_int(adev->handle, "_CFG", &cfg))
++	if (!adev)
+ 		return -ENODEV;
+ 
++	if (eval_int(adev->handle, "_CFG", &cfg)) {
++		if (!acpi_dev_hid_uid_match(adev, "IDEA4003", NULL))
++			return -ENODEV;
++		cfg = 0;
++	}
 +
- config THINKPAD_ACPI
- 	tristate "ThinkPad ACPI Laptop Extras"
- 	depends on ACPI_EC
-@@ -253,6 +255,8 @@ config YT2_1380
- 	  To compile this driver as a module, choose M here: the module will
- 	  be called lenovo-yogabook.
+ 	priv = devm_kzalloc_obj(&pdev->dev, *priv);
+ 	if (!priv)
+ 		return -ENOMEM;
+@@ -2918,19 +2929,21 @@ static int ideapad_acpi_add(struct platform_device *pdev)
+ 			dev_info(&pdev->dev, "FnLock control not available\n");
+ 	}
  
-+endif # X86_PLATFORM_DEVICES
-+
- config LENOVO_WMI_CAPDATA
- 	tristate
- 	depends on ACPI_WMI
-diff --git a/drivers/platform/x86/lenovo/Makefile b/drivers/platform/lenovo/Makefile
-similarity index 96%
-rename from drivers/platform/x86/lenovo/Makefile
-rename to drivers/platform/lenovo/Makefile
-index 12816d8d5e..6c34c2938b 100644
---- a/drivers/platform/x86/lenovo/Makefile
-+++ b/drivers/platform/lenovo/Makefile
-@@ -1,6 +1,6 @@
- # SPDX-License-Identifier: GPL-2.0
- #
--# Makefile for linux/drivers/platform/x86/lenovo
-+# Makefile for linux/drivers/platform/lenovo
- # Lenovo x86 Platform Specific Drivers
- #
- obj-$(CONFIG_IDEAPAD_LAPTOP)	+= ideapad-laptop.o
-diff --git a/drivers/platform/x86/lenovo/ideapad-laptop.c b/drivers/platform/lenovo/ideapad-laptop.c
-similarity index 100%
-rename from drivers/platform/x86/lenovo/ideapad-laptop.c
-rename to drivers/platform/lenovo/ideapad-laptop.c
-diff --git a/drivers/platform/x86/lenovo/ideapad-laptop.h b/drivers/platform/lenovo/ideapad-laptop.h
-similarity index 100%
-rename from drivers/platform/x86/lenovo/ideapad-laptop.h
-rename to drivers/platform/lenovo/ideapad-laptop.h
-diff --git a/drivers/platform/x86/lenovo/think-lmi.c b/drivers/platform/lenovo/think-lmi.c
-similarity index 100%
-rename from drivers/platform/x86/lenovo/think-lmi.c
-rename to drivers/platform/lenovo/think-lmi.c
-diff --git a/drivers/platform/x86/lenovo/think-lmi.h b/drivers/platform/lenovo/think-lmi.h
-similarity index 100%
-rename from drivers/platform/x86/lenovo/think-lmi.h
-rename to drivers/platform/lenovo/think-lmi.h
-diff --git a/drivers/platform/x86/lenovo/thinkpad_acpi.c b/drivers/platform/lenovo/thinkpad_acpi.c
-similarity index 100%
-rename from drivers/platform/x86/lenovo/thinkpad_acpi.c
-rename to drivers/platform/lenovo/thinkpad_acpi.c
-diff --git a/drivers/platform/x86/lenovo/wmi-camera.c b/drivers/platform/lenovo/wmi-camera.c
-similarity index 100%
-rename from drivers/platform/x86/lenovo/wmi-camera.c
-rename to drivers/platform/lenovo/wmi-camera.c
-diff --git a/drivers/platform/x86/lenovo/wmi-capdata.c b/drivers/platform/lenovo/wmi-capdata.c
-similarity index 100%
-rename from drivers/platform/x86/lenovo/wmi-capdata.c
-rename to drivers/platform/lenovo/wmi-capdata.c
-diff --git a/drivers/platform/x86/lenovo/wmi-capdata.h b/drivers/platform/lenovo/wmi-capdata.h
-similarity index 100%
-rename from drivers/platform/x86/lenovo/wmi-capdata.h
-rename to drivers/platform/lenovo/wmi-capdata.h
-diff --git a/drivers/platform/x86/lenovo/wmi-events.c b/drivers/platform/lenovo/wmi-events.c
-similarity index 100%
-rename from drivers/platform/x86/lenovo/wmi-events.c
-rename to drivers/platform/lenovo/wmi-events.c
-diff --git a/drivers/platform/x86/lenovo/wmi-events.h b/drivers/platform/lenovo/wmi-events.h
-similarity index 100%
-rename from drivers/platform/x86/lenovo/wmi-events.h
-rename to drivers/platform/lenovo/wmi-events.h
-diff --git a/drivers/platform/x86/lenovo/wmi-gamezone.c b/drivers/platform/lenovo/wmi-gamezone.c
-similarity index 100%
-rename from drivers/platform/x86/lenovo/wmi-gamezone.c
-rename to drivers/platform/lenovo/wmi-gamezone.c
-diff --git a/drivers/platform/x86/lenovo/wmi-helpers.c b/drivers/platform/lenovo/wmi-helpers.c
-similarity index 100%
-rename from drivers/platform/x86/lenovo/wmi-helpers.c
-rename to drivers/platform/lenovo/wmi-helpers.c
-diff --git a/drivers/platform/x86/lenovo/wmi-helpers.h b/drivers/platform/lenovo/wmi-helpers.h
-similarity index 100%
-rename from drivers/platform/x86/lenovo/wmi-helpers.h
-rename to drivers/platform/lenovo/wmi-helpers.h
-diff --git a/drivers/platform/x86/lenovo/wmi-hotkey-utilities.c b/drivers/platform/lenovo/wmi-hotkey-utilities.c
-similarity index 100%
-rename from drivers/platform/x86/lenovo/wmi-hotkey-utilities.c
-rename to drivers/platform/lenovo/wmi-hotkey-utilities.c
-diff --git a/drivers/platform/x86/lenovo/wmi-other.c b/drivers/platform/lenovo/wmi-other.c
-similarity index 100%
-rename from drivers/platform/x86/lenovo/wmi-other.c
-rename to drivers/platform/lenovo/wmi-other.c
-diff --git a/drivers/platform/x86/lenovo/yb9-kbdock.c b/drivers/platform/lenovo/yb9-kbdock.c
-similarity index 100%
-rename from drivers/platform/x86/lenovo/yb9-kbdock.c
-rename to drivers/platform/lenovo/yb9-kbdock.c
-diff --git a/drivers/platform/x86/lenovo/ymc.c b/drivers/platform/lenovo/ymc.c
-similarity index 100%
-rename from drivers/platform/x86/lenovo/ymc.c
-rename to drivers/platform/lenovo/ymc.c
-diff --git a/drivers/platform/x86/lenovo/yoga-tab2-pro-1380-fastcharger.c b/drivers/platform/lenovo/yoga-tab2-pro-1380-fastcharger.c
-similarity index 100%
-rename from drivers/platform/x86/lenovo/yoga-tab2-pro-1380-fastcharger.c
-rename to drivers/platform/lenovo/yoga-tab2-pro-1380-fastcharger.c
-diff --git a/drivers/platform/x86/lenovo/yogabook.c b/drivers/platform/lenovo/yogabook.c
-similarity index 100%
-rename from drivers/platform/x86/lenovo/yogabook.c
-rename to drivers/platform/lenovo/yogabook.c
-diff --git a/drivers/platform/x86/Kconfig b/drivers/platform/x86/Kconfig
-index 8097f51be1..394a6b6a37 100644
---- a/drivers/platform/x86/Kconfig
-+++ b/drivers/platform/x86/Kconfig
-@@ -375,7 +375,6 @@ config SENSORS_HDAPS
- 	  the awesome power of hdaps.
+-	/*
+-	 * On some models without a hw-switch (the yoga 2 13 at least)
+-	 * VPCCMD_W_RF must be explicitly set to 1 for the wifi to work.
+-	 */
+-	if (!priv->features.hw_rfkill_switch)
+-		write_ec_cmd(priv->adev->handle, VPCCMD_W_RF, 1);
++	if (priv->features.has_vpc_ec) {
++		/*
++		 * On some models without a hw-switch (the yoga 2 13 at least)
++		 * VPCCMD_W_RF must be explicitly set to 1 for the wifi to work.
++		 */
++		if (!priv->features.hw_rfkill_switch)
++			write_ec_cmd(priv->adev->handle, VPCCMD_W_RF, 1);
  
- source "drivers/platform/x86/intel/Kconfig"
--source "drivers/platform/x86/lenovo/Kconfig"
+-	for (i = 0; i < IDEAPAD_RFKILL_DEV_NUM; i++)
+-		if (test_bit(ideapad_rfk_data[i].cfgbit, &priv->cfg))
+-			ideapad_register_rfkill(priv, i);
++		for (i = 0; i < IDEAPAD_RFKILL_DEV_NUM; i++)
++			if (test_bit(ideapad_rfk_data[i].cfgbit, &priv->cfg))
++				ideapad_register_rfkill(priv, i);
  
- config ACPI_QUICKSTART
- 	tristate "ACPI Quickstart button driver"
-diff --git a/drivers/platform/x86/Makefile b/drivers/platform/x86/Makefile
-index fb4bc23e09..cc6e9d1bee 100644
---- a/drivers/platform/x86/Makefile
-+++ b/drivers/platform/x86/Makefile
-@@ -56,9 +56,6 @@ obj-$(CONFIG_UV_SYSFS)       += uv_sysfs.o
- obj-$(CONFIG_IBM_RTL)		+= ibm_rtl.o
- obj-$(CONFIG_SENSORS_HDAPS)	+= hdaps.o
+-	ideapad_sync_rfk_state(priv);
+-	ideapad_sync_touchpad_state(priv, false);
++		ideapad_sync_rfk_state(priv);
++		ideapad_sync_touchpad_state(priv, false);
++	}
  
--# Lenovo
--obj-y				+= lenovo/
--
- # Intel
- obj-y				+= intel/
+ 	err = ideapad_dytc_profile_init(priv);
+ 	if (err) {
+@@ -2940,18 +2953,21 @@ static int ideapad_acpi_add(struct platform_device *pdev)
+ 			dev_info(&pdev->dev, "DYTC interface is not available\n");
+ 	}
  
+-	if (acpi_video_get_backlight_type() == acpi_backlight_vendor) {
++	if (priv->features.has_vpc_ec &&
++	    acpi_video_get_backlight_type() == acpi_backlight_vendor) {
+ 		err = ideapad_backlight_init(priv);
+ 		if (err && err != -ENODEV)
+ 			goto backlight_failed;
+ 	}
+ 
+-	status = acpi_install_notify_handler(adev->handle,
+-					     ACPI_DEVICE_NOTIFY,
+-					     ideapad_acpi_notify, priv);
+-	if (ACPI_FAILURE(status)) {
+-		err = -EIO;
+-		goto notification_failed;
++	if (priv->features.has_vpc_ec) {
++		status = acpi_install_notify_handler(adev->handle,
++						     ACPI_DEVICE_NOTIFY,
++						     ideapad_acpi_notify, priv);
++		if (ACPI_FAILURE(status)) {
++			err = -EIO;
++			goto notification_failed;
++		}
+ 	}
+ 
+ 	err = ideapad_shared_init(priv);
+@@ -2963,9 +2979,10 @@ static int ideapad_acpi_add(struct platform_device *pdev)
+ 	return 0;
+ 
+ shared_init_failed:
+-	acpi_remove_notify_handler(priv->adev->handle,
+-				   ACPI_DEVICE_NOTIFY,
+-				   ideapad_acpi_notify);
++	if (priv->features.has_vpc_ec)
++		acpi_remove_notify_handler(priv->adev->handle,
++					   ACPI_DEVICE_NOTIFY,
++					   ideapad_acpi_notify);
+ 
+ notification_failed:
+ 	ideapad_backlight_exit(priv);
+@@ -2998,9 +3015,10 @@ static void ideapad_acpi_remove(struct platform_device *pdev)
+ 
+ 	ideapad_shared_exit(priv);
+ 
+-	acpi_remove_notify_handler(priv->adev->handle,
+-				   ACPI_DEVICE_NOTIFY,
+-				   ideapad_acpi_notify);
++	if (priv->features.has_vpc_ec)
++		acpi_remove_notify_handler(priv->adev->handle,
++					   ACPI_DEVICE_NOTIFY,
++					   ideapad_acpi_notify);
+ 
+ 	ideapad_backlight_exit(priv);
+ 	ideapad_dytc_profile_exit(priv);
+@@ -3020,8 +3038,10 @@ static int ideapad_acpi_resume(struct device *dev)
+ {
+ 	struct ideapad_private *priv = dev_get_drvdata(dev);
+ 
+-	ideapad_sync_rfk_state(priv);
+-	ideapad_sync_touchpad_state(priv, false);
++	if (priv->features.has_vpc_ec) {
++		ideapad_sync_rfk_state(priv);
++		ideapad_sync_touchpad_state(priv, false);
++	}
+ 
+ 	if (priv->dytc)
+ 		dytc_profile_refresh(priv);
+@@ -3033,6 +3053,7 @@ static SIMPLE_DEV_PM_OPS(ideapad_pm, NULL, ideapad_acpi_resume);
+ 
+ static const struct acpi_device_id ideapad_device_ids[] = {
+ 	{"VPC2004", 0},
++	{"IDEA4003", 0},
+ 	{"", 0},
+ };
+ MODULE_DEVICE_TABLE(acpi, ideapad_device_ids);
 
 -- 
 2.55.0
