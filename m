@@ -1,11 +1,11 @@
 From: Anatoliy Oleinikov <admin@wizle.tech>
-Date: Sun, 27 Dec 2026 10:12:22 +0000
-Subject: [PATCH net-next v3 2/4] net: bridge: mdb: notify switchdev only on
- membership changes
+Date: Sun, 27 Dec 2026 10:12:23 +0000
+Subject: [PATCH net-next v3 3/4] net: dsa: index port MDB entries in an
+ rhashtable
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261227-mdb-pair-v3-2-689979a9b9e6@wizle.tech>
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261227-mdb-pair-v3-3-689979a9b9e6@wizle.tech>
 References: <20261227-mdb-pair-v3-0-689979a9b9e6@wizle.tech>
 In-Reply-To: <20261227-mdb-pair-v3-0-689979a9b9e6@wizle.tech>
 To: Jiri Pirko <jiri@resnulli.us>, Ivan Vecera <ivecera@redhat.com>, 
@@ -23,133 +23,276 @@ Cc: netdev@vger.kernel.org, bridge@lists.linux.dev,
  =?utf-8?q?Jens_Emil_Schulz_=C3=98stergaard?= <jensemil.schulzostergaard@microchip.com>, 
  Anatoliy Oleinikov <admin@wizle.tech>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798366349; l=4990;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798366349; l=7798;
  i=admin@wizle.tech; s=20261202; h=from:subject:message-id;
- bh=uH8lCPck4cd9pHVlvxZEKPD6T+baQwgQE/JH1CRZzC0=;
- b=Wk+qtunHLQJUYaqfIKLb5CZlRxCfxA3i4jk9oPnU4vGpa+FZhXwppC+1GMILVo3kRo2tZd+Z2
- 9k/OXGQv3eGByxE2kdxyZ5pIaIGDA80jeqM/8xWcnTYlMEcNV3SmDJg
+ bh=beQ2eCzo5FVlop1X/9A2lZMKRnYsayF8D2TWyR9OfVs=;
+ b=vJ3gCH9TEEAADYXK3Rlk+aYmoKezp4t0qo8uUUSjYtTHvsWrHRNLP1NNLCJbedxnuR6Wv123x
+ kgnR4TdTA5gAOvpmv5sy7iHXCWxK0RzxnCqHtfMcKg/ju+icmILOcPA
 X-Developer-Key: i=admin@wizle.tech; a=ed25519;
  pk=hbyYTn3b70/Mc+SQK74Eisxf7NdLpEDQYKQqi8345mA=
 X-Endpoint-Received: by B4 Relay for admin@wizle.tech/20261202 with auth_id=1720
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The bridge notifies switchdev of a port group not only when it is created,
-but also when its state changes: when an IGMPv3 or MLDv2 report changes
-its sources or filter mode, when its group timer turns it to INCLUDE and
-when its (S, G) entry is blocked or unblocked. The MDB object carries
-nothing of that state, so each of these reaches the driver as one more
-addition of the same MAC address and VID, while the deletion comes once.
+DSA looks an MDB entry of a CPU port or a DSA link up by walking the list
+of all entries of the port. The bridge replays the deletions for a port
+that leaves it in the reverse order of the additions, so each of them
+walks the list to its end, under rtnl_lock. The next patch puts the
+entries of user ports on this list too, and a bridge can have thousands
+of groups.
 
-DSA counts the additions on its CPU ports and DSA links, so an entry of a
-DSA link that was added more often than deleted stays there for good.
+Look the entries up in an rhashtable. Keep the list, on which
+dsa_mdb_present_in_other_db() looks for an address in any database.
 
-Send these changes to user space alone, as is already done for the
-offload flags, and rename br_mdb_flag_change_notify(), which now serves
-more than the flags.
+The key includes a struct dsa_db, which cannot be hashed as a whole: it
+is a union with padding, and struct dsa_bridge in it has a refcount that
+changes from one call to another. Hash and compare only the members that
+dsa_db_equal() looks at.
 
-A replace through netlink still notifies switchdev. It clears the offload
-flags of the port group, and the repeated addition retries an offload
-that had failed, which mlxsw relies on. The repeated addition has the
-cookie of the first one, so it can be told from a new membership.
+Insert the entry before calling the driver, as the insertion can fail.
 
-Suggested-by: Jens Emil Schulz Østergaard <jensemil.schulzostergaard@microchip.com>
-Link: https://lore.kernel.org/netdev/DN4BH0TO8KZ0.1PCZKO375ZQNV@microchip.com/
 Signed-off-by: Anatoliy Oleinikov <admin@wizle.tech>
 ---
- net/bridge/br_mdb.c       | 9 ++++++---
- net/bridge/br_multicast.c | 8 ++++----
- net/bridge/br_private.h   | 4 ++--
- net/bridge/br_switchdev.c | 2 +-
- 4 files changed, 13 insertions(+), 10 deletions(-)
+ include/net/dsa.h |  5 +++
+ net/dsa/dsa.c     | 11 +++++++
+ net/dsa/switch.c  | 99 +++++++++++++++++++++++++++++++++++++++++++++++++++----
+ net/dsa/switch.h  |  2 ++
+ 4 files changed, 111 insertions(+), 6 deletions(-)
 
-diff --git a/net/bridge/br_mdb.c b/net/bridge/br_mdb.c
-index ab5020905..1c57b45b6 100644
---- a/net/bridge/br_mdb.c
-+++ b/net/bridge/br_mdb.c
-@@ -555,9 +555,12 @@ void br_mdb_notify(struct net_device *dev,
- 	__br_mdb_notify(dev, mp, pg, type, true);
+diff --git a/include/net/dsa.h b/include/net/dsa.h
+index a81fe7ae4..1dd2091e9 100644
+--- a/include/net/dsa.h
++++ b/include/net/dsa.h
+@@ -11,6 +11,7 @@
+ #include <linux/if_ether.h>
+ #include <linux/list.h>
+ #include <linux/notifier.h>
++#include <linux/rhashtable-types.h>
+ #include <linux/timer.h>
+ #include <linux/workqueue.h>
+ #include <linux/of.h>
+@@ -327,6 +328,8 @@ struct dsa_port {
+ 	struct mutex		addr_lists_lock;
+ 	struct list_head	fdbs;
+ 	struct list_head	mdbs;
++	/* The entries of @mdbs by address, VID and database */
++	struct rhashtable	mdb_ht;
+ 
+ 	struct mutex		vlans_lock;
+ 	union {
+@@ -379,6 +382,8 @@ struct dsa_mac_addr {
+ 	u16 vid;
+ 	refcount_t refcount;
+ 	struct list_head list;
++	/* Used only on dsa_port::mdbs */
++	struct rhash_head ht_node;
+ 	struct dsa_db db;
+ };
+ 
+diff --git a/net/dsa/dsa.c b/net/dsa/dsa.c
+index 2771c34e8..147df355d 100644
+--- a/net/dsa/dsa.c
++++ b/net/dsa/dsa.c
+@@ -13,6 +13,7 @@
+ #include <linux/list.h>
+ #include <linux/module.h>
+ #include <linux/netdevice.h>
++#include <linux/rhashtable.h>
+ #include <linux/slab.h>
+ #include <linux/rtnetlink.h>
+ #include <linux/of.h>
+@@ -1097,6 +1098,11 @@ static struct dsa_port *dsa_port_touch(struct dsa_switch *ds, int index)
+ 	if (!dp)
+ 		return NULL;
+ 
++	if (dsa_port_mdb_ht_init(dp)) {
++		kfree(dp);
++		return NULL;
++	}
++
+ 	dp->ds = ds;
+ 	dp->index = index;
+ 
+@@ -1506,6 +1512,11 @@ static void dsa_switch_release_ports(struct dsa_switch *ds)
+ 			kfree(a);
+ 		}
+ 
++		/* Stops the resizing, which looks at the entries, before they
++		 * are freed
++		 */
++		rhashtable_destroy(&dp->mdb_ht);
++
+ 		list_for_each_entry_safe(a, tmp, &dp->mdbs, list) {
+ 			dev_info(ds->dev,
+ 				 "Cleaning up multicast address %pM vid %u from port %d\n",
+diff --git a/net/dsa/switch.c b/net/dsa/switch.c
+index e9bef66fe..6675d0eb8 100644
+--- a/net/dsa/switch.c
++++ b/net/dsa/switch.c
+@@ -6,10 +6,13 @@
+  *	Vivien Didelot <vivien.didelot@savoirfairelinux.com>
+  */
+ 
++#include <linux/hash.h>
+ #include <linux/if_bridge.h>
++#include <linux/jhash.h>
+ #include <linux/netdevice.h>
+ #include <linux/notifier.h>
+ #include <linux/if_vlan.h>
++#include <linux/rhashtable.h>
+ #include <net/switchdev.h>
+ 
+ #include "dsa.h"
+@@ -164,6 +167,78 @@ static struct dsa_mac_addr *dsa_mac_addr_find(struct list_head *addr_list,
+ 	return NULL;
  }
  
--void br_mdb_flag_change_notify(struct net_device *dev,
--			       struct net_bridge_mdb_entry *mp,
--			       struct net_bridge_port_group *pg)
-+/* For a change of an entry that switchdev already knows: its MDB object only
-+ * says that the host or a port is in the group, so tell user space alone.
++struct dsa_mdb_key {
++	const unsigned char *addr;
++	u16 vid;
++	const struct dsa_db *db;
++};
++
++/* Hash only what dsa_db_equal() compares: the rest of struct dsa_db, such as
++ * the refcount in struct dsa_bridge, can differ between equal databases.
 + */
-+void br_mdb_change_notify(struct net_device *dev,
-+			  struct net_bridge_mdb_entry *mp,
-+			  struct net_bridge_port_group *pg)
- {
- 	__br_mdb_notify(dev, mp, pg, RTM_NEWMDB, false);
- }
-diff --git a/net/bridge/br_multicast.c b/net/bridge/br_multicast.c
-index d2f1a7dbe..4a6317cdd 100644
---- a/net/bridge/br_multicast.c
-+++ b/net/bridge/br_multicast.c
-@@ -625,7 +625,7 @@ static void br_multicast_fwd_src_handle(struct net_bridge_group_src *src)
- 		sg_mp = br_mdb_ip_get(src->br, &sg_key.addr);
- 		if (!sg_mp)
- 			return;
--		br_mdb_notify(src->br->dev, sg_mp, sg, RTM_NEWMDB);
-+		br_mdb_change_notify(src->br->dev, sg_mp, sg);
- 	}
- }
++static u32 dsa_mdb_hash(const unsigned char *addr, u16 vid,
++			const struct dsa_db *db, u32 seed)
++{
++	u32 id = 0;
++
++	if (db->type == DSA_DB_PORT)
++		id = hash_ptr(db->dp, 32);
++	else if (db->type == DSA_DB_BRIDGE)
++		id = db->bridge.num;
++
++	return jhash_3words(vid, db->type, id, jhash(addr, ETH_ALEN, seed));
++}
++
++static u32 dsa_mdb_key_hashfn(const void *data, u32 len, u32 seed)
++{
++	const struct dsa_mdb_key *key = data;
++
++	return dsa_mdb_hash(key->addr, key->vid, key->db, seed);
++}
++
++static u32 dsa_mdb_obj_hashfn(const void *data, u32 len, u32 seed)
++{
++	const struct dsa_mac_addr *a = data;
++
++	return dsa_mdb_hash(a->addr, a->vid, &a->db, seed);
++}
++
++static int dsa_mdb_obj_cmpfn(struct rhashtable_compare_arg *arg,
++			     const void *obj)
++{
++	const struct dsa_mdb_key *key = arg->key;
++	const struct dsa_mac_addr *a = obj;
++
++	return !ether_addr_equal(a->addr, key->addr) || a->vid != key->vid ||
++	       !dsa_db_equal(&a->db, key->db);
++}
++
++static const struct rhashtable_params dsa_mdb_rht_params = {
++	.head_offset = offsetof(struct dsa_mac_addr, ht_node),
++	.hashfn = dsa_mdb_key_hashfn,
++	.obj_hashfn = dsa_mdb_obj_hashfn,
++	.obj_cmpfn = dsa_mdb_obj_cmpfn,
++	.automatic_shrinking = true,
++};
++
++int dsa_port_mdb_ht_init(struct dsa_port *dp)
++{
++	return rhashtable_init(&dp->mdb_ht, &dsa_mdb_rht_params);
++}
++
++static struct dsa_mac_addr *
++dsa_port_mdb_find(struct dsa_port *dp, const struct switchdev_obj_port_mdb *mdb,
++		  const struct dsa_db *db)
++{
++	struct dsa_mdb_key key = {
++		.addr = mdb->addr,
++		.vid = mdb->vid,
++		.db = db,
++	};
++
++	return rhashtable_lookup_fast(&dp->mdb_ht, &key, dsa_mdb_rht_params);
++}
++
+ static int dsa_port_do_mdb_add(struct dsa_port *dp,
+ 			       const struct switchdev_obj_port_mdb *mdb,
+ 			       struct dsa_db db)
+@@ -183,7 +258,7 @@ static int dsa_port_do_mdb_add(struct dsa_port *dp,
  
-@@ -922,7 +922,7 @@ static void br_multicast_port_group_expired(struct timer_list *t)
+ 	mutex_lock(&dp->addr_lists_lock);
  
- 		if (WARN_ON(!mp))
- 			goto out;
--		br_mdb_notify(br->dev, mp, pg, RTM_NEWMDB);
-+		br_mdb_change_notify(br->dev, mp, pg);
+-	a = dsa_mac_addr_find(&dp->mdbs, mdb->addr, mdb->vid, db);
++	a = dsa_port_mdb_find(dp, mdb, &db);
+ 	if (a) {
+ 		refcount_inc(&a->refcount);
+ 		trace_dsa_mdb_add_bump(dp, mdb->addr, mdb->vid, &db,
+@@ -197,17 +272,28 @@ static int dsa_port_do_mdb_add(struct dsa_port *dp,
+ 		goto out;
  	}
+ 
++	ether_addr_copy(a->addr, mdb->addr);
++	a->vid = mdb->vid;
++	a->db = db;
++	refcount_set(&a->refcount, 1);
++
++	/* Can fail, so do it while there is nothing to undo in the driver */
++	err = rhashtable_insert_fast(&dp->mdb_ht, &a->ht_node,
++				     dsa_mdb_rht_params);
++	if (err) {
++		kfree(a);
++		goto out;
++	}
++
+ 	err = ds->ops->port_mdb_add(ds, port, mdb, db);
+ 	trace_dsa_mdb_add_hw(dp, mdb->addr, mdb->vid, &db, err);
+ 	if (err) {
++		rhashtable_remove_fast(&dp->mdb_ht, &a->ht_node,
++				       dsa_mdb_rht_params);
+ 		kfree(a);
+ 		goto out;
+ 	}
+ 
+-	ether_addr_copy(a->addr, mdb->addr);
+-	a->vid = mdb->vid;
+-	a->db = db;
+-	refcount_set(&a->refcount, 1);
+ 	list_add_tail(&a->list, &dp->mdbs);
+ 
  out:
- 	spin_unlock(&br->multicast_lock);
-@@ -3097,7 +3097,7 @@ static int br_ip4_multicast_igmp3_report(struct net_bridge_mcast *brmctx,
- 			break;
- 		}
- 		if (changed)
--			br_mdb_notify(brmctx->br->dev, mdst, pg, RTM_NEWMDB);
-+			br_mdb_change_notify(brmctx->br->dev, mdst, pg);
- unlock_continue:
- 		spin_unlock(&brmctx->br->multicast_lock);
+@@ -235,7 +321,7 @@ static int dsa_port_do_mdb_del(struct dsa_port *dp,
+ 
+ 	mutex_lock(&dp->addr_lists_lock);
+ 
+-	a = dsa_mac_addr_find(&dp->mdbs, mdb->addr, mdb->vid, db);
++	a = dsa_port_mdb_find(dp, mdb, &db);
+ 	if (!a) {
+ 		trace_dsa_mdb_del_not_found(dp, mdb->addr, mdb->vid, &db);
+ 		err = -ENOENT;
+@@ -255,6 +341,7 @@ static int dsa_port_do_mdb_del(struct dsa_port *dp,
+ 		goto out;
  	}
-@@ -3239,7 +3239,7 @@ static int br_ip6_multicast_mld2_report(struct net_bridge_mcast *brmctx,
- 			break;
- 		}
- 		if (changed)
--			br_mdb_notify(brmctx->br->dev, mdst, pg, RTM_NEWMDB);
-+			br_mdb_change_notify(brmctx->br->dev, mdst, pg);
- unlock_continue:
- 		spin_unlock(&brmctx->br->multicast_lock);
- 	}
-diff --git a/net/bridge/br_private.h b/net/bridge/br_private.h
-index 2343e9ac4..36ab5041b 100644
---- a/net/bridge/br_private.h
-+++ b/net/bridge/br_private.h
-@@ -1165,8 +1165,8 @@ int br_mdb_hash_init(struct net_bridge *br);
- void br_mdb_hash_fini(struct net_bridge *br);
- void br_mdb_notify(struct net_device *dev, struct net_bridge_mdb_entry *mp,
- 		   struct net_bridge_port_group *pg, int type);
--void br_mdb_flag_change_notify(struct net_device *dev, struct net_bridge_mdb_entry *mp,
--			       struct net_bridge_port_group *pg);
-+void br_mdb_change_notify(struct net_device *dev, struct net_bridge_mdb_entry *mp,
-+			  struct net_bridge_port_group *pg);
- void br_rtr_notify(struct net_device *dev, struct net_bridge_mcast_port *pmctx,
- 		   int type);
- void br_multicast_del_pg(struct net_bridge_mdb_entry *mp,
-diff --git a/net/bridge/br_switchdev.c b/net/bridge/br_switchdev.c
-index 0dc1edc35..686ec4a6e 100644
---- a/net/bridge/br_switchdev.c
-+++ b/net/bridge/br_switchdev.c
-@@ -539,7 +539,7 @@ static void br_switchdev_mdb_complete(struct net_device *dev, int err, void *pri
- 		old_flags = p->flags;
- 		br_multicast_set_pg_offload_flags(p, !err);
- 		if (br_mdb_should_notify(br, old_flags ^ p->flags))
--			br_mdb_flag_change_notify(br->dev, mp, p);
-+			br_mdb_change_notify(br->dev, mp, p);
- 	}
- out:
- 	spin_unlock_bh(&br->multicast_lock);
+ 
++	rhashtable_remove_fast(&dp->mdb_ht, &a->ht_node, dsa_mdb_rht_params);
+ 	list_del(&a->list);
+ 	kfree(a);
+ 
+diff --git a/net/dsa/switch.h b/net/dsa/switch.h
+index 5362ee9bf..b5a2f9003 100644
+--- a/net/dsa/switch.h
++++ b/net/dsa/switch.h
+@@ -115,6 +115,8 @@ struct dsa_notifier_conduit_state_info {
+ struct dsa_vlan *dsa_vlan_find(struct list_head *vlan_list,
+ 			       const struct switchdev_obj_port_vlan *vlan);
+ 
++int dsa_port_mdb_ht_init(struct dsa_port *dp);
++
+ int dsa_tree_notify(struct dsa_switch_tree *dst, unsigned long e, void *v);
+ int dsa_broadcast(unsigned long e, void *v);
+ 
 
 -- 
 2.47.3
