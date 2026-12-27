@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Sun, 27 Dec 2026 05:55:27 +0200
-Subject: [PATCH RFC 23/48] watchdog: pm8916_wdt: Support devices created by
- the PMIC driver
+Date: Sun, 27 Dec 2026 05:55:28 +0200
+Subject: [PATCH RFC 24/48] leds: rgb: leds-qcom-lpg: Support devices
+ created by the PMIC driver
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261227-b4-spmi-pmic-flat-v1-23-b3488aad9392@oss.qualcomm.com>
+Message-Id: <20261227-b4-spmi-pmic-flat-v1-24-b3488aad9392@oss.qualcomm.com>
 References: <20261227-b4-spmi-pmic-flat-v1-0-b3488aad9392@oss.qualcomm.com>
 In-Reply-To: <20261227-b4-spmi-pmic-flat-v1-0-b3488aad9392@oss.qualcomm.com>
 To: Stephen Boyd <sboyd@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
@@ -43,88 +43,68 @@ Cc: linux-kernel@vger.kernel.org, devicetree@vger.kernel.org,
  linux-watchdog@vger.kernel.org, linux-usb@vger.kernel.org, 
  linux-sound@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2556;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1873;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=zCBp2za0/z5c1JO5QC87RHMrRQdQyOTtpTrx+j2hAyk=;
- b=owGbwMvMwMXYbdNlx6SpcZXxtFoSQ7ZBj9GzMMlXJT0sbAJi/qW9jb9YJ+pZdKWmpTEJ6t08/
- lOdhbGT0ZiFgZGLQVZMkcWnoGVqzKbksA87ptbDDGJlApnCwMUpABNJ+8n+m8WJTf9r/vXb6TzJ
- ogcb8zTXvJ0lH7fr5ERz1dqrSTuFDOQCYh+Z/P6wwej3i+XztZlVU+NFLj1oZWestzD2FAwJTn0
- zq6eWO4xNPf/RkcCTarGeX0Ttk9QSH/1Ptyspnch6q19ocsmeiqT7awxDNjVe2n3kt71dxIQli4
- out95kW3h+fcEamald4jb/BBf/tDld/1E33XFe8R+f7VLuLl7hPoEM/2sPtgqp314b0BIraqw9K
- yRv3qridXuUhYQ1XJ08/f/PYt/76jnLtau/WVewN2ZsNxYyqnaY+XL5odREd9UPl/nD5E4IuJ65
- 4GrjoJSaLeYfv3SV/utZx1V1/pmIJ4mXrXnu/C+f+TUA
+ bh=IrD70q61yN2AbJhoaWeIrQQ2a0HAwfHwaFO5cfwMC+g=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrMIwzpbETW/mnW3apYHdAhz9p5wgnEwRVpPwmR
+ D/QtzwiyOCJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazCMMwAKCRCLPIo+Aiko
+ 1fzDB/46KVvktxn+XznbF2VkMzd7wpG9m6kWwghcPo2y0veviXWy9xlCCfkZzG5kXlx8kpT6SrA
+ ZMSR9a7e2Rl7okDYSXtlrIkNjBQ9eGxq0StVGR8Nmh7C7+L9q9Kb0Slh9ye3iXyRhwmlUqdkLbX
+ ZcEeYGuj6TMMybcSWsDgly0xzNo8Bl3KX3iQ1MwCczUY70YDlA3kqKPfHD71C+bQsXg7KzbnLny
+ IQaV5DTe1eQvFfc9TDCF2xPWJhLSeHqJ7lTydImNtjozMp8pzYPQQzy8n43IfHUfy7xlQXFyJjR
+ XTyCdKqNo5y16YnsSrryS90B8e5AFufHnJC6Ec3aQnUbXwjj
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The driver expects its device to be a child of the PON one and gets the
-register base from the device node of the latter. This prevents it from
-being used if the watchdog is instantiated by the PMIC driver, as it is
-then a direct child of the PMIC and there is no PON device node.
+The driver depends on the device node of the function for the match
+data. This prevents it from being used if the function is instantiated
+by the PMIC driver, as such a function has no reg or compatible
+properties.
 
-Use the resources of the device if there are any and add a platform
-device ID table, so that the driver can be matched and loaded for such
-devices.
+Use platform_get_match_data(), which supports both cases, and add a
+platform device ID table, so that the driver can be matched and loaded
+for such devices.
 
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/watchdog/pm8916_wdt.c | 21 +++++++++++++++++++--
- 1 file changed, 19 insertions(+), 2 deletions(-)
+ drivers/leds/rgb/leds-qcom-lpg.c | 14 +++++++++++++-
+ 1 file changed, 13 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/watchdog/pm8916_wdt.c b/drivers/watchdog/pm8916_wdt.c
-index 16778c67d429..cf13440df0ca 100644
---- a/drivers/watchdog/pm8916_wdt.c
-+++ b/drivers/watchdog/pm8916_wdt.c
-@@ -9,6 +9,8 @@
- #include <linux/regmap.h>
- #include <linux/watchdog.h>
+diff --git a/drivers/leds/rgb/leds-qcom-lpg.c b/drivers/leds/rgb/leds-qcom-lpg.c
+index 98e39e03b9a1..ee49418f97c3 100644
+--- a/drivers/leds/rgb/leds-qcom-lpg.c
++++ b/drivers/leds/rgb/leds-qcom-lpg.c
+@@ -1605,7 +1605,7 @@ static int lpg_probe(struct platform_device *pdev)
+ 	int ret;
+ 	int i;
  
-+#include <soc/qcom/qcom-spmi-pmic.h>
-+
- #define PON_POFF_REASON1		0x0c
- #define PON_POFF_REASON1_PMIC_WD	BIT(2)
- #define PON_POFF_REASON2		0x0d
-@@ -157,14 +159,22 @@ static int pm8916_wdt_probe(struct platform_device *pdev)
- 	 * of the pm8916 mfd device. We want access to the pm8916 registers.
- 	 * Retrieve regmap from pm8916 (parent->parent) and base address
- 	 * from pm8916-pon (pon).
-+	 * If the device is created by the pm8916 mfd driver, it is a direct
-+	 * child of the latter and has the base address in its resources.
- 	 */
--	wdt->regmap = dev_get_regmap(parent->parent, NULL);
-+	if (platform_get_resource(pdev, IORESOURCE_REG, 0)) {
-+		wdt->regmap = dev_get_regmap(parent, NULL);
-+		err = qcom_pmic_get_base(pdev, 0, &wdt->baseaddr);
-+	} else {
-+		wdt->regmap = dev_get_regmap(parent->parent, NULL);
-+		err = device_property_read_u32(parent, "reg", &wdt->baseaddr);
-+	}
-+
- 	if (!wdt->regmap) {
- 		dev_err(dev, "failed to locate regmap\n");
- 		return -ENODEV;
- 	}
+-	data = of_device_get_match_data(&pdev->dev);
++	data = platform_get_match_data(pdev);
+ 	if (!data)
+ 		return -EINVAL;
  
--	err = device_property_read_u32(parent, "reg", &wdt->baseaddr);
- 	if (err) {
- 		dev_err(dev, "failed to get pm8916-pon address\n");
- 		return err;
-@@ -262,7 +272,14 @@ static const struct of_device_id pm8916_wdt_id_table[] = {
+@@ -1841,7 +1841,19 @@ static const struct of_device_id lpg_of_table[] = {
  };
- MODULE_DEVICE_TABLE(of, pm8916_wdt_id_table);
+ MODULE_DEVICE_TABLE(of, lpg_of_table);
  
-+static const struct platform_device_id pm8916_wdt_platform_id_table[] = {
-+	{ .name = "pm8916-wdt" },
++static const struct platform_device_id lpg_id_table[] = {
++	{ .name = "pm8150b-lpg", .driver_data = (kernel_ulong_t)&pm8150b_lpg_data },
++	{ .name = "pm8150c-lpg", .driver_data = (kernel_ulong_t)&pm8150l_lpg_data },
++	{ .name = "pm8150l-lpg", .driver_data = (kernel_ulong_t)&pm8150l_lpg_data },
++	{ .name = "pm8350c-pwm", .driver_data = (kernel_ulong_t)&pm8350c_pwm_data },
++	{ .name = "pm8916-pwm", .driver_data = (kernel_ulong_t)&pm8916_pwm_data },
++	{ .name = "pmi632-lpg", .driver_data = (kernel_ulong_t)&pmi632_lpg_data },
 +	{ }
 +};
-+MODULE_DEVICE_TABLE(platform, pm8916_wdt_platform_id_table);
++MODULE_DEVICE_TABLE(platform, lpg_id_table);
 +
- static struct platform_driver pm8916_wdt_driver = {
-+	.id_table = pm8916_wdt_platform_id_table,
- 	.probe = pm8916_wdt_probe,
+ static struct platform_driver lpg_driver = {
++	.id_table = lpg_id_table,
+ 	.probe = lpg_probe,
  	.driver = {
- 		.name = "pm8916-wdt",
+ 		.name = "qcom-spmi-lpg",
 
 -- 
 2.47.3
