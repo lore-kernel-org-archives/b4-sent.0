@@ -1,92 +1,145 @@
 From: Egor Demkin <proshkapro25@gmail.com>
-Date: Sun, 27 Dec 2026 18:13:52 +0300
-Subject: [PATCH iwl-next] ice: Hoist synchronize_rcu() out of XDP ring loop
- in ice_destroy_xdp_rings()
+Date: Sun, 27 Dec 2026 18:14:10 +0300
+Subject: [PATCH net-next] bnxt_en: Hoist synchronize_net() out of Tx ring
+ loops in bnxt_tx_queue_stop/start()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261227-perf-ice-hoist-synchronize-rcu-v1-1-33077c985af8@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWN0QrCMAwAf2Xk2YCrWIu/Ij5sWWYj0o2km9Oxf
- 7fq43Fwt4KxChucqxWUZzEZUoF6VwHFJt0YpSsMbu987dwJR9YehRjjIJbRXomiDknejEoTtp0
- /UPDNkUKAEhmVe1l+gwvI84GJlwzXv7GpvTPlbx+27QOAtZ5BjAAAAA==
-X-Change-ID: 20261227-perf-ice-hoist-synchronize-rcu-bd63c86a5c88
-To: Tony Nguyen <anthony.l.nguyen@intel.com>, 
- Przemek Kitszel <przemyslaw.kitszel@intel.com>, 
- Jacob Keller <jacob.e.keller@intel.com>, 
- Alexander Lobakin <aleksander.lobakin@intel.com>, 
- Maciej Fijalkowski <maciej.fijalkowski@intel.com>, 
+Message-Id: <20261227-perf-bnxt-hoist-synchronize-net-v1-1-e432500e5f73@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWNSw7CMAwFr1J5jaXUhfK5SsWiDS4xC6eKAypUv
+ TspLEfvaWYB4yRscKkWSPwSk6gF6l0FPvR6Z5RbYSBHbU10xInTiIPOGUMUy2hv9SFFlQ+jcsb
+ mRIc9uf7cNg6KZUo8yvwrdLAdlOcM1/9iz+HBPm8BWNcv8hccFY0AAAA=
+X-Change-ID: 20261227-perf-bnxt-hoist-synchronize-net-3825420a9630
+To: Michael Chan <michael.chan@broadcom.com>, 
+ Pavan Chebbi <pavan.chebbi@broadcom.com>, 
  Andrew Lunn <andrew+netdev@lunn.ch>, 
  "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Alexei Starovoitov <ast@kernel.org>, Daniel Borkmann <daniel@iogearbox.net>, 
- Jesper Dangaard Brouer <hawk@kernel.org>, 
- John Fastabend <john.fastabend@gmail.com>, 
- Stanislav Fomichev <sdf@fomichev.me>
-Cc: intel-wired-lan@lists.osuosl.org, netdev@vger.kernel.org, 
- bpf@vger.kernel.org, Egor Demkin <proshkapro25@gmail.com>
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>
+Cc: netdev@vger.kernel.org, Egor Demkin <proshkapro25@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798384433; l=2359;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798384451; l=4076;
  i=proshkapro25@gmail.com; s=default; h=from:subject:message-id;
- bh=Wu29Jl1YipknRyG+AY95NXRVamQ+Nk6LgmhwuS5/T8s=;
- b=elP8ea0dimDhr4olqbmbBB07LnpK0c2cPDU4w6+4SjlhieGWvvubdCNQOQ+y2sS6YRSB/xQdv
- uULihMCw/q9DqJ+itOnXpFwv0FaE8db7iL2qQXh7o/nzUEmFRBqzb3l
+ bh=rwt9xrTYO8RYoZtVzDaTXxqcNgAprLLv/BPNldQKiZo=;
+ b=878Qh5hNmuExXMRka2G2uXGytHxfkZeK81W+Cz5QXOuE4wv4NWqdVvkz5jy7wLOUXrulUBMMd
+ 7gbOWSVLaNsBzZSIppy87e4Dz5EUHCRd27s1ZaVMx54wpBF4L9coIkG
 X-Developer-Key: i=proshkapro25@gmail.com; a=ed25519;
  pk=lPvmeHvlHeXJlyelj/bUyf9EGXhEGGv1OIf1eEnVyME=
 X-Endpoint-Received: by B4 Relay for proshkapro25@gmail.com/default with auth_id=2012
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-In ice_destroy_xdp_rings(), synchronize_rcu() is called inside the
-`ice_for_each_xdp_txq(vsi, i)` loop for every XDP Tx ring whose
-descriptors are allocated.
+Both bnxt_tx_queue_stop() and bnxt_tx_queue_start() iterate over all Tx
+rings associated with a NAPI via `bnxt_for_each_napi_tx()` and call
+synchronize_net() on every iteration after updating `txr->dev_state`.
 
-On systems with many CPUs/queues (e.g. 128+ queues on E810 servers),
-this executes `vsi->num_xdp_txq` sequential RCU grace periods instead
-of one, causing multi-second stalls during XDP detach or VSI teardown.
+When multiple Tx rings share a NAPI (e.g. multiple traffic classes /
+CoS queues), this triggers up to BNXT_MAX_TXR_PER_NAPI sequential RCU
+grace periods per stop and per start instead of one.
 
-ICE_VSI_DOWN is already set prior to calling ice_destroy_xdp_rings(),
-and both ice_xdp_xmit() and ice_xsk_wakeup() check ICE_VSI_DOWN before
-accessing XDP rings. Waiting for a single RCU grace period before the
-loop is therefore sufficient to ensure all in-progress RCU readers
-across all XDP queues have completed before any ring is freed.
+Follow the same pattern already used in bnxt_tx_disable() and
+bnxt_tx_enable(): update `txr->dev_state` for all Tx rings on the NAPI
+first, wait for a single synchronize_net() grace period when at least
+one Tx ring is present, and then stop/free or start the queues.
 
-Fixes: f9124c68f05f ("ice: synchronize_rcu() when terminating rings")
+Fixes: fe96d717d38e ("bnxt_en: Extend queue stop/start for TX rings")
 Signed-off-by: Egor Demkin <proshkapro25@gmail.com>
 ---
 Testing & Tooling Disclosure (Documentation/process/generated-content.rst):
-- Detected via a Python static scan for synchronize_rcu() calls inside
-  loops, followed by AI-assisted caller review and patch drafting
+- Detected via a Python static scan for synchronize_net() calls inside
+  loops, followed by AI-assisted code review and patch drafting
   (Gemini), against commit a79543c10b20.
-- Compile-tested on x86_64 with `make W=1 drivers/net/ethernet/intel/ice/ice_main.o`
-  (0 warnings) and checked with `scripts/checkpatch.pl --strict` (0 issues).
-- Not runtime-tested on ice hardware.
+- Compile-tested on x86_64 with `make W=1 drivers/net/ethernet/broadcom/bnxt/bnxt.o`
+  (0 new warnings) and checked with `scripts/checkpatch.pl --strict` (0 issues).
+- Not runtime-tested on bnxt hardware.
 ---
- drivers/net/ethernet/intel/ice/ice_main.c | 6 +++---
- 1 file changed, 3 insertions(+), 3 deletions(-)
+ drivers/net/ethernet/broadcom/bnxt/bnxt.c | 53 ++++++++++++++++++-------------
+ 1 file changed, 31 insertions(+), 22 deletions(-)
 
-diff --git a/drivers/net/ethernet/intel/ice/ice_main.c b/drivers/net/ethernet/intel/ice/ice_main.c
-index 4124a18e9..b30eff2ae 100644
---- a/drivers/net/ethernet/intel/ice/ice_main.c
-+++ b/drivers/net/ethernet/intel/ice/ice_main.c
-@@ -2812,12 +2812,12 @@ int ice_destroy_xdp_rings(struct ice_vsi *vsi, enum ice_xdp_cfg cfg_type)
- 	}
- 	mutex_unlock(&pf->avail_q_mutex);
+diff --git a/drivers/net/ethernet/broadcom/bnxt/bnxt.c b/drivers/net/ethernet/broadcom/bnxt/bnxt.c
+index eea7a0f89..26f589b10 100644
+--- a/drivers/net/ethernet/broadcom/bnxt/bnxt.c
++++ b/drivers/net/ethernet/broadcom/bnxt/bnxt.c
+@@ -11986,10 +11986,14 @@ static void bnxt_tx_queue_stop(struct bnxt *bp, int idx)
+ 	int i;
  
-+	synchronize_rcu();
+ 	bnapi = bp->bnapi[idx];
+-	bnxt_for_each_napi_tx(i, bnapi, txr) {
++	bnxt_for_each_napi_tx(i, bnapi, txr)
+ 		WRITE_ONCE(txr->dev_state, BNXT_DEV_STATE_CLOSING);
 +
- 	ice_for_each_xdp_txq(vsi, i)
- 		if (vsi->xdp_rings[i]) {
--			if (vsi->xdp_rings[i]->desc) {
--				synchronize_rcu();
-+			if (vsi->xdp_rings[i]->desc)
- 				ice_free_tx_ring(vsi->xdp_rings[i]);
--			}
- 			kfree_rcu(vsi->xdp_rings[i]->ring_stats, rcu);
- 			vsi->xdp_rings[i]->ring_stats = NULL;
- 			kfree_rcu(vsi->xdp_rings[i], rcu);
++	/* Make sure napi polls see @dev_state change */
++	if (bnapi->tx_ring[0])
+ 		synchronize_net();
+ 
++	bnxt_for_each_napi_tx(i, bnapi, txr) {
+ 		if (!(bnapi->flags & BNXT_NAPI_FLAG_XDP)) {
+ 			txq = netdev_get_tx_queue(bp->dev, txr->txq_index);
+ 			if (txq) {
+@@ -12017,35 +12021,40 @@ static int bnxt_tx_queue_start(struct bnxt *bp, int idx)
+ 	/* All rings have been reserved and previously allocated.
+ 	 * Reallocating with the same parameters should never fail.
+ 	 */
+-	bnxt_for_each_napi_tx(i, bnapi, txr) {
+-		if (!bp->tph_mode)
+-			goto start_tx;
++	if (bp->tph_mode) {
++		bnxt_for_each_napi_tx(i, bnapi, txr) {
++			rc = bnxt_hwrm_cp_ring_alloc_p5(bp, txr->tx_cpr);
++			if (rc)
++				return rc;
+ 
+-		rc = bnxt_hwrm_cp_ring_alloc_p5(bp, txr->tx_cpr);
+-		if (rc)
+-			return rc;
++			rc = bnxt_hwrm_set_tx_ring_coal(bp, txr);
++			if (rc)
++				netdev_warn(bp->dev, "HWRM set coalescing failure rc: %d\n",
++					    rc);
+ 
+-		rc = bnxt_hwrm_set_tx_ring_coal(bp, txr);
+-		if (rc)
+-			netdev_warn(bp->dev, "HWRM set coalescing failure rc: %d\n",
+-				    rc);
++			rc = bnxt_hwrm_tx_ring_alloc(bp, txr, false);
++			if (rc)
++				return rc;
+ 
+-		rc = bnxt_hwrm_tx_ring_alloc(bp, txr, false);
+-		if (rc)
+-			return rc;
++			txr->tx_prod = 0;
++			txr->tx_cons = 0;
++			txr->tx_hw_cons = 0;
++			txr->kick_pending = 0;
++			txr->kick_txbd0 = NULL;
++		}
++	}
+ 
+-		txr->tx_prod = 0;
+-		txr->tx_cons = 0;
+-		txr->tx_hw_cons = 0;
+-		txr->kick_pending = 0;
+-		txr->kick_txbd0 = NULL;
+-start_tx:
++	bnxt_for_each_napi_tx(i, bnapi, txr)
+ 		WRITE_ONCE(txr->dev_state, 0);
++
++	/* Make sure napi polls see @dev_state change */
++	if (bnapi->tx_ring[0])
+ 		synchronize_net();
+ 
+-		if (bnapi->flags & BNXT_NAPI_FLAG_XDP)
+-			continue;
++	if (bnapi->flags & BNXT_NAPI_FLAG_XDP)
++		return 0;
+ 
++	bnxt_for_each_napi_tx(i, bnapi, txr) {
+ 		txq = netdev_get_tx_queue(bp->dev, txr->txq_index);
+ 		if (txq)
+ 			netif_tx_start_queue(txq);
 
 ---
 base-commit: a79543c10b2022bbe6bc557a4c2f945f3b959e9e
-change-id: 20261227-perf-ice-hoist-synchronize-rcu-bd63c86a5c88
+change-id: 20261227-perf-bnxt-hoist-synchronize-net-3825420a9630
 
 Best regards,
 --  
