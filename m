@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Sun, 27 Dec 2026 05:55:22 +0200
-Subject: [PATCH RFC 18/48] iio: adc: qcom-spmi-adc5: Support devices
+Date: Sun, 27 Dec 2026 05:55:23 +0200
+Subject: [PATCH RFC 19/48] iio: adc: qcom-spmi-vadc: Support devices
  created by the PMIC driver
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261227-b4-spmi-pmic-flat-v1-18-b3488aad9392@oss.qualcomm.com>
+Message-Id: <20261227-b4-spmi-pmic-flat-v1-19-b3488aad9392@oss.qualcomm.com>
 References: <20261227-b4-spmi-pmic-flat-v1-0-b3488aad9392@oss.qualcomm.com>
 In-Reply-To: <20261227-b4-spmi-pmic-flat-v1-0-b3488aad9392@oss.qualcomm.com>
 To: Stephen Boyd <sboyd@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
@@ -43,71 +43,47 @@ Cc: linux-kernel@vger.kernel.org, devicetree@vger.kernel.org,
  linux-watchdog@vger.kernel.org, linux-usb@vger.kernel.org, 
  linux-sound@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2557;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1982;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=3ro9PWZcBzfM+otraaMAxkgWFgHsInY+SKVU0J07fsI=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrMIwtU1xxrs27X/XAE2P4qSnFauoZmoB0eSaCX
- 4tE/225+1KJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazCMLQAKCRCLPIo+Aiko
- 1eEpCACYzqtncdFIC8vvzknAggW6wS+R6uSMTgS4IyRDkQR4HqafFBgdvo4G2P20F/1DYxSDMhk
- 0RhJJ4xtZZ8OxBt1ODdXBXZvY0Z6FS8eWrpnfUPueAhL9p1Ybh3hE7xbcit+E3Ssv5/5PTq7g2h
- IDSStTamP2a+DECnr4jIGkcqGKZi39fmbutRcZlDyxoFgSzTYbMnc+JOvn0YIPCour//xvYTqVk
- OngRhYPIobKwg5mtIcBV+io1LEAjwVgwkIrwj3nCdUWlu2UMB4hg/weUYnvd6hkPs9+zNNYyuE0
- TOSzUrWDxA7kpD/istoFgFIgR/PV5oEg8QVbZKP76yRspyGp
+ bh=iUu73kE7sHuvypCTD2VPxLS6kr692vtCDkrR9oy+gq4=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrMIwu9Fjp4RMOej7VevjcA1OyKD0jIDZxv8dor
+ dPf9342EIiJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazCMLgAKCRCLPIo+Aiko
+ 1XvWB/sHDNqrMltMXXKFcnVo0XL5RFMj7DXvJH68WdPdcFdxVVF8uSseLtOfVLZYXYnbOgt8RVp
+ P+39Ht4eOAZTFr4lhbhn0BlVWqwgWLGWoXNj84AJa21awbqHuv4yjnpPBn5Ya5kxAvH3/wQQlcg
+ TUmgNf2fbw2vS5LvBwC3M0nGGg0YNCfZ/dsQbdLV+jfrnNUDNJNmdA0o1nsBd1DqH41WYLgx0bB
+ cYDuqkRq4z36uB2VCfhu0Ec4Pboxwbl6S9wiVflFueyyx67ko1CPzDYMl6OUJWKCzC6d1irWHad
+ 8SSxWShYehDfKaGpCVh8mgPuyJMP/S6dUKqGzvc3N2Zz9/IR
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
 The driver depends on the device node of the function for the register
-base and the match data. This prevents it from being used if the
-function is instantiated by the PMIC driver, as such a function has no
-reg or compatible properties.
+base. This prevents it from being used if the function is instantiated by
+the PMIC driver, as such a function has no reg or compatible properties.
 
-Use the helpers which support both cases and add a platform device ID
+Use the helper which supports both cases and add a platform device ID
 table, so that the driver can be matched and loaded for such devices.
 
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/iio/adc/qcom-spmi-adc5.c | 15 ++++++++++++---
- 1 file changed, 12 insertions(+), 3 deletions(-)
+ drivers/iio/adc/qcom-spmi-vadc.c | 12 ++++++++++--
+ 1 file changed, 10 insertions(+), 2 deletions(-)
 
-diff --git a/drivers/iio/adc/qcom-spmi-adc5.c b/drivers/iio/adc/qcom-spmi-adc5.c
-index 24ac84580570..a25b2ad1abd3 100644
---- a/drivers/iio/adc/qcom-spmi-adc5.c
-+++ b/drivers/iio/adc/qcom-spmi-adc5.c
+diff --git a/drivers/iio/adc/qcom-spmi-vadc.c b/drivers/iio/adc/qcom-spmi-vadc.c
+index ea7571c5cedf..37378c99df67 100644
+--- a/drivers/iio/adc/qcom-spmi-vadc.c
++++ b/drivers/iio/adc/qcom-spmi-vadc.c
 @@ -19,6 +19,8 @@
- #include <linux/regmap.h>
  #include <linux/slab.h>
+ #include <linux/log2.h>
  
 +#include <soc/qcom/qcom-spmi-pmic.h>
 +
  #include <dt-bindings/iio/qcom,spmi-vadc.h>
  
- #define ADC5_USR_REVISION1			0x0
-@@ -825,6 +827,13 @@ static const struct of_device_id adc5_match_table[] = {
- };
- MODULE_DEVICE_TABLE(of, adc5_match_table);
- 
-+static const struct platform_device_id adc5_id_table[] = {
-+	{ .name = "qcom-spmi-adc5", .driver_data = (kernel_ulong_t)&adc5_data_pmic },
-+	{ .name = "qcom-spmi-adc7", .driver_data = (kernel_ulong_t)&adc7_data_pmic },
-+	{ }
-+};
-+MODULE_DEVICE_TABLE(platform, adc5_id_table);
-+
- static int adc5_get_fw_data(struct adc5_chip *adc)
- {
- 	const struct adc5_channels *adc_chan;
-@@ -849,7 +858,7 @@ static int adc5_get_fw_data(struct adc5_chip *adc)
- 
- 	chan_props = adc->chan_props;
- 	iio_chan = adc->iio_chans;
--	adc->data = device_get_match_data(adc->dev);
-+	adc->data = platform_get_match_data(to_platform_device(adc->dev));
- 	if (!adc->data)
- 		adc->data = &adc5_data_pmic;
- 
-@@ -890,7 +899,7 @@ static int adc5_probe(struct platform_device *pdev)
+ /* VADC register and bit definitions */
+@@ -873,7 +875,7 @@ static int vadc_probe(struct platform_device *pdev)
  	if (!regmap)
  		return -ENODEV;
  
@@ -116,21 +92,29 @@ index 24ac84580570..a25b2ad1abd3 100644
  	if (ret < 0)
  		return ret;
  
-@@ -932,6 +941,7 @@ static int adc5_probe(struct platform_device *pdev)
- }
- 
- static struct platform_driver adc5_driver = {
-+	.id_table = adc5_id_table,
- 	.driver = {
- 		.name = "qcom-spmi-adc5",
- 		.of_match_table = adc5_match_table,
-@@ -940,6 +950,5 @@ static struct platform_driver adc5_driver = {
+@@ -934,7 +936,14 @@ static const struct of_device_id vadc_match_table[] = {
  };
- module_platform_driver(adc5_driver);
+ MODULE_DEVICE_TABLE(of, vadc_match_table);
  
--MODULE_ALIAS("platform:qcom-spmi-adc5");
- MODULE_DESCRIPTION("Qualcomm Technologies Inc. PMIC5 ADC driver");
++static const struct platform_device_id vadc_id_table[] = {
++	{ .name = "qcom-spmi-vadc" },
++	{ }
++};
++MODULE_DEVICE_TABLE(platform, vadc_id_table);
++
+ static struct platform_driver vadc_driver = {
++	.id_table = vadc_id_table,
+ 	.driver = {
+ 		   .name = "qcom-spmi-vadc",
+ 		   .of_match_table = vadc_match_table,
+@@ -943,7 +952,6 @@ static struct platform_driver vadc_driver = {
+ };
+ module_platform_driver(vadc_driver);
+ 
+-MODULE_ALIAS("platform:qcom-spmi-vadc");
+ MODULE_DESCRIPTION("Qualcomm SPMI PMIC voltage ADC driver");
  MODULE_LICENSE("GPL v2");
+ MODULE_AUTHOR("Stanimir Varbanov <svarbanov@mm-sol.com>");
 
 -- 
 2.47.3
