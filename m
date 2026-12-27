@@ -1,82 +1,79 @@
-From: Peter Favrholdt <linux@how.dk>
-Date: Sun, 27 Dec 2026 19:43:58 +0100
-Subject: [PATCH v2] platform/x86: ideapad-laptop: Drop unused SERIO_I8042
- dependency
+From: YuChia-Kan <raspberrykan@stu.hqu.edu.cn>
+Date: Mon, 28 Dec 2026 02:52:57 +0800
+Subject: [PATCH] arm64: dts: amlogic: disable eth_phy_mux on Xiaomi Mi Box
+ 4
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261227-ideapad-drop-serio-i8042-v2-1-9cd5ff1b7ad9@how.dk>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42NQQ6CMBBFr0Jm7Rg6VousvIdhQdtBqgklLaKGc
- HdbvIDLl/z33wKRg+MIdbFA4NlF54cEtCvA9O1wY3Q2MVBJJ0GkEnI7thZt8CNm2aOrSkmo7IG
- k7pQ5awNJHwN37r1dX5sfx6e+s5nyX170Lk4+fLb2LPLuj8wsUKCuJEkqFR/JXHr/2tsHNOu6f
- gFJ+ho9zwAAAA==
-X-Change-ID: 20261227-ideapad-drop-serio-i8042-7d324bf7c9bc
-To: Mark Pearson <mpearson-lenovo@squebb.ca>, 
- "Derek J. Clark" <derekjohn.clark@gmail.com>, Rong Zhang <i@rong.moe>, 
- Hans de Goede <hansg@kernel.org>, 
- =?utf-8?q?Ilpo_J=C3=A4rvinen?= <ilpo.jarvinen@linux.intel.com>, 
- Ike Panhc <ikepanhc@gmail.com>
-Cc: platform-driver-x86@vger.kernel.org, Peter Favrholdt <linux@how.dk>
+Message-Id: <20261228-mibox4-disable-eth_phy_mux-v1-1-48e50cd9200a@stu.hqu.edu.cn>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMTQ6CMBAG0KuQWTuJFCXEqxhDOuXDjpGftGBqC
+ He36vJt3kYRQRHpUmwU8NKo05hRHgpy3o53sHbZZI6mLo1peFCZ0ok7jVaeYCy+nf27HdbEsL2
+ gqatKzo5yMAf0mn759fZ3XOUBt3xH2vcPBEnB0X4AAAA=
+X-Change-ID: 20261228-mibox4-disable-eth_phy_mux-eafbe8633b5c
+To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, 
+ Neil Armstrong <neil.armstrong@linaro.org>, 
+ Kevin Hilman <khilman@baylibre.com>, Jerome Brunet <jbrunet@baylibre.com>, 
+ Martin Blumenstingl <martin.blumenstingl@googlemail.com>
+Cc: devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ linux-amlogic@lists.infradead.org, YuChia-Kan <raspberrykan@stu.hqu.edu.cn>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798397038; l=1952;
- i=linux@how.dk; s=20261224; h=from:subject:message-id;
- bh=R6HLONPaykHcV0KpgrqpZx3GFCWhhLPKDb7jFbt9yIY=;
- b=SazLrOfqpueeQWZFOOdi1E11SnFw6xj+vhi+qEy7xfw4AbBS1dIDheNdi1gwCUI908+4uvl2a
- UVxzcVkuBnAD0CyvJ5K+X7N2LU3TGWRxqrl0+T6Cc+wFphxYJaSvD5r
-X-Developer-Key: i=linux@how.dk; a=ed25519;
- pk=cbkfs6tFdODedO7bUx/BY9J8nSjRKU9ajNzIcwblsC8=
-X-Endpoint-Received: by B4 Relay for linux@how.dk/20261224 with auth_id=1987
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1279;
+ i=raspberrykan@stu.hqu.edu.cn; h=from:subject:message-id;
+ bh=2JtZfOcIsOJ8aWstvyqXCqx6NoslOH5MWJU9yLm+sxQ=;
+ b=owEBbQKS/ZANAwAKAZoNcluxItUHAcsmYgBrMV6L/igtZ3dwZpCCD0wO4nbPdeSY2pHXW6sU5
+ gzH7FwjdyGJAjMEAAEKAB0WIQTDd02egjFwFlgfDD2aDXJbsSLVBwUCazFeiwAKCRCaDXJbsSLV
+ B6CBD/0RyXUW8/d52jC0JGawxhoZN02AUH1pHVRSWYAH4LaIiTIV3YGB08PYpIrddC+3d8yqA2V
+ OdduG7pGWdKWFtezGpudcRLXd3J117fpQIQtgbxcVdem2SNV5ca90khpfg2N93Bla3/uw18GoDN
+ DApNDdfIdqpzV5/YelVfoyamhLmm+kwMQdUx2xq0yDWXZSpVgldzOZ2UtxRJIuiE1e+BnWmC0NH
+ kpNEbm/9abI4kX90w4IuYwCgEB4LR4BWwU3E/xrrf6bDs7kcqPfTrF/pcgcwP6LMMrdaQ6HSOcn
+ /6NFZmOKN4apxVNtW63kPUs88ceKebrgBIU7K6LEGYAATFFz5bjaPw7NuskRGqru+BtUH06Fo1Q
+ Y4uDqzL4/XmHO2pb7AbkqLzXR9lLOE3KI/MczEUDGqTpiU36qtp2wCoN+Tdn0nVMZD7PDWQzLYT
+ XZDg697BSw+7FDr2xsmNqa79kuFeQF/DVPgUi5rFpTelDSEimX3+UBWIBY37HhT/A7d6VlM2wbp
+ /W1q2xAtKzcKAJofWBTuOrX/K1WqBeeWP7PQvTaM06jeMXIu1VEC0oy7OTfrsJoSFgkKXGpaE6k
+ Yrp+RBMeQDTSLV/U2WBYetI+NEzkUzm+uyEUQDLUQs0sQfcgomkl85pkj3TLYrGw1Jc0NWECROM
+ PT/2aFmOAsDIYMg==
+X-Developer-Key: i=raspberrykan@stu.hqu.edu.cn; a=openpgp;
+ fpr=C3774D9E82317016581F0C3D9A0D725BB122D507
+X-Endpoint-Received: by B4 Relay for raspberrykan@stu.hqu.edu.cn/default with auth_id=2020
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Since ideapad-laptop switched PS/2 touchpad toggling from i8042_command()
-to an input handler (ideapad_tpswitch), it no longer calls any i8042 APIs.
+The Xiaomi Mi Box 4 does not have an onboard Ethernet port, so
+the board DTS disables the Ethernet MAC.
 
-Remove the unused <linux/i8042.h> include and SERIO_I8042 Kconfig
-dependency so the driver can be built without CONFIG_SERIO_I8042.
+However, the eth_phy_mux node inherited from the SoC DTSI
+remains enabled, even though its parent MDIO bus is unavailable.
 
-Fixes: 9b53eafc32de ("platform/x86: ideapad-laptop: do not poke keyboard controller")
-Reviewed-by: Rong Zhang <i@rong.moe>
-Signed-off-by: Peter Favrholdt <linux@how.dk>
+Disable eth_phy_mux as well to avoid leaving an unusable
+device enabled in the device tree.
+
+Fixes: 36f28822232a ("arm64: dts: amlogic: add Xiaomi Mi Box 4 support")
+Signed-off-by: YuChia-Kan <raspberrykan@stu.hqu.edu.cn>
 ---
-Changes in v2:
-- Add Fixes and Rong's Reviewed-by tags (omitting Cc: stable since
-  9b53eafc32de landed in v7.5-rc1).
-- Link to v1: https://patch.msgid.link/20261227-ideapad-drop-serio-i8042-v1-1-b8424207e52c@how.dk
----
- drivers/platform/x86/lenovo/Kconfig          | 1 -
- drivers/platform/x86/lenovo/ideapad-laptop.c | 1 -
- 2 files changed, 2 deletions(-)
+ arch/arm64/boot/dts/amlogic/meson-gxlx-s905l-xiaomi-mibox4.dts | 4 ++++
+ 1 file changed, 4 insertions(+)
 
-diff --git a/drivers/platform/x86/lenovo/Kconfig b/drivers/platform/x86/lenovo/Kconfig
-index d0bfa6673b..fd0daef830 100644
---- a/drivers/platform/x86/lenovo/Kconfig
-+++ b/drivers/platform/x86/lenovo/Kconfig
-@@ -8,7 +8,6 @@ config IDEAPAD_LAPTOP
- 	depends on ACPI
- 	depends on ACPI_BATTERY
- 	depends on RFKILL && INPUT
--	depends on SERIO_I8042
- 	depends on BACKLIGHT_CLASS_DEVICE
- 	depends on ACPI_VIDEO || ACPI_VIDEO = n
- 	depends on ACPI_WMI || ACPI_WMI = n
-diff --git a/drivers/platform/x86/lenovo/ideapad-laptop.c b/drivers/platform/x86/lenovo/ideapad-laptop.c
-index 882d0e83dd..bc41e7a328 100644
---- a/drivers/platform/x86/lenovo/ideapad-laptop.c
-+++ b/drivers/platform/x86/lenovo/ideapad-laptop.c
-@@ -21,7 +21,6 @@
- #include <linux/device.h>
- #include <linux/dev_printk.h>
- #include <linux/dmi.h>
--#include <linux/i8042.h>
- #include <linux/init.h>
- #include <linux/input.h>
- #include <linux/input/sparse-keymap.h>
+diff --git a/arch/arm64/boot/dts/amlogic/meson-gxlx-s905l-xiaomi-mibox4.dts b/arch/arm64/boot/dts/amlogic/meson-gxlx-s905l-xiaomi-mibox4.dts
+index 3b293dc31..f9a971cdd 100644
+--- a/arch/arm64/boot/dts/amlogic/meson-gxlx-s905l-xiaomi-mibox4.dts
++++ b/arch/arm64/boot/dts/amlogic/meson-gxlx-s905l-xiaomi-mibox4.dts
+@@ -232,6 +232,10 @@ &ethmac {
+ 	status = "disabled";
+ };
+ 
++&eth_phy_mux {
++	status = "disabled";
++};
++
+ &hdmi_tx {
+ 	status = "okay";
+ 	pinctrl-0 = <&hdmi_hpd_pins>, <&hdmi_i2c_pins>;
 
 ---
-base-commit: 47c288728a64eb14e1a8f739bcb6309dcb0173e7
-change-id: 20261227-ideapad-drop-serio-i8042-7d324bf7c9bc
+base-commit: a79543c10b2022bbe6bc557a4c2f945f3b959e9e
+change-id: 20261228-mibox4-disable-eth_phy_mux-eafbe8633b5c
 
 Best regards,
 --  
-Peter Favrholdt <linux@how.dk>
+YuChia-Kan <raspberrykan@stu.hqu.edu.cn>
 
