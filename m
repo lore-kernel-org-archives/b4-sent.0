@@ -1,11 +1,11 @@
 From: Anatoliy Oleinikov <admin@wizle.tech>
-Date: Sun, 27 Dec 2026 10:12:21 +0000
-Subject: [PATCH net-next v3 1/4] net: switchdev, bridge: add membership
- cookie to MDB objects
+Date: Sun, 27 Dec 2026 10:12:22 +0000
+Subject: [PATCH net-next v3 2/4] net: bridge: mdb: notify switchdev only on
+ membership changes
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261227-mdb-pair-v3-1-689979a9b9e6@wizle.tech>
+Content-Transfer-Encoding: 8bit
+Message-Id: <20261227-mdb-pair-v3-2-689979a9b9e6@wizle.tech>
 References: <20261227-mdb-pair-v3-0-689979a9b9e6@wizle.tech>
 In-Reply-To: <20261227-mdb-pair-v3-0-689979a9b9e6@wizle.tech>
 To: Jiri Pirko <jiri@resnulli.us>, Ivan Vecera <ivecera@redhat.com>, 
@@ -23,317 +23,133 @@ Cc: netdev@vger.kernel.org, bridge@lists.linux.dev,
  =?utf-8?q?Jens_Emil_Schulz_=C3=98stergaard?= <jensemil.schulzostergaard@microchip.com>, 
  Anatoliy Oleinikov <admin@wizle.tech>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798366349; l=11757;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798366349; l=4990;
  i=admin@wizle.tech; s=20261202; h=from:subject:message-id;
- bh=YUDMIrcCpemDt4rym9MNFCHElTBploscc1KtqJ4uNDQ=;
- b=4FLM7AeeaH6hpAMV5vVcF4lcBn4be4JibtlrNGvIXlAgqN5b+WWtc3kKsKh/SlHSxvhKJ+DHk
- riFIbiN1kE0D2o6LeV93W2O8An4EsbFGaYQtBcOYHmjacQjMLm4s6mW
+ bh=uH8lCPck4cd9pHVlvxZEKPD6T+baQwgQE/JH1CRZzC0=;
+ b=Wk+qtunHLQJUYaqfIKLb5CZlRxCfxA3i4jk9oPnU4vGpa+FZhXwppC+1GMILVo3kRo2tZd+Z2
+ 9k/OXGQv3eGByxE2kdxyZ5pIaIGDA80jeqM/8xWcnTYlMEcNV3SmDJg
 X-Developer-Key: i=admin@wizle.tech; a=ed25519;
  pk=hbyYTn3b70/Mc+SQK74Eisxf7NdLpEDQYKQqi8345mA=
 X-Endpoint-Received: by B4 Relay for admin@wizle.tech/20261202 with auth_id=1720
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The MDB object that the bridge passes to switchdev has only a MAC address
-and a VID, and many groups can map to one such pair: the IP groups that
-share a MAC address, or a (*, G) entry and its (S, G) entries. So nothing
-below the bridge can tell whose addition or deletion it is looking at. It
-cannot see that a deletion belongs to a group whose addition had failed,
-or that an addition repeats an earlier one. The replay for a port that
-joins has the same problem: it skips a group when an addition with its
-MAC address and VID is in the deferred queue, even one of another group.
+The bridge notifies switchdev of a port group not only when it is created,
+but also when its state changes: when an IGMPv3 or MLDv2 report changes
+its sources or filter mode, when its group timer turns it to INCLUDE and
+when its (S, G) entry is blocked or unblocked. The MDB object carries
+nothing of that state, so each of these reaches the driver as one more
+addition of the same MAC address and VID, while the deletion comes once.
 
-Give each port group and each host join a u64 cookie, which it keeps for
-as long as it exists, also across a replace, and pass it in the object.
-Compare it in switchdev_obj_eq(), so that a queued addition hides only
-itself from the replay. Compare it on completion too, so that the result
-of an offload does not go to a port group that has replaced the one it
-was for.
+DSA counts the additions on its CPU ports and DSA links, so an entry of a
+DSA link that was added more often than deleted stays there for good.
 
-The cookies are unique across bridges, not only in one. del_nbp() deletes
-the port groups after it has unlinked the port, so their deletions can
-still be in the deferred queue when the port joins another bridge.
+Send these changes to user space alone, as is already done for the
+offload flags, and rename br_mdb_flag_change_notify(), which now serves
+more than the flags.
 
-An (S, G) entry inherits host_joined from its (*, G) entry, and switchdev
-is not notified of that. But the replay did pass such an entry on, and so
-did its deletion through netlink. Leave its host cookie 0, and skip a
-host entry without a cookie in both. br_multicast_host_leave() clears the
-cookie, so let it send the notification for __br_mdb_del() as well, which
-sent its own afterwards.
+A replace through netlink still notifies switchdev. It clears the offload
+flags of the port group, and the repeated addition retries an offload
+that had failed, which mlxsw relies on. The repeated addition has the
+cookie of the first one, so it can be told from a new membership.
 
-DSA builds an MDB object of its own for the addresses of standalone
-ports. Initialize it, so that its cookie is 0. Nothing uses the cookie of
-an object yet.
-
-Suggested-by: Nikolay Aleksandrov <razor@blackwall.org>
-Link: https://lore.kernel.org/netdev/2adc8805-6dad-4d92-b9ab-6e868768265c@blackwall.org/
+Suggested-by: Jens Emil Schulz Østergaard <jensemil.schulzostergaard@microchip.com>
+Link: https://lore.kernel.org/netdev/DN4BH0TO8KZ0.1PCZKO375ZQNV@microchip.com/
 Signed-off-by: Anatoliy Oleinikov <admin@wizle.tech>
 ---
- include/net/switchdev.h   |  6 ++++++
- net/bridge/br_mdb.c       |  3 +--
- net/bridge/br_multicast.c | 21 +++++++++++++++++++++
- net/bridge/br_private.h   |  3 +++
- net/bridge/br_switchdev.c | 28 ++++++++++++++++++++--------
- net/dsa/user.c            |  2 +-
- net/switchdev/switchdev.c |  1 +
- 7 files changed, 53 insertions(+), 11 deletions(-)
+ net/bridge/br_mdb.c       | 9 ++++++---
+ net/bridge/br_multicast.c | 8 ++++----
+ net/bridge/br_private.h   | 4 ++--
+ net/bridge/br_switchdev.c | 2 +-
+ 4 files changed, 13 insertions(+), 10 deletions(-)
 
-diff --git a/include/net/switchdev.h b/include/net/switchdev.h
-index ee5007064..edd0bef97 100644
---- a/include/net/switchdev.h
-+++ b/include/net/switchdev.h
-@@ -115,6 +115,12 @@ struct switchdev_obj_port_mdb {
- 	struct switchdev_obj obj;
- 	unsigned char addr[ETH_ALEN];
- 	u16 vid;
-+	/* Identifies the bridge membership (a port group or a host join) that
-+	 * the object stands for, as several can share @addr and @vid. The same
-+	 * in all additions and in the deletion of a membership, never reused.
-+	 * 0 if the object does not come from the bridge.
-+	 */
-+	u64 cookie;
- };
- 
- #define SWITCHDEV_OBJ_PORT_MDB(OBJ) \
 diff --git a/net/bridge/br_mdb.c b/net/bridge/br_mdb.c
-index be65976c2..ab5020905 100644
+index ab5020905..1c57b45b6 100644
 --- a/net/bridge/br_mdb.c
 +++ b/net/bridge/br_mdb.c
-@@ -1381,9 +1381,8 @@ static int __br_mdb_del(const struct br_mdb_config *cfg)
+@@ -555,9 +555,12 @@ void br_mdb_notify(struct net_device *dev,
+ 	__br_mdb_notify(dev, mp, pg, type, true);
+ }
  
- 	/* host leave */
- 	if (entry->ifindex == mp->br->dev->ifindex && mp->host_joined) {
--		br_multicast_host_leave(mp, false);
-+		br_multicast_host_leave(mp, true);
- 		err = 0;
--		br_mdb_notify(br->dev, mp, NULL, RTM_DELMDB);
- 		if (!mp->ports && netif_running(br->dev))
- 			mod_timer(&mp->timer, jiffies);
- 		goto unlock;
+-void br_mdb_flag_change_notify(struct net_device *dev,
+-			       struct net_bridge_mdb_entry *mp,
+-			       struct net_bridge_port_group *pg)
++/* For a change of an entry that switchdev already knows: its MDB object only
++ * says that the host or a port is in the group, so tell user space alone.
++ */
++void br_mdb_change_notify(struct net_device *dev,
++			  struct net_bridge_mdb_entry *mp,
++			  struct net_bridge_port_group *pg)
+ {
+ 	__br_mdb_notify(dev, mp, pg, RTM_NEWMDB, false);
+ }
 diff --git a/net/bridge/br_multicast.c b/net/bridge/br_multicast.c
-index 016ec1dfc..d2f1a7dbe 100644
+index d2f1a7dbe..4a6317cdd 100644
 --- a/net/bridge/br_multicast.c
 +++ b/net/bridge/br_multicast.c
-@@ -50,6 +50,11 @@ static const struct rhashtable_params br_sg_port_rht_params = {
- 	.automatic_shrinking = true,
- };
- 
-+/* Shared by all bridges: the deletions of a port that has left a bridge can
-+ * reach its driver after the port has joined another one.
-+ */
-+static atomic64_t br_mdb_cookie;
-+
- static void br_multicast_start_querier(struct net_bridge_mcast *brmctx,
- 				       struct bridge_mcast_own_query *query);
- static void br_ip4_multicast_add_router(struct net_bridge_mcast *brmctx,
-@@ -1439,6 +1444,18 @@ void br_multicast_update_vlan_dst(struct net_bridge_vlan *vlan, bool add)
- 	spin_unlock_bh(&port->br->multicast_lock);
+@@ -625,7 +625,7 @@ static void br_multicast_fwd_src_handle(struct net_bridge_group_src *src)
+ 		sg_mp = br_mdb_ip_get(src->br, &sg_key.addr);
+ 		if (!sg_mp)
+ 			return;
+-		br_mdb_notify(src->br->dev, sg_mp, sg, RTM_NEWMDB);
++		br_mdb_change_notify(src->br->dev, sg_mp, sg);
+ 	}
  }
  
-+/* Identify a new membership to switchdev, 0 stands for none */
-+static u64 br_multicast_next_cookie(void)
-+{
-+	u64 cookie;
-+
-+	do {
-+		cookie = atomic64_inc_return(&br_mdb_cookie);
-+	} while (unlikely(!cookie));
-+
-+	return cookie;
-+}
-+
- struct net_bridge_port_group *br_multicast_new_port_group(
- 			struct net_bridge_port *port,
- 			const struct br_ip *group,
-@@ -1475,6 +1492,7 @@ struct net_bridge_port_group *br_multicast_new_port_group(
- 	p->flags = flags;
- 	p->filter_mode = filter_mode;
- 	p->rt_protocol = rt_protocol;
-+	p->cookie = br_multicast_next_cookie();
- 	p->eht_host_tree = RB_ROOT;
- 	p->eht_set_tree = RB_ROOT;
- 	p->mcast_gc.destroy = br_multicast_destroy_port_group;
-@@ -1527,6 +1545,7 @@ void br_multicast_host_join(const struct net_bridge_mcast *brmctx,
- {
- 	if (!mp->host_joined) {
- 		mp->host_joined = true;
-+		mp->host_cookie = br_multicast_next_cookie();
- 		if (br_multicast_is_star_g(&mp->addr))
- 			br_multicast_star_g_host_state(mp);
- 		if (notify)
-@@ -1549,6 +1568,8 @@ void br_multicast_host_leave(struct net_bridge_mdb_entry *mp, bool notify)
- 		br_multicast_star_g_host_state(mp);
- 	if (notify)
- 		br_mdb_notify(mp->br->dev, mp, NULL, RTM_DELMDB);
-+	/* The deletion above carries the cookie */
-+	mp->host_cookie = 0;
- }
+@@ -922,7 +922,7 @@ static void br_multicast_port_group_expired(struct timer_list *t)
  
- static struct net_bridge_port_group *
+ 		if (WARN_ON(!mp))
+ 			goto out;
+-		br_mdb_notify(br->dev, mp, pg, RTM_NEWMDB);
++		br_mdb_change_notify(br->dev, mp, pg);
+ 	}
+ out:
+ 	spin_unlock(&br->multicast_lock);
+@@ -3097,7 +3097,7 @@ static int br_ip4_multicast_igmp3_report(struct net_bridge_mcast *brmctx,
+ 			break;
+ 		}
+ 		if (changed)
+-			br_mdb_notify(brmctx->br->dev, mdst, pg, RTM_NEWMDB);
++			br_mdb_change_notify(brmctx->br->dev, mdst, pg);
+ unlock_continue:
+ 		spin_unlock(&brmctx->br->multicast_lock);
+ 	}
+@@ -3239,7 +3239,7 @@ static int br_ip6_multicast_mld2_report(struct net_bridge_mcast *brmctx,
+ 			break;
+ 		}
+ 		if (changed)
+-			br_mdb_notify(brmctx->br->dev, mdst, pg, RTM_NEWMDB);
++			br_mdb_change_notify(brmctx->br->dev, mdst, pg);
+ unlock_continue:
+ 		spin_unlock(&brmctx->br->multicast_lock);
+ 	}
 diff --git a/net/bridge/br_private.h b/net/bridge/br_private.h
-index fa4cc9d6c..2343e9ac4 100644
+index 2343e9ac4..36ab5041b 100644
 --- a/net/bridge/br_private.h
 +++ b/net/bridge/br_private.h
-@@ -384,6 +384,7 @@ struct net_bridge_port_group {
- 	unsigned char			filter_mode;
- 	unsigned char			grp_query_rexmit_cnt;
- 	unsigned char			rt_protocol;
-+	u64				cookie;
- 
- 	struct hlist_head		src_list;
- 	unsigned int			src_ents;
-@@ -405,6 +406,8 @@ struct net_bridge_mdb_entry {
- 	struct net_bridge_port_group __rcu *ports;
- 	struct br_ip			addr;
- 	bool				host_joined;
-+	/* 0 if host_joined is only inherited from the *,G entry */
-+	u64				host_cookie;
- 
- 	struct timer_list		timer;
- 	struct hlist_node		mdb_node;
+@@ -1165,8 +1165,8 @@ int br_mdb_hash_init(struct net_bridge *br);
+ void br_mdb_hash_fini(struct net_bridge *br);
+ void br_mdb_notify(struct net_device *dev, struct net_bridge_mdb_entry *mp,
+ 		   struct net_bridge_port_group *pg, int type);
+-void br_mdb_flag_change_notify(struct net_device *dev, struct net_bridge_mdb_entry *mp,
+-			       struct net_bridge_port_group *pg);
++void br_mdb_change_notify(struct net_device *dev, struct net_bridge_mdb_entry *mp,
++			  struct net_bridge_port_group *pg);
+ void br_rtr_notify(struct net_device *dev, struct net_bridge_mcast_port *pmctx,
+ 		   int type);
+ void br_multicast_del_pg(struct net_bridge_mdb_entry *mp,
 diff --git a/net/bridge/br_switchdev.c b/net/bridge/br_switchdev.c
-index 10f3aea6a..0dc1edc35 100644
+index 0dc1edc35..686ec4a6e 100644
 --- a/net/bridge/br_switchdev.c
 +++ b/net/bridge/br_switchdev.c
-@@ -511,6 +511,7 @@ static int br_switchdev_vlan_replay(struct net_device *br_dev,
- struct br_switchdev_mdb_complete_info {
- 	struct net_bridge_port *port;
- 	struct br_ip ip;
-+	u64 cookie;
- };
- 
- static void br_switchdev_mdb_complete(struct net_device *dev, int err, void *priv)
-@@ -532,7 +533,7 @@ static void br_switchdev_mdb_complete(struct net_device *dev, int err, void *pri
- 		goto out;
- 	for (pp = &mp->ports; (p = mlock_dereference(*pp, br)) != NULL;
- 	     pp = &p->next) {
--		if (p->key.port != port)
-+		if (p->key.port != port || p->cookie != data->cookie)
- 			continue;
- 
+@@ -539,7 +539,7 @@ static void br_switchdev_mdb_complete(struct net_device *dev, int err, void *pri
  		old_flags = p->flags;
-@@ -546,8 +547,10 @@ static void br_switchdev_mdb_complete(struct net_device *dev, int err, void *pri
- 	kfree(priv);
- }
- 
-+/* @pg is NULL for a host join */
- static void br_switchdev_mdb_populate(struct switchdev_obj_port_mdb *mdb,
--				      const struct net_bridge_mdb_entry *mp)
-+				      const struct net_bridge_mdb_entry *mp,
-+				      const struct net_bridge_port_group *pg)
- {
- 	if (mp->addr.proto == htons(ETH_P_IP))
- 		ip_eth_mc_map(mp->addr.dst.ip4, mdb->addr);
-@@ -559,6 +562,7 @@ static void br_switchdev_mdb_populate(struct switchdev_obj_port_mdb *mdb,
- 		ether_addr_copy(mdb->addr, mp->addr.dst.mac_addr);
- 
- 	mdb->vid = mp->addr.vid;
-+	mdb->cookie = pg ? pg->cookie : mp->host_cookie;
- }
- 
- static void br_switchdev_host_mdb_one(struct net_device *dev,
-@@ -574,7 +578,7 @@ static void br_switchdev_host_mdb_one(struct net_device *dev,
- 		},
- 	};
- 
--	br_switchdev_mdb_populate(&mdb, mp);
-+	br_switchdev_mdb_populate(&mdb, mp, NULL);
- 
- 	switch (type) {
- 	case RTM_NEWMDB:
-@@ -592,6 +596,12 @@ static void br_switchdev_host_mdb(struct net_device *dev,
- 	struct net_device *lower_dev;
- 	struct list_head *iter;
- 
-+	/* An S,G entry inherits host_joined from the *,G one, which is the
-+	 * only one the host joined and switchdev was notified of.
-+	 */
-+	if (!mp->host_cookie)
-+		return;
-+
- 	netdev_for_each_lower_dev(dev, lower_dev, iter)
- 		br_switchdev_host_mdb_one(dev, lower_dev, mp, type);
- }
-@@ -621,6 +631,7 @@ static int br_switchdev_mdb_queue_one(struct list_head *mdb_list,
- 				      unsigned long action,
- 				      enum switchdev_obj_id id,
- 				      const struct net_bridge_mdb_entry *mp,
-+				      const struct net_bridge_port_group *pg,
- 				      struct net_device *orig_dev)
- {
- 	struct switchdev_obj_port_mdb mdb = {
-@@ -631,7 +642,7 @@ static int br_switchdev_mdb_queue_one(struct list_head *mdb_list,
- 	};
- 	struct switchdev_obj_port_mdb *pmdb;
- 
--	br_switchdev_mdb_populate(&mdb, mp);
-+	br_switchdev_mdb_populate(&mdb, mp, pg);
- 
- 	if (action == SWITCHDEV_PORT_OBJ_ADD &&
- 	    switchdev_port_obj_act_is_deferred(dev, action, &mdb.obj)) {
-@@ -670,7 +681,7 @@ void br_switchdev_mdb_notify(struct net_device *dev,
- 	if (!pg)
- 		return br_switchdev_host_mdb(dev, mp, type);
- 
--	br_switchdev_mdb_populate(&mdb, mp);
-+	br_switchdev_mdb_populate(&mdb, mp, pg);
- 
- 	mdb.obj.orig_dev = pg->key.port->dev;
- 	switch (type) {
-@@ -680,6 +691,7 @@ void br_switchdev_mdb_notify(struct net_device *dev,
- 			break;
- 		complete_info->port = pg->key.port;
- 		complete_info->ip = mp->addr;
-+		complete_info->cookie = pg->cookie;
- 		mdb.obj.complete_priv = complete_info;
- 		mdb.obj.complete = br_switchdev_mdb_complete;
- 		if (switchdev_port_obj_add(pg->key.port->dev, &mdb.obj, NULL))
-@@ -736,10 +748,10 @@ br_switchdev_mdb_replay(struct net_device *br_dev, struct net_device *dev,
- 		struct net_bridge_port_group __rcu * const *pp;
- 		const struct net_bridge_port_group *p;
- 
--		if (mp->host_joined) {
-+		if (mp->host_joined && mp->host_cookie) {
- 			err = br_switchdev_mdb_queue_one(&mdb_list, dev, action,
- 							 SWITCHDEV_OBJ_ID_HOST_MDB,
--							 mp, br_dev);
-+							 mp, NULL, br_dev);
- 			if (err) {
- 				spin_unlock_bh(&br->multicast_lock);
- 				goto out_free_mdb;
-@@ -753,7 +765,7 @@ br_switchdev_mdb_replay(struct net_device *br_dev, struct net_device *dev,
- 
- 			err = br_switchdev_mdb_queue_one(&mdb_list, dev, action,
- 							 SWITCHDEV_OBJ_ID_PORT_MDB,
--							 mp, dev);
-+							 mp, p, dev);
- 			if (err) {
- 				spin_unlock_bh(&br->multicast_lock);
- 				goto out_free_mdb;
-diff --git a/net/dsa/user.c b/net/dsa/user.c
-index d4c855271..b69efe8a0 100644
---- a/net/dsa/user.c
-+++ b/net/dsa/user.c
-@@ -87,7 +87,7 @@ static void dsa_user_standalone_event_work(struct work_struct *work)
- 	const unsigned char *addr = standalone_work->addr;
- 	struct net_device *dev = standalone_work->dev;
- 	struct dsa_port *dp = dsa_user_to_port(dev);
--	struct switchdev_obj_port_mdb mdb;
-+	struct switchdev_obj_port_mdb mdb = {};
- 	struct dsa_switch *ds = dp->ds;
- 	u16 vid = standalone_work->vid;
- 	int err;
-diff --git a/net/switchdev/switchdev.c b/net/switchdev/switchdev.c
-index fbfb25cdf..971613e0c 100644
---- a/net/switchdev/switchdev.c
-+++ b/net/switchdev/switchdev.c
-@@ -40,6 +40,7 @@ static bool switchdev_obj_eq(const struct switchdev_obj *a,
- 		ma = SWITCHDEV_OBJ_PORT_MDB(a);
- 		mb = SWITCHDEV_OBJ_PORT_MDB(b);
- 		return ma->vid == mb->vid &&
-+			ma->cookie == mb->cookie &&
- 			ether_addr_equal(ma->addr, mb->addr);
- 	default:
- 		break;
+ 		br_multicast_set_pg_offload_flags(p, !err);
+ 		if (br_mdb_should_notify(br, old_flags ^ p->flags))
+-			br_mdb_flag_change_notify(br->dev, mp, p);
++			br_mdb_change_notify(br->dev, mp, p);
+ 	}
+ out:
+ 	spin_unlock_bh(&br->multicast_lock);
 
 -- 
 2.47.3
