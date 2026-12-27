@@ -1,105 +1,113 @@
 From: Zachary Stubbs <zachary.sf.stubbs@gmail.com>
-Subject: [PATCH 0/3] i2c: algo: bit: Don't report success after an SCL
- timeout
-Date: Sun, 27 Dec 2026 06:23:30 -0600
-Message-Id: <20261227-b4-i2c-scl-timeout-v1-0-b5f7b2cefbbe@gmail.com>
+Date: Sun, 27 Dec 2026 06:23:31 -0600
+Subject: [PATCH 1/3] i2c: algo: bit: Stop if SCL stays low at a repeated
+ START
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMTQrCQAxA4auUrA2YOGjxKuKinUk10j8mUxHK3
- N1pu/wW761gElUM7tUKUb5qOo0FdKrAv5vxJaihGPjMV2K+YetQ2aP5HpMOMi0JL4Ed1R2FmgR
- KOEfp9LdPH8/DtrQf8Wk7Qc5/dWGX7HYAAAA=
-X-Change-ID: 20261227-b4-i2c-scl-timeout-3d2418f1d81e
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261227-b4-i2c-scl-timeout-v1-1-b5f7b2cefbbe@gmail.com>
+References: <20261227-b4-i2c-scl-timeout-v1-0-b5f7b2cefbbe@gmail.com>
+In-Reply-To: <20261227-b4-i2c-scl-timeout-v1-0-b5f7b2cefbbe@gmail.com>
 To: Andi Shyti <andi.shyti@kernel.org>, 
  Wolfram Sang <wsa+renesas@sang-engineering.com>
 Cc: linux-i2c@vger.kernel.org, Jean Delvare <jdelvare@suse.com>, 
  Stanley Chong <ale.sarick@gmail.com>, 
- Zachary Stubbs <zachary.sf.stubbs@gmail.com>, 
- Karel Kulhavy <clock@twibright.com>
+ Zachary Stubbs <zachary.sf.stubbs@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798374210; l=3869;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798374210; l=3046;
  i=zachary.sf.stubbs@gmail.com; s=20261227; h=from:subject:message-id;
- bh=uVRSU947icZWTyVp+QKwFOV/oo7zebX5gmFTVfjWldU=;
- b=b74/M0sxtoDkZ0vfovqPJ2XE4JgWN80DLOj6amWOJFGj/OiQda7Uv+vFf7G8hY6LFOf5Uzib0
- vCiPvylyQdiB9Jww/7DDRze9pvs3pxqrmjuYA2bnTz1u4ln4/JegEkM
+ bh=nM+1KZgcTJaWJg88/ydTqNhPcBxOgVeaulbe0uHekhU=;
+ b=WbwPzPxSfzk1LBYtkigzfH4g5UVlfy6Gbwk7OY9i0yKd91BQ33ZAm+i38sZ00ScVvdWkj42Y4
+ Y6ckS6+ae9bD5OMKuOtlGKgxuFqWYD6U7EsrIg7pUchZKx2dbbc0jOf
 X-Developer-Key: i=zachary.sf.stubbs@gmail.com; a=ed25519;
  pk=/xSfLmlnzgmjeZV88qPsX57heg8MrsCJas40kBLKkpU=
 X-Endpoint-Received: by B4 Relay for zachary.sf.stubbs@gmail.com/20261227 with auth_id=2009
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-i2c-algo-bit gives up waiting for SCL after adap->timeout, but in two
-places it carries on as if SCL had gone high. A target that stretches the
-clock for longer then loses step with the driver. The transfer can end in
-success although the data is wrong, and the target can store bytes that
-nobody asked it to write.
+sclhi() returns -ETIMEDOUT if a target still holds SCL low after
+adap->timeout. i2c_repstart() ignores that and pulls SDA low as if SCL
+were high, so no repeated START appears on the bus.
 
-Patch 1 fixes this for the repeated START, patch 2 for the retry of an
-address. Patch 3 returns -ETIMEDOUT for a timeout in the address phase
-instead of -ENXIO; the first two work without it.
+This silently corrupts data if a target stretches the clock after it
+acknowledged the register address of a read. The target never sees the
+turn from writing to reading. Once it releases SCL, it takes the next
+address byte for data, acknowledges it and stores it. Nobody drives SDA
+afterwards, so every byte reads as 0xff. The target stores these, too,
+and bit_xfer() reports success.
 
-Parts of this were seen before. Kyösti Mälkki noted in 2002 that the
-return code of sclhi() is ignored in several places [1]. Karel Kulhavy
-sent a patch for both places in 2005, because the retries delayed his
-boot [2]. It was never merged. I found no report of wrong data, though.
+For example, reading 4 bytes at 0x26 from an EEPROM-like target:
 
-Tested on a Raspberry Pi 5 with i2c-gpio, a timeout of 100 ms and Linux
-6.12.119. The target is an FPGA that acts as a small EEPROM and can stretch
-the clock after any bit, for any time. Every kernel got the same 3000
-random reads of 4 bytes, each with one stretch, and an ordinary read after
-each of them. The test compares what the driver returned with what the
-EEPROM holds, and counts the reads that ended in success although data was
-wrong or a byte in the EEPROM had changed:
+  before: success, ff ff ff ff, and a1 ff ff ff ff written to 0x26..0x2a
+  after:  -ETIMEDOUT, nothing written
 
-                                     the read    the ordinary read
-                                                 after it
-  6.12.119                              19              23
-  + this series                          0              29
-  + check for a free bus                19               0
-  + this series and that check           0               0
+With the default timeout of i2c-gpio, 100 ms, this took a stretch of
+144 ms. The bq27546-G1 fuel gauge may stretch that long (datasheet
+SLUSC53B, 8.3.5.7.3). With a timeout of 2 ms, close to the 2.2 ms that
+DRM drivers set for DDC, a stretch of 10 ms was enough.
 
-In 2000 random sequences of up to three transfers, there were 44 such
-transfers with 6.12.119, 23 with this series, and none with the check on
-top.
+Karel Kulhavy sent the same check in 2005 [1]. The review found it
+unnecessary [2]: he had a stuck SCL, which already shows up in the bytes
+before a repeated START. But a target may well begin to stretch after
+those, as above.
 
-The check is one of SCL and SDA before the first START of a transfer, like
-the one Stanley Chong is working on [3]. So neither replaces the other. The
-series alone makes the second column a bit worse, because it reports an
-error in cases where the target still holds SDA.
-
-The price of patch 2: 54 of the 3000 reads worked before and now fail with
--ETIMEDOUT. In all of them the target stretched for more than 200 ms within
-an address byte, which the old code survived because it kept retrying for
-up to 800 ms.
-
-One result may matter for the check. After an error the target can still
-hold SDA, in the middle of a byte. Today the clocks of the next transfers
-free it. With the check alone nobody clocks SCL any more: in a simulation
-of this driver, 110 of the 3000 reads left the bus in a state where each of
-the next six transfers failed with -EAGAIN. With this series and up to nine
-clocks before the check gives up, no read ended in success with wrong data,
-and the next read always worked, after all 3000 reads and 2000 sequences on
-the hardware. I have a patch for that if it is of interest.
-
-Mainline is only compiled so far (x86, allmodconfig, W=1). For 6.12.119 the
-patches apply with an offset of one line.
-
-[1] https://lore.kernel.org/lm-sensors/Pine.OSF.4.50.0211280002430.20734-100000@kosh.hut.fi/
-[2] https://lore.kernel.org/lm-sensors/20050611110823.GA21311@kestrel/
-[3] https://lore.kernel.org/linux-i2c/20261027130315.390-1-ale.sarick@gmail.com/
-
+Link: https://lore.kernel.org/lm-sensors/20050611110823.GA21311@kestrel/ [1]
+Link: https://lore.kernel.org/lm-sensors/20050611172058.785a88b1.khali@linux-fr.org/ [2]
+Fixes: 1da177e4c3f4 ("Linux-2.6.12-rc2")
+Signed-off-by: Zachary Stubbs <zachary.sf.stubbs@gmail.com>
 ---
-Zachary Stubbs (3):
-      i2c: algo: bit: Stop if SCL stays low at a repeated START
-      i2c: algo: bit: Don't retry an address while a target holds the bus
-      i2c: algo: bit: Report an SCL timeout of the address phase as such
+ drivers/i2c/algos/i2c-algo-bit.c | 18 ++++++++++++++----
+ 1 file changed, 14 insertions(+), 4 deletions(-)
 
- drivers/i2c/algos/i2c-algo-bit.c | 45 +++++++++++++++++++++++++++++++++-------
- 1 file changed, 38 insertions(+), 7 deletions(-)
----
-base-commit: a79543c10b2022bbe6bc557a4c2f945f3b959e9e
-change-id: 20261227-b4-i2c-scl-timeout-3d2418f1d81e
+diff --git a/drivers/i2c/algos/i2c-algo-bit.c b/drivers/i2c/algos/i2c-algo-bit.c
+index 7ca565cbff..2b5706f109 100644
+--- a/drivers/i2c/algos/i2c-algo-bit.c
++++ b/drivers/i2c/algos/i2c-algo-bit.c
+@@ -121,14 +121,20 @@ static void i2c_start(struct i2c_algo_bit_data *adap)
+ 	scllo(adap);
+ }
+ 
+-static void i2c_repstart(struct i2c_algo_bit_data *adap)
++static int i2c_repstart(struct i2c_algo_bit_data *adap)
+ {
++	int ret;
++
+ 	/* assert: scl is low */
+ 	sdahi(adap);
+-	sclhi(adap);
++	ret = sclhi(adap);
++	if (ret < 0)
++		return ret;
+ 	setsda(adap, 0);
+ 	udelay(adap->udelay);
+ 	scllo(adap);
++
++	return 0;
+ }
+ 
+ 
+@@ -496,7 +502,9 @@ static int bit_doAddress(struct i2c_adapter *i2c_adap, struct i2c_msg *msg)
+ 		if (flags & I2C_M_RD) {
+ 			bit_dbg(3, &i2c_adap->dev,
+ 				"emitting repeated start condition\n");
+-			i2c_repstart(adap);
++			ret = i2c_repstart(adap);
++			if (ret < 0)
++				return ret;
+ 			/* okay, now switch into reading mode */
+ 			addr |= 0x01;
+ 			ret = try_address(i2c_adap, addr, retries);
+@@ -547,7 +555,9 @@ static int bit_xfer(struct i2c_adapter *i2c_adap,
+ 				} else {
+ 					bit_dbg(3, &i2c_adap->dev,
+ 						"emitting repeated start condition\n");
+-					i2c_repstart(adap);
++					ret = i2c_repstart(adap);
++					if (ret < 0)
++						goto bailout;
+ 				}
+ 			}
+ 			ret = bit_doAddress(i2c_adap, pmsg);
 
-Best regards,
---  
-Zachary Stubbs <zachary.sf.stubbs@gmail.com>
+-- 
+2.55.0
 
