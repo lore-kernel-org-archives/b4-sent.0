@@ -1,226 +1,90 @@
-From: Matt Cabrices <mattcabrices@gmail.com>
-Date: Sun, 27 Dec 2026 23:15:13 -0500
-Subject: [PATCH] usb: typec: tcpm: Wait for a stable Rp before changing the
- current limit
+From: Christoph Krapp <achterin@gmail.com>
+Subject: [PATCH mt76 0/3] wifi: mt76: fix the per-band LEDs of mt7996
+Date: Mon, 28 Dec 2026 05:15:34 +0100
+Message-Id: <20261228-b4-mt7996-leds-v1-0-7d7a60b68ab3@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261227-usb-tcpm-stable-rp-v1-1-ccfda9897a68@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQ6CQAxG4auQrm0CXQDhKsYFHX61RHEyHYgJ4
- e6OuvwW7+3kSAanodopYTO311LQnCoK93G5gW0qJqmlbUQ6Xl05h/hkz6M+wCnypEArnfYSQCW
- MCVd7/6bny9++6oyQvyc6jg++Ej1edgAAAA==
-X-Change-ID: 20261227-usb-tcpm-stable-rp-dbee627b82ce
-To: Badhri Jagan Sridharan <badhri@google.com>, 
- Heikki Krogerus <heikki.krogerus@linux.intel.com>, 
- Greg Kroah-Hartman <gregkh@linuxfoundation.org>
-Cc: linux-usb@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Haipeng Lin <jimmie.lin@gmail.com>, Matt Cabrices <mattcabrices@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798431320; l=8372;
- i=mattcabrices@gmail.com; s=20261227; h=from:subject:message-id;
- bh=Ay1VoPYrCVvFoBPWszogAPtL6YJuKzGvD1XnD0PQKPk=;
- b=EcCZvnIFLSfbt6tXGKVZUpGyK2afLYuD7tCp4OHSO+wIKzNNNMmRWACLkurcltDRUUleFcxT1
- GcGkOrP7NVgAsxjOOgkCfv/df4/N0fnkmHX0SwlNqEhfoZVIDsYaS0S
-X-Developer-Key: i=mattcabrices@gmail.com; a=ed25519;
- pk=O3EYwFJ6RGuQV3rCuhEBLpdFyMKFDsZy/HLXUaj1LU8=
-X-Endpoint-Received: by B4 Relay for mattcabrices@gmail.com/20261227 with auth_id=2005
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQrCMBBFr1Jm7WAbJNN4FXGRSUYb0SiZKkLp3
+ U3q8j3e/wuolCQKx26BIp+k6ZkrDLsOwuTzVTDFymB6YwdjRuQDPmZyzuJdoqIjonHwPbEhqKN
+ XkUv6bocnqKGF89/qm28S5vbVOvYqyMXnMDWVOe63el1/xLO6+5MAAAA=
+X-Change-ID: 20261228-b4-mt7996-leds-977781a07b27
+To: Felix Fietkau <nbd@nbd.name>, Lorenzo Bianconi <lorenzo@kernel.org>, 
+ Ryder Lee <ryder.lee@mediatek.com>
+Cc: Shayne Chen <shayne.chen@mediatek.com>, 
+ Sean Wang <sean.wang@mediatek.com>, Petr Wozniak <petr.wozniak@gmail.com>, 
+ linux-wireless@vger.kernel.org, linux-mediatek@lists.infradead.org, 
+ Christoph Krapp <achterin@gmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798431344; l=2575;
+ i=achterin@gmail.com; s=20261228; h=from:subject:message-id;
+ bh=ju+hgAW31mKjYeAvXCMW+cG44odN9gxYY1bYnzxbpJA=;
+ b=LItgATvraa36Uqiv3iEXOLa+tFjnnTNpq9G2ln6/56TL5VSO+wDmytgsban/nnjrcPArUacQ6
+ FNAHOoDSI8LCwqwG5G/HG9ckL/Xm2BaLT+0mTIDjC4tikRFqWtV6h3r
+X-Developer-Key: i=achterin@gmail.com; a=ed25519;
+ pk=9L4CrZCPWHcNu/C6ylT1u733Wn02NIbhnh/RsIJjeW4=
+X-Endpoint-Received: by B4 Relay for achterin@gmail.com/20261228 with auth_id=2023
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A sink without a PD contract takes the current that the source advertises
-with its Rp. In SNK_READY, every change of it is applied at once.
+Since mt7996 uses a single wiphy for all bands, only the 2.4 GHz LED is
+registered, and it stays lit when 2.4 GHz is disabled while another band is
+up.
 
-A source that supports PD 3.x switches Rp to 1.5 A (SinkTxNG) while it
-sends a message. If the sink does not answer, because of "pd-disable" for
-example, the source keeps sending its capabilities, and the limit follows
-each time:
+Patch 1 turns off the LED of a stopped band. It does not depend on the
+other two.
+Patch 2 registers the LEDs of all bands sharing a wiphy together.
+Patch 3 sets the LED callbacks for every band. It is patch 2 of Petr
+Wozniak's series [1], unchanged.
 
-  [ 1444.965071] CC1: 5 -> 4, CC2: 0 -> 0 [state SNK_READY, polarity 0, connected]
-  [ 1444.965075] Setting voltage/current limit 5000 mV 1500 mA
-  [ 1444.966213] CC1: 4 -> 5, CC2: 0 -> 0 [state SNK_READY, polarity 0, connected]
-  [ 1444.966217] Setting voltage/current limit 5000 mV 3000 mA
+This replaces Petr's series. Its first patch also changes devices with one
+wiphy per band, such as mt7915 with DBDC: the LED of the second band gets
+the trigger of the first one. Its second patch leaves the LEDs of the
+additional bands registered when the driver is unloaded or the probe fails,
+which leads to a use-after-free. I reproduced both in QEMU with a small
+fake driver on top of the mt76 core.
 
-On an MT6835 tablet with such a charger, that is about 12 changes of the
-charger's input limit per second, for as long as it is plugged in.
+The LEDs of the additional bands are named like the hwmon and cooling
+devices of mt7996, e.g. mt76-phy0.1. The LED of the first band keeps its
+name, so that existing configurations continue to work. I am open to other
+names.
 
-The Type-C specification lets a sink wait for tRpValueChange, 10 to 20 ms,
-before it takes a new value as a change. Do that: start a timer when the
-advertised current is no longer the one in use, and stop it when the source
-is back at that one. A change to a lower value does not restart the timer,
-so a source that keeps changing between lower values cannot delay the
-reaction beyond tSinkAdj (60 ms). A change to a higher value than the one
-in use does restart it, so that a short one is never taken. Without Rp, the
-limit goes to 0 at once, as before.
+Tested on an ASUS RT-BE59 (MT7991AV, PCI ID 14c3:7992) with 2.4 and 5 GHz,
+using the mt76 driver from this tree (238127baf887) on OpenWrt's 6.18
+kernel and mac80211, with small changes to make it build and load there:
 
-Tested under QEMU with KASAN and lockdep, with a pretend port controller:
-changes of 1 ms are ignored, lasting ones are applied after 15 to 17 ms,
-and a source that flaps between lower values is followed within 20 ms.
-An MT6835 tablet runs with this change. On a PD charger, the CC pins
-changed 102 times in the first ten seconds, and the limit was set once,
-to 3 A.
+  bands up     2.4 GHz LED    5 GHz LED
+  both         on             on
+  5 GHz        off            on
+  2.4 GHz      on             off
 
-Written with Claude (Anthropic), which also wrote this changelog.
-Reviewed with Gemini (Google), which found that earlier versions could put
-off a lower limit for as long as the source kept changing its Rp, and take
-a higher one that lasted only for a moment.
+Unloading the driver with both LEDs registered left no LED behind and gave
+no KASAN report.
 
-Fixes: f0690a25a140 ("staging: typec: USB Type-C Port Manager (tcpm)")
-Cc: Haipeng Lin <jimmie.lin@gmail.com>
-Signed-off-by: Matt Cabrices <mattcabrices@gmail.com>
----
-This changes the same place in _tcpm_cc_change() as "usb: typec: tcpm:
-Wait for SinkTxOk instead of polling for it" [1]. The two do not depend on
-each other: with both, tcpm_rp_value_changed() replaces the call of
-tcpm_set_current_limit(), and the new "else if" of [1] stays as it is. That
-builds. I can rebase if [1] is applied first.
+Three bands on one wiphy, one wiphy per band, led-active-low and the error
+paths were only tested in QEMU with the fake driver.
 
-[1] https://lore.kernel.org/linux-usb/20261219094902.2250467-1-gabin278@gmail.com/
----
- drivers/usb/typec/tcpm/tcpm.c | 65 +++++++++++++++++++++++++++++++++++++++++--
- include/linux/usb/pd.h        |  1 +
- 2 files changed, 63 insertions(+), 3 deletions(-)
+I noticed the problem while testing the LEDs of my OpenWrt port for this
+device. I used an LLM (Claude) to find the causes and write patches 1 and
+2, reviewed them and tested them as described above.
 
-diff --git a/drivers/usb/typec/tcpm/tcpm.c b/drivers/usb/typec/tcpm/tcpm.c
-index d839695f6..6d159493f 100644
---- a/drivers/usb/typec/tcpm/tcpm.c
-+++ b/drivers/usb/typec/tcpm/tcpm.c
-@@ -542,6 +542,8 @@ struct tcpm_port {
- 	struct kthread_work vdm_state_machine;
- 	struct hrtimer enable_frs_timer;
- 	struct kthread_work enable_frs;
-+	struct hrtimer rp_value_timer;
-+	struct kthread_work rp_value_work;
- 	struct hrtimer vdm_discovery_timer;
- 	struct kthread_work vdm_discovery_work;
- 	bool vdm_discovery_armed;
-@@ -6626,6 +6628,29 @@ static void tcpm_state_machine_work(struct kthread_work *work)
- 	mutex_unlock(&port->lock);
- }
- 
-+/*
-+ * Wait for tRpValueChange before following the source: one that supports PD 3.x
-+ * switches to 1.5 A for each message it sends. For a lower value, the time runs
-+ * from when the source left the value in use, so that changes between lower
-+ * values do not put it off. A higher one has to last that long itself.
-+ */
-+static void tcpm_rp_value_changed(struct tcpm_port *port)
-+{
-+	u32 limit = tcpm_get_current_limit(port);
-+
-+	if (limit == port->current_limit) {
-+		hrtimer_cancel(&port->rp_value_timer);
-+	} else if (tcpm_port_is_disconnected(port)) {
-+		hrtimer_cancel(&port->rp_value_timer);
-+		tcpm_set_current_limit(port, limit, 5000);
-+	} else if (limit > port->current_limit ||
-+		   !hrtimer_is_queued(&port->rp_value_timer)) {
-+		hrtimer_start(&port->rp_value_timer,
-+			      ms_to_ktime(PD_T_RP_VALUE_CHANGE),
-+			      HRTIMER_MODE_REL);
-+	}
-+}
-+
- static void _tcpm_cc_change(struct tcpm_port *port, enum typec_cc_status cc1,
- 			    enum typec_cc_status cc2)
- {
-@@ -6739,9 +6764,7 @@ static void _tcpm_cc_change(struct tcpm_port *port, enum typec_cc_status cc1,
- 			tcpm_set_state(port, unattached_state(port), 0);
- 		else if (!port->pd_capable &&
- 			 (cc1 != old_cc1 || cc2 != old_cc2))
--			tcpm_set_current_limit(port,
--					       tcpm_get_current_limit(port),
--					       5000);
-+			tcpm_rp_value_changed(port);
- 		break;
- 
- 	case AUDIO_ACC_ATTACHED:
-@@ -7330,6 +7353,28 @@ static void tcpm_enable_frs_work(struct kthread_work *work)
- 	mutex_unlock(&port->lock);
- }
- 
-+static void tcpm_rp_value_work(struct kthread_work *work)
-+{
-+	struct tcpm_port *port = container_of(work, struct tcpm_port,
-+					      rp_value_work);
-+	u32 limit;
-+
-+	mutex_lock(&port->lock);
-+	if (port->state != SNK_READY || port->pd_capable ||
-+	    tcpm_port_is_disconnected(port))
-+		goto unlock;
-+
-+	/* The source changed its Rp again since this work was queued */
-+	if (hrtimer_is_queued(&port->rp_value_timer))
-+		goto unlock;
-+
-+	limit = tcpm_get_current_limit(port);
-+	if (limit != port->current_limit)
-+		tcpm_set_current_limit(port, limit, 5000);
-+unlock:
-+	mutex_unlock(&port->lock);
-+}
-+
- static void tcpm_vdm_discovery_work(struct kthread_work *work)
- {
- 	struct tcpm_port *port = container_of(work, struct tcpm_port, vdm_discovery_work);
-@@ -8916,6 +8961,16 @@ static enum hrtimer_restart enable_frs_timer_handler(struct hrtimer *timer)
- 	return HRTIMER_NORESTART;
- }
- 
-+static enum hrtimer_restart rp_value_timer_handler(struct hrtimer *timer)
-+{
-+	struct tcpm_port *port = container_of(timer, struct tcpm_port,
-+					      rp_value_timer);
-+
-+	if (port->registered)
-+		kthread_queue_work(port->wq, &port->rp_value_work);
-+	return HRTIMER_NORESTART;
-+}
-+
- static enum hrtimer_restart vdm_discovery_timer_handler(struct hrtimer *timer)
- {
- 	struct tcpm_port *port = container_of(timer, struct tcpm_port, vdm_discovery_timer);
-@@ -8956,12 +9011,15 @@ struct tcpm_port *tcpm_register_port(struct device *dev, struct tcpc_dev *tcpc)
- 	kthread_init_work(&port->event_work, tcpm_pd_event_handler);
- 	kthread_init_work(&port->enable_frs, tcpm_enable_frs_work);
- 	kthread_init_work(&port->vdm_discovery_work, tcpm_vdm_discovery_work);
-+	kthread_init_work(&port->rp_value_work, tcpm_rp_value_work);
- 	hrtimer_setup(&port->state_machine_timer, state_machine_timer_handler, CLOCK_MONOTONIC,
- 		      HRTIMER_MODE_REL);
- 	hrtimer_setup(&port->vdm_state_machine_timer, vdm_state_machine_timer_handler,
- 		      CLOCK_MONOTONIC, HRTIMER_MODE_REL);
- 	hrtimer_setup(&port->enable_frs_timer, enable_frs_timer_handler, CLOCK_MONOTONIC,
- 		      HRTIMER_MODE_REL);
-+	hrtimer_setup(&port->rp_value_timer, rp_value_timer_handler, CLOCK_MONOTONIC,
-+		      HRTIMER_MODE_REL);
- 	hrtimer_setup(&port->vdm_discovery_timer, vdm_discovery_timer_handler, CLOCK_MONOTONIC,
- 		      HRTIMER_MODE_REL);
- 
-@@ -9053,6 +9111,7 @@ EXPORT_SYMBOL_GPL(tcpm_register_port);
- static void tcpm_cancel_timers(struct tcpm_port *port)
- {
- 	hrtimer_cancel(&port->vdm_discovery_timer);
-+	hrtimer_cancel(&port->rp_value_timer);
- 	hrtimer_cancel(&port->enable_frs_timer);
- 	hrtimer_cancel(&port->vdm_state_machine_timer);
- 	hrtimer_cancel(&port->state_machine_timer);
-diff --git a/include/linux/usb/pd.h b/include/linux/usb/pd.h
-index 914e78f8a..ddc04f866 100644
---- a/include/linux/usb/pd.h
-+++ b/include/linux/usb/pd.h
-@@ -696,6 +696,7 @@ static inline unsigned int rdo_max_power(u32 rdo)
- 
- #define PD_T_CC_DEBOUNCE	200	/* 100 - 200 ms */
- #define PD_T_PD_DEBOUNCE	20	/* 10 - 20 ms */
-+#define PD_T_RP_VALUE_CHANGE	15	/* 10 - 20 ms */
- #define PD_T_TRY_CC_DEBOUNCE	15	/* 10 - 20 ms */
- 
- #define PD_N_CAPS_COUNT		(PD_T_NO_RESPONSE / PD_T_SEND_SOURCE_CAP)
+[1] https://lore.kernel.org/linux-wireless/20260714102615.2943-1-petr.wozniak@gmail.com/
 
 ---
-base-commit: 190437dbf86ed6ae20b8d57d45f9c559c49abfe9
-change-id: 20261227-usb-tcpm-stable-rp-dbee627b82ce
+Christoph Krapp (2):
+      wifi: mt76: mt7996: turn off the LED of a stopped band
+      wifi: mt76: register the LEDs of all bands sharing a wiphy together
+
+Petr Wozniak (1):
+      wifi: mt76: mt7996: register a LED classdev for every band
+
+ drivers/net/wireless/mediatek/mt76/mac80211.c    | 73 ++++++++++++++++++------
+ drivers/net/wireless/mediatek/mt76/mt7996/init.c | 29 ++++++++--
+ 2 files changed, 80 insertions(+), 22 deletions(-)
+---
+base-commit: 238127baf88779c7d6c4656baca0882affd8276d
+change-id: 20261228-b4-mt7996-leds-977781a07b27
 
 Best regards,
 --  
-Matt Cabrices <mattcabrices@gmail.com>
+Christoph Krapp <achterin@gmail.com>
 
