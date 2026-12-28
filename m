@@ -1,10 +1,11 @@
 From: Xingjian Du <xingjian.du97@gmail.com>
-Date: Sun, 27 Dec 2026 23:38:40 -0500
-Subject: [PATCH 2/6] clk: pxa27x: use the memory clock for the card timing
+Date: Sun, 27 Dec 2026 23:38:41 -0500
+Subject: [PATCH 3/6] gpio: pxa: do not claim the registers shared with the
+ pin controller
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261227-b4-series-1-pxa27x-fixes-v1-2-a63c1416be8d@gmail.com>
+Message-Id: <20261227-b4-series-1-pxa27x-fixes-v1-3-a63c1416be8d@gmail.com>
 References: <20261227-b4-series-1-pxa27x-fixes-v1-0-a63c1416be8d@gmail.com>
 In-Reply-To: <20261227-b4-series-1-pxa27x-fixes-v1-0-a63c1416be8d@gmail.com>
 To: Daniel Mack <daniel@zonque.org>, 
@@ -20,50 +21,67 @@ Cc: Arnd Bergmann <arnd@kernel.org>, soc@kernel.org,
  linux-gpio@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Xingjian Du <xingjian.du97@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798432719; l=1661;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798432719; l=1923;
  i=xingjian.du97@gmail.com; s=20261228; h=from:subject:message-id;
- bh=sL6pKtPxuJl7nNy0dUKNH3koEIQd5uErj6Qq/LUok1g=;
- b=J56ekRwQruuzJy5JnlKlvnGXbHDy9R7jsHSByx2gS4QCfyVs88JRvq7uljIfqxd+lscAoxbo4
- C1tX3L23QQtBCRYNy2qtCYUq0/HEdkYbNwbshjoRi6zTihR1rjjDmIr
+ bh=o4xzH9TcobINbOhzVA0I+9rkLPA3LyUWPI64WDAyVZo=;
+ b=cO8eRDTjfpTu+sUASlmrKepQfarDMpus+4jER9+cnl5FntExDGd3ZoSIHuToKcpVh0IklWVP7
+ yiym21ozMvkAuCDMge7wx+WBT9tLpbUGmI9nTSbI70jHYO6VqG96hwM
 X-Developer-Key: i=xingjian.du97@gmail.com; a=ed25519;
  pk=GpFy4vAWEcPF9KpjB4bG0NmCI97UaWCgbQow8i5E0gc=
 X-Endpoint-Received: by B4 Relay for xingjian.du97@gmail.com/20261228 with auth_id=2024
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On PXA27x, PCMCIA and CompactFlash wait states are timed in memory clock
-cycles, so the PCMCIA driver queries CLK_MEMC (pxa27x_membus) to
-calculate its strobe durations.
+When booting a PXA27x platform from Device Tree, pinctrl-pxa27x probes
+first and claims the GPIO direction (GPDR) and alternate-function (GAFR)
+register ranges at 0x40e0000c, 0x40e00054, and 0x40e0010c. Those
+addresses fall inside the 0x40e00000..0x40e0ffff MMIO region declared
+for the GPIO controller in pxa2xx.dtsi.
 
-Currently pxa27x_membus is parented to lcd_base instead of memory. Those
-two clocks only run at the same rate while CCCR[A] is clear. When
-CCCR[A] is set (the normal configuration on PXA270 systems such as the
-Sharp Zaurus SL-C3200), the memory clock runs at the system bus rate (up
-to twice as fast as lcd_base), so the PCMCIA driver underestimates
-the clock and programs wait states that are up to half as long as the
-card requires.
+Because pxa_gpio_probe() maps its registers with
+devm_platform_ioremap_resource(), the underlying exclusive
+request_mem_region() call fails with -EBUSY, preventing the GPIO driver
+from probing.
 
-Reparent pxa27x_membus to memory. Observed in QEMU's terrier machine:
-with CCCR = 0x02000210 (CCCR[A] = 1), MCMEM0 changes from 0x0002861f to
-0x00050b3e, while timings remain unchanged when CCCR[A] is clear.
+Switch to platform_get_resource() and devm_ioremap() so the GPIO driver
+maps the shared register block without requesting exclusive ownership.
 
 Signed-off-by: Xingjian Du <xingjian.du97@gmail.com>
 ---
- drivers/clk/pxa/clk-pxa27x.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+ drivers/gpio/gpio-pxa.c | 14 +++++++++++---
+ 1 file changed, 11 insertions(+), 3 deletions(-)
 
-diff --git a/drivers/clk/pxa/clk-pxa27x.c b/drivers/clk/pxa/clk-pxa27x.c
-index 2bea89874..63644cd21 100644
---- a/drivers/clk/pxa/clk-pxa27x.c
-+++ b/drivers/clk/pxa/clk-pxa27x.c
-@@ -119,7 +119,7 @@ PARENTS(pxa27x_pbus) = { "osc_13mhz", "ppll_312mhz" };
- PARENTS(pxa27x_sbus) = { "system_bus", "system_bus" };
- PARENTS(pxa27x_32Mhz_bus) = { "osc_32_768khz", "osc_32_768khz" };
- PARENTS(pxa27x_lcd_bus) = { "lcd_base", "lcd_base" };
--PARENTS(pxa27x_membus) = { "lcd_base", "lcd_base" };
-+PARENTS(pxa27x_membus) = { "memory", "memory" };
+diff --git a/drivers/gpio/gpio-pxa.c b/drivers/gpio/gpio-pxa.c
+index 04c70798f..a1bd2ec19 100644
+--- a/drivers/gpio/gpio-pxa.c
++++ b/drivers/gpio/gpio-pxa.c
+@@ -616,6 +616,7 @@ static int pxa_gpio_probe_dt(struct platform_device *pdev,
  
- #define PXA27X_CKEN_1RATE(dev_id, con_id, bit, parents, delay)		\
- 	PXA_CKEN_1RATE(dev_id, con_id, bit, parents,			\
+ static int pxa_gpio_probe(struct platform_device *pdev)
+ {
++	struct resource *res;
+ 	struct pxa_gpio_chip *pchip;
+ 	struct pxa_gpio_bank *c;
+ 	struct clk *clk;
+@@ -656,9 +657,16 @@ static int pxa_gpio_probe(struct platform_device *pdev)
+ 	pchip->irq0 = irq0;
+ 	pchip->irq1 = irq1;
+ 
+-	gpio_reg_base = devm_platform_ioremap_resource(pdev, 0);
+-	if (IS_ERR(gpio_reg_base))
+-		return PTR_ERR(gpio_reg_base);
++	/*
++	 * The direction registers are shared with the pin controller, so the
++	 * region cannot be claimed exclusively.
++	 */
++	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
++	if (!res)
++		return -EINVAL;
++	gpio_reg_base = devm_ioremap(&pdev->dev, res->start, resource_size(res));
++	if (!gpio_reg_base)
++		return -ENOMEM;
+ 
+ 	clk = devm_clk_get_enabled(&pdev->dev, NULL);
+ 	if (IS_ERR(clk)) {
 
 -- 
 2.98.0
