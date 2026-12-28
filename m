@@ -1,177 +1,85 @@
-From: Bin Kong <0x200kb@gmail.com>
-Date: Mon, 28 Dec 2026 23:57:12 +0800
-Subject: [PATCH v4 2/2] soc: qcom: spm: Mask STS1 VLVL and propagate v1.1
- voltage errors
+From: Petr Hodina <petr.hodina@protonmail.com>
+Date: Mon, 28 Dec 2026 17:41:19 +0100
+Subject: [PATCH] nfc: nxp-nci: do not latch a hard fault on an interrupt in
+ COLD mode
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261228-lumia-07-qcom-spm-fixes-v4-2-e0e93a8aafae@gmail.com>
-References: <20261228-lumia-07-qcom-spm-fixes-v4-0-e0e93a8aafae@gmail.com>
-In-Reply-To: <20261228-lumia-07-qcom-spm-fixes-v4-0-e0e93a8aafae@gmail.com>
-To: Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>
-Cc: linux-arm-msm@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Abel Vesa <abelvesa@kernel.org>, stable@vger.kernel.org, 
- Bin Kong <0x200kb@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798473441; l=5506;
- i=0x200kb@gmail.com; s=lumia-b4; h=from:subject:message-id;
- bh=ln3tszBMt9g4YtWOT6jQeNeZuP2c3ac67yI2NxOWf+M=;
- b=erb62JsRt6MWHPjJ2D1lF7CKuMH+myNoVPEBYNVgaOBrv0x45Z9Insl0HXmkeVx/hD1rMmaCe
- WpHXhqYqhppDwgznIKzmwgArM3pn2Kcn+0H7IQiYQZXM3k6sy7oeZSq
-X-Developer-Key: i=0x200kb@gmail.com; a=ed25519;
- pk=JxrXstI7t0Ch0PtgQy9T7B6frkqCxfLPD8H4RK9kxxU=
-X-Endpoint-Received: by B4 Relay for 0x200kb@gmail.com/lumia-b4 with auth_id=1779
+Message-Id: <20261228-b4-nxp-nci-clear-fault-v1-1-9ade9951dab8@protonmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqDMBBA0avIrB2IMXXRq4iLZJy0UySVREWQ3
+ N2oy7f4/4DEUTjBuzog8iZJ/qGgqSugrw0fRhmLQSvdNVq36AyGfcZAgjSxjejtOi2oOlZklfH
+ 0clDiObKX/R73w+O0uh/Tct0g5xO9GCczegAAAA==
+X-Change-ID: 20261223-b4-nxp-nci-clear-fault-06e0ca04fc5b
+To: David Heidelberg <david@ixit.cz>, 
+ =?utf-8?q?Guido_G=C3=BCnther?= <agx@sigxcpu.org>, 
+ Samuel Ortiz <sameo@linux.intel.com>, 
+ =?utf-8?q?Cl=C3=A9ment_Perrochaud?= <clement.perrochaud@nxp.com>
+Cc: oe-linux-nfc@lists.linux.dev, Petr Hodina <petr.hodina@protonmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798476086; l=2061;
+ i=petr.hodina@protonmail.com; s=20260107; h=from:subject:message-id;
+ bh=Zk0BE5sxEndxPu0/1oeax6DBCrzKVK+D8j3iDvAN/tE=;
+ b=p+iUNEPx4mqlE/tQjUWAQtTF9COohnOoUqy5yH4HGxfW2HMRMpI9PDsxF66Htl1sFAGjeqSr3
+ CNRSEsus4TCBoaIZ23nXOreWAP7oz0Wz8nzUb7tDoQMl5ReQ6ESqDk5
+X-Developer-Key: i=petr.hodina@protonmail.com; a=ed25519;
+ pk=3QaVc6AaAu1IsyyH86+LIOOFhD7kCws8Xhe+wwyE7Bg=
+X-Endpoint-Received: by B4 Relay for petr.hodina@protonmail.com/20260107 with auth_id=594
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-smp_set_vdd_v1_1() compares the entire SPM_REG_STS1 register against
-vlevel instead of masking the SPM_VCTL_VLVL field (bits 7:0), which
-causes false timeouts if any upper status bits are set. When a timeout
-occurs, smp_set_vdd_v1_1() only logs a message and never reports the
-error back to spm_set_voltage_sel() or spm_register_regulator(), leaving
-drv->volt_sel updated to the failed selector.
+nxp_nci_close() powers the controller down and sets the mode to COLD
+under info_lock. An interrupt that was already pending when the
+controller was powered down is then handled in COLD mode. The handler
+treats it as a failed read, returns -EREMOTEIO and stores it in
+phy->hard_fault.
 
-Mask STS1 with SPM_VCTL_VLVL and defer writing SPM_REG_PMIC_DATA_0/1
-until polling completes. On timeout, record -ETIMEDOUT in
-drv->voltage_error and, if STS1 reports a valid selector, sync
-drv->volt_sel, SPM_REG_PMIC_DATA_0/1, and enabled AVS limits to that
-selector. Otherwise preserve the previous PMIC data and AVS limits
-and restore drv->volt_sel to its previous value.
+There is nothing to read from a powered down controller, so an interrupt
+in COLD mode is not a hardware fault. Ignore it instead of latching an
+error.
 
-Propagate voltage errors via a shared spm_set_voltage() helper, and
-ignore -ENXIO in spm_register_regulator() when the target CPU is offline
-at boot (e.g. maxcpus=1) so the SAW2 device still registers.
-
-Fixes: 6496dba142f4 ("soc: qcom: spm: add support for voltage regulator")
-Cc: stable@vger.kernel.org
-Signed-off-by: Bin Kong <0x200kb@gmail.com>
+Fixes: 6be88670fc59 ("NFC: nxp-nci_i2c: Add I2C support to NXP NCI driver")
+Signed-off-by: Petr Hodina <petr.hodina@protonmail.com>
 ---
- drivers/soc/qcom/spm.c | 64 +++++++++++++++++++++++++++++++++++++++-----------
- 1 file changed, 50 insertions(+), 14 deletions(-)
+On the OnePlus 6 (NXP PN553) switching the NFC adapter off and on again
+from userspace fails on the second power up and only unbinding and
+binding the driver recovers it.
 
-diff --git a/drivers/soc/qcom/spm.c b/drivers/soc/qcom/spm.c
-index 8247ccc33..770b4437a 100644
---- a/drivers/soc/qcom/spm.c
-+++ b/drivers/soc/qcom/spm.c
-@@ -84,6 +84,7 @@ struct spm_driver_data {
- 	const struct spm_reg_data *reg_data;
- 	struct device *dev;
- 	unsigned int volt_sel;
-+	int voltage_error;
- 	int reg_cpu;
- };
- 
-@@ -302,14 +303,34 @@ void spm_set_low_power_mode(struct spm_driver_data *drv,
- 	spm_register_write_sync(drv, SPM_REG_SPM_CTL, ctl_val);
- }
- 
--static int spm_set_voltage_sel(struct regulator_dev *rdev, unsigned int selector)
-+static int spm_set_voltage(struct spm_driver_data *drv, unsigned int selector)
- {
--	struct spm_driver_data *drv = rdev_get_drvdata(rdev);
-+	unsigned int previous = drv->volt_sel;
-+	int ret;
- 
- 	drv->volt_sel = selector;
-+	drv->voltage_error = 0;
- 
- 	/* Always do the SAW register writes on the corresponding CPU */
--	return smp_call_function_single(drv->reg_cpu, drv->reg_data->set_vdd, drv, true);
-+	ret = smp_call_function_single(drv->reg_cpu, drv->reg_data->set_vdd,
-+				       drv, true);
-+	if (ret) {
-+		drv->volt_sel = previous;
-+		return ret;
-+	}
-+
-+	if (drv->voltage_error) {
-+		if (drv->volt_sel == selector)
-+			drv->volt_sel = previous;
-+		return drv->voltage_error;
-+	}
-+
-+	return 0;
-+}
-+
-+static int spm_set_voltage_sel(struct regulator_dev *rdev, unsigned int selector)
-+{
-+	return spm_set_voltage(rdev_get_drvdata(rdev), selector);
- }
- 
- static int spm_get_voltage_sel(struct regulator_dev *rdev)
-@@ -353,22 +374,31 @@ static void smp_set_vdd_v1_1(void *data)
- 	spm_register_write(drv, SPM_REG_RST, 1);
- 
- 	vctl = FIELD_SET(vctl, SPM_VCTL_VLVL, vlevel);
--	data0 = FIELD_SET(data0, SPM_PMIC_DATA_0_VLVL, vlevel);
--	data1 = FIELD_SET(data1, SPM_PMIC_DATA_1_MIN_VSEL, volt_sel);
--	data1 = FIELD_SET(data1, SPM_PMIC_DATA_1_MAX_VSEL, volt_sel);
--
- 	spm_register_write(drv, SPM_REG_VCTL, vctl);
--	spm_register_write(drv, SPM_REG_PMIC_DATA_0, data0);
--	spm_register_write(drv, SPM_REG_PMIC_DATA_1, data1);
- 
- 	if (read_poll_timeout_atomic(spm_register_read,
--				     sts, sts == vlevel,
-+				     sts, (sts & SPM_VCTL_VLVL) == vlevel,
- 				     1, 200, false,
- 				     drv, SPM_REG_STS1)) {
-+		drv->voltage_error = -ETIMEDOUT;
- 		dev_err_ratelimited(drv->dev, "timeout setting the voltage (%x %x)!\n", sts, vlevel);
--		goto enable_avs;
-+
-+		/* Keep the previous settings if the reported level is invalid. */
-+		vlevel = sts & SPM_VCTL_VLVL;
-+		volt_sel = vlevel & 0x7f;
-+		if (!(vlevel & 0x80) || volt_sel > drv->reg_data->range->max_sel)
-+			goto enable_avs;
-+
-+		drv->volt_sel = volt_sel;
+The cause is an interrupt that is still pending when nxp_nci_close()
+powers the controller down. It is handled in COLD mode where the
+handler pretends the read failed with -EREMOTEIO and latches it in
+phy->hard_fault.
+
+Ignore interrupts in COLD mode instead which avoids the stale fault
+in the first place and does not rely on the ordering
+between the stale interrupt and the next open().
+---
+ drivers/nfc/nxp-nci/i2c.c | 8 ++++++--
+ 1 file changed, 6 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/nfc/nxp-nci/i2c.c b/drivers/nfc/nxp-nci/i2c.c
+index 9eec67c10934..e119f4497ab2 100644
+--- a/drivers/nfc/nxp-nci/i2c.c
++++ b/drivers/nfc/nxp-nci/i2c.c
+@@ -222,8 +222,12 @@ static irqreturn_t nxp_nci_i2c_irq_thread_fn(int irq, void *phy_id)
+ 		r = nxp_nci_i2c_fw_read(phy, &skb);
+ 		break;
+ 	case NXP_NCI_MODE_COLD:
+-		r = -EREMOTEIO;
+-		break;
++		/*
++		 * The controller is powered down, so there is nothing to
++		 * read. An interrupt that was already pending when it was
++		 * powered down is not a hardware fault.
++		 */
++		goto exit_irq_handled;
  	}
  
-+	/* Use the same selector for the cache, sleep sequence and AVS. */
-+	data0 = FIELD_SET(data0, SPM_PMIC_DATA_0_VLVL, vlevel);
-+	data1 = FIELD_SET(data1, SPM_PMIC_DATA_1_MIN_VSEL, volt_sel);
-+	data1 = FIELD_SET(data1, SPM_PMIC_DATA_1_MAX_VSEL, volt_sel);
-+	spm_register_write(drv, SPM_REG_PMIC_DATA_0, data0);
-+	spm_register_write(drv, SPM_REG_PMIC_DATA_1, data1);
-+
- 	if (avs_enabled) {
- 		unsigned int max_avs = volt_sel;
- 		unsigned int min_avs = max(max_avs, 4U) - 4;
-@@ -419,6 +449,7 @@ static int spm_register_regulator(struct device *dev, struct spm_driver_data *dr
- 	};
- 	struct regulator_desc *rdesc;
- 	struct regulator_dev *rdev;
-+	unsigned int init_sel;
- 	int ret;
- 	bool found;
- 
-@@ -453,15 +484,20 @@ static int spm_register_regulator(struct device *dev, struct spm_driver_data *dr
- 	 */
- 	ret = linear_range_get_selector_high(drv->reg_data->range,
- 					     drv->reg_data->init_uV,
--					     &drv->volt_sel,
-+					     &init_sel,
- 					     &found);
- 	if (ret) {
- 		dev_err(dev, "Initial uV value out of bounds\n");
- 		return ret;
- 	}
- 
--	/* Always do the SAW register writes on the corresponding CPU */
--	smp_call_function_single(drv->reg_cpu, drv->reg_data->set_vdd, drv, true);
-+	ret = spm_set_voltage(drv, init_sel);
-+	if (ret == -ENXIO) {
-+		/* Target CPU is currently offline; keep init_sel cached. */
-+		drv->volt_sel = init_sel;
-+	} else if (ret) {
-+		return dev_err_probe(dev, ret, "failed to initialize SAW voltage\n");
-+	}
- 
- 	rdev = devm_regulator_register(dev, rdesc, &config);
- 	if (IS_ERR(rdev)) {
+ 	if (r == -EREMOTEIO) {
 
--- 
-2.52.1
+---
+base-commit: 1c7085b7b1c1af7a491a7c8275f02acb853e4045
+change-id: 20261223-b4-nxp-nci-clear-fault-06e0ca04fc5b
+
+Best regards,
+--  
+Petr Hodina <petr.hodina@protonmail.com>
 
