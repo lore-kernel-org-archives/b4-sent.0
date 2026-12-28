@@ -1,614 +1,228 @@
-From: Liu Yufei <lyf98405@gmail.com>
-Date: Mon, 28 Dec 2026 17:01:04 +0800
-Subject: [PATCH 2/2] i2c: hi3516cv610: Add HiSilicon Hi3516CV610 I2C
- controller driver
+From: ehb beh <github@couchlock.de>
+Date: Mon, 28 Dec 2026 12:00:05 +0100
+Subject: [PATCH net] net: dsa: keep hw-tc-offload on while a port has rules
+ in hardware
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261228-b4-hi3516cv610-i2c-v1-2-73099003ab35@gmail.com>
-References: <20261228-b4-hi3516cv610-i2c-v1-0-73099003ab35@gmail.com>
-In-Reply-To: <20261228-b4-hi3516cv610-i2c-v1-0-73099003ab35@gmail.com>
-To: Andi Shyti <andi.shyti@kernel.org>, Rob Herring <robh@kernel.org>, 
- Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>
-Cc: linux-i2c@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Liu Yufei <lyf98405@gmail.com>
+Message-Id: <20261228-offload-off-v1-1-034ee45b9919@couchlock.de>
+X-B4-Tracking: v=1; b=H4sIADRBMmsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDIyML3fy0tJz8xBQQrQsSSTRONDM0TzNXAuooKEpNy6wAmxatlJdaohQ
+ LESwuTcpKTS4BmaNUWwsAoi+JOXQAAAA=
+X-Change-ID: 20261228-offload-off-6122a3a617f7
+To: Andrew Lunn <andrew@lunn.ch>, Vladimir Oltean <olteanv@gmail.com>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
+ Willem de Bruijn <willemb@google.com>, Simon Horman <horms@kernel.org>, 
+ Russell King <linux@armlinux.org.uk>, Jiri Pirko <jiri@resnulli.us>
+Cc: netdev@vger.kernel.org, ehb beh <github@couchlock.de>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798448463; l=16739;
- i=lyf98405@gmail.com; s=20261028; h=from:subject:message-id;
- bh=Q6DqPchj+8+v0hjAKzvbpIPBTGpt1XKYcul01drM0QM=;
- b=5IN44VbP7yKQx40gKvl+LJSoRuiGJSgmgwA1G6vvZPLUe9J5h0sZmSqA5j2Kkif0yBMMrR4Z+
- RfIM3dWujC2B6h3UMEeFQ0HUrTAsjEjxEaRl2adYUxyPFkwQZc0DFFo
-X-Developer-Key: i=lyf98405@gmail.com; a=ed25519;
- pk=lc+pS6pGKgsSIrWd9Plh5gs4dnZRQT6qkyv+hvAy7hs=
-X-Endpoint-Received: by B4 Relay for lyf98405@gmail.com/20261028 with auth_id=1873
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798455604; l=7412;
+ i=github@couchlock.de; s=20261228; h=from:subject:message-id;
+ bh=JsOiQv9xMAEe9FPt9yryCdiongwSonlYYLRaoQ73dFk=;
+ b=x9K+bmXzNqRSwfpw2e/kvHgMVSweiPpQDUL+QnT8zhXuJYtZqnamtYDtnzIbqo5/0oBhJHOmd
+ 8Z6+/Nl0CEsDaf9ijarXYT919m8iBcEDQP0OJDzCGfQVkoRoAOBk2hn
+X-Developer-Key: i=github@couchlock.de; a=ed25519;
+ pk=WhcGlZXwrzHFs3vCOV8oM73KgaJpg2VlYLcJf3S+2MA=
+X-Endpoint-Received: by B4 Relay for github@couchlock.de/20261228 with auth_id=2026
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add driver for the HiSilicon Hi3516CV610 I2C controller.
+With "ethtool -K <port> hw-tc-offload off" the tc block callback turns
+down every command. That is right for a new rule. But a rule that was
+offloaded before stays in the hardware when it is deleted, or replaced by
+one without skip_sw: tc forgets it, the driver never hears of it, and the
+switch goes on dropping, redirecting or mirroring frames until it is reset.
+After
 
-The controller uses a hardware timing command sequence engine with 64-byte
-TX/RX FIFOs, supporting standard (100 kHz) and fast (400 kHz) modes, single
-read/write messages, and combined write-then-read transfers via repeated
-START.
+  tc qdisc add dev lan1 clsact
+  tc filter add dev lan1 ingress protocol ip flower skip_sw \
+          dst_ip 203.0.113.215 action drop
+  ethtool -K lan1 hw-tc-offload off
+  tc filter del dev lan1 ingress
 
-Public TRM: https://gitcode.com/HiSpark/Hi3516CV610
+frames to that address are still dropped, and nothing in tc shows why. A
+rule of an nft chain with "flags offload" cannot be deleted at all then.
 
-Signed-off-by: Liu Yufei <lyf98405@gmail.com>
+Refuse to turn the feature off while the port has rules in hardware, as
+mlxsw, mlx5, i40e and others do. The rules have to be deleted first; the
+kernel log says so. DSA knows the matchall rules of a port already. Store
+the cookies of the flower rules as well, in an xarray, as that has its own
+lock and nft calls in without the rtnl lock.
+
+To let the deletion through instead is not enough: "nft replace rule"
+deletes the old rule, has the new one refused, and cannot put the old one
+back, which ends in the WARN_ON_ONCE() of nft_flow_rule_offload_abort().
+
+Tested on a D-Link DGS-1210-10P (RTL8380M) with the 6.18 kernel of OpenWrt
+and its DSA driver, which is not in the tree: without this patch none of 5
+frames to that address arrives after the rule has been deleted. With it
+ethtool reports that the feature stays on, and after the deletion all 5
+arrive. Tested on net in User Mode Linux with flower, mirred and police
+from tc and with an nft chain. dsa_loop was given tc callbacks for that,
+which log each call: without this patch the driver is not told about the
+deletion, with it the feature stays on and the driver is told. Not tested
+on hardware with a driver from the tree. No selftests were run.
+
+An AI coding assistant (Claude Code with Claude Opus 5.6) was used for
+this work: it found the bug by reading the code, wrote the change, the
+tests and the first version of this changelog, and ran the tests, also on
+my switch. An AI model (Gemini Neon) found the nft case in review of an
+earlier version. I reviewed the change, the results and this text.
+
+Fixes: 44ae12a768b7 ("net: sched: move the can_offload check from binding phase to rule insertion phase")
+Signed-off-by: ehb beh <github@couchlock.de>
 ---
- drivers/i2c/busses/Kconfig           |  10 +
- drivers/i2c/busses/Makefile          |   1 +
- drivers/i2c/busses/i2c-hi3516cv610.c | 529 +++++++++++++++++++++++++++++++++++
- 3 files changed, 540 insertions(+)
+nfp had the same bug, fixed in the same way in d692403e5cf8 ("nfp: forbid
+disabling hw-tc-offload on representors while offload active"): "All
+netdevs which can accept TC offloads must implement .ndo_set_features()."
 
-diff --git a/drivers/i2c/busses/Kconfig b/drivers/i2c/busses/Kconfig
-index d7b895083..c6a5b16c9 100644
---- a/drivers/i2c/busses/Kconfig
-+++ b/drivers/i2c/busses/Kconfig
-@@ -706,6 +706,16 @@ config I2C_GXP
- 	  This enables support for GXP I2C interface. The I2C engines can be
- 	  either I2C master or I2C slaves.
+Things to know. The first two are the same with the other drivers that
+refuse:
+- The request stays in wanted_features. ethtool over netlink does nothing
+  when the same one comes again, so after the rules are gone the feature
+  has to be turned on and then off. Until then a change of another feature
+  of the port fails as well.
+- nft adds a rule without the rtnl lock. One that is added at the very
+  moment the feature is turned off can still end up in the hardware with
+  the feature off.
+- Offloaded qdiscs (TBF, ETS, RED) check the feature in the same way and
+  are not covered here.
+
+checkpatch.pl --strict without findings, x86_64 allmodconfig and
+allyesconfig of net/dsa with W=1 without warnings.
+
+Test script for the switch:
+https://github.com/ehb/openwrt-realtek-agent/blob/main/tests/tc-offload-off.sh
+Cases 3 and 4a fail without the patch.
+---
+ net/dsa/user.c | 38 +++++++++++++++++++++++++++++++++++++-
+ net/dsa/user.h |  4 ++++
+ 2 files changed, 41 insertions(+), 1 deletion(-)
+
+diff --git a/net/dsa/user.c b/net/dsa/user.c
+index d4c855271e9c..9a2156313b93 100644
+--- a/net/dsa/user.c
++++ b/net/dsa/user.c
+@@ -1593,13 +1593,24 @@ static int dsa_user_add_cls_flower(struct net_device *dev,
+ 				   bool ingress)
+ {
+ 	struct dsa_port *dp = dsa_user_to_port(dev);
++	struct dsa_user_priv *p = netdev_priv(dev);
+ 	struct dsa_switch *ds = dp->ds;
+ 	int port = dp->index;
++	int err;
  
-+config I2C_HI3516CV610
-+	tristate "HiSilicon Hi3516CV610 I2C controller"
-+	depends on ARCH_HISI || COMPILE_TEST
-+	help
-+	  Say Y here to include support for the I2C controller used in
-+	  HiSilicon Hi3516CV610 SoCs.
+ 	if (!ds->ops->cls_flower_add)
+ 		return -EOPNOTSUPP;
+ 
+-	return ds->ops->cls_flower_add(ds, port, cls, ingress);
++	err = xa_err(xa_store(&p->flower_rules[ingress], cls->cookie,
++			      xa_mk_value(0), GFP_KERNEL));
++	if (err)
++		return err;
 +
-+	  This driver can also be built as a module. If so, the module
-+	  will be called i2c-hi3516cv610.
++	err = ds->ops->cls_flower_add(ds, port, cls, ingress);
++	if (err)
++		xa_erase(&p->flower_rules[ingress], cls->cookie);
 +
- config I2C_HIGHLANDER
- 	tristate "Highlander FPGA SMBus interface"
- 	depends on SH_HIGHLANDER || COMPILE_TEST
-diff --git a/drivers/i2c/busses/Makefile b/drivers/i2c/busses/Makefile
-index 3755c54b3..52398c2af 100644
---- a/drivers/i2c/busses/Makefile
-+++ b/drivers/i2c/busses/Makefile
-@@ -66,6 +66,7 @@ obj-$(CONFIG_I2C_EG20T)		+= i2c-eg20t.o
- obj-$(CONFIG_I2C_EMEV2)		+= i2c-emev2.o
- obj-$(CONFIG_I2C_EXYNOS5)	+= i2c-exynos5.o
- obj-$(CONFIG_I2C_GPIO)		+= i2c-gpio.o
-+obj-$(CONFIG_I2C_HI3516CV610)	+= i2c-hi3516cv610.o
- obj-$(CONFIG_I2C_HIGHLANDER)	+= i2c-highlander.o
- obj-$(CONFIG_I2C_HISI)		+= i2c-hisi.o
- obj-$(CONFIG_I2C_HIX5HD2)	+= i2c-hix5hd2.o
-diff --git a/drivers/i2c/busses/i2c-hi3516cv610.c b/drivers/i2c/busses/i2c-hi3516cv610.c
-new file mode 100644
-index 000000000..b2a02a778
---- /dev/null
-+++ b/drivers/i2c/busses/i2c-hi3516cv610.c
-@@ -0,0 +1,529 @@
-+// SPDX-License-Identifier: GPL-2.0
-+/*
-+ * HiSilicon Hi3516CV610 I2C Controller Driver
-+ *
-+ * Copyright (C) 2026 Liu Yufei <lyf98405@gmail.com>
-+ */
++	return err;
+ }
+ 
+ static int dsa_user_del_cls_flower(struct net_device *dev,
+@@ -1607,12 +1618,15 @@ static int dsa_user_del_cls_flower(struct net_device *dev,
+ 				   bool ingress)
+ {
+ 	struct dsa_port *dp = dsa_user_to_port(dev);
++	struct dsa_user_priv *p = netdev_priv(dev);
+ 	struct dsa_switch *ds = dp->ds;
+ 	int port = dp->index;
+ 
+ 	if (!ds->ops->cls_flower_del)
+ 		return -EOPNOTSUPP;
+ 
++	xa_erase(&p->flower_rules[ingress], cls->cookie);
 +
-+#include <linux/bitfield.h>
-+#include <linux/bits.h>
-+#include <linux/clk.h>
-+#include <linux/completion.h>
-+#include <linux/i2c.h>
-+#include <linux/interrupt.h>
-+#include <linux/io.h>
-+#include <linux/math.h>
-+#include <linux/mod_devicetable.h>
-+#include <linux/module.h>
-+#include <linux/platform_device.h>
-+#include <linux/property.h>
-+#include <linux/reset.h>
-+
-+#define I2C_GLB				0x0000
-+#define I2C_GLB_EN_MASK			BIT(0)
-+#define I2C_GLB_SDA_HOLD_MASK		GENMASK(23, 8)
-+#define I2C_HCNT			0x0004
-+#define I2C_LCNT			0x0008
-+#define I2C_DEV_ADDR			0x0010
-+#define I2C_TX_FIFO			0x0020
-+#define I2C_RX_FIFO			0x0024
-+#define I2C_LOOP1			0x00b0
-+#define I2C_DST1			0x00b4
-+#define I2C_LOOP2			0x00b8
-+#define I2C_DST2			0x00bc
-+#define I2C_TX_WATERMARK		0x00c8
-+#define I2C_RX_WATERMARK		0x00cc
-+#define I2C_CTRL1			0x00d0
-+#define I2C_FIFO_STAT			0x00d8
-+#define I2C_TX_FIFO_NOT_FULL		BIT(19)
-+#define I2C_RX_FIFO_NOT_EMPTY		BIT(16)
-+#define I2C_INTR_RAW			0x00e0
-+#define I2C_INTR_EN			0x00e4
-+#define I2C_INTR_STAT			0x00e8
-+
-+#define I2C_INTR_ACK_UNMATCH		BIT(0)
-+#define I2C_INTR_RX_GT_WM		BIT(2)
-+#define I2C_INTR_TX_LT_WM		BIT(4)
-+#define I2C_INTR_ARB_LOST		BIT(11)
-+#define I2C_INTR_ALL_CMD_DONE		BIT(12)
-+#define I2C_INTR_ALL			GENMASK(12, 0)
-+
-+#define I2C_INTR_EN_RX			(I2C_INTR_ACK_UNMATCH | I2C_INTR_RX_GT_WM | \
-+					 I2C_INTR_ARB_LOST | I2C_INTR_ALL_CMD_DONE)
-+#define I2C_INTR_EN_TX			(I2C_INTR_ACK_UNMATCH | I2C_INTR_TX_LT_WM | \
-+					 I2C_INTR_ARB_LOST)
-+#define I2C_INTR_EN_TX_RX		(I2C_INTR_ACK_UNMATCH | I2C_INTR_RX_GT_WM | \
-+					 I2C_INTR_TX_LT_WM | I2C_INTR_ARB_LOST)
-+
-+#define HI_I2C_FIFO_DEPTH		64
-+#define HI_I2C_FIFO_WATERMARK		(HI_I2C_FIFO_DEPTH / 2)
-+#define HI_I2C_SDA_HOLD_TIME		0xa
-+#define I2C_CTRL1_START			BIT(0)
-+
-+#define I2C_TIMING_CMD(n)		(0x0030 + (n) * 4)
-+
-+#define I2C_CMD_EXIT			0x00
-+#define I2C_CMD_S			0x01
-+#define I2C_CMD_SDA2			0x04
-+#define I2C_CMD_SDA1			0x05
-+#define I2C_CMD_SDB1			0x09
-+#define I2C_CMD_RD			0x12
-+#define I2C_CMD_RACK			0x13
-+#define I2C_CMD_SACK			0x16
-+#define I2C_CMD_SNACK			0x17
-+#define I2C_CMD_JMPN1			0x18
-+#define I2C_CMD_JMPN2			0x19
-+#define I2C_CMD_UDB1			0x1d
-+#define I2C_CMD_SR			0x1e
-+#define I2C_CMD_P			0x1f
-+
-+struct hi3516cv610_i2c_data {
-+	void __iomem *base;
-+	struct device *dev;
-+	struct clk *clk;
-+	struct i2c_adapter adapter;
-+	int irq;
-+	struct completion cmd_complete;
-+	struct reset_control *reset;
-+	u32 bus_freq_hz;
-+
-+	struct i2c_msg *msgs;
-+	int msg_num;
-+	u32 xfer_err;
-+	u8 *tx_buf;
-+	u32 tx_len;
-+	u8 *rx_buf;
-+	u32 rx_len;
-+};
-+
-+static void hi3516cv610_i2c_disable_irq(struct hi3516cv610_i2c_data *data)
+ 	return ds->ops->cls_flower_del(ds, port, cls, ingress);
+ }
+ 
+@@ -1676,6 +1690,23 @@ static int dsa_user_setup_tc_block_cb_eg(enum tc_setup_type type,
+ 	return dsa_user_setup_tc_block_cb(type, type_data, cb_priv, false);
+ }
+ 
++static int dsa_user_set_features(struct net_device *dev,
++				 netdev_features_t features)
 +{
-+	writel(0, data->base + I2C_INTR_EN);
-+}
++	struct dsa_user_priv *p = netdev_priv(dev);
 +
-+static void hi3516cv610_i2c_add_cmd(struct hi3516cv610_i2c_data *data,
-+				    u32 *idx, u32 cmd)
-+{
-+	writel(cmd, data->base + I2C_TIMING_CMD((*idx)++));
-+}
-+
-+static int hi3516cv610_i2c_init(struct hi3516cv610_i2c_data *data)
-+{
-+	u32 total, hcnt, lcnt, freq = data->bus_freq_hz;
-+	unsigned long rate;
-+	u32 val;
-+	int ret;
-+
-+	ret = reset_control_reset(data->reset);
-+	if (ret < 0)
-+		return ret;
-+
-+	rate = clk_get_rate(data->clk);
-+	if (!rate)
-+		return -EINVAL;
-+
-+	if (freq == 0 || freq > I2C_MAX_FAST_MODE_FREQ) {
-+		dev_err(data->dev, "invalid clock-frequency %u\n", freq);
-+		return -EINVAL;
-+	} else if (freq <= I2C_MAX_STANDARD_MODE_FREQ) {
-+		total = DIV_ROUND_CLOSEST(rate, freq);
-+		hcnt = total / 2;
-+		lcnt = total - hcnt;
-+	} else {
-+		total = DIV_ROUND_CLOSEST(rate, freq);
-+		hcnt = (total * 36) / 100;
-+		lcnt = total - hcnt;
-+	}
-+	writel(hcnt, data->base + I2C_HCNT);
-+	writel(lcnt, data->base + I2C_LCNT);
-+
-+	writel(HI_I2C_FIFO_WATERMARK, data->base + I2C_TX_WATERMARK);
-+	writel(HI_I2C_FIFO_WATERMARK, data->base + I2C_RX_WATERMARK);
-+
-+	val = FIELD_PREP(I2C_GLB_EN_MASK, 1);
-+	val |= FIELD_PREP(I2C_GLB_SDA_HOLD_MASK, HI_I2C_SDA_HOLD_TIME);
-+
-+	writel(val, data->base + I2C_GLB);
-+
-+	return 0;
-+}
-+
-+static void hi3516cv610_i2c_setup_dev_addr(struct hi3516cv610_i2c_data *data)
-+{
-+	u32 addr = i2c_8bit_addr_from_msg(&data->msgs[0]);
-+
-+	if (data->msg_num == 2)
-+		addr |= i2c_8bit_addr_from_msg(&data->msgs[1]) << 8;
-+
-+	writel(addr, data->base + I2C_DEV_ADDR);
-+}
-+
-+static void hi3516cv610_i2c_append_write(struct hi3516cv610_i2c_data *data,
-+					 u32 *idx, u32 len)
-+{
-+	u32 dst;
-+
-+	if (!len)
-+		return;
-+
-+	dst = *idx;
-+	hi3516cv610_i2c_add_cmd(data, idx, I2C_CMD_UDB1);
-+	hi3516cv610_i2c_add_cmd(data, idx, I2C_CMD_SDB1);
-+	hi3516cv610_i2c_add_cmd(data, idx, I2C_CMD_RACK);
-+
-+	if (len > 1) {
-+		writel(len - 1, data->base + I2C_LOOP1);
-+		writel(dst, data->base + I2C_DST1);
-+		hi3516cv610_i2c_add_cmd(data, idx, I2C_CMD_JMPN1);
-+	}
-+}
-+
-+static void hi3516cv610_i2c_append_read(struct hi3516cv610_i2c_data *data,
-+					u32 *idx, u32 len, bool use_loop2)
-+{
-+	u32 dst;
-+
-+	if (!len)
-+		return;
-+
-+	if (len > 1) {
-+		dst = *idx;
-+		hi3516cv610_i2c_add_cmd(data, idx, I2C_CMD_RD);
-+		hi3516cv610_i2c_add_cmd(data, idx, I2C_CMD_SACK);
-+
-+		if (len > 2) {
-+			if (use_loop2) {
-+				writel(len - 2, data->base + I2C_LOOP2);
-+				writel(dst, data->base + I2C_DST2);
-+				hi3516cv610_i2c_add_cmd(data, idx, I2C_CMD_JMPN2);
-+			} else {
-+				writel(len - 2, data->base + I2C_LOOP1);
-+				writel(dst, data->base + I2C_DST1);
-+				hi3516cv610_i2c_add_cmd(data, idx, I2C_CMD_JMPN1);
-+			}
-+		}
-+	}
-+
-+	hi3516cv610_i2c_add_cmd(data, idx, I2C_CMD_RD);
-+	hi3516cv610_i2c_add_cmd(data, idx, I2C_CMD_SNACK);
-+}
-+
-+static int hi3516cv610_i2c_build_timing_cmd(struct hi3516cv610_i2c_data *data)
-+{
-+	struct i2c_msg *msgs = data->msgs;
-+	u32 idx = 0;
-+
-+	if (data->msg_num == 1) {
-+		hi3516cv610_i2c_add_cmd(data, &idx, I2C_CMD_S);
-+		hi3516cv610_i2c_add_cmd(data, &idx, I2C_CMD_SDA1);
-+		hi3516cv610_i2c_add_cmd(data, &idx, I2C_CMD_RACK);
-+
-+		if (msgs[0].flags & I2C_M_RD) {
-+			hi3516cv610_i2c_append_read(data, &idx, msgs[0].len, false);
-+			data->rx_buf = msgs[0].buf;
-+			data->rx_len = msgs[0].len;
-+		} else {
-+			hi3516cv610_i2c_append_write(data, &idx, msgs[0].len);
-+			data->tx_buf = msgs[0].buf;
-+			data->tx_len = msgs[0].len;
-+		}
-+
-+		hi3516cv610_i2c_add_cmd(data, &idx, I2C_CMD_P);
-+		hi3516cv610_i2c_add_cmd(data, &idx, I2C_CMD_EXIT);
++	if (!(dev->features & ~features & NETIF_F_HW_TC))
 +		return 0;
-+	}
 +
-+	if (data->msg_num == 2 &&
-+	    !(msgs[0].flags & I2C_M_RD) &&
-+	    (msgs[1].flags & I2C_M_RD)) {
-+		hi3516cv610_i2c_add_cmd(data, &idx, I2C_CMD_S);
-+		hi3516cv610_i2c_add_cmd(data, &idx, I2C_CMD_SDA1);
-+		hi3516cv610_i2c_add_cmd(data, &idx, I2C_CMD_RACK);
-+		hi3516cv610_i2c_append_write(data, &idx, msgs[0].len);
-+
-+		hi3516cv610_i2c_add_cmd(data, &idx, I2C_CMD_SR);
-+		hi3516cv610_i2c_add_cmd(data, &idx, I2C_CMD_SDA2);
-+		hi3516cv610_i2c_add_cmd(data, &idx, I2C_CMD_RACK);
-+		hi3516cv610_i2c_append_read(data, &idx, msgs[1].len, true);
-+
-+		hi3516cv610_i2c_add_cmd(data, &idx, I2C_CMD_P);
-+		hi3516cv610_i2c_add_cmd(data, &idx, I2C_CMD_EXIT);
-+
-+		data->tx_buf = msgs[0].buf;
-+		data->tx_len = msgs[0].len;
-+		data->rx_buf = msgs[1].buf;
-+		data->rx_len = msgs[1].len;
-+
++	if (list_empty(&p->mall_tc_list) && xa_empty(&p->flower_rules[0]) &&
++	    xa_empty(&p->flower_rules[1]))
 +		return 0;
-+	}
 +
-+	return -EOPNOTSUPP;
++	netdev_err(dev, "Active offloaded tc filters, can't turn hw_tc_offload off\n");
++
++	return -EBUSY;
 +}
 +
-+static void hi3516cv610_i2c_enable_irq(struct hi3516cv610_i2c_data *data)
-+{
-+	struct i2c_msg *msgs = data->msgs;
+ static LIST_HEAD(dsa_user_block_cb_list);
+ 
+ static int dsa_user_setup_tc_block(struct net_device *dev,
+@@ -2598,6 +2629,7 @@ static const struct net_device_ops dsa_user_netdev_ops = {
+ 	.ndo_netpoll_cleanup	= dsa_user_netpoll_cleanup,
+ 	.ndo_poll_controller	= dsa_user_poll_controller,
+ #endif
++	.ndo_set_features	= dsa_user_set_features,
+ 	.ndo_setup_tc		= dsa_user_setup_tc,
+ 	.ndo_get_stats64	= dsa_user_get_stats64,
+ 	.ndo_vlan_rx_add_vid	= dsa_user_vlan_rx_add_vid,
+@@ -2813,6 +2845,8 @@ int dsa_user_create(struct dsa_port *port)
+ 
+ 	p->dp = port;
+ 	INIT_LIST_HEAD(&p->mall_tc_list);
++	xa_init(&p->flower_rules[0]);
++	xa_init(&p->flower_rules[1]);
+ 	port->user = user_dev;
+ 	dsa_user_setup_tagger(user_dev);
+ 
+@@ -2889,6 +2923,8 @@ void dsa_user_destroy(struct net_device *user_dev)
+ 
+ 	dsa_port_phylink_destroy(dp);
+ 	gro_cells_destroy(&p->gcells);
++	xa_destroy(&p->flower_rules[0]);
++	xa_destroy(&p->flower_rules[1]);
+ 	free_netdev(user_dev);
+ }
+ 
+diff --git a/net/dsa/user.h b/net/dsa/user.h
+index 016884bead3c..3ac2e8a671b6 100644
+--- a/net/dsa/user.h
++++ b/net/dsa/user.h
+@@ -8,6 +8,7 @@
+ #include <linux/list.h>
+ #include <linux/netpoll.h>
+ #include <linux/types.h>
++#include <linux/xarray.h>
+ #include <net/dsa.h>
+ #include <net/gro_cells.h>
+ 
+@@ -33,6 +34,9 @@ struct dsa_user_priv {
+ 
+ 	/* TC context */
+ 	struct list_head	mall_tc_list;
 +
-+	if (data->msg_num == 1) {
-+		if (msgs[0].flags & I2C_M_RD)
-+			writel(I2C_INTR_EN_RX, data->base + I2C_INTR_EN);
-+		else
-+			writel(I2C_INTR_EN_TX, data->base + I2C_INTR_EN);
-+	}
-+	if (data->msg_num == 2 &&
-+	    !(msgs[0].flags & I2C_M_RD) &&
-+	    (msgs[1].flags & I2C_M_RD)) {
-+		writel(I2C_INTR_EN_TX_RX, data->base + I2C_INTR_EN);
-+	}
-+}
-+
-+static int hi3516cv610_i2c_start_xfer(struct hi3516cv610_i2c_data *data)
-+{
-+	int ret;
-+
-+	hi3516cv610_i2c_disable_irq(data);
-+	writel(I2C_INTR_ALL, data->base + I2C_INTR_RAW);
-+
-+	hi3516cv610_i2c_setup_dev_addr(data);
-+	ret = hi3516cv610_i2c_build_timing_cmd(data);
-+	if (ret < 0)
-+		return ret;
-+
-+	writel(I2C_CTRL1_START, data->base + I2C_CTRL1);
-+
-+	hi3516cv610_i2c_enable_irq(data);
-+
-+	return 0;
-+}
-+
-+static void hi3516cv610_i2c_reset_xfer(struct hi3516cv610_i2c_data *data)
-+{
-+	data->msgs = NULL;
-+	data->msg_num = 0;
-+	data->xfer_err = 0;
-+	data->rx_len = 0;
-+	data->rx_buf = NULL;
-+	data->tx_len = 0;
-+	data->tx_buf = NULL;
-+}
-+
-+static irqreturn_t hi3516cv610_i2c_isr(int irq, void *dev_id)
-+{
-+	struct hi3516cv610_i2c_data *data = dev_id;
-+	u32 stat, en;
-+
-+	stat = readl(data->base + I2C_INTR_STAT);
-+	if (!stat)
-+		return IRQ_NONE;
-+
-+	if (stat & (I2C_INTR_ARB_LOST | I2C_INTR_ACK_UNMATCH)) {
-+		data->xfer_err = stat;
-+		writel(0, data->base + I2C_INTR_EN);
-+		writel(I2C_INTR_ALL, data->base + I2C_INTR_RAW);
-+		complete(&data->cmd_complete);
-+		return IRQ_HANDLED;
-+	}
-+
-+	if (stat & I2C_INTR_TX_LT_WM) {
-+		while (data->tx_len > 0 &&
-+		       (readl(data->base + I2C_FIFO_STAT) & I2C_TX_FIFO_NOT_FULL)) {
-+			writel(*data->tx_buf++, data->base + I2C_TX_FIFO);
-+			data->tx_len--;
-+		}
-+
-+		writel(I2C_INTR_TX_LT_WM, data->base + I2C_INTR_RAW);
-+
-+		if (data->tx_len == 0) {
-+			en = readl(data->base + I2C_INTR_EN);
-+			en &= ~I2C_INTR_TX_LT_WM;
-+			en |= I2C_INTR_ALL_CMD_DONE;
-+			writel(en, data->base + I2C_INTR_EN);
-+		}
-+	}
-+
-+	if ((stat & (I2C_INTR_RX_GT_WM | I2C_INTR_ALL_CMD_DONE)) &&
-+	    data->rx_len > 0) {
-+		while (data->rx_len > 0 &&
-+		       (readl(data->base + I2C_FIFO_STAT) & I2C_RX_FIFO_NOT_EMPTY)) {
-+			*data->rx_buf++ = readl(data->base + I2C_RX_FIFO);
-+			data->rx_len--;
-+		}
-+
-+		if (stat & I2C_INTR_RX_GT_WM)
-+			writel(I2C_INTR_RX_GT_WM, data->base + I2C_INTR_RAW);
-+	}
-+
-+	if (stat & I2C_INTR_ALL_CMD_DONE) {
-+		writel(0, data->base + I2C_INTR_EN);
-+		writel(I2C_INTR_ALL, data->base + I2C_INTR_RAW);
-+		complete(&data->cmd_complete);
-+	}
-+
-+	return IRQ_HANDLED;
-+}
-+
-+static void hi3516cv610_i2c_clear_fifo(struct hi3516cv610_i2c_data *data)
-+{
-+	u32 val = readl(data->base + I2C_GLB);
-+
-+	writel(val & ~I2C_GLB_EN_MASK, data->base + I2C_GLB);
-+
-+	writel(0, data->base + I2C_INTR_EN);
-+	writel(I2C_INTR_ALL, data->base + I2C_INTR_RAW);
-+
-+	writel(val | I2C_GLB_EN_MASK, data->base + I2C_GLB);
-+}
-+
-+static int hi3516cv610_i2c_handle_errors(struct hi3516cv610_i2c_data *data)
-+{
-+	u32 err = data->xfer_err;
-+
-+	hi3516cv610_i2c_clear_fifo(data);
-+
-+	if (err & I2C_INTR_ARB_LOST) {
-+		dev_dbg(data->dev, "arbitration lost\n");
-+		return -EAGAIN;
-+	}
-+
-+	if (err & I2C_INTR_ACK_UNMATCH) {
-+		dev_dbg(data->dev, "no ack from slave\n");
-+		return -ENXIO;
-+	}
-+
-+	return -EIO;
-+}
-+
-+static int hi3516cv610_i2c_xfer(struct i2c_adapter *adap, struct i2c_msg *msgs,
-+				int num)
-+{
-+	struct hi3516cv610_i2c_data *data = i2c_get_adapdata(adap);
-+	int ret;
-+
-+	hi3516cv610_i2c_reset_xfer(data);
-+	reinit_completion(&data->cmd_complete);
-+	data->msg_num = num;
-+	data->msgs = msgs;
-+
-+	ret = hi3516cv610_i2c_start_xfer(data);
-+	if (ret < 0)
-+		goto out;
-+
-+	if (!wait_for_completion_timeout(&data->cmd_complete, adap->timeout)) {
-+		hi3516cv610_i2c_disable_irq(data);
-+		synchronize_irq(data->irq);
-+		hi3516cv610_i2c_clear_fifo(data);
-+		dev_err(data->dev, "bus transfer timeout\n");
-+		ret = -ETIMEDOUT;
-+		goto out;
-+	}
-+
-+	if (data->xfer_err) {
-+		ret = hi3516cv610_i2c_handle_errors(data);
-+		goto out;
-+	}
-+
-+	if (data->tx_len || data->rx_len) {
-+		hi3516cv610_i2c_clear_fifo(data);
-+		dev_err(data->dev, "incomplete transfer (tx=%u, rx=%u)\n",
-+			data->tx_len, data->rx_len);
-+		ret = -EIO;
-+		goto out;
-+	}
-+
-+	ret = num;
-+
-+out:
-+	hi3516cv610_i2c_reset_xfer(data);
-+	return ret;
-+}
-+
-+static u32 hi3516cv610_i2c_func(struct i2c_adapter *adap)
-+{
-+	return I2C_FUNC_I2C | I2C_FUNC_SMBUS_EMUL;
-+}
-+
-+static const struct i2c_adapter_quirks hi3516cv610_i2c_quirks = {
-+	.flags = I2C_AQ_COMB | I2C_AQ_COMB_WRITE_FIRST | I2C_AQ_COMB_READ_SECOND,
-+};
-+
-+static const struct i2c_algorithm hi3516cv610_i2c_algo = {
-+	.xfer		= hi3516cv610_i2c_xfer,
-+	.functionality	= hi3516cv610_i2c_func,
-+};
-+
-+static int hi3516cv610_i2c_probe(struct platform_device *pdev)
-+{
-+	struct hi3516cv610_i2c_data *data;
-+	struct device *dev = &pdev->dev;
-+	struct i2c_adapter *adapter;
-+	struct i2c_timings t;
-+	int ret;
-+
-+	data = devm_kzalloc(dev, sizeof(*data), GFP_KERNEL);
-+	if (!data)
-+		return -ENOMEM;
-+
-+	data->dev = dev;
-+
-+	data->base = devm_platform_ioremap_resource(pdev, 0);
-+	if (IS_ERR(data->base))
-+		return PTR_ERR(data->base);
-+
-+	data->irq = platform_get_irq(pdev, 0);
-+	if (data->irq < 0)
-+		return data->irq;
-+
-+	data->clk = devm_clk_get_enabled(dev, NULL);
-+	if (IS_ERR(data->clk))
-+		return dev_err_probe(dev, PTR_ERR(data->clk), "failed to enable clock\n");
-+
-+	data->reset = devm_reset_control_get_exclusive(dev, NULL);
-+	if (IS_ERR(data->reset))
-+		return dev_err_probe(dev, PTR_ERR(data->reset), "failed to get reset\n");
-+
-+	i2c_parse_fw_timings(data->dev, &t, true);
-+	data->bus_freq_hz = t.bus_freq_hz;
-+
-+	adapter = &data->adapter;
-+	adapter->dev.parent = dev;
-+	adapter->owner = THIS_MODULE;
-+	adapter->algo = &hi3516cv610_i2c_algo;
-+	adapter->timeout = 2 * HZ;
-+	adapter->quirks = &hi3516cv610_i2c_quirks;
-+
-+	device_set_node(&adapter->dev, dev_fwnode(dev));
-+
-+	strscpy(adapter->name, dev_name(dev));
-+	i2c_set_adapdata(adapter, data);
-+	init_completion(&data->cmd_complete);
-+
-+	ret = hi3516cv610_i2c_init(data);
-+	if (ret < 0)
-+		return dev_err_probe(dev, ret, "failed to init i2c\n");
-+
-+	ret = devm_request_irq(dev, data->irq, hi3516cv610_i2c_isr, 0, dev_name(dev),
-+			       data);
-+	if (ret < 0)
-+		return dev_err_probe(dev, ret, "failed to request irq\n");
-+
-+	return devm_i2c_add_adapter(dev, adapter);
-+}
-+
-+static const struct of_device_id hi3516cv610_i2c_id_table[] = {
-+	{ .compatible = "hisilicon,hi3516cv610-i2c", },
-+	{ }
-+};
-+MODULE_DEVICE_TABLE(of, hi3516cv610_i2c_id_table);
-+
-+static struct platform_driver hi3516cv610_i2c_driver = {
-+	.probe		= hi3516cv610_i2c_probe,
-+	.driver		= {
-+		.name	= "hi3516cv610-i2c",
-+		.of_match_table = hi3516cv610_i2c_id_table,
-+	},
-+};
-+module_platform_driver(hi3516cv610_i2c_driver);
-+
-+MODULE_AUTHOR("Liu Yufei <lyf98405@gmail.com>");
-+MODULE_DESCRIPTION("HiSilicon Hi3516CV610 I2C Controller Driver");
-+MODULE_LICENSE("GPL");
++	/* Cookies of the flower rules in hardware, egress and ingress */
++	struct xarray		flower_rules[2];
+ };
+ 
+ void dsa_user_mii_bus_init(struct dsa_switch *ds);
 
--- 
-2.53.0
+---
+base-commit: 38541e1876059ae879107224d2e9e86d11bb7504
+change-id: 20261228-offload-off-6122a3a617f7
+
+Best regards,
+--  
+ehb beh <github@couchlock.de>
 
