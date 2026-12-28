@@ -1,182 +1,101 @@
-From: Peder Bergan <peder.bergan@gmail.com>
-Date: Mon, 28 Dec 2026 22:06:29 +0100
-Subject: [PATCH v3 4/4] btrfs: defrag: check ordered extents once for ready
- folios
+From: Brad Fitzpatrick <brad@danga.com>
+Subject: [PATCH v3 0/3] drm/rockchip: vop2 endpoint ids and NanoPi R3S HDMI
+Date: Mon, 28 Dec 2026 22:25:47 +0000
+Message-Id: <20261228-bradfitz-vop2-endpoint-interface-id-v3-0-71187a4b0368@danga.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261228-perf-btrfs-defrag-series-v3-4-3e1332ffd9fa@gmail.com>
-References: <20261228-perf-btrfs-defrag-series-v3-0-3e1332ffd9fa@gmail.com>
-In-Reply-To: <20261228-perf-btrfs-defrag-series-v3-0-3e1332ffd9fa@gmail.com>
-To: David Sterba <dsterba@suse.com>
-Cc: Chris Mason <mason@kernel.org>, Qu Wenruo <wqu@suse.com>, 
- linux-btrfs@vger.kernel.org
+Content-Transfer-Encoding: 8bit
+X-B4-Tracking: v=1; b=H4sIAOzhMmsC/52OOw7CMBBEr4JcY+RdCI6ouAei8GdNjEQc2cECo
+ twdOzS0UEzxpNGbmVii6Cmxw2pikbJPPvQFtusVM53qL8S9LcxQ4B4QJddRWefHF89hQE69HYL
+ vR15C0SlT+1xAu7OoW9lIyYppiOT8Y1k5nT+c7vpKZqzq2uh8GkN8Ljcy1N5vixm44NQ6bAQBO
+ JBHW86rjQk3Vhcz/uHE4my0oFY7JQ3At3Oe5zf1cEj1PAEAAA==
+X-Change-ID: 20261227-bradfitz-vop2-endpoint-interface-id-0184d2b87577
+To: devicetree@vger.kernel.org, Sandy Huang <hjc@rock-chips.com>, 
+ =?utf-8?q?Heiko_St=C3=BCbner?= <heiko@sntech.de>, 
+ Andy Yan <andyshrk@163.com>, Chaoyi Chen <chaoyi.chen@rock-chips.com>, 
+ Damon Ding <damon.ding@rock-chips.com>, David Airlie <airlied@gmail.com>, 
+ Simona Vetter <simona@ffwll.ch>, 
+ Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
+ Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>
+Cc: Shawn Lin <shawn.lin@rock-chips.com>, dri-devel@lists.freedesktop.org, 
+ linux-rockchip@lists.infradead.org, linux-arm-kernel@lists.infradead.org, 
+ Brad Fitzpatrick <brad@danga.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798491992; l=5662;
- i=peder.bergan@gmail.com; s=kernel-contributions; h=from:subject:message-id;
- bh=F78Vk0Vi33f+OzsMDLRjjUUuAsf4WftB8CNyzlsKxHM=;
- b=EGCRCX3PZvQu5tjBeWY1aoGobT6W2g3Zkt65ao2m+PJFe9DhZ9/ymHr9eQORcM52EDOb3Xgy/
- fuMzsTzbxVsBCdL/TeSWfJLBRp3W7ANe1rupZnEH2ifreh5oCg9KNPD
-X-Developer-Key: i=peder.bergan@gmail.com; a=ed25519;
- pk=39790pn1YZCulHBoUG1uiQI1Hm01EvhBEa2zVrS/yN0=
-X-Endpoint-Received: by B4 Relay for peder.bergan@gmail.com/kernel-contributions with auth_id=1395
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798496748; l=2800;
+ i=brad@danga.com; s=20261011; h=from:subject:message-id;
+ bh=08Dc3P/21YKUJE5l7fstt8bqz1unqfQpfqsvjpSLCMc=;
+ b=Xuaw4BM4qm0XcAwVhB9j678SMzPt8lc3dVgZfkWMrm6YN5f6Mh0V3KQeoM5q1fhlQ6rJQDEYL
+ tE/uvNXAY/aBMch6dn85EV+6qpWQkBEqwOJU6+awZXlWQspvsti+rB2
+X-Developer-Key: i=brad@danga.com; a=ed25519;
+ pk=RL25YdOUenVJzQaiZDrw/Aqu9ZEwUQBon30yMHGsIKY=
+X-Endpoint-Received: by B4 Relay for brad@danga.com/20261011 with auth_id=2018
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When preparing a range for defrag, we lock and unlock the extent
-for each folio to check for ordered extents. We then take the
-extent lock again for the entire range to recheck the targets.
+Two related pieces from bringing up HDMI on a NanoPi R3S (RK3566),
+whose board dts ships the port disabled with no endpoints.
 
-Larger folios reduce the number of checks, but requesting a larger
-allocation in defrag_prepare_one_folio() would not change the size
-of folios already in the page cache.
+Patch 1 makes the vop2 binding require the output interface id on
+video port endpoints, so an accidentally miswritten zero reg fails
+dtbs_check at build time. (Which is what bit me while trying to write
+an overlay until I wrote patch 2 in the series, leading to mysterious
+port mux timeouts that look like a VOP2 timing bug.)
 
-Try to lock the existing folios without waiting. If they are all
-mapped, uptodate and not under writeback, use the range lock for
-both the ordered extent check and target revalidation. Cover the
-full span of the folios even for a partial target.
+Patch 2 adds a new NanoPi R3S-LTS board dts, because the
+original R3S has no HDMI port at all: only the LTS revision does,
+per FriendlyELEC's own revision comparison. The shared dts is left
+untouched. HDMI video and audio from the LTS wiring are verified on
+hardware.
 
-If a folio is missing or busy, or the ordered range cannot be
-locked, drop all folio locks and references before trying the
-original path. Waiting for an ordered extent may require writeback
-of those folios. Defer folio_mark_accessed() until the whole batch
-succeeds so a failed attempt does not mark folios accessed twice.
+To: devicetree@vger.kernel.org
+Cc: Shawn Lin <shawn.lin@rock-chips.com>
+To: Sandy Huang <hjc@rock-chips.com>
+To: Heiko Stübner <heiko@sntech.de>
+To: Andy Yan <andyshrk@163.com>
+To: Chaoyi Chen <chaoyi.chen@rock-chips.com>
+To: Damon Ding <damon.ding@rock-chips.com>
+To: David Airlie <airlied@gmail.com>
+To: Simona Vetter <simona@ffwll.ch>
+To: Maarten Lankhorst <maarten.lankhorst@linux.intel.com>
+To: Maxime Ripard <mripard@kernel.org>
+To: Thomas Zimmermann <tzimmermann@suse.de>
+To: Rob Herring <robh@kernel.org>
+To: Krzysztof Kozlowski <krzk+dt@kernel.org>
+To: Conor Dooley <conor+dt@kernel.org>
+To: devicetree@vger.kernel.org
+Cc: dri-devel@lists.freedesktop.org
+Cc: linux-rockchip@lists.infradead.org
+Cc: linux-arm-kernel@lists.infradead.org
+Cc: Shawn Lin <shawn.lin@rock-chips.com>
+Changes in v2:
+- Reworked the NanoPi R3S HDMI patch into a new NanoPi R3S-LTS board
+  dts, after review pointed out that the original R3S has no HDMI
+  port: only the LTS revision does, per FriendlyELEC's own revision
+  comparison. The shared rk3566-nanopi-r3s dts is now untouched.
+- Added a rockchip.yaml compatible entry for the LTS board.
 
-I traced btrfs_lookup_ordered_range() during defrag with forced
-zstd compression on a cached 4 MiB file. With 4 KiB sectors and
-CONFIG_BTRFS_EXPERIMENTAL=y, I measured these call counts.
+Changes in v3:
+- Dropped the verbose explanation of incorrect endpoint reg values
+  from the vop2 binding description, per review.
 
-  Folio size     Before    After
-      4 KiB        1024       16
-     16 KiB         256       16
-     64 KiB          64       16
-    256 KiB          16       16
-      2 MiB          16       16
-
-Defrag prepares each 256 KiB cluster separately. A folio spanning
-several clusters is checked again for each cluster, so there is no
-reduction when one folio already covers the entire target.
-
-Signed-off-by: Peder Bergan <peder.bergan@gmail.com>
+Signed-off-by: Brad Fitzpatrick <brad@danga.com>
 ---
- fs/btrfs/defrag.c | 68 +++++++++++++++++++++++++++++++++++++++++++++++++------
- 1 file changed, 61 insertions(+), 7 deletions(-)
+Brad Fitzpatrick (3):
+      dt-bindings: display: vop2: require the output interface id in port endpoints
+      dt-bindings: arm: rockchip: add NanoPi R3S-LTS board
+      arm64: dts: rockchip: add NanoPi R3S-LTS board
 
-diff --git a/fs/btrfs/defrag.c b/fs/btrfs/defrag.c
-index dd9090064ef79a..88132099d707ed 100644
---- a/fs/btrfs/defrag.c
-+++ b/fs/btrfs/defrag.c
-@@ -4,6 +4,7 @@
-  */
- 
- #include <linux/sched.h>
-+#include <linux/swap.h>
- #include "ctree.h"
- #include "disk-io.h"
- #include "transaction.h"
-@@ -1139,6 +1140,58 @@ static void defrag_one_locked_target(struct btrfs_inode *inode,
- 	}
- }
- 
-+static void defrag_release_folios(struct folio **folios, unsigned int nr)
-+{
-+	for (unsigned int i = 0; i < nr && folios[i]; i++) {
-+		folio_unlock(folios[i]);
-+		folio_put(folios[i]);
-+		folios[i] = NULL;
-+	}
-+}
-+
-+/*
-+ * If all folios are ready, check for ordered extents once under the
-+ * range lock that we need for the final target scan anyway. Return the
-+ * exclusive end of the locked folios, or zero to retry one folio at a time.
-+ */
-+static u64 defrag_try_lock_folios(struct btrfs_inode *inode, u64 start, u32 len,
-+				  struct folio **folios, unsigned int nr_pages,
-+				  struct extent_state **cached_state)
-+{
-+	struct address_space *mapping = inode->vfs_inode.i_mapping;
-+	unsigned int nr = 0;
-+	u64 cur = start;
-+
-+	while (cur < start + len) {
-+		struct folio *folio;
-+
-+		if (nr == nr_pages)
-+			goto fallback;
-+		folio = __filemap_get_folio(mapping, cur >> PAGE_SHIFT,
-+					    FGP_LOCK | FGP_NOWAIT, 0);
-+		if (IS_ERR(folio))
-+			goto fallback;
-+		folios[nr++] = folio;
-+		if (!folio_test_private(folio) || !folio_test_uptodate(folio) ||
-+		    folio_test_writeback(folio))
-+			goto fallback;
-+		cur = folio_next_pos(folio);
-+	}
-+
-+	if (!btrfs_try_lock_ordered_range(inode, folio_pos(folios[0]), cur - 1,
-+					  cached_state))
-+		goto fallback;
-+
-+	for (unsigned int i = 0; i < nr; i++)
-+		folio_mark_accessed(folios[i]);
-+	return cur;
-+
-+fallback:
-+	/* Waiting for an ordered extent may require writeback of these folios. */
-+	defrag_release_folios(folios, nr);
-+	return 0;
-+}
-+
- static int defrag_one_range(struct btrfs_inode *inode, u64 start, u32 len,
- 			    u32 extent_thresh, u64 newer_than, bool do_compress,
- 			    u64 *last_scanned_ret)
-@@ -1149,7 +1202,7 @@ static int defrag_one_range(struct btrfs_inode *inode, u64 start, u32 len,
- 	LIST_HEAD(target_list);
- 	struct folio AUTO_KFREE(*folios);
- 	const u32 sectorsize = inode->root->fs_info->sectorsize;
--	u64 cur = start;
-+	u64 cur;
- 	const unsigned int nr_pages = ((start + len - 1) >> PAGE_SHIFT) -
- 				      (start >> PAGE_SHIFT) + 1;
- 	struct extent_changeset *data_reserved = NULL;
-@@ -1177,7 +1230,12 @@ static int defrag_one_range(struct btrfs_inode *inode, u64 start, u32 len,
- 	if (ret < 0)
- 		return ret;
- 
-+	cur = defrag_try_lock_folios(inode, start, len, folios, nr_pages, &cached_state);
-+	if (cur)
-+		goto locked;
-+
- 	/* Prepare all pages */
-+	cur = start;
- 	for (int i = 0; cur < start + len && i < nr_pages; i++) {
- 		folios[i] = defrag_prepare_one_folio(inode, cur >> PAGE_SHIFT);
- 		if (IS_ERR(folios[i])) {
-@@ -1197,6 +1255,7 @@ static int defrag_one_range(struct btrfs_inode *inode, u64 start, u32 len,
- 	ASSERT(folios[0]);
- 	/* Lock the pages range */
- 	btrfs_lock_extent(&inode->io_tree, folio_pos(folios[0]), cur - 1, &cached_state);
-+locked:
- 	/*
- 	 * Now we have a consistent view about the extent map, re-check
- 	 * which range really needs to be defragged.
-@@ -1221,12 +1280,7 @@ static int defrag_one_range(struct btrfs_inode *inode, u64 start, u32 len,
- unlock_extent:
- 	btrfs_unlock_extent(&inode->io_tree, folio_pos(folios[0]), cur - 1, &cached_state);
- free_folios:
--	for (int i = 0; i < nr_pages; i++) {
--		if (!folios[i])
--			break;
--		folio_unlock(folios[i]);
--		folio_put(folios[i]);
--	}
-+	defrag_release_folios(folios, nr_pages);
- 	btrfs_delalloc_release_extents(inode, len);
- 	if (last_defrag_end < start + len)
- 		btrfs_delalloc_release_space(inode, data_reserved, last_defrag_end,
+ .../devicetree/bindings/arm/rockchip.yaml          |  5 ++
+ .../bindings/display/rockchip/rockchip-vop2.yaml   | 13 +++++
+ arch/arm64/boot/dts/rockchip/Makefile              |  1 +
+ .../boot/dts/rockchip/rk3566-nanopi-r3s-lts.dts    | 66 ++++++++++++++++++++++
+ 4 files changed, 85 insertions(+)
+---
+base-commit: 4dce97c6c265544342e716e62fd24bbb232590c5
+change-id: 20261227-bradfitz-vop2-endpoint-interface-id-0184d2b87577
 
--- 
-2.98.0
+Best regards,
+--  
+Brad Fitzpatrick <brad@danga.com>
 
