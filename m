@@ -1,65 +1,73 @@
-From: Tom Fitzhenry <tom@tom-fitzhenry.me.uk>
-Date: Tue, 29 Dec 2026 02:42:20 +1100
-Subject: [PATCH] hwmon: (dell-smm) Add support for Dell OptiPlex 7070
+From: Christopher Griffin <christophergriffin05@gmail.com>
+Subject: [PATCH net 0/4] net: ipa: Four small fixes
+Date: Mon, 28 Dec 2026 09:46:55 -0600
+Message-Id: <20261228-ipa-four-fixes-v1-0-644f89377e7d@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-dell-smm-optiplex-7070-v1-1-9ffc4795b47b@tom-fitzhenry.me.uk>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqDMBBA0avIrDsQB0mkVyldVJ3oSNSQURHEu
- zety7f4/wTlJKzwLE5IvIvKMmeUjwLa4TP3jNJlAxmyJVGNHYeAOk24xFVi4AOdcQat99ZXtq4
- acpDjmNjL8R+/3rd1a0Zu198NrusL/vMIEXoAAAA=
-X-Change-ID: 20261228-dell-smm-optiplex-7070-6ff6f4684b27
-To: =?utf-8?q?Pali_Roh=C3=A1r?= <pali@kernel.org>, 
- Guenter Roeck <linux@roeck-us.net>
-Cc: linux-hwmon@vger.kernel.org, Tom Fitzhenry <tom@tom-fitzhenry.me.uk>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openssh-sha256; t=1798472553; l=1095;
- i=tom@tom-fitzhenry.me.uk; h=from:subject:message-id;
- bh=XePexJoT3Czdj1plG5jKE+stU8SEOocP/i2wjnfNn/k=;
- b=U1NIU0lHAAAAAQAAAEoAAAAac2stc3NoLWVkMjU1MTlAb3BlbnNzaC5jb20AAAAgDXehCuTKA
- LHgb0dV4iN0i0u2llSZLYgKMx+YPQY94aMAAAAEc3NoOgAAAAZwYXRhdHQAAAAAAAAABnNoYTUx
- MgAAAGcAAAAac2stc3NoLWVkMjU1MTlAb3BlbnNzaC5jb20AAABAibffp3Eo2xDqGnyknrofgxU
- RkWX7OQIFG9b8jwAHqTd2P4vTDxMDF4rcwhH84D4XhlRX3vJc2KN5YRF7DYr9AAEAAPMQ
-X-Developer-Key: i=tom@tom-fitzhenry.me.uk; a=openssh;
- fpr=SHA256:iW7ZhkItpYkdkVqq2vhEns5lEAcinyFe0f7Wyyt9NdA
-X-Endpoint-Received: by B4 Relay for tom@tom-fitzhenry.me.uk/default with auth_id=2025
+X-B4-Tracking: v=1; b=H4sIAG+EMmsC/yWMQQrCQBAEvxL67IA7oka/Ih7WbEfHwybsJCKE/
+ N1Vj1VN9QJnMTrOzYLCl7kNuULYNOgeMd8plipDt3oIqq3YGKUf5iK9velyPOk+xTYF7iJqNBb
+ +htpckDnh+pc+357spu8V1vUDO6rPx3cAAAA=
+X-Change-ID: 20261228-ipa-four-fixes-7925da8d1e3a
+To: Alex Elder <elder@kernel.org>, Andrew Lunn <andrew+netdev@lunn.ch>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>
+Cc: netdev@vger.kernel.org, linux-arm-msm@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, stable@vger.kernel.org, 
+ Christopher Griffin <christophergriffin05@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798472816; l=1927;
+ i=christophergriffin05@gmail.com; s=20261024; h=from:subject:message-id;
+ bh=NasJ6EPX2hXNO7u9sB9RJ4uZ+Tes4GcoQBMz8HOo2vA=;
+ b=vAYuKpBCNXX6Rw+Vu5EtLJjRn8pnkezDOU3ZlvNpPibJ1ODDSuaeON9CQfGtKDmeNhfyhKYDT
+ 1faZX1r+sP9BqmsrF+PGSJUIoEsThqZvySuUxW0gTdBf9IrTjx/NsIo
+X-Developer-Key: i=christophergriffin05@gmail.com; a=ed25519;
+ pk=oa9tkTNpiGoFWdGvpDHXLSobApmsh9BfrJRJrRJAvWA=
+X-Endpoint-Received: by B4 Relay for christophergriffin05@gmail.com/20261024 with auth_id=1309
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add OptiPlex 7070 to i8k_dmi_table so the driver loads without
-ignore_dmi=1.
+Four bugs found by reading the driver while adding support for another
+IPA version. Each patch stands alone.
 
-Signed-off-by: Tom Fitzhenry <tom@tom-fitzhenry.me.uk>
----
-Drafted and staged with AI assistance (Antigravity); reviewed and tested
-on a Dell OptiPlex 7070.
----
- drivers/hwmon/dell-smm-hwmon.c | 7 +++++++
- 1 file changed, 7 insertions(+)
+Patch 1 matters after a crash of the modem: the wrong entries of the
+filter tables are reset then, and with IPA v5.0 and v5.5 one of the
+writes lands in the next table. Patch 2 is about cleaning up after an
+error while probing. Patches 3 and 4 are about the messages exchanged
+with the modem.
 
-diff --git a/drivers/hwmon/dell-smm-hwmon.c b/drivers/hwmon/dell-smm-hwmon.c
-index 5963f908972f..38cd60af1fcb 100644
---- a/drivers/hwmon/dell-smm-hwmon.c
-+++ b/drivers/hwmon/dell-smm-hwmon.c
-@@ -1326,6 +1326,13 @@ static const struct dmi_system_id i8k_dmi_table[] __initconst = {
- 			DMI_EXACT_MATCH(DMI_PRODUCT_NAME, "OptiPlex 7080"),
- 		},
- 	},
-+	{
-+		.ident = "Dell OptiPlex 7070",
-+		.matches = {
-+			DMI_MATCH(DMI_SYS_VENDOR, "Dell Inc."),
-+			DMI_EXACT_MATCH(DMI_PRODUCT_NAME, "OptiPlex 7070"),
-+		},
-+	},
- 	{
- 		.ident = "Dell OptiPlex 7060",
- 		.matches = {
+Compile tested only, for arm64 with W=1, after each patch. None of this
+has run on hardware, and I have not seen any of the four bugs happen.
+
+The limits for reads in QSB_MAX_READS had a bug as well. It is fixed
+already, by commit 28180aece46c ("net: ipa: preserve DDR QSB_MAX_READS
+fields when configuring PCIe"), so it is not part of this series.
+
+A question, as I have no hardware to try it on: the limits for IPA v5.5
+in ipa_qsb_data[] look as if reads and writes were swapped. The driver
+has no limit for writes, and 12 (DDR) and 8 (PCIe) for reads. The vendor
+driver has 12 and 8 for writes, and 16 for reads, which does not fit the
+field and becomes 0, no limit. Is that on purpose?
+
+This work was written with Claude, an AI coding assistant, from the
+analysis to the text.
 
 ---
-base-commit: 87b69755cfd30f028f8f8822a7f1ea88036f7d88
-change-id: 20261228-dell-smm-optiplex-7070-6ff6f4684b27
+Christopher Griffin (4):
+      net: ipa: Reset the right slots of the filter tables
+      net: ipa: Clean up the right channels when gsi_channel_init() fails
+      net: ipa: Make room for a full INDICATION_REGISTER request
+      net: ipa: Send the plain size of the statistics regions to the modem
+
+ drivers/net/ipa/gsi.c         | 8 +++++---
+ drivers/net/ipa/ipa_qmi.c     | 4 ++--
+ drivers/net/ipa/ipa_qmi_msg.h | 2 +-
+ drivers/net/ipa/ipa_table.c   | 6 ++++--
+ 4 files changed, 12 insertions(+), 8 deletions(-)
+---
+base-commit: 38541e1876059ae879107224d2e9e86d11bb7504
+change-id: 20261228-ipa-four-fixes-7925da8d1e3a
 
 Best regards,
 --  
-Tom Fitzhenry <tom@tom-fitzhenry.me.uk>
+Christopher Griffin <christophergriffin05@gmail.com>
 
