@@ -1,68 +1,101 @@
 From: Liu Yufei <lyf98405@gmail.com>
-Subject: [PATCH 0/2] i2c: Add HiSilicon Hi3516CV610 I2C controller support
-Date: Mon, 28 Dec 2026 17:01:02 +0800
-Message-Id: <20261228-b4-hi3516cv610-i2c-v1-0-73099003ab35@gmail.com>
+Date: Mon, 28 Dec 2026 17:01:03 +0800
+Subject: [PATCH 1/2] dt-bindings: i2c: Add HiSilicon Hi3516CV610 I2C
+ controller
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAE4lMmsC/yWMQQ7CIBBFr9LM2kkAW2K8inHBwCDjAg3TNiZN7
- 27R5fv5722g3IQVrsMGjVdRedUD7GmAWEJ9MEo6GJxx3jp3QRqxyHmyPq7eGhQX0WSaKJEPYw5
- wiO/GWT6/6O3+Z13oyXHupf6goIzUQo2lT2lW2PcvwOK564wAAAA=
-X-Change-ID: 20261228-b4-hi3516cv610-i2c-0fb5bdb6a4fa
+Message-Id: <20261228-b4-hi3516cv610-i2c-v1-1-73099003ab35@gmail.com>
+References: <20261228-b4-hi3516cv610-i2c-v1-0-73099003ab35@gmail.com>
+In-Reply-To: <20261228-b4-hi3516cv610-i2c-v1-0-73099003ab35@gmail.com>
 To: Andi Shyti <andi.shyti@kernel.org>, Rob Herring <robh@kernel.org>, 
  Krzysztof Kozlowski <krzk+dt@kernel.org>, 
  Conor Dooley <conor+dt@kernel.org>
 Cc: linux-i2c@vger.kernel.org, devicetree@vger.kernel.org, 
  linux-kernel@vger.kernel.org, Liu Yufei <lyf98405@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798448463; l=1589;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798448463; l=1814;
  i=lyf98405@gmail.com; s=20261028; h=from:subject:message-id;
- bh=LEVl2B2nulrnbUOSp6CpqBMzfhcpFXg3/IgEeoiq/oc=;
- b=w2l/dnhMKaOLDMqniHoAKWn4ktRZB1SB7jTevdRukhHULCuAOBIAFxJrkeoB3z9nuZJL9hRFL
- BAKJCSVyUZQAGKTEqB91DtevqkseZF+xuAx4U83JEXJn9PeU2bKhs/7
+ bh=GQB4me/j133/+4EubEPCbDKV9Qz30foaIGi+T64twc8=;
+ b=fS/Ifqaf8WvtFaQD8vlDHqHRtiIZZGxo8ujYPzy6DuG6lyS8l4cLpLCuvzCPIa+uQ1M3Gwz15
+ cRXahTBwhpHApuEwv2o6iJu69SIfpR7y7N3zRopcnubMXCSYRvM5eUo
 X-Developer-Key: i=lyf98405@gmail.com; a=ed25519;
  pk=lc+pS6pGKgsSIrWd9Plh5gs4dnZRQT6qkyv+hvAy7hs=
 X-Endpoint-Received: by B4 Relay for lyf98405@gmail.com/20261028 with auth_id=1873
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This series adds Devicetree bindings and a driver for the HiSilicon
-Hi3516CV610 I2C controller.
+Add Devicetree binding schema for the HiSilicon Hi3516CV610 I2C controller.
 
-The controller implements a hardware timing command sequence engine with
-64-byte TX/RX FIFOs, supporting standard (100 kHz) and fast (400 kHz)
-modes, single read/write transfers, and combined write-then-read transfers
-via repeated START.
-
-Tested on a HiSilicon Hi3516CV610 DEMB board against an on-panel Hynitron
-CST3530 touch controller (address 0x58 on I2C1), covering single-byte
-read/write, combined write-then-read (50 bytes and 72 bytes across FIFO
-watermarks and full FIFO depth), and NACK/arbitration-lost error handling.
-
-Public TRM: https://gitcode.com/HiSpark/Hi3516CV610
-
-To: Andi Shyti <andi.shyti@kernel.org>
-To: Rob Herring <robh@kernel.org>
-To: Krzysztof Kozlowski <krzk+dt@kernel.org>
-To: Conor Dooley <conor+dt@kernel.org>
-Cc: linux-i2c@vger.kernel.org
-Cc: devicetree@vger.kernel.org
-Cc: linux-kernel@vger.kernel.org
-
+Signed-off-by: Liu Yufei <lyf98405@gmail.com>
 ---
-Liu Yufei (2):
-      dt-bindings: i2c: Add HiSilicon Hi3516CV610 I2C controller
-      i2c: hi3516cv610: Add HiSilicon Hi3516CV610 I2C controller driver
+ .../bindings/i2c/hisilicon,hi3516cv610-i2c.yaml    | 58 ++++++++++++++++++++++
+ 1 file changed, 58 insertions(+)
 
- .../bindings/i2c/hisilicon,hi3516cv610-i2c.yaml    |  58 +++
- drivers/i2c/busses/Kconfig                         |  10 +
- drivers/i2c/busses/Makefile                        |   1 +
- drivers/i2c/busses/i2c-hi3516cv610.c               | 529 +++++++++++++++++++++
- 4 files changed, 598 insertions(+)
----
-base-commit: c03c1a14507dfaf8b856c2608f9ac216021fc222
-change-id: 20261228-b4-hi3516cv610-i2c-0fb5bdb6a4fa
+diff --git a/Documentation/devicetree/bindings/i2c/hisilicon,hi3516cv610-i2c.yaml b/Documentation/devicetree/bindings/i2c/hisilicon,hi3516cv610-i2c.yaml
+new file mode 100644
+index 000000000..f5a705031
+--- /dev/null
++++ b/Documentation/devicetree/bindings/i2c/hisilicon,hi3516cv610-i2c.yaml
+@@ -0,0 +1,58 @@
++# SPDX-License-Identifier: GPL-2.0-only OR BSD-2-Clause
++%YAML 1.2
++---
++$id: http://devicetree.org/schemas/i2c/hisilicon,hi3516cv610-i2c.yaml#
++$schema: http://devicetree.org/meta-schemas/core.yaml#
++
++title: HiSilicon Hi3516CV610 I2C controller
++
++maintainers:
++  - Liu Yufei <lyf98405@gmail.com>
++
++allOf:
++  - $ref: /schemas/i2c/i2c-controller.yaml#
++
++properties:
++  compatible:
++    const: hisilicon,hi3516cv610-i2c
++
++  reg:
++    maxItems: 1
++
++  interrupts:
++    maxItems: 1
++
++  clocks:
++    maxItems: 1
++
++  clock-frequency:
++    default: 100000
++    maximum: 400000
++
++  resets:
++    maxItems: 1
++
++required:
++  - compatible
++  - reg
++  - interrupts
++  - clocks
++  - resets
++
++unevaluatedProperties: false
++
++examples:
++  - |
++    #include <dt-bindings/interrupt-controller/arm-gic.h>
++    #include <dt-bindings/interrupt-controller/irq.h>
++
++    i2c@11060000 {
++        compatible = "hisilicon,hi3516cv610-i2c";
++        reg = <0x11060000 0x1000>;
++        interrupts = <GIC_SPI 15 IRQ_TYPE_LEVEL_HIGH>;
++        clocks = <&crg 22>;
++        resets = <&crg 16>;
++        clock-frequency = <400000>;
++        #address-cells = <1>;
++        #size-cells = <0>;
++    };
 
-Best regards,
---  
-Liu Yufei <lyf98405@gmail.com>
+-- 
+2.53.0
 
