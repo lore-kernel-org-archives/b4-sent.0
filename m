@@ -1,89 +1,73 @@
 From: Matt Cabrices <mattcabrices@gmail.com>
-Date: Sun, 27 Dec 2026 19:37:56 -0500
-Subject: [PATCH bluetooth-next 1/3] Bluetooth: L2CAP: Fix use-after-free
- when data arrives during disconnect
+Date: Sun, 27 Dec 2026 19:37:57 -0500
+Subject: [PATCH bluetooth-next 2/3] Bluetooth: L2CAP: Fix reassembly of
+ frames close to 64 KiB
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261227-bluetooth-l2cap-reassembly-v1-1-d57f96131c07@gmail.com>
+Message-Id: <20261227-bluetooth-l2cap-reassembly-v1-2-d57f96131c07@gmail.com>
 References: <20261227-bluetooth-l2cap-reassembly-v1-0-d57f96131c07@gmail.com>
 In-Reply-To: <20261227-bluetooth-l2cap-reassembly-v1-0-d57f96131c07@gmail.com>
 To: Marcel Holtmann <marcel@holtmann.org>, 
  Luiz Augusto von Dentz <luiz.dentz@gmail.com>
 Cc: linux-bluetooth@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Haipeng Lin <jimmie.lin@gmail.com>, stable@vger.kernel.org, 
- Matt Cabrices <mattcabrices@gmail.com>
+ Haipeng Lin <jimmie.lin@gmail.com>, Matt Cabrices <mattcabrices@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798418275; l=2251;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798418275; l=1952;
  i=mattcabrices@gmail.com; s=20261227; h=from:subject:message-id;
- bh=a8pw2oUPFEJOF1Jqo/qv3xNg24q3MAhB7bpqgQYluZo=;
- b=zI44w0WJPqtXftePznP2zfFdNUMhZkhtse0GJGewcmMel9Tseyif89qARCY/kXCCJTDA0YJ59
- cHW5J4z8cKmBiOjwFOe7NzJNtTDCjSiq1F41JnTFtVVbD8wVF/srt/4
+ bh=b1LGVfOWP09sqVTLw0eiOrQsrAaGVlcBn18OBTSiGro=;
+ b=ip3mH4lG9Dqk2kJDAZ8b9FDaTgOq7nlhrfmYYZRg6Ddrw+Std2RoCMiRASDaE5gqenQXtnDRI
+ 2jaf7tDJtcoDLd+frqI3j44WzFNNms7QUJzePbto7B09dWJanV+5l8v
 X-Developer-Key: i=mattcabrices@gmail.com; a=ed25519;
  pk=O3EYwFJ6RGuQV3rCuhEBLpdFyMKFDsZy/HLXUaj1LU8=
 X-Endpoint-Received: by B4 Relay for mattcabrices@gmail.com/20261227 with auth_id=2005
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-l2cap_recv_acldata() takes a reference to the l2cap_conn, drops
-hci_dev_lock() and then waits for conn->lock. l2cap_conn_del() can run in
-between, as hci_abort_conn_sync() calls it from the command work queue,
-without waiting for the receive work. It frees conn->rx_skb and leaves the
-pointer, so l2cap_recv_acldata() uses the freed packet if an incomplete
-frame was pending:
+l2cap_recv_frag() takes the size of the whole frame as u16, but that is the
+length field plus the header of 4 bytes. If the length field is 65532 or
+more, the size wraps to 0 to 3. The buffer for the frame is then allocated
+with that size, conn->rx_len does not match it, and the frame is lost. The
+next fragment may even be taken for the rest of the length field.
 
-  BUG: KASAN: slab-use-after-free in l2cap_recv_acldata+0xbb8/0xda8
+Take the size as unsigned int. conn->rx_len is a u32 already.
 
-  Allocated:
-   l2cap_recv_frag
-   l2cap_recv_acldata
-
-  Freed:
-   l2cap_conn_del
-   l2cap_connect_cfm
-
-Even without a pending frame, nobody would free a packet that is stored in
-the connection after that.
-
-conn->hchan is NULL once l2cap_conn_del() was called, and it is set before
-anyone else can see the connection. Check it under conn->lock, like
-l2cap_register_user() does, and drop the packet.
-
-Reproduced in QEMU with a virtual controller that sends incomplete frames
-and never confirms the disconnect. The window is small: KASAN only reported
-it with a delay of 1 ms added before mutex_lock(). With this patch it stays
-silent.
-
-A test module can also force the order without any change to the kernel, by
-holding conn->lock until both sides wait for it. Without this patch, the
-freed packet is then used in 20 of 20 rounds on an MT6835 tablet, and with
-it in none of 20. QEMU shows the same.
+Tested in QEMU and on an MT6835 tablet, with a virtual controller and
+frames of 65531 to 65535 bytes on the signaling channel, which have to be
+answered with a command reject. Without this patch, the answer is missing
+from 65532 bytes on.
 
 Found by Gemini 4 Neon (Google) in a review. Patch, test and changelog
 written with Claude (Anthropic).
 
-Fixes: b4f82f9ed43a ("Bluetooth: L2CAP: Fix slab-use-after-free Read in l2cap_send_cmd")
-Cc: stable@vger.kernel.org
+Fixes: 4d7ea8ee90e4 ("Bluetooth: L2CAP: Fix handling fragmented length")
 Cc: Haipeng Lin <jimmie.lin@gmail.com>
 Signed-off-by: Matt Cabrices <mattcabrices@gmail.com>
 ---
- net/bluetooth/l2cap_core.c | 4 ++++
- 1 file changed, 4 insertions(+)
+ net/bluetooth/l2cap_core.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
 
 diff --git a/net/bluetooth/l2cap_core.c b/net/bluetooth/l2cap_core.c
-index c2e3327e6..5c806375f 100644
+index 5c806375f..70c82717c 100644
 --- a/net/bluetooth/l2cap_core.c
 +++ b/net/bluetooth/l2cap_core.c
-@@ -8677,6 +8677,10 @@ int l2cap_recv_acldata(struct hci_dev *hdev, u16 handle,
+@@ -8556,7 +8556,7 @@ static void l2cap_security_cfm(struct hci_conn *hcon, u8 status, u8 encrypt)
  
- 	mutex_lock(&conn->lock);
+ /* Append fragment into frame respecting the maximum len of rx_skb */
+ static int l2cap_recv_frag(struct l2cap_conn *conn, struct sk_buff *skb,
+-			   u16 len)
++			   unsigned int len)
+ {
+ 	if (!conn->rx_skb) {
+ 		/* Allocate skb for the complete frame (with header) */
+@@ -8571,7 +8571,7 @@ static int l2cap_recv_frag(struct l2cap_conn *conn, struct sk_buff *skb,
+ 	}
  
-+	/* conn->hchan is NULL after l2cap_conn_del() was called */
-+	if (!conn->hchan)
-+		goto drop;
-+
- 	switch (flags) {
- 	case ACL_START:
- 	case ACL_START_NO_FLUSH:
+ 	/* Copy as much as the rx_skb can hold */
+-	len = min_t(u16, len, skb->len);
++	len = min(len, skb->len);
+ 	skb_copy_from_linear_data(skb, skb_put(conn->rx_skb, len), len);
+ 	skb_pull(skb, len);
+ 	conn->rx_len -= len;
 
 -- 
 2.98.0
