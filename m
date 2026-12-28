@@ -1,183 +1,101 @@
-From: Bin Luo <luob87709@gmail.com>
-Date: Mon, 28 Dec 2026 12:21:04 +0800
-Subject: [PATCH bpf v2] unix/bpf: fix wait loop and ingress_skb check in
- unix_bpf_recvmsg()
-To: John Fastabend <john.fastabend@gmail.com>, 
- Jakub Sitnicki <jakub@cloudflare.com>, 
- Jiayuan Chen <jiayuan.chen@linux.dev>, 
- Kuniyuki Iwashima <kuniyu@google.com>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Simon Horman <horms@kernel.org>
-Cc: netdev@vger.kernel.org, bpf@vger.kernel.org, 
- linux-kernel@vger.kernel.org, stable@vger.kernel.org
-Message-ID: <179843191967.388.7807124409604389024.unix-bpf-wait-data-v2@b4>
-X-Mailer: b4 0.16.0
+From: Xingjian Du <xingjian.du97@gmail.com>
+Subject: [PATCH 0/6] ARM: pxa27x: Device Tree boot and DVFS fixes
+Date: Sun, 27 Dec 2026 23:38:38 -0500
+Message-Id: <20261227-b4-series-1-pxa27x-fixes-v1-0-a63c1416be8d@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798431919; l=5483;
- i=luob87709@gmail.com; h=from:subject:message-id;
- bh=JxWZWjN9wiozlyWp3vLDNB8YzTSD9ML+U1QIufMy4tI=;
- b=hsO9o2d9bItE8q6FL/SesRw3p35crV94agehKGMpzuzt8JUKaB8I+5W+Jr/5+X9pdlHA3nuKO
- amITpq0nLcdD4CHmhXR4R2+drc5dtvYAAWE/mwkmxABJvDK4go1d5mV
-X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
- pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
-X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
+X-B4-Tracking: v=1; b=H4sIAM7nMWsC/yXMQQqDQAyF4atI1g2YWBS9SunC0YzGhcpMlQHx7
+ qa6/Hj874AoQSVCkx0QZNeoy2ygVwbd2M6DoPZm4JxLYq7QvfFJkHBNLVcJvSZj7XrvfF54IgH
+ L1yD3YPXn+zhubpLu9/+D87wAIMS8L3wAAAA=
+X-Change-ID: 20261227-b4-series-1-pxa27x-fixes-9bdfbf03f11e
+To: Daniel Mack <daniel@zonque.org>, 
+ Haojian Zhuang <haojian.zhuang@gmail.com>, 
+ Robert Jarzmik <robert.jarzmik@free.fr>, 
+ Russell King <linux@armlinux.org.uk>, Stephen Boyd <sboyd@kernel.org>, 
+ Brian Masney <bmasney+clk@redhat.com>, 
+ Jerome Brunet <jbrunet+clk@baylibre.com>, Linus Walleij <linusw@kernel.org>, 
+ Bartosz Golaszewski <brgl@kernel.org>, 
+ Dominik Brodowski <linux@dominikbrodowski.net>
+Cc: Arnd Bergmann <arnd@kernel.org>, soc@kernel.org, 
+ linux-arm-kernel@lists.infradead.org, linux-clk@vger.kernel.org, 
+ linux-gpio@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Xingjian Du <xingjian.du97@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798432719; l=3405;
+ i=xingjian.du97@gmail.com; s=20261228; h=from:subject:message-id;
+ bh=/tePAW/XQE86vyc5Y/QzPgkQ7eXt1FumDuUbzBTsm4g=;
+ b=TgCN7yXyRLhXzIYc0XvPNpmYyRHsFdNA6M6fd7T+RDGIq4r5ERg4dGPcaf4LcUSl3JcalTvpy
+ LxicEsHO3OTA7iNdUX7fMhMGdRsrjzgSoDPiDQo4OXpKtfwsrueTqfa
+X-Developer-Key: i=xingjian.du97@gmail.com; a=ed25519;
+ pk=GpFy4vAWEcPF9KpjB4bG0NmCI97UaWCgbQow8i5E0gc=
+X-Endpoint-Received: by B4 Relay for xingjian.du97@gmail.com/20261228 with auth_id=2024
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-unix_msg_wait_data() has several issues when waiting for data on an
-AF_UNIX socket in a sockmap:
+Now that the legacy PXA27x board files have been removed in v7.5, PXA27x
+devices such as the Sharp Zaurus SL-C3200 boot solely from Device Tree.
+While bringing up a Device Tree port for the SL-C3200, I ran into six
+standalone bugs in the core PXA27x clock, GPIO, pinctrl, PCMCIA, and
+power-I2C code that prevent a clean DT boot or break peripherals and CPU
+frequency scaling.
 
-1. unix_sk_has_data() counts psock->ingress_skb, which sk_msg_recvmsg()
-   cannot consume. Worse, because unix_msg_wait_data() leaves ret = 0
-   when unix_sk_has_data() is already true on entry, a stalled egress
-   redirect in ingress_skb (or data racing in after sk_msg_recvmsg())
-   causes unix_msg_wait_data() to skip sleeping and return 0, making a
-   blocking recv() fail immediately with -EAGAIN.
+All six patches are self-contained and apply directly on top of
+mainline:
 
-2. unix_msg_wait_data() sleeps once with an if instead of looping until
-   data arrives, the socket is done receiving, a signal is pending, or
-   the timeout expires, and it only checks RCV_SHUTDOWN before waiting.
-   As a result, a blocking recv() returns -EAGAIN instead of 0 on peer
-   close, -EAGAIN instead of -EINTR/-ERESTARTSYS on a signal, and aborts
-   early with -EAGAIN on unrelated wakeups such as unix_write_space().
+- Patch 1 fixes a clock registration failure: the read-only mux macro
+  (MUX_RO_RATE_RO_OPS) provides .set_parent without .determine_rate,
+  which the common clock core rejects with -EINVAL, preventing the
+  system bus, memory, and LCD clocks from registering.
+- Patch 2 fixes the clock parent used to compute PCMCIA/CF card timings:
+  pxa27x_membus was parented to lcd_base instead of memory, making card
+  wait states up to half as long as required whenever CCCR[A] is set.
+- Patch 3 fixes gpio-pxa failing to probe with -EBUSY on DT boots: its
+  MMIO range overlaps the direction registers already claimed by
+  pinctrl-pxa27x, so it should map its registers without an exclusive
+  region request.
+- Patch 4 fixes pinctrl-pxa27x leaving LCD data lines (LDD<0..15>) and
+  I2S_BITCLK stuck as inputs: the input and output pin functions shared
+  the same name and lookup always stopped at the input entry first.
+  Giving the output variants distinct *_OUT names makes them selectable
+  from DT.
+- Patch 5 fixes PCMCIA/CF timing updates during CPU frequency scaling:
+  the notifier previously recalculated wait states on CPUFREQ_PRECHANGE
+  before speeding up, when clk_get_rate() still returned the old slower
+  clock. Moving the update to CPUFREQ_POSTCHANGE ensures timings match
+  the new clock rate.
+- Patch 6 enables the PXA27x Power I2C controller (PCFR_PI2CEN) during
+  pxa27x_init() when /pxabus/i2c@40f00180 is enabled in DT, replacing
+  what legacy board files did so the core voltage PMIC is reachable even
+  if the bootloader left the bit clear.
 
-Stop counting psock->ingress_skb in unix_sk_has_data() (matching
-tcp_bpf and vsock_bpf), loop in unix_msg_wait_data() until data is
-readable, the socket is done receiving, a socket error or signal
-arrives, or the remaining timeout runs out, and return the proper error
-code to unix_bpf_recvmsg(). Consume sk->sk_err via sock_error() while
-holding u->iolock rather than falling back to __unix_recvmsg() so
-concurrent readers cannot race on a transient sk->sk_err and end up
-sleeping in __unix_recvmsg() where sockmap ingress data is not visible.
+Testing:
+All patches were cross-compiled for ARMv5 with W=1 (zero new warnings)
+and boot-tested in QEMU's terrier (Sharp Zaurus SL-C3200) machine with a
+Device Tree kernel, covering LCD output, SD/CF access, power I2C, and
+cpufreq-dt transitions. Physical SL-C3200 hardware testing is still
+pending.
 
-Fixes: 9825d866ce0d ("af_unix: Implement unix_dgram_bpf_recvmsg()")
-Cc: stable@vger.kernel.org
-Signed-off-by: Bin Luo <luob87709@gmail.com>
 ---
-Changes in v2:
-- Consume sk->sk_err via sock_error() under u->iolock in
-  unix_msg_wait_data() instead of peeking sk->sk_err in unix_rx_done()
-  and falling back to __unix_recvmsg(), avoiding a TOCTOU race where a
-  second reader could enter __unix_recvmsg() after sk_err is cleared
-  and miss subsequent sockmap ingress data (reported by Sashiko AI).
-- Link to v1: https://lore.kernel.org/bpf/179836951293.383.12356678661470254797.unix-bpf-wait-data-v1@b4/
+Xingjian Du (6):
+      clk: pxa: add determine_rate to muxes that have set_parent
+      clk: pxa27x: use the memory clock for the card timing
+      gpio: pxa: do not claim the registers shared with the pin controller
+      pinctrl: pxa27x: make the LCD and I2S clock output functions selectable
+      pcmcia: pxa2xx: update socket timing after every CPU frequency change
+      ARM: pxa27x: enable PCFR_PI2CEN when power I2C is enabled in DT
 
- net/unix/unix_bpf.c | 71 ++++++++++++++++++++++++++++++---------------
- 1 file changed, 47 insertions(+), 24 deletions(-)
+ arch/arm/mach-pxa/pxa27x.c           | 13 +++++++++++++
+ drivers/clk/pxa/clk-pxa.h            |  1 +
+ drivers/clk/pxa/clk-pxa27x.c         |  2 +-
+ drivers/gpio/gpio-pxa.c              | 14 +++++++++++---
+ drivers/pcmcia/pxa2xx_base.c         | 29 +++++++++--------------------
+ drivers/pinctrl/pxa/pinctrl-pxa27x.c | 34 +++++++++++++++++-----------------
+ 6 files changed, 52 insertions(+), 41 deletions(-)
+---
+base-commit: a79543c10b2022bbe6bc557a4c2f945f3b959e9e
+change-id: 20261227-b4-series-1-pxa27x-fixes-9bdfbf03f11e
 
-diff --git a/net/unix/unix_bpf.c b/net/unix/unix_bpf.c
-index f86ff19..82d6b39 100644
---- a/net/unix/unix_bpf.c
-+++ b/net/unix/unix_bpf.c
-@@ -8,31 +8,53 @@
- #include "af_unix.h"
- 
- #define unix_sk_has_data(__sk, __psock)					\
--		({	!skb_queue_empty(&__sk->sk_receive_queue) ||	\
--			!skb_queue_empty(&__psock->ingress_skb) ||	\
-+		({	!skb_queue_empty_lockless(&__sk->sk_receive_queue) || \
- 			!list_empty(&__psock->ingress_msg);		\
- 		})
- 
-+/* __unix_recvmsg() doesn't wait in these states. */
-+static bool unix_rx_done(struct sock *sk)
-+{
-+	return (READ_ONCE(sk->sk_shutdown) & RCV_SHUTDOWN) ||
-+	       sock_flag(sk, SOCK_DEAD) ||
-+	       (sk->sk_type == SOCK_STREAM &&
-+		READ_ONCE(sk->sk_state) != TCP_ESTABLISHED);
-+}
-+
- static int unix_msg_wait_data(struct sock *sk, struct sk_psock *psock,
--			      long timeo)
-+			      long *timeo)
- {
- 	DEFINE_WAIT_FUNC(wait, woken_wake_function);
- 	struct unix_sock *u = unix_sk(sk);
- 	int ret = 0;
- 
--	if (sk->sk_shutdown & RCV_SHUTDOWN)
--		return 1;
-+	if (unix_sk_has_data(sk, psock) || unix_rx_done(sk))
-+		return 0;
- 
--	if (!timeo)
-+	ret = sock_error(sk);
-+	if (ret)
- 		return ret;
- 
-+	if (!*timeo)
-+		return -EAGAIN;
-+
- 	add_wait_queue(sk_sleep(sk), &wait);
- 	sk_set_bit(SOCKWQ_ASYNC_WAITDATA, sk);
--	if (!unix_sk_has_data(sk, psock)) {
-+	while (!unix_sk_has_data(sk, psock) && !unix_rx_done(sk)) {
-+		ret = sock_error(sk);
-+		if (ret)
-+			break;
-+		if (!*timeo) {
-+			ret = -EAGAIN;
-+			break;
-+		}
-+		if (signal_pending(current)) {
-+			ret = sock_intr_errno(*timeo);
-+			break;
-+		}
- 		mutex_unlock(&u->iolock);
--		wait_woken(&wait, TASK_INTERRUPTIBLE, timeo);
-+		*timeo = wait_woken(&wait, TASK_INTERRUPTIBLE, *timeo);
- 		mutex_lock(&u->iolock);
--		ret = unix_sk_has_data(sk, psock);
- 	}
- 	sk_clear_bit(SOCKWQ_ASYNC_WAITDATA, sk);
- 	remove_wait_queue(sk_sleep(sk), &wait);
-@@ -66,29 +88,30 @@ static int unix_bpf_recvmsg(struct sock *sk, struct msghdr *msg,
- 		return __unix_recvmsg(sk, msg, len, flags);
- 
- 	mutex_lock(&u->iolock);
--	if (!skb_queue_empty(&sk->sk_receive_queue) &&
-+	if (!skb_queue_empty_lockless(&sk->sk_receive_queue) &&
- 	    sk_psock_queue_empty(psock)) {
- 		mutex_unlock(&u->iolock);
- 		sk_psock_put(sk, psock);
- 		return __unix_recvmsg(sk, msg, len, flags);
- 	}
- 
--msg_bytes_ready:
- 	copied = sk_msg_recvmsg(sk, psock, msg, len, flags);
- 	if (!copied) {
--		long timeo;
--		int data;
--
--		timeo = sock_rcvtimeo(sk, flags & MSG_DONTWAIT);
--		data = unix_msg_wait_data(sk, psock, timeo);
--		if (data) {
--			if (!sk_psock_queue_empty(psock))
--				goto msg_bytes_ready;
--			mutex_unlock(&u->iolock);
--			sk_psock_put(sk, psock);
--			return __unix_recvmsg(sk, msg, len, flags);
--		}
--		copied = -EAGAIN;
-+		long timeo = sock_rcvtimeo(sk, flags & MSG_DONTWAIT);
-+
-+		do {
-+			copied = unix_msg_wait_data(sk, psock, &timeo);
-+			if (copied)
-+				break;
-+
-+			if (sk_psock_queue_empty(psock)) {
-+				mutex_unlock(&u->iolock);
-+				sk_psock_put(sk, psock);
-+				return __unix_recvmsg(sk, msg, len, flags);
-+			}
-+
-+			copied = sk_msg_recvmsg(sk, psock, msg, len, flags);
-+		} while (copied == 0);
- 	}
- 	mutex_unlock(&u->iolock);
- 	sk_psock_put(sk, psock);
+Best regards,
+--  
+Xingjian Du <xingjian.du97@gmail.com>
 
