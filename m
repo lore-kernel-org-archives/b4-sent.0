@@ -1,134 +1,66 @@
-From: Brad Fitzpatrick <brad@danga.com>
-Date: Mon, 28 Dec 2026 22:25:50 +0000
-Subject: [PATCH v3 3/3] arm64: dts: rockchip: add NanoPi R3S-LTS board
+From: Peder Bergan <peder.bergan@gmail.com>
+Subject: [PATCH v2 0/2] null_blk: reduce work under the storage lock
+Date: Mon, 28 Dec 2026 23:36:35 +0100
+Message-Id: <20261228-submit-null-blk-storage-efficiency-v2-0-23a999e942fa@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261228-bradfitz-vop2-endpoint-interface-id-v3-3-71187a4b0368@danga.com>
-References: <20261228-bradfitz-vop2-endpoint-interface-id-v3-0-71187a4b0368@danga.com>
-In-Reply-To: <20261228-bradfitz-vop2-endpoint-interface-id-v3-0-71187a4b0368@danga.com>
-To: devicetree@vger.kernel.org, Sandy Huang <hjc@rock-chips.com>, 
- =?utf-8?q?Heiko_St=C3=BCbner?= <heiko@sntech.de>, 
- Andy Yan <andyshrk@163.com>, Chaoyi Chen <chaoyi.chen@rock-chips.com>, 
- Damon Ding <damon.ding@rock-chips.com>, David Airlie <airlied@gmail.com>, 
- Simona Vetter <simona@ffwll.ch>, 
- Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
- Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>
-Cc: Shawn Lin <shawn.lin@rock-chips.com>, dri-devel@lists.freedesktop.org, 
- linux-rockchip@lists.infradead.org, linux-arm-kernel@lists.infradead.org, 
- Brad Fitzpatrick <brad@danga.com>
+X-B4-Tracking: v=1; b=H4sIAHPkMmsC/5WOwQ6CMBBEf8X07CoUEfHkfxgP7bKVVSimRQIh/
+ LstJt49vsnkzczCk2Py4ryZhaOBPXc2gNxuBNbK3gm4CixkIo+pTErwb91yD/bdNKCbJ/i+cyr
+ UyBhGJosTKCykzssiI8xFEL0cGR7Xkevty8HyIOyjOTa08gTaKYt1jCLufwuWxh4qQnmK1Zrj4
+ rQeHtKo/OvbkEICBtWxKorqdMjM5d4qbnbYteK2LMsHvAB3KxEBAAA=
+X-Change-ID: 20261209-submit-null-blk-storage-efficiency-ac72b5973ec5
+To: Jens Axboe <axboe@kernel.dk>
+Cc: linux-block@vger.kernel.org, Nilay Vaish <nilayvaish@google.com>, 
+ Christoph Hellwig <hch@infradead.org>, Chung-Wei Lan <zwwe1f@gmail.com>, 
+ Bin Luo <luob87709@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798496748; l=2941;
- i=brad@danga.com; s=20261011; h=from:subject:message-id;
- bh=O34nBoiM8vRsVRP8UJEHDNEnX8L2hQumdSXV+Dtf4Ag=;
- b=qsnmWzh94K+Fl03gFTKJzHy15rgSkRuMewHPU+Gsj7Ah2pXaLksnn8xqmn6oX855ORZOSjv1J
- 8qk4SyCwWS2Cwn29n3D/rEUy7bB9MuL3ZsK4s24cLxt03N2itI+Bl+G
-X-Developer-Key: i=brad@danga.com; a=ed25519;
- pk=RL25YdOUenVJzQaiZDrw/Aqu9ZEwUQBon30yMHGsIKY=
-X-Endpoint-Received: by B4 Relay for brad@danga.com/20261011 with auth_id=2018
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798497398; l=1481;
+ i=peder.bergan@gmail.com; s=kernel-contributions; h=from:subject:message-id;
+ bh=58PlXuytVxXXKx1PYvXhrp9GPKwuI4VF7UYNpTpr33Q=;
+ b=3iRT9vJ+Hxa6IgxgCY/J7vohXvLUEPHvEFhZTM4DWdkoYKZCpHaDcOZXpVT7rWt2Q3fmUu2EP
+ My8S0UW6pJyBHA1x/Y63hWj0o0+5oYIOgPLDBBn6cWkBd2sTiXO1auJ
+X-Developer-Key: i=peder.bergan@gmail.com; a=ed25519;
+ pk=39790pn1YZCulHBoUG1uiQI1Hm01EvhBEa2zVrS/yN0=
+X-Endpoint-Received: by B4 Relay for peder.bergan@gmail.com/kernel-contributions with auth_id=1395
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The original NanoPi R3S has no HDMI port; FriendlyELEC added one on the
-LTS revision, which shares this SoC and most other hardware. Add a
-board dts for the LTS carrying the HDMI output, its connector node, and
-the i2s0_8ch DAI that the SoC dtsi wires to hdmi-sound. The shared
-rk3566-nanopi-r3s dts stays untouched, safe for the original board.
+For uncached memory-backed devices with 512-byte logical blocks,
+skip holes during discard and copy full backing pages in one go.
 
-Verified on hardware: 4K video and HDMI audio from this wiring.
+In ten paired runs, a sparse 512 MiB discard with six written
+sectors took 0.61 ms instead of 3.47 ms, including blkdiscard
+startup. A dense 16 MiB discard took 16% less time.
 
-Signed-off-by: Brad Fitzpatrick <brad@danga.com>
+With three 127 KiB writers and a 4 KiB reader at saturation,
+patch 2 raised write IOPS by 95% and cut read p99 by 41%
+(median paired changes). Single-sector writes took 1.4% longer.
+Results with 4 KiB logical blocks or caching varied across runs.
+
 ---
- arch/arm64/boot/dts/rockchip/Makefile              |  1 +
- .../boot/dts/rockchip/rk3566-nanopi-r3s-lts.dts    | 66 ++++++++++++++++++++++
- 2 files changed, 67 insertions(+)
+Changes in v2:
+- Rebase on for-next after the XArray conversion and Chung-Wei
+  Lan's fix for unaligned I/O.
+- Use xa_for_each_range() for discard. Batch only aligned full
+  pages and require all sectors to be valid on read.
 
-diff --git a/arch/arm64/boot/dts/rockchip/Makefile b/arch/arm64/boot/dts/rockchip/Makefile
-index 442d322a20cf7..716a95592ed32 100644
---- a/arch/arm64/boot/dts/rockchip/Makefile
-+++ b/arch/arm64/boot/dts/rockchip/Makefile
-@@ -137,6 +137,7 @@ dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-soquartz-model-a.dtb
- dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-box-demo.dtb
- dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-lckfb-tspi.dtb
- dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-lubancat-1.dtb
-+dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-nanopi-r3s-lts.dtb
- dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-nanopi-r3s.dtb
- dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-bigtreetech-cb2-manta.dtb
- dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-bigtreetech-pi2.dtb
-diff --git a/arch/arm64/boot/dts/rockchip/rk3566-nanopi-r3s-lts.dts b/arch/arm64/boot/dts/rockchip/rk3566-nanopi-r3s-lts.dts
-new file mode 100644
-index 0000000000000..0942c2ef82604
---- /dev/null
-+++ b/arch/arm64/boot/dts/rockchip/rk3566-nanopi-r3s-lts.dts
-@@ -0,0 +1,66 @@
-+// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
-+/*
-+ * FriendlyELEC NanoPi R3S-LTS
-+ *
-+ * The LTS revision carries an HDMI output that the original
-+ * NanoPi R3S lacks, plus a speaker interface and a third
-+ * button; only the HDMI is wired here, the rest waits on
-+ * vendor confirmation of the exact pins.
-+ *
-+ * Copyright (c) 2026 Brad Fitzpatrick <brad@danga.com>
-+ */
-+
-+/dts-v1/;
-+#include "rk3566-nanopi-r3s.dts"
-+
-+/ {
-+	model = "FriendlyELEC NanoPi R3S-LTS";
-+	compatible = "friendlyarm,nanopi-r3s-lts", "rockchip,rk3566";
-+
-+	hdmi-con {
-+		compatible = "hdmi-connector";
-+		type = "a";
-+
-+		port {
-+			hdmi_con_in: endpoint {
-+				remote-endpoint = <&hdmi_out_con>;
-+			};
-+		};
-+	};
-+};
-+
-+&hdmi {
-+	avdd-0v9-supply = <&vdda0v9_image>;
-+	avdd-1v8-supply = <&vcca1v8_image>;
-+	status = "okay";
-+};
-+
-+&hdmi_in {
-+	hdmi_in_vp0: endpoint {
-+		remote-endpoint = <&vp0_out_hdmi>;
-+	};
-+};
-+
-+&hdmi_out {
-+	hdmi_out_con: endpoint {
-+		remote-endpoint = <&hdmi_con_in>;
-+	};
-+};
-+
-+
-+&hdmi_sound {
-+	status = "okay";
-+};
-+
-+
-+&i2s0_8ch {
-+	status = "okay";
-+};
-+
-+
-+&vp0 {
-+	vp0_out_hdmi: endpoint@ROCKCHIP_VOP2_EP_HDMI0 {
-+		reg = <ROCKCHIP_VOP2_EP_HDMI0>;
-+		remote-endpoint = <&hdmi_in_vp0>;
-+	};
-+};
+I checked unaligned direct I/O, including flush and FUA, with
+logical blocks from 512 bytes to 4 KiB.
 
--- 
-2.43.0
+Link to v1: https://lore.kernel.org/r/20261209-submit-null-blk-storage-efficiency-v1-0-fca6d77d843f@gmail.com
+
+---
+Peder Bergan (2):
+      null_blk: skip holes in uncached discards
+      null_blk: batch uncached I/O to full backing pages
+
+ drivers/block/null_blk/main.c | 69 ++++++++++++++++++++++++++++++++++++-------
+ 1 file changed, 58 insertions(+), 11 deletions(-)
+---
+base-commit: 8671fbc7b872f0f1c7d3c450b58a0fd61b6c427c
+change-id: 20261209-submit-null-blk-storage-efficiency-ac72b5973ec5
+
+Best regards,
+--  
+Peder Bergan <peder.bergan@gmail.com>
 
