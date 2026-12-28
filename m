@@ -1,66 +1,94 @@
 From: Peder Bergan <peder.bergan@gmail.com>
-Subject: [PATCH v2 0/2] null_blk: reduce work under the storage lock
-Date: Mon, 28 Dec 2026 23:36:35 +0100
-Message-Id: <20261228-submit-null-blk-storage-efficiency-v2-0-23a999e942fa@gmail.com>
+Date: Mon, 28 Dec 2026 23:36:36 +0100
+Subject: [PATCH v2 1/2] null_blk: skip holes in uncached discards
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAHPkMmsC/5WOwQ6CMBBEf8X07CoUEfHkfxgP7bKVVSimRQIh/
- LstJt49vsnkzczCk2Py4ryZhaOBPXc2gNxuBNbK3gm4CixkIo+pTErwb91yD/bdNKCbJ/i+cyr
- UyBhGJosTKCykzssiI8xFEL0cGR7Xkevty8HyIOyjOTa08gTaKYt1jCLufwuWxh4qQnmK1Zrj4
- rQeHtKo/OvbkEICBtWxKorqdMjM5d4qbnbYteK2LMsHvAB3KxEBAAA=
-X-Change-ID: 20261209-submit-null-blk-storage-efficiency-ac72b5973ec5
+Message-Id: <20261228-submit-null-blk-storage-efficiency-v2-1-23a999e942fa@gmail.com>
+References: <20261228-submit-null-blk-storage-efficiency-v2-0-23a999e942fa@gmail.com>
+In-Reply-To: <20261228-submit-null-blk-storage-efficiency-v2-0-23a999e942fa@gmail.com>
 To: Jens Axboe <axboe@kernel.dk>
 Cc: linux-block@vger.kernel.org, Nilay Vaish <nilayvaish@google.com>, 
  Christoph Hellwig <hch@infradead.org>, Chung-Wei Lan <zwwe1f@gmail.com>, 
  Bin Luo <luob87709@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798497398; l=1481;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798497398; l=2418;
  i=peder.bergan@gmail.com; s=kernel-contributions; h=from:subject:message-id;
- bh=58PlXuytVxXXKx1PYvXhrp9GPKwuI4VF7UYNpTpr33Q=;
- b=3iRT9vJ+Hxa6IgxgCY/J7vohXvLUEPHvEFhZTM4DWdkoYKZCpHaDcOZXpVT7rWt2Q3fmUu2EP
- My8S0UW6pJyBHA1x/Y63hWj0o0+5oYIOgPLDBBn6cWkBd2sTiXO1auJ
+ bh=LJWy+NtXM0oNJla4iU9JqTSi8Wz1uQN+FksiEpnUswk=;
+ b=zgAOqWYexyzRE9WHOAPActd/LttN+EOPHMnkAm6Po+1Qs27RwpPIwqw7HbPJJu/1gs5TJIM/5
+ 8DjxHSAB0NyBKy1Ojkwk2swGKkPmK1PF+hMT+XHfmemaSUU9RzQMMo4
 X-Developer-Key: i=peder.bergan@gmail.com; a=ed25519;
  pk=39790pn1YZCulHBoUG1uiQI1Hm01EvhBEa2zVrS/yN0=
 X-Endpoint-Received: by B4 Relay for peder.bergan@gmail.com/kernel-contributions with auth_id=1395
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-For uncached memory-backed devices with 512-byte logical blocks,
-skip holes during discard and copy full backing pages in one go.
+A 512 MiB discard with 512-byte logical blocks does a million
+XArray lookups under the storage lock even if most of the range
+is empty.
 
-In ten paired runs, a sparse 512 MiB discard with six written
-sectors took 0.61 ms instead of 3.47 ms, including blkdiscard
-startup. A dense 16 MiB discard took 16% less time.
+Walk the populated pages with xa_for_each_range() and clear the
+discarded bits once per page. Limit this to uncached devices with
+512-byte blocks, where each sector has a validity bit. Keep the
+per-block loop for larger blocks and for cache invalidation.
 
-With three 127 KiB writers and a 4 KiB reader at saturation,
-patch 2 raised write IOPS by 95% and cut read p99 by 41%
-(median paired changes). Single-sector writes took 1.4% longer.
-Results with 4 KiB logical blocks or caching varied across runs.
-
+Signed-off-by: Peder Bergan <peder.bergan@gmail.com>
 ---
-Changes in v2:
-- Rebase on for-next after the XArray conversion and Chung-Wei
-  Lan's fix for unaligned I/O.
-- Use xa_for_each_range() for discard. Batch only aligned full
-  pages and require all sectors to be valid on read.
+ drivers/block/null_blk/main.c | 34 ++++++++++++++++++++++++++++++++--
+ 1 file changed, 32 insertions(+), 2 deletions(-)
 
-I checked unaligned direct I/O, including flush and FUA, with
-logical blocks from 512 bytes to 4 KiB.
+diff --git a/drivers/block/null_blk/main.c b/drivers/block/null_blk/main.c
+index 4ab89085eb8ddd..7e36195a327bfa 100644
+--- a/drivers/block/null_blk/main.c
++++ b/drivers/block/null_blk/main.c
+@@ -1206,8 +1206,8 @@ static void copy_from_nullb(struct nullb *nullb, void *dest, loff_t pos,
+ 	}
+ }
+ 
+-blk_status_t null_handle_discard(struct nullb_device *dev,
+-				 sector_t sector, sector_t nr_sectors)
++static blk_status_t null_discard_sectors(struct nullb_device *dev,
++					 sector_t sector, sector_t nr_sectors)
+ {
+ 	struct nullb *nullb = dev->nullb;
+ 	size_t n = nr_sectors << SECTOR_SHIFT;
+@@ -1227,6 +1227,36 @@ blk_status_t null_handle_discard(struct nullb_device *dev,
+ 	return BLK_STS_OK;
+ }
+ 
++blk_status_t null_handle_discard(struct nullb_device *dev,
++				 sector_t sector, sector_t nr_sectors)
++{
++	sector_t end = sector + nr_sectors;
++	struct nullb_page *page;
++	unsigned long index;
++
++	if (null_cache_active(dev->nullb) || dev->blocksize != SECTOR_SIZE ||
++	    !nr_sectors || nr_sectors > SIZE_MAX >> SECTOR_SHIFT ||
++	    (end - 1) >> PAGE_SECTORS_SHIFT > ULONG_MAX)
++		return null_discard_sectors(dev, sector, nr_sectors);
++
++	spin_lock_irq(&dev->nullb->lock);
++	xa_for_each_range(&dev->data, index, page, sector >> PAGE_SECTORS_SHIFT,
++			  (end - 1) >> PAGE_SECTORS_SHIFT) {
++		sector_t start = (sector_t)index << PAGE_SECTORS_SHIFT;
++		unsigned int first = max(sector, start) - start;
++		unsigned int last = min_t(sector_t, end - start, PAGE_SECTORS);
++
++		bitmap_clear(page->bitmap, first, last - first);
++		if (null_page_empty(page)) {
++			xa_erase(&dev->data, index);
++			null_free_page(page);
++		}
++	}
++	spin_unlock_irq(&dev->nullb->lock);
++
++	return BLK_STS_OK;
++}
++
+ static blk_status_t null_handle_flush(struct nullb *nullb)
+ {
+ 	int err;
 
-Link to v1: https://lore.kernel.org/r/20261209-submit-null-blk-storage-efficiency-v1-0-fca6d77d843f@gmail.com
-
----
-Peder Bergan (2):
-      null_blk: skip holes in uncached discards
-      null_blk: batch uncached I/O to full backing pages
-
- drivers/block/null_blk/main.c | 69 ++++++++++++++++++++++++++++++++++++-------
- 1 file changed, 58 insertions(+), 11 deletions(-)
----
-base-commit: 8671fbc7b872f0f1c7d3c450b58a0fd61b6c427c
-change-id: 20261209-submit-null-blk-storage-efficiency-ac72b5973ec5
-
-Best regards,
---  
-Peder Bergan <peder.bergan@gmail.com>
+-- 
+2.98.0
 
