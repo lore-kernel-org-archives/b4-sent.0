@@ -1,59 +1,108 @@
-From: Christopher Griffin <christophergriffin05@gmail.com>
-Date: Mon, 28 Dec 2026 09:47:31 -0600
-Subject: [PATCH 3/3] mtd: parsers: qcom: Accept up to 80 partitions
+From: Bin Kong <0x200kb@gmail.com>
+Date: Mon, 28 Dec 2026 23:55:58 +0800
+Subject: [PATCH v2] iio: adc: qcom-pm8xxx-xoadc: Assign amux_ip_rsv for
+ parsed channels
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261228-mtd-qcomsmem-80-v1-3-2c7aaee8ff16@gmail.com>
-References: <20261228-mtd-qcomsmem-80-v1-0-2c7aaee8ff16@gmail.com>
-In-Reply-To: <20261228-mtd-qcomsmem-80-v1-0-2c7aaee8ff16@gmail.com>
-To: Miquel Raynal <miquel.raynal@bootlin.com>, 
- Richard Weinberger <richard@nod.at>, Vignesh Raghavendra <vigneshr@ti.com>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>
-Cc: Manivannan Sadhasivam <mani@kernel.org>, linux-mtd@lists.infradead.org, 
- devicetree@vger.kernel.org, linux-arm-msm@vger.kernel.org, 
- linux-kernel@vger.kernel.org, 
- Christopher Griffin <christophergriffin05@gmail.com>
+Message-Id: <20261228-lumia-02-xoadc-rsv-v2-1-52a1544a7177@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAI2GMmsC/22NwQ6CMBAFf4X07Jp2UwE9+R+GQ2kLrAFqWmgwh
+ H+3oEePk7w3s7JgPdnAbtnKvI0UyI0J8JQx3amxtUAmMUOOuUBeQD8PpIAjLE4ZDT5EUDKXiKr
+ URtYsHV/eNrQc0kf15TDXT6un3bQvOgqT8++jGsW++wXwbyAKEMCvF67KQjbG8Hs7KOrP2g2s2
+ rbtA/0mA9XGAAAA
+X-Change-ID: 20261207-lumia-02-xoadc-rsv-a46422a8cd4b
+To: Jonathan Cameron <jic23@kernel.org>
+Cc: Andy Shevchenko <andy@kernel.org>, 
+ =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
+ David Lechner <dlechner@baylibre.com>, linux-arm-msm@vger.kernel.org, 
+ linux-iio@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org, Bin Kong <0x200kb@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798472848; l=1160;
- i=christophergriffin05@gmail.com; s=20261024; h=from:subject:message-id;
- bh=kSfDnZ2Y+RZJEHrMpy3I0gYldrcxRVAk0hIy4jxYuSE=;
- b=ns/tV+IIs9IitU8jT4a8enhQ00abXG6XtaV1fLyZ1m9jsaujYC0ZUu/PcGiqhBl8SDyasW5RO
- b2yJ7zdQlkWC/vkD7mxcdgiKFSVSxaV965UChOOeK9zWAhG88EcaUhk
-X-Developer-Key: i=christophergriffin05@gmail.com; a=ed25519;
- pk=oa9tkTNpiGoFWdGvpDHXLSobApmsh9BfrJRJrRJAvWA=
-X-Endpoint-Received: by B4 Relay for christophergriffin05@gmail.com/20261024 with auth_id=1309
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798473371; l=3065;
+ i=0x200kb@gmail.com; s=lumia-b4; h=from:subject:message-id;
+ bh=hjog4UQDYPZjb6mqDlxjXRdIcAm0tRFoGYeApDFN+X4=;
+ b=6qwJOisl0ZFSsWlQem8I234vY29CyGoPqDTi2AQk7Pn0GrSCBbP/fQLsi62Ugqda7NPa97ebH
+ ReAYcfrUZ+jC4hfR9VITt3vZmSyaV1kxdd5bYcyKShWXSnm6lHx4fKu
+X-Developer-Key: i=0x200kb@gmail.com; a=ed25519;
+ pk=JxrXstI7t0Ch0PtgQy9T7B6frkqCxfLPD8H4RK9kxxU=
+X-Endpoint-Received: by B4 Relay for 0x200kb@gmail.com/lumia-b4 with auth_id=1779
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The parser refuses a version 4 table with more than 48 partitions
-("Partition numbers exceed the max limit"), and the flash then has no
-partitions at all. The Inseego FX4200, a router with a Qualcomm SDX72,
-has 56.
+pm8xxx_read_channel_rsv() uses ch->amux_ip_rsv to program the
+ADC_ARB_USRP_RSV reference selection bits on variants without
+broken_ratiometric (PM8018, PM8038, and PM8921), and
+pm8xxx_xoadc_parse_channel() validates the optional "qcom,ratiometric"
+property into local variable rsv. However, ch->amux_ip_rsv is never
+assigned anywhere in pm8xxx_xoadc_parse_channel(), leaving it stuck at
+0 (AMUX_RSV0) for every channel instead of the channel table default or
+the device-tree override.
 
-Raise the limit to 80, the number that the downstream NAND driver for
-this platform accepts in a version 4 table. The table is checked against
-the size of the SMEM item, so the limit does not guard the memory access.
+Check for "qcom,ratiometric" with fwnode_property_present(), propagate
+any property read error, and assign ch->amux_ip_rsv to the validated
+override or fall back to hwchan->amux_ip_rsv when absent.
 
-Signed-off-by: Christopher Griffin <christophergriffin05@gmail.com>
+Fixes: 63c3ecd946d4 ("iio: adc: add a driver for Qualcomm PM8xxx HK/XOADC")
+Cc: stable@vger.kernel.org
+Signed-off-by: Bin Kong <0x200kb@gmail.com>
 ---
- drivers/mtd/parsers/qcomsmempart.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+Base: linux-next (next-20261221)
 
-diff --git a/drivers/mtd/parsers/qcomsmempart.c b/drivers/mtd/parsers/qcomsmempart.c
-index 6d4461707..dbfef1771 100644
---- a/drivers/mtd/parsers/qcomsmempart.c
-+++ b/drivers/mtd/parsers/qcomsmempart.c
-@@ -18,7 +18,7 @@
- #define SMEM_FLASH_PART_MAGIC1		0x55ee73aa
- #define SMEM_FLASH_PART_MAGIC2		0xe35ebddb
- #define SMEM_FLASH_PTABLE_V4		4
--#define SMEM_FLASH_PTABLE_MAX_PARTS_V4	48
-+#define SMEM_FLASH_PTABLE_MAX_PARTS_V4	80
- #define SMEM_FLASH_PTABLE_HDR_LEN	(4 * sizeof(u32))
- #define SMEM_FLASH_PTABLE_NAME_SIZE	16
+Tool disclosure: an AI coding assistant assisted with investigating the
+PM8921 XOADC miscalibration and drafting this patch. The v1 fix was
+verified on Nokia Lumia 1020 (MSM8960 + PM8921) running Linux 6.12.
+This v2 was compile-tested for ARM.
+---
+Changes in v2:
+- Check for "qcom,ratiometric" with fwnode_property_present(), propagate
+  read errors, and assign the default in the else branch (Jonathan
+  Cameron).
+- Link to v1: https://patch.msgid.link/20261227-lumia-02-xoadc-rsv-v1-1-0950a874fdd0@gmail.com
+---
+ drivers/iio/adc/qcom-pm8xxx-xoadc.c | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/iio/adc/qcom-pm8xxx-xoadc.c b/drivers/iio/adc/qcom-pm8xxx-xoadc.c
+index bb86b2f3a..482f4651b 100644
+--- a/drivers/iio/adc/qcom-pm8xxx-xoadc.c
++++ b/drivers/iio/adc/qcom-pm8xxx-xoadc.c
+@@ -742,6 +742,7 @@ static int pm8xxx_xoadc_parse_channel(struct device *dev,
+ 	const char *name = fwnode_get_name(fwnode);
+ 	const struct xoadc_channel *hwchan;
+ 	u32 pre_scale_mux, amux_channel, reg[2];
++	const char *prop_name;
+ 	u32 rsv, dec;
+ 	int ret;
+ 	int chid;
+@@ -781,7 +782,12 @@ static int pm8xxx_xoadc_parse_channel(struct device *dev,
+ 	/* Everyone seems to use default ("type 2") decimation */
+ 	ch->decimation = VADC_DEF_DECIMATION;
  
+-	if (!fwnode_property_read_u32(fwnode, "qcom,ratiometric", &rsv)) {
++	prop_name = "qcom,ratiometric";
++	if (fwnode_property_present(fwnode, prop_name)) {
++		ret = fwnode_property_read_u32(fwnode, prop_name, &rsv);
++		if (ret)
++			return ret;
++
+ 		ch->calibration = VADC_CALIB_RATIOMETRIC;
+ 		if (rsv > XOADC_RSV_MAX) {
+ 			dev_err(dev, "%s too large RSV value %d\n", name, rsv);
+@@ -791,6 +797,9 @@ static int pm8xxx_xoadc_parse_channel(struct device *dev,
+ 			dev_err(dev, "%s invalid RSV value %d\n", name, rsv);
+ 			return -EINVAL;
+ 		}
++		ch->amux_ip_rsv = rsv;
++	} else {
++		ch->amux_ip_rsv = hwchan->amux_ip_rsv;
+ 	}
+ 
+ 	/* Optional decimation, if omitted we use the default */
 
--- 
-2.43.0
+---
+base-commit: 742bc5bf1c12d4ca86de3d45fc3347781332dd54
+change-id: 20261207-lumia-02-xoadc-rsv-a46422a8cd4b
+
+Best regards,
+--  
+Bin Kong <0x200kb@gmail.com>
 
