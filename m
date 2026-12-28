@@ -1,291 +1,226 @@
-From: Dominic Jackson Young <dominicy77@proton.me>
-Date: Mon, 28 Dec 2026 04:09:26 +0000
-Subject: [PATCH v4] drm/amdgpu: escalate if shader stays busy after a
- compute pipe reset
+From: Matt Cabrices <mattcabrices@gmail.com>
+Date: Sun, 27 Dec 2026 23:15:13 -0500
+Subject: [PATCH] usb: typec: tcpm: Wait for a stable Rp before changing the
+ current limit
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261228-fix3-staging-v4-1-ae207a570009@proton.me>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/32NzQ6CMBAGX4X0bA27hZZ68j2MB34WqImUtEg0h
- He3xYsxkeNkv5ldmCdnyLNTsjBHs/HGDgGyQ8Lqvhw64qYJzDBFCYiKt+YpuJ/KzgwdJ6llmme
- iUggsKKOjcN9yl+uH/aO6UT3FRlz0xk/WvbZ/M8Tdn/QMHLguqNVKZA0inUdnJzsc78RiesY9G
- YNcg4K0kFrkRfkriz1ZBBmF1gLyLAeN3/K6rm9SM7sZNAEAAA==
-X-Change-ID: 20261227-fix3-staging-e6960543b721
-To: amd-gfx@lists.freedesktop.org
-Cc: Jesse Zhang <jesse.zhang@amd.com>, 
- Felix Kuehling <Felix.Kuehling@amd.com>, 
- =?utf-8?q?Christian_K=C3=B6nig?= <christian.koenig@amd.com>, 
- Armas Spann <zappel@simple-co.de>, 
- =?utf-8?q?Timur_Krist=C3=B3f?= <timur.kristof@gmail.com>, 
- Alex Deucher <alexander.deucher@amd.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798430987; l=11839;
- i=dominicy77@proton.me; s=default; h=from:subject:message-id;
- bh=PEAq2ugBdQ3+hfG0SKBjmc2QtkgrGT+KtkHi/K/lFZo=;
- b=Sj1Q2ERwiNkaqhlCBZSbeBl2IAkDgtKGJYo0ynfsAbDsdkBOUTH1rZXqsrI7lwnCka8+G+sx9
- gVkhnfYzq8gB/78SeAPsx2pTd1CvHG/yeqmCr4XLeYy8lGGfsdbgIby
-X-Developer-Key: i=dominicy77@proton.me; a=ed25519;
- pk=TDKWI0drdgJ2w4yBLlUTwfBc3lPfM/U+S/+PV9Kwhbk=
-X-Endpoint-Received: by B4 Relay for dominicy77@proton.me/default with auth_id=2004
+Message-Id: <20261227-usb-tcpm-stable-rp-v1-1-ccfda9897a68@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQ6CQAxG4auQrm0CXQDhKsYFHX61RHEyHYgJ4
+ e6OuvwW7+3kSAanodopYTO311LQnCoK93G5gW0qJqmlbUQ6Xl05h/hkz6M+wCnypEArnfYSQCW
+ MCVd7/6bny9++6oyQvyc6jg++Ej1edgAAAA==
+X-Change-ID: 20261227-usb-tcpm-stable-rp-dbee627b82ce
+To: Badhri Jagan Sridharan <badhri@google.com>, 
+ Heikki Krogerus <heikki.krogerus@linux.intel.com>, 
+ Greg Kroah-Hartman <gregkh@linuxfoundation.org>
+Cc: linux-usb@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Haipeng Lin <jimmie.lin@gmail.com>, Matt Cabrices <mattcabrices@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798431320; l=8372;
+ i=mattcabrices@gmail.com; s=20261227; h=from:subject:message-id;
+ bh=Ay1VoPYrCVvFoBPWszogAPtL6YJuKzGvD1XnD0PQKPk=;
+ b=EcCZvnIFLSfbt6tXGKVZUpGyK2afLYuD7tCp4OHSO+wIKzNNNMmRWACLkurcltDRUUleFcxT1
+ GcGkOrP7NVgAsxjOOgkCfv/df4/N0fnkmHX0SwlNqEhfoZVIDsYaS0S
+X-Developer-Key: i=mattcabrices@gmail.com; a=ed25519;
+ pk=O3EYwFJ6RGuQV3rCuhEBLpdFyMKFDsZy/HLXUaj1LU8=
+X-Endpoint-Received: by B4 Relay for mattcabrices@gmail.com/20261227 with auth_id=2005
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Since commit 913c0d83be57 ("drm/amdgpu/mes12: enable compute MMIO pipe
-reset"), a compute queue whose HQD cannot be dequeued during the MMIO
-queue reset ("failed to wait on hqd deactivate") falls back to a reset of
-its MEC pipe, and mes_v12_0_reset_hw_queue() reports success when that
-pipe reset returns 0. Before that commit the fallback returned
--EOPNOTSUPP and KFD escalated to a full GPU reset.
+A sink without a PD contract takes the current that the source advertises
+with its Rp. In SNK_READY, every change of it is applied at once.
 
-On a Radeon AI PRO R9700 (gfx 12.0.1) with a hung GEMM queue, the pipe
-reset does not recover the device. After it, with no process left,
-GRBM_STATUS stays at 0xa840782c (TA_BUSY, SPI_BUSY and CP_BUSY set), no
-wave is active, and every new compute queue hangs. Because the queue
-reset "succeeded", KFD marks the queue as reset and the device stays
-wedged until a reboot:
+A source that supports PD 3.x switches Rp to 1.5 A (SinkTxNG) while it
+sends a message. If the sink does not answer, because of "pd-disable" for
+example, the source keeps sending its capabilities, and the limit follows
+each time:
 
-  MES(0) failed to respond to msg=REMOVE_QUEUE
-  MES(0) failed to respond to msg=SUSPEND
-  failed to suspend all gangs
-  reset compute queue (1:1:2)
-  failed to wait on hqd deactivate
-  queue id 0x1 at pasid 4834 is reset
-  [drm] device wedged, but no recovery needed
+  [ 1444.965071] CC1: 5 -> 4, CC2: 0 -> 0 [state SNK_READY, polarity 0, connected]
+  [ 1444.965075] Setting voltage/current limit 5000 mV 1500 mA
+  [ 1444.966213] CC1: 4 -> 5, CC2: 0 -> 0 [state SNK_READY, polarity 0, connected]
+  [ 1444.966217] Setting voltage/current limit 5000 mV 3000 mA
 
-Have mes_v12_0_reset_hw_queue() record when a compute queue needed the
-pipe reset fallback, and add an optional check_pipe_reset callback that
-amdgpu_gfx_reset_mes_compute() calls once, after every hung queue has
-been reset. The gfx12 implementation waits up to usec_timeout for TA and
-SPI to go idle, with GFXOFF disallowed, reading GRBM_STATUS without KIQ
-and sleeping between reads. If the shader stays busy, the reset fails,
-the reset rings are left to the full reset instead of being tested and
-replayed, and the existing paths escalate to a full GPU reset (KFD:
-reset_queues_mes() fails, remove_queue_mes_on_reset_option() calls
-kfd_hws_hang(); a kernel compute ring: the ring reset fails and the job
-timeout handler resets the GPU). Other work on the GPU can keep TA or
-SPI busy as well; the cost is then a full reset where a queue is
-already stuck.
+On an MT6835 tablet with such a charger, that is about 12 changes of the
+charger's input limit per second, for as long as it is plugged in.
 
-Fixes: 913c0d83be57 ("drm/amdgpu/mes12: enable compute MMIO pipe reset")
-Closes: https://github.com/ROCm/TheRock/issues/10783
-Cc: stable@vger.kernel.org
-Assisted-by: Claude:claude-opus-5-5 umr
-Signed-off-by: Dominic Jackson Young <dominicy77@proton.me>
+The Type-C specification lets a sink wait for tRpValueChange, 10 to 20 ms,
+before it takes a new value as a change. Do that: start a timer when the
+advertised current is no longer the one in use, and stop it when the source
+is back at that one. A change to a lower value does not restart the timer,
+so a source that keeps changing between lower values cannot delay the
+reaction beyond tSinkAdj (60 ms). A change to a higher value than the one
+in use does restart it, so that a short one is never taken. Without Rp, the
+limit goes to 0 at once, as before.
+
+Tested under QEMU with KASAN and lockdep, with a pretend port controller:
+changes of 1 ms are ignored, lasting ones are applied after 15 to 17 ms,
+and a source that flaps between lower values is followed within 20 ms.
+An MT6835 tablet runs with this change. On a PD charger, the CC pins
+changed 102 times in the first ten seconds, and the limit was set once,
+to 3 A.
+
+Written with Claude (Anthropic), which also wrote this changelog.
+Reviewed with Gemini (Google), which found that earlier versions could put
+off a lower limit for as long as the source kept changing its Rp, and take
+a higher one that lasted only for a moment.
+
+Fixes: f0690a25a140 ("staging: typec: USB Type-C Port Manager (tcpm)")
+Cc: Haipeng Lin <jimmie.lin@gmail.com>
+Signed-off-by: Matt Cabrices <mattcabrices@gmail.com>
 ---
-Tested on one Radeon AI PRO R9700 (gfx 12.0.1, MES firmware 0x97) with
-Arch Linux's 7.3.11 kernel plus this change (the same code without the
-is_kq argument, which 7.3.11 does not have yet). The hang comes from a
-small public reproducer: a tight loop of bf16 GEMMs on one compute queue
-while a second thread copies pageable host memory to the GPU [1].
+This changes the same place in _tcpm_cc_change() as "usb: typec: tcpm:
+Wait for SinkTxOk instead of polling for it" [1]. The two do not depend on
+each other: with both, tcpm_rp_value_changed() replaces the call of
+tcpm_set_current_limit(), and the new "else if" of [1] stays as it is. That
+builds. I can rebase if [1] is applied first.
 
-- 7.3.11 as it is: the hang leaves the card wedged until a reboot, or
-  until a full reset is forced through amdgpu_gpu_recover in debugfs.
-- 7.3.11 with this version: ten forced hangs, ten recoveries, each with
-  "shader still busy after compute pipe reset, GRBM_STATUS 0xa840782c",
-  a MODE1 reset and "GPU reset(N) succeeded!"; GEMMs ran normally
-  afterwards. Three of the hangs were with no display on the card, two
-  with a monitor on it while the desktop was rendered on the iGPU,
-  three with the whole desktop rendered on the card, and two in a
-  QEMU/KVM guest with the card passed through by vfio-pci.
-- In one of the runs with a monitor on the card, the hang was caught by
-  a job timeout on kernel ring comp_1.1.0 instead of by KFD: the check
-  made the ring reset fail and the job timeout handler reset the GPU. A
-  second later MES did not answer REMOVE_QUEUE for the test process's
-  queues and KFD started a second MODE1 reset; both resets succeeded.
-- In the same guest with the stock 7.3.11 driver the card stayed
-  wedged; rebooting the guest recovered it (vfio-pci resets it by FLR).
-- Another user applied v3 to a 7.4.0 kernel and reports two hangs on an
-  RX 9070 XT (gfx1201, MES 0x97) recovered the same way, one from the
-  reproducer and one from a real workload (a long LLM prompt prefill) [3].
-- Earlier versions of the check: v3 one hang of one, v1/v2 five of five.
-
-The same wedge is reported with Linux 7.4.0 on RX 9070 XT cards [2]. On
-amd-staging-drm-next this version is compile-tested only (W=1, no
-warnings). mes_v11_0_reset_hw_queue() has the same fallback after a
-failed MMIO queue reset; it is not changed here because I could not test
-it. After the MODE1 reset, the PyTorch profiler on this machine records
-no kernel dispatches until a reboot; I have not looked into that.
-
-[1] https://github.com/Techlm77/gfx1201-hipblaslt-workaround/blob/main/tools/hang_ab.py
-[2] https://github.com/ROCm/TheRock/issues/10783
-[3] https://github.com/ROCm/TheRock/issues/10783#issuecomment-8117913371
+[1] https://lore.kernel.org/linux-usb/20261219094902.2250467-1-gabin278@gmail.com/
 ---
-Changes in v4:
-- Answer the sashiko review of v3: no RLC safe mode around the poll
-  (its in_safe_mode flag is not refcounted and can race with the
-  clock gating code; GFXOFF stays disallowed), and leave the reset
-  rings to the full GPU reset when the check fails instead of testing
-  and replaying them.
-- Commit message: also name the kernel ring path to the full reset.
-- Test notes for this version.
-- Link to v3: https://patch.msgid.link/20261227-fix3-staging-v3-1-239931545192@proton.me
+ drivers/usb/typec/tcpm/tcpm.c | 65 +++++++++++++++++++++++++++++++++++++++++--
+ include/linux/usb/pd.h        |  1 +
+ 2 files changed, 63 insertions(+), 3 deletions(-)
 
-Changes in v3:
-- Address the sashiko review of v1/v2: read GRBM_STATUS with
-  RREG32_NO_KIQ (no MES lock recursion on SR-IOV), poll with
-  read_poll_timeout() and sleeps instead of a udelay(1) spin, and keep
-  GFXOFF disallowed and the RLC in safe mode while polling.
-- Check once, after every hung queue has been reset, through a new
-  check_pipe_reset callback called from amdgpu_gfx_reset_mes_compute(),
-  instead of inside each queue reset.
-- Subject prefix drm/amdgpu, as amdgpu_gfx.c and amdgpu_mes.h change too.
-- Test notes for this version.
-- Link to v2: https://patch.msgid.link/20261227-fix3-staging-v2-1-c1710869358a@proton.me
-
-Changes in v2:
-- Use my full name in From: and Signed-off-by:; no code change.
-- Test notes: four forced hangs instead of three.
-- Link to v1: https://patch.msgid.link/20261227-fix3-staging-v1-1-98ef9734d22e@proton.me
----
- drivers/gpu/drm/amd/amdgpu/amdgpu_gfx.c | 18 ++++++++++++
- drivers/gpu/drm/amd/amdgpu/amdgpu_mes.h |  4 +++
- drivers/gpu/drm/amd/amdgpu/mes_v12_0.c  | 49 +++++++++++++++++++++++++++++----
- 3 files changed, 65 insertions(+), 6 deletions(-)
-
-diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_gfx.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_gfx.c
-index 225815e98..49ccab6c2 100644
---- a/drivers/gpu/drm/amd/amdgpu/amdgpu_gfx.c
-+++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_gfx.c
-@@ -2588,6 +2588,7 @@ int amdgpu_gfx_reset_mes_compute(struct amdgpu_device *adev,
- 	}
- 
- 	guard(mutex)(&adev->gfx.mec.reset_mutex);
-+	adev->mes.pipe_reset_needs_check = false;
- 	/* stop the drm schedulers for all compute queues */
- 	amdgpu_gfx_reset_stop_compute_scheds(adev, ring);
- 	/* suspend all will determine which queues are hung.
-@@ -2665,6 +2666,23 @@ int amdgpu_gfx_reset_mes_compute(struct amdgpu_device *adev,
- 			goto out;
- 	}
- 
-+	/*
-+	 * A queue reset that had to fall back to a pipe reset may have left the
-+	 * hung work in the shader pipeline. Check once all hung queues have been
-+	 * reset, and fail so that the caller does a full GPU reset.
-+	 */
-+	if (adev->mes.pipe_reset_needs_check) {
-+		adev->mes.pipe_reset_needs_check = false;
-+		if (adev->mes.funcs->check_pipe_reset) {
-+			r = adev->mes.funcs->check_pipe_reset(&adev->mes);
-+			if (r) {
-+				/* leave the reset rings to the full GPU reset */
-+				n_deferred = 0;
-+				goto out;
-+			}
-+		}
-+	}
-+
- remove_bad_queue:
- 	/* MES doesn't detect any hung queue but we have a known bad queue
- 	 * and it is not KCQ
-diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_mes.h b/drivers/gpu/drm/amd/amdgpu/amdgpu_mes.h
-index b29633ede..3b849c567 100644
---- a/drivers/gpu/drm/amd/amdgpu/amdgpu_mes.h
-+++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_mes.h
-@@ -87,6 +87,8 @@ struct amdgpu_mes {
- 	uint32_t			kiq_version;
- 	uint32_t			fw_version[AMDGPU_MAX_MES_PIPES];
- 	bool                            enable_legacy_queue_map;
-+	/* a compute queue reset fell back to a pipe reset; see check_pipe_reset */
-+	bool				pipe_reset_needs_check;
- 
- 	uint32_t                        total_max_queue;
- 	uint32_t                        max_doorbell_slices;
-@@ -517,6 +519,8 @@ struct amdgpu_mes_funcs {
- 	int (*reset_hw_queue)(struct amdgpu_mes *mes,
- 			      struct mes_reset_queue_input *input);
- 
-+	int (*check_pipe_reset)(struct amdgpu_mes *mes);
-+
- 	int (*detect_and_reset_hung_queues)(struct amdgpu_mes *mes,
- 			      struct mes_detect_and_reset_queue_input *input);
- 
-diff --git a/drivers/gpu/drm/amd/amdgpu/mes_v12_0.c b/drivers/gpu/drm/amd/amdgpu/mes_v12_0.c
-index 988e05823..f2f15f6d6 100644
---- a/drivers/gpu/drm/amd/amdgpu/mes_v12_0.c
-+++ b/drivers/gpu/drm/amd/amdgpu/mes_v12_0.c
-@@ -23,6 +23,7 @@
- 
- #include <linux/firmware.h>
- #include <linux/module.h>
-+#include <linux/iopoll.h>
- #include "amdgpu.h"
- #include "gfx_v12_0.h"
- #include "soc15_common.h"
-@@ -1200,6 +1201,33 @@ static void mes_v12_0_enable_unmapped_doorbell_handling(
- 	WREG32_SOC15(GC, 0, regCP_UNMAPPED_DOORBELL, data);
+diff --git a/drivers/usb/typec/tcpm/tcpm.c b/drivers/usb/typec/tcpm/tcpm.c
+index d839695f6..6d159493f 100644
+--- a/drivers/usb/typec/tcpm/tcpm.c
++++ b/drivers/usb/typec/tcpm/tcpm.c
+@@ -542,6 +542,8 @@ struct tcpm_port {
+ 	struct kthread_work vdm_state_machine;
+ 	struct hrtimer enable_frs_timer;
+ 	struct kthread_work enable_frs;
++	struct hrtimer rp_value_timer;
++	struct kthread_work rp_value_work;
+ 	struct hrtimer vdm_discovery_timer;
+ 	struct kthread_work vdm_discovery_work;
+ 	bool vdm_discovery_armed;
+@@ -6626,6 +6628,29 @@ static void tcpm_state_machine_work(struct kthread_work *work)
+ 	mutex_unlock(&port->lock);
  }
  
 +/*
-+ * After a compute queue could not be dequeued, its MEC pipe is reset. That
-+ * restarts the MEC but does not clear work the queue left in the shader
-+ * pipeline: a memory request of the hung queue can keep TA and SPI busy with
-+ * no wave left, and every later queue hangs behind it. Called once all hung
-+ * queues have been reset: wait up to usec_timeout for TA and SPI to go idle.
++ * Wait for tRpValueChange before following the source: one that supports PD 3.x
++ * switches to 1.5 A for each message it sends. For a lower value, the time runs
++ * from when the source left the value in use, so that changes between lower
++ * values do not put it off. A higher one has to last that long itself.
 + */
-+static int mes_v12_0_check_pipe_reset(struct amdgpu_mes *mes)
++static void tcpm_rp_value_changed(struct tcpm_port *port)
 +{
-+	struct amdgpu_device *adev = mes->adev;
-+	const u32 busy = GRBM_STATUS__TA_BUSY_MASK | GRBM_STATUS__SPI_BUSY_MASK;
-+	u32 reg = SOC15_REG_OFFSET(GC, 0, regGRBM_STATUS);
-+	u32 status;
-+	int r;
++	u32 limit = tcpm_get_current_limit(port);
 +
-+	/* keep GC powered while it is read */
-+	amdgpu_gfx_off_ctrl(adev, false);
-+	r = read_poll_timeout(RREG32_NO_KIQ, status, !(status & busy),
-+			      100, adev->usec_timeout, false, reg);
-+	amdgpu_gfx_off_ctrl(adev, true);
-+	if (r)
-+		dev_err(adev->dev,
-+			"shader still busy after compute pipe reset, GRBM_STATUS 0x%08x\n",
-+			status);
-+	return r;
++	if (limit == port->current_limit) {
++		hrtimer_cancel(&port->rp_value_timer);
++	} else if (tcpm_port_is_disconnected(port)) {
++		hrtimer_cancel(&port->rp_value_timer);
++		tcpm_set_current_limit(port, limit, 5000);
++	} else if (limit > port->current_limit ||
++		   !hrtimer_is_queued(&port->rp_value_timer)) {
++		hrtimer_start(&port->rp_value_timer,
++			      ms_to_ktime(PD_T_RP_VALUE_CHANGE),
++			      HRTIMER_MODE_REL);
++	}
 +}
 +
- static int mes_v12_0_reset_hw_queue(struct amdgpu_mes *mes,
- 				    struct mes_reset_queue_input *input)
+ static void _tcpm_cc_change(struct tcpm_port *port, enum typec_cc_status cc1,
+ 			    enum typec_cc_status cc2)
  {
-@@ -1211,12 +1239,20 @@ static int mes_v12_0_reset_hw_queue(struct amdgpu_mes *mes,
- 						   input->me_id, input->pipe_id,
- 						   input->queue_id, input->vmid,
- 						   input->is_kq);
--		if (r)
--			return mes_v12_0_reset_pipe_mmio(mes, input->queue_type,
--							 input->me_id, input->pipe_id,
--							 input->queue_id, input->vmid,
--							 input->is_kq);
--		return 0;
-+		if (!r)
-+			return 0;
-+		r = mes_v12_0_reset_pipe_mmio(mes, input->queue_type,
-+					      input->me_id, input->pipe_id,
-+					      input->queue_id, input->vmid,
-+					      input->is_kq);
-+		/*
-+		 * The queue could not be dequeued. The pipe reset restarts
-+		 * the MEC but may leave the queue's work stuck in the shader:
-+		 * have it checked once all hung queues have been reset.
-+		 */
-+		if (!r && input->queue_type == AMDGPU_RING_TYPE_COMPUTE)
-+			mes->pipe_reset_needs_check = true;
-+		return r;
- 	}
+@@ -6739,9 +6764,7 @@ static void _tcpm_cc_change(struct tcpm_port *port, enum typec_cc_status cc1,
+ 			tcpm_set_state(port, unattached_state(port), 0);
+ 		else if (!port->pd_capable &&
+ 			 (cc1 != old_cc1 || cc2 != old_cc2))
+-			tcpm_set_current_limit(port,
+-					       tcpm_get_current_limit(port),
+-					       5000);
++			tcpm_rp_value_changed(port);
+ 		break;
  
- 	memset(&mes_reset_queue_pkt, 0, sizeof(mes_reset_queue_pkt));
-@@ -1364,6 +1400,7 @@ static const struct amdgpu_mes_funcs mes_v12_0_funcs = {
- 	.resume_gang = mes_v12_0_resume_gang,
- 	.misc_op = mes_v12_0_misc_op,
- 	.reset_hw_queue = mes_v12_0_reset_hw_queue,
-+	.check_pipe_reset = mes_v12_0_check_pipe_reset,
- 	.invalidate_tlbs_pasid = mes_v12_0_inv_tlbs_pasid,
- 	.detect_and_reset_hung_queues = mes_v12_0_detect_and_reset_hung_queues,
- 	.enable_dbgext_irq = mes_v12_0_enable_dbgext_irq,
+ 	case AUDIO_ACC_ATTACHED:
+@@ -7330,6 +7353,28 @@ static void tcpm_enable_frs_work(struct kthread_work *work)
+ 	mutex_unlock(&port->lock);
+ }
+ 
++static void tcpm_rp_value_work(struct kthread_work *work)
++{
++	struct tcpm_port *port = container_of(work, struct tcpm_port,
++					      rp_value_work);
++	u32 limit;
++
++	mutex_lock(&port->lock);
++	if (port->state != SNK_READY || port->pd_capable ||
++	    tcpm_port_is_disconnected(port))
++		goto unlock;
++
++	/* The source changed its Rp again since this work was queued */
++	if (hrtimer_is_queued(&port->rp_value_timer))
++		goto unlock;
++
++	limit = tcpm_get_current_limit(port);
++	if (limit != port->current_limit)
++		tcpm_set_current_limit(port, limit, 5000);
++unlock:
++	mutex_unlock(&port->lock);
++}
++
+ static void tcpm_vdm_discovery_work(struct kthread_work *work)
+ {
+ 	struct tcpm_port *port = container_of(work, struct tcpm_port, vdm_discovery_work);
+@@ -8916,6 +8961,16 @@ static enum hrtimer_restart enable_frs_timer_handler(struct hrtimer *timer)
+ 	return HRTIMER_NORESTART;
+ }
+ 
++static enum hrtimer_restart rp_value_timer_handler(struct hrtimer *timer)
++{
++	struct tcpm_port *port = container_of(timer, struct tcpm_port,
++					      rp_value_timer);
++
++	if (port->registered)
++		kthread_queue_work(port->wq, &port->rp_value_work);
++	return HRTIMER_NORESTART;
++}
++
+ static enum hrtimer_restart vdm_discovery_timer_handler(struct hrtimer *timer)
+ {
+ 	struct tcpm_port *port = container_of(timer, struct tcpm_port, vdm_discovery_timer);
+@@ -8956,12 +9011,15 @@ struct tcpm_port *tcpm_register_port(struct device *dev, struct tcpc_dev *tcpc)
+ 	kthread_init_work(&port->event_work, tcpm_pd_event_handler);
+ 	kthread_init_work(&port->enable_frs, tcpm_enable_frs_work);
+ 	kthread_init_work(&port->vdm_discovery_work, tcpm_vdm_discovery_work);
++	kthread_init_work(&port->rp_value_work, tcpm_rp_value_work);
+ 	hrtimer_setup(&port->state_machine_timer, state_machine_timer_handler, CLOCK_MONOTONIC,
+ 		      HRTIMER_MODE_REL);
+ 	hrtimer_setup(&port->vdm_state_machine_timer, vdm_state_machine_timer_handler,
+ 		      CLOCK_MONOTONIC, HRTIMER_MODE_REL);
+ 	hrtimer_setup(&port->enable_frs_timer, enable_frs_timer_handler, CLOCK_MONOTONIC,
+ 		      HRTIMER_MODE_REL);
++	hrtimer_setup(&port->rp_value_timer, rp_value_timer_handler, CLOCK_MONOTONIC,
++		      HRTIMER_MODE_REL);
+ 	hrtimer_setup(&port->vdm_discovery_timer, vdm_discovery_timer_handler, CLOCK_MONOTONIC,
+ 		      HRTIMER_MODE_REL);
+ 
+@@ -9053,6 +9111,7 @@ EXPORT_SYMBOL_GPL(tcpm_register_port);
+ static void tcpm_cancel_timers(struct tcpm_port *port)
+ {
+ 	hrtimer_cancel(&port->vdm_discovery_timer);
++	hrtimer_cancel(&port->rp_value_timer);
+ 	hrtimer_cancel(&port->enable_frs_timer);
+ 	hrtimer_cancel(&port->vdm_state_machine_timer);
+ 	hrtimer_cancel(&port->state_machine_timer);
+diff --git a/include/linux/usb/pd.h b/include/linux/usb/pd.h
+index 914e78f8a..ddc04f866 100644
+--- a/include/linux/usb/pd.h
++++ b/include/linux/usb/pd.h
+@@ -696,6 +696,7 @@ static inline unsigned int rdo_max_power(u32 rdo)
+ 
+ #define PD_T_CC_DEBOUNCE	200	/* 100 - 200 ms */
+ #define PD_T_PD_DEBOUNCE	20	/* 10 - 20 ms */
++#define PD_T_RP_VALUE_CHANGE	15	/* 10 - 20 ms */
+ #define PD_T_TRY_CC_DEBOUNCE	15	/* 10 - 20 ms */
+ 
+ #define PD_N_CAPS_COUNT		(PD_T_NO_RESPONSE / PD_T_SEND_SOURCE_CAP)
 
 ---
-base-commit: e7b61e848adbfe70a19a9505852d853cd9c8ffde
-change-id: 20261227-fix3-staging-e6960543b721
+base-commit: 190437dbf86ed6ae20b8d57d45f9c559c49abfe9
+change-id: 20261227-usb-tcpm-stable-rp-dbee627b82ce
 
 Best regards,
 --  
-Dominic Jackson Young <dominicy77@proton.me>
+Matt Cabrices <mattcabrices@gmail.com>
 
