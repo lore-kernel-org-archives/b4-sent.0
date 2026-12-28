@@ -1,109 +1,97 @@
-From: Christoph Krapp <achterin@gmail.com>
-Date: Mon, 28 Dec 2026 18:03:59 +0100
-Subject: [PATCH mt76] wifi: mt76: mt7996: do not count the time a band is
- stopped in the survey
+From: Xingjian Du <xingjian.du97@gmail.com>
+Subject: [PATCH v2 0/2] regulator: isl6271a: add DT support and register
+ fixes
+Date: Mon, 28 Dec 2026 12:04:20 -0500
+Message-Id: <20261228-b4-series-2-isl6271a-v2-0-f2a5cc874aec@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261228-mt7996-survey-v1-1-5e8710223f68@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMyw6CMBBFf4XM2kY6CbX4K8ZFH4PUxGpmgEgI/
- 26Ly3Ny7t1AiBMJXJsNmJYk6Z0L6FMDYXT5QSrFwoAtGo1o1Wu69L1RMvNCq7IuauosDq4lKJs
- P05C+x98NSmrg/rcy+yeFqV7Vzjsh5dnlMFaVfTwf9b7/AKix/BWSAAAA
-X-Change-ID: 20261228-mt7996-survey-8ad1e582fa0e
-To: Felix Fietkau <nbd@nbd.name>, Lorenzo Bianconi <lorenzo@kernel.org>, 
- Ryder Lee <ryder.lee@mediatek.com>
-Cc: Shayne Chen <shayne.chen@mediatek.com>, 
- Sean Wang <sean.wang@mediatek.com>, linux-wireless@vger.kernel.org, 
- linux-mediatek@lists.infradead.org, Christoph Krapp <achterin@gmail.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798477455; l=3273;
- i=achterin@gmail.com; s=20261228; h=from:subject:message-id;
- bh=SaBKmgScTxaVCUEuZyOzr9Ddg+lrk+jR+6B742hq2bI=;
- b=6E37CB+yF6fRn8meLiOEeMESFDm20ElyK2TKXADT+cqRNNRkHnu2Ltn22QO9L8oP7mRxsNb+u
- 0Av7sXpX7EcBJ1Pe9DWTnawO6oodMuNcVaXyE1Gr0E3TcQonLfkmytK
-X-Developer-Key: i=achterin@gmail.com; a=ed25519;
- pk=9L4CrZCPWHcNu/C6ylT1u733Wn02NIbhnh/RsIJjeW4=
-X-Endpoint-Received: by B4 Relay for achterin@gmail.com/20261228 with auth_id=2023
+X-B4-Tracking: v=1; b=H4sIAJSWMmsC/4WNTQ6CMBBGr0Jm7Rg6lEJceQ/Doq0DjAExLRIN4
+ e7ycwCXL/ne92aIHIQjXJIZAk8SZXiuQKcEfGufDaPcVwZKySiiAp3GQ0FCiZ2hQlksTJlmnms
+ iLmFVX4Fr+ey3t+rg+HYP9uP2tS1aieMQvnt3UtvuT2JSmGJe5lpnxmnr8mvTW+nOfuihWpblB
+ 9EDEpjKAAAA
+X-Change-ID: 20261227-b4-series-2-isl6271a-76803cef22e8
+To: Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Xingjian Du <xingjian.du97@gmail.com>
+Cc: Uwe Kleine-Koenig <u.kleine-koenig@baylibre.com>, 
+ devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ linux-kernel@vger.kernel.org
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798477460; l=3073;
+ i=xingjian.du97@gmail.com; s=20261228; h=from:subject:message-id;
+ bh=5UMc2gHkFBTns121WqWMOb+nreNr+abRbRae81pCODI=;
+ b=cK4v21HP2nfY/lXpUdNfSYDqbL05eBxn3ZxnyCh3MUSa3juY25jzV3qz/71ZG4YJ9M9xhZF8X
+ vBqY8WM/0mSAqtJlD3mVIgqVqb/a95l7cq2nO3oiHfm/0Fa4PZSkGWs
+X-Developer-Key: i=xingjian.du97@gmail.com; a=ed25519;
+ pk=GpFy4vAWEcPF9KpjB4bG0NmCI97UaWCgbQow8i5E0gc=
+X-Endpoint-Received: by B4 Relay for xingjian.du97@gmail.com/20261228 with auth_id=2024
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-mt76_update_survey() adds the time since its last call to the active time
-of the current channel, also while the band is stopped. Every survey dump
-then adds more time. When the band starts again, the next update adds the
-rest of the time it was stopped, because mt7996_run() normally sets
-survey_time only on the first start.
+This two-patch series enables Device Tree support for the Intersil
+ISL6271A I2C voltage regulator and fixes its register read/write
+handling so it can safely drive CPU core voltage scaling (DVFS) on
+PXA27x devices such as the Sharp Zaurus SL-C3200.
 
-The busy time does not grow while the band is stopped, so the channel looks
-less busy than it is. hostapd uses the ratio of busy to active time to
-select a channel.
+- Patch 1 adds the binding (isil,isl6271a.yaml) describing the I2C PMIC
+  node and its three outputs (core-buck, ldo1, and ldo2), along with a
+  MAINTAINERS entry for the binding.
+- Patch 2 adds OF matching to the existing isl6271a-regulator.c driver,
+  adds the driver path to MAINTAINERS, and fixes three issues
+  encountered when pairing it with cpufreq-dt on Zaurus hardware:
+  1. Masking out the slew-rate bits (D5:D4) when reading back the
+     voltage code (the chip returns the full command byte such as 0x1a,
+     which previously exceeded n_voltages = 16 and failed).
+  2. Preserving the default 1 mV/us slew rate (D5:D4 = 01) on writes
+     and declaring a conservative 500 uV/us ramp_delay so voltage
+     transitions finish settling before the CPU clock speeds up.
+  3. Verifying that the chip responds over I2C during probe and avoiding
+     a NULL i2c_device_id dereference on Device Tree probes.
 
-Do not update the survey of a stopped band, and set survey_time on every
-start.
-
-Fixes: 98686cd21624 ("wifi: mt76: mt7996: add driver for MediaTek Wi-Fi 7 (802.11be) devices")
-Signed-off-by: Christoph Krapp <achterin@gmail.com>
----
-I used an LLM (Claude) to find the bug and write the fix, reviewed it and
-tested it as described below.
-
-Tested on an ASUS RT-BE59 (MT7991AV, PCI ID 14c3:7992), using the mt76
-driver from this tree (238127baf887) on OpenWrt's 6.18 kernel and mac80211,
-with small changes to make it build and load there. 2.4 GHz stayed on, and
-5 GHz was stopped for at least 120 seconds and running for at most 18
-seconds between two survey dumps:
-
-                              without the fix    with the fix
-  active time grew by         138 s              11 s
-
-With 5 GHz stopped, five survey dumps two seconds apart:
-
-                              without the fix    with the fix
-  active time per dump        about +2 s         no change
-
-mt76_update_survey() is shared by all mt76 drivers. They all set
-MT76_STATE_RUNNING on start, but I only tested mt7996.
-
-mt7915_run() normally sets survey_time only on the first start or if no
-other band is running, so mt7915 looks affected as well. I left it
-unchanged because I have not tested it.
----
- drivers/net/wireless/mediatek/mt76/mac80211.c    | 4 ++++
- drivers/net/wireless/mediatek/mt76/mt7996/main.c | 2 ++
- 2 files changed, 6 insertions(+)
-
-diff --git a/drivers/net/wireless/mediatek/mt76/mac80211.c b/drivers/net/wireless/mediatek/mt76/mac80211.c
-index 3fe055cae..eb1cb2056 100644
---- a/drivers/net/wireless/mediatek/mt76/mac80211.c
-+++ b/drivers/net/wireless/mediatek/mt76/mac80211.c
-@@ -1116,6 +1116,10 @@ void mt76_update_survey(struct mt76_phy *phy)
- 	struct mt76_dev *dev = phy->dev;
- 	ktime_t cur_time;
- 
-+	/* a stopped band does not listen to its channel */
-+	if (!test_bit(MT76_STATE_RUNNING, &phy->state))
-+		return;
-+
- 	if (dev->drv->update_survey)
- 		dev->drv->update_survey(phy);
- 
-diff --git a/drivers/net/wireless/mediatek/mt76/mt7996/main.c b/drivers/net/wireless/mediatek/mt76/mt7996/main.c
-index 27d9c3cea..c1add3913 100644
---- a/drivers/net/wireless/mediatek/mt76/mt7996/main.c
-+++ b/drivers/net/wireless/mediatek/mt76/mt7996/main.c
-@@ -52,6 +52,8 @@ int mt7996_run(struct mt7996_phy *phy)
- 	if (ret)
- 		goto disable_radio;
- 
-+	/* leave out the time the band was stopped */
-+	phy->mt76->survey_time = ktime_get_boottime();
- 	set_bit(MT76_STATE_RUNNING, &phy->mt76->state);
- 
- 	ieee80211_queue_delayed_work(dev->mphy.hw, &phy->mt76->mac_work,
+Testing:
+Both patches pass make ARCH=arm dt_binding_check,
+scripts/checkpatch.pl --strict, and ARMv5 W=1 compilation with zero
+warnings. Runtime probing and cpufreq-dt voltage scaling were verified
+in QEMU's terrier machine (with an emulated ISL6271A returning 0x1a at
+reset); physical SL-C3200 hardware testing is pending.
 
 ---
-base-commit: 238127baf88779c7d6c4656baca0882affd8276d
-change-id: 20261228-mt7996-survey-8ad1e582fa0e
+Changes in v2:
+- Patch 1: Change subject prefix to "regulator: dt-bindings:" per Mark
+  Brown.
+- Patch 1: Simplify commit message, drop unnecessary '|' on YAML
+  description, remove redundant linux-kernel@vger.kernel.org from
+  MAINTAINERS, and move the existing driver's F: entry to patch 2 per
+  Krzysztof Kozlowski.
+- Patch 2: Drop redundant <linux/mod_devicetable.h> include per Uwe
+  Kleine-Koenig.
+- Patch 2: Add Fixes tag for the get_voltage_sel() mask regression and
+  add drivers/regulator/isl6271a-regulator.c to MAINTAINERS.
+- Link to v1: https://patch.msgid.link/20261227-b4-series-2-isl6271a-v1-0-5854436b4ab5@gmail.com
+
+To: Xingjian Du <xingjian.du97@gmail.com>
+To: Liam Girdwood <lgirdwood@gmail.com>
+To: Mark Brown <broonie@kernel.org>
+To: Rob Herring <robh@kernel.org>
+To: Krzysztof Kozlowski <krzk+dt@kernel.org>
+To: Conor Dooley <conor+dt@kernel.org>
+Cc: linux-kernel@vger.kernel.org
+Cc: devicetree@vger.kernel.org
+
+---
+Xingjian Du (2):
+      regulator: dt-bindings: add Intersil ISL6271A
+      regulator: isl6271a: add DT support, mask readback, keep slew rate
+
+ .../bindings/regulator/isil,isl6271a.yaml          | 74 ++++++++++++++++++++++
+ MAINTAINERS                                        |  6 ++
+ drivers/regulator/isl6271a-regulator.c             | 43 ++++++++++---
+ 3 files changed, 115 insertions(+), 8 deletions(-)
+---
+base-commit: a79543c10b2022bbe6bc557a4c2f945f3b959e9e
+change-id: 20261227-b4-series-2-isl6271a-76803cef22e8
 
 Best regards,
 --  
-Christoph Krapp <achterin@gmail.com>
+Xingjian Du <xingjian.du97@gmail.com>
 
