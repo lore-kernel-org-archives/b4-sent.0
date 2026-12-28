@@ -1,110 +1,125 @@
-From: Charlie Jenkins <charjenkins@tesla.com>
-Date: Mon, 28 Dec 2026 10:58:10 -0800
-Subject: [PATCH v2] scsi: ufs: exynos: Access HCI regs only while core_clk
- is enabled
+From: Peder Bergan <peder.bergan@gmail.com>
+Date: Mon, 28 Dec 2026 22:06:13 +0100
+Subject: [PATCH v2] mm/readahead: inline the empty batch check in
+ read_pages()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261228-ufs_exynos_hci_order-v2-1-74ff7dc024d4@tesla.com>
-X-B4-Tracking: v=1; b=H4sIAEGxMmsC/4WNWw6CMBBFt0Lm25qWt365D0NIKVMZo63pAIEQ9
- i7gAvw8ybnnLsAYCBmu0QIBR2LyboP4FIHptHugoHZjiGWcK6WkGCzXOM3Oc90Zqn1oMQiJ+tK
- UMslsWsA2/QS0NB3Ze/VjHponmn5v7UZH3PswH7+j2r0/F6MSShhMjM1LXaRtduuRX/ps/Buqd
- V2/DfWxocoAAAA=
-X-Change-ID: 20261110-ufs_exynos_hci_order-0ea9b8035f47
-To: Alim Akhtar <alim.akhtar@samsung.com>, 
- Peter Griffin <peter.griffin@linaro.org>, 
- "James E.J. Bottomley" <James.Bottomley@HansenPartnership.com>, 
- "Martin K. Petersen" <mkp@kernel.org>, 
- Krzysztof Kozlowski <krzk@kernel.org>, 
- Chanho Park <chanho61.park@samsung.com>
-Cc: linux-samsung-soc@vger.kernel.org, linux-scsi@vger.kernel.org, 
- linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org, 
- Charlie Jenkins <charjenkins@tesla.com>
+Message-Id: <20261228-perf-readahead-empty-batch-v2-1-4b5a499f3cf1@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAETPMmsC/42OQQ6DIBBFr2JYd1rAqrGr3qNxATgKTVEDlNQY7
+ 16wF+hmkjf5ef9vxKMz6Mmt2IjDaLyZpwT8VBClxTQimD4x4ZTXjHMGC7oBHIpe6HQA7RJWkCI
+ oDSVHSetKNqWiJAkWh4P5HPJH92P/lk9UIRtzQgqPIJ2YlM6vjJc4eLD26MkRbXyY3XoMjCyr/
+ toSGTBoaHulVduKvqruoxXmdVazJd2+719w2fQ8+QAAAA==
+X-Change-ID: 20261221-perf-readahead-empty-batch-32eb065b73c0
+To: "Matthew Wilcox (Oracle)" <willy@infradead.org>, 
+ Jan Kara <jack@suse.cz>, Andrew Morton <akpm@linux-foundation.org>
+Cc: linux-fsdevel@vger.kernel.org, linux-mm@kvack.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798484296; l=2768;
- i=charjenkins@tesla.com; s=20261111; h=from:subject:message-id;
- bh=aZDJAKb3nkDttU5LxxT0e/PnfkdfG3wz3erACL8eWI0=;
- b=qNa4tE52M6/h6A9vSwATsqPniIOf3r7wP+I2pVwKjRdHNVxEUiHx15L4z5SU9PFVmXGxZJCrP
- 3kXm8NGKaeqCPA9HOYOaiJYc14zTF4FGJ1CR9nB6b+7waNo3bpDMr2E
-X-Developer-Key: i=charjenkins@tesla.com; a=ed25519;
- pk=UcHY2MxMlGrG4OWEpbHAPZ2iB7xhVAktL8U7+7y1MhU=
-X-Endpoint-Received: by B4 Relay for charjenkins@tesla.com/20261111 with auth_id=1484
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798491980; l=3731;
+ i=peder.bergan@gmail.com; s=kernel-contributions; h=from:subject:message-id;
+ bh=3OTzGBVIZ8ORDzdAR2evGh9u50RlQENEChX8Gm9LDGQ=;
+ b=Z26tBwth0OhKWdNTT60zHQUs/56GJv5o26lj8tm46XtvruSvkXu3239VjMygxRr6DYADT7Djh
+ A4ZMbuA4MRzC0GVs1C6WSPtJXxPQdxNomdnSl0cmz3p/ZJz1QqiVz94
+X-Developer-Key: i=peder.bergan@gmail.com; a=ed25519;
+ pk=39790pn1YZCulHBoUG1uiQI1Hm01EvhBEa2zVrS/yN0=
+X-Endpoint-Received: by B4 Relay for peder.bergan@gmail.com/kernel-contributions with auth_id=1395
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The current clock setup attempts to program the HCI clock-stop registers
-after the core clock has already been brought down. With this ordering
-on a reboot, the HCI bus clock is stopped before the clock-stop
-accesses, triggering an SError on the power-down path.
+page_cache_ra_unbounded() calls read_pages() on every cache hit,
+but only the first hit in a run can have folios to submit. GCC and
+Clang set up a stack frame even when the batch is empty.
 
-SError Interrupt on CPU5, code 0x00000000bf000002 -- SError
-pc : readl+0x4/0x18
-lr : hci_readl.isra.0+0x14/0x20
-Kernel panic - not syncing: Asynchronous SError Interrupt
-Call trace:
- readl+0x4/0x18
- exynos_ufs_ctrl_clkstop+0x30/0xac
- exynos_ufs_setup_clocks+0x8c/0xa4
- ufshcd_setup_clocks+0x1c8/0x2a0
- ufshcd_suspend+0x4c/0xa8
- ufshcd_wl_shutdown+0x88/0xd4
- device_shutdown+0x158/0x1d8
- kernel_restart_prepare+0x40/0x4c
- kernel_restart+0x20/0x88
- __do_sys_reboot+0x198/0x218
+Move the count check into a small wrapper. Use __always_inline
+because Clang 23.1 otherwise folds __read_pages() into the wrapper
+and leaves the call in the loop.
 
-This is visible on FSD, where the CMU gates are in manual mode so
-disabling core_clk really stops the clock.
+On x86-64, I timed repeated POSIX_FADV_WILLNEED calls on a fully
+cached ext4 file. Median time savings over 12 paired runs were
 
-Ungate in POST_CHANGE when turning clocks on and gate in PRE_CHANGE
-when turning them off, so the HCI registers are only accessed while
-core_clk is running.
+                         128 KiB     2 MiB
+  GCC 16.2                 19.5%     22.7%
+  Clang 23.1               11.0%     16.2%
+  Clang 23.1 ThinLTO        4.8%     11.5%
 
-Fixes: 91c49e7e82d7 ("scsi: ufs: ufs-exynos: Add setup_clocks callback")
-Signed-off-by: Charlie Jenkins <charjenkins@tesla.com>
+With GCC the median time per 128 KiB call fell from 205 to 164 ns.
+
+Suggested-by: Andrew Morton <akpm@linux-foundation.org>
+Link: https://lore.kernel.org/r/20261227183714.6ff680df0f82a6f494bfcfb5@linux-foundation.org
+Signed-off-by: Peder Bergan <peder.bergan@gmail.com>
 ---
-Found on a Tesla FSD board.
+With GCC on ext4, a 64-page hint with only the second page missing
+took 4.0% longer than v1 and 3.2% less time than the unmodified
+kernel. I saw no consistent speedup in ordinary sequential reads.
 ---
 Changes in v2:
-- Use exynos_ufs_setup_clocks() instead of recreating the POST_CHANGE
-  branch inline.
-- Link to v1: https://patch.msgid.link/20261110-ufs_exynos_hci_order-v1-1-ce3cf68a74d5@tesla.com
+- Move the check and kernel-doc to a wrapper as Andrew suggested.
+- Link to v1: https://patch.msgid.link/20261221-perf-readahead-empty-batch-v1-1-70940599ad55@gmail.com
 ---
- drivers/ufs/host/ufs-exynos.c | 6 +++---
- 1 file changed, 3 insertions(+), 3 deletions(-)
+ mm/readahead.c | 33 ++++++++++++++++++---------------
+ 1 file changed, 18 insertions(+), 15 deletions(-)
 
-diff --git a/drivers/ufs/host/ufs-exynos.c b/drivers/ufs/host/ufs-exynos.c
-index 3bcbc9ebbb283..6e50805b256b1 100644
---- a/drivers/ufs/host/ufs-exynos.c
-+++ b/drivers/ufs/host/ufs-exynos.c
-@@ -1116,11 +1116,11 @@ static int exynos_ufs_setup_clocks(struct ufs_hba *hba, bool on,
- 	if (!ufs)
- 		return 0;
+diff --git a/mm/readahead.c b/mm/readahead.c
+index 6e5563290287ed..fbb33c0426ddb0 100644
+--- a/mm/readahead.c
++++ b/mm/readahead.c
+@@ -146,26 +146,12 @@ file_ra_state_init(struct file_ra_state *ra, struct address_space *mapping)
+ }
+ EXPORT_SYMBOL_GPL(file_ra_state_init);
  
--	if (on && status == PRE_CHANGE) {
-+	if (on && status == POST_CHANGE) {
- 		if (ufs->opts & EXYNOS_UFS_OPT_BROKEN_AUTO_CLK_CTRL)
- 			exynos_ufs_disable_auto_ctrl_hcc(ufs);
- 		exynos_ufs_ungate_clks(ufs);
--	} else if (!on && status == POST_CHANGE) {
-+	} else if (!on && status == PRE_CHANGE) {
- 		exynos_ufs_gate_clks(ufs);
- 		if (ufs->opts & EXYNOS_UFS_OPT_BROKEN_AUTO_CLK_CTRL)
- 			exynos_ufs_enable_auto_ctrl_hcc(ufs);
-@@ -1139,7 +1139,7 @@ static int exynos_ufs_pre_link(struct ufs_hba *hba)
- 	exynos_ufs_config_intr(ufs, DFES_DEF_L4_ERRS, UNIPRO_L4);
- 	exynos_ufs_set_unipro_pclk_div(ufs);
+-/**
+- * read_pages() - Start IO for a contiguous range of allocated folios in the
+- *                page cache.
+- * @rac: Readahead control.
+- *
+- * When read_pages() returns, it is guaranteed that all of the folios will have
+- * been processed or removed so that ``readahead_count(rac) == 0``. However,
+- * that does not imply that ``readahead_index(rac)`` will be updated to point
+- * to the end of the originally requested range because, for example, the
+- * filesystem may expand the range upwards.
+- */
+-static void read_pages(struct readahead_control *rac)
++static void __read_pages(struct readahead_control *rac)
+ {
+ 	const struct address_space_operations *aops = rac->mapping->a_ops;
+ 	struct folio *folio;
+ 	struct blk_plug plug;
  
--	exynos_ufs_setup_clocks(hba, true, PRE_CHANGE);
-+	exynos_ufs_setup_clocks(hba, true, POST_CHANGE);
+-	if (!readahead_count(rac))
+-		return;
+-
+ 	if (unlikely(rac->_workingset))
+ 		psi_memstall_enter(&rac->_pflags);
+ 	blk_start_plug(&plug);
+@@ -192,6 +178,23 @@ static void read_pages(struct readahead_control *rac)
+ 	BUG_ON(readahead_count(rac));
+ }
  
- 	/* unipro */
- 	exynos_ufs_config_unipro(ufs);
++/**
++ * read_pages() - Start IO for a contiguous range of allocated folios in the
++ *                page cache.
++ * @rac: Readahead control.
++ *
++ * When read_pages() returns, it is guaranteed that all of the folios will have
++ * been processed or removed so that ``readahead_count(rac) == 0``. However,
++ * that does not imply that ``readahead_index(rac)`` will be updated to point
++ * to the end of the originally requested range because, for example, the
++ * filesystem may expand the range upwards.
++ */
++static __always_inline void read_pages(struct readahead_control *rac)
++{
++	if (readahead_count(rac))
++		__read_pages(rac);
++}
++
+ static struct folio *ractl_alloc_folio(struct readahead_control *ractl,
+ 				       gfp_t gfp_mask, unsigned int order)
+ {
 
 ---
-base-commit: e550f2b2b4aab4c5f12db89d04d8978ce4ed7b4e
-change-id: 20261110-ufs_exynos_hci_order-0ea9b8035f47
+base-commit: a7074f67f842e58e67310f62c9c6cf7f575798ec
+change-id: 20261221-perf-readahead-empty-batch-32eb065b73c0
 
 Best regards,
 --  
-Charlie Jenkins <charjenkins@tesla.com>
+Peder Bergan <peder.bergan@gmail.com>
 
