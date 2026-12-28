@@ -1,123 +1,84 @@
 From: Peder Bergan <peder.bergan@gmail.com>
-Date: Mon, 28 Dec 2026 22:06:13 +0100
-Subject: [PATCH v2] mm/readahead: inline the empty batch check in
- read_pages()
+Subject: [PATCH v3 0/4] btrfs: speed up defrag of files with many extents
+Date: Mon, 28 Dec 2026 22:06:25 +0100
+Message-Id: <20261228-perf-btrfs-defrag-series-v3-0-3e1332ffd9fa@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261228-perf-readahead-empty-batch-v2-1-4b5a499f3cf1@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAETPMmsC/42OQQ6DIBBFr2JYd1rAqrGr3qNxATgKTVEDlNQY7
- 16wF+hmkjf5ef9vxKMz6Mmt2IjDaLyZpwT8VBClxTQimD4x4ZTXjHMGC7oBHIpe6HQA7RJWkCI
- oDSVHSetKNqWiJAkWh4P5HPJH92P/lk9UIRtzQgqPIJ2YlM6vjJc4eLD26MkRbXyY3XoMjCyr/
- toSGTBoaHulVduKvqruoxXmdVazJd2+719w2fQ8+QAAAA==
-X-Change-ID: 20261221-perf-readahead-empty-batch-32eb065b73c0
-To: "Matthew Wilcox (Oracle)" <willy@infradead.org>, 
- Jan Kara <jack@suse.cz>, Andrew Morton <akpm@linux-foundation.org>
-Cc: linux-fsdevel@vger.kernel.org, linux-mm@kvack.org
+X-B4-Tracking: v=1; b=H4sIAFHPMmsC/33Oyw7CIBAF0F8xrB0tiJK68j+MCx5Di+krUInG9
+ N8F66IudHknd07ukwT0DgM5rp7EY3TB9V0Ku/WK6Fp2FYIzKRNWsANltIQBvQU1ehvAoPWyglk
+ AywUrGRacG0XS++DRuvubPl/mHG7qinrMXm4oGRCUl52u82nsfZSNCdsvPZdyuXYhFR7voZFm9
+ LOJFb83RQoFKKuE2qPQ5R5PVStds9F9S/KmyJYQ/QOxBElbCmq40Pygl9A0TS+H0TEySAEAAA=
+ =
+X-Change-ID: 20261219-perf-btrfs-defrag-series-f47292e044db
+To: David Sterba <dsterba@suse.com>
+Cc: Chris Mason <mason@kernel.org>, Qu Wenruo <wqu@suse.com>, 
+ linux-btrfs@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798491980; l=3731;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798491992; l=2495;
  i=peder.bergan@gmail.com; s=kernel-contributions; h=from:subject:message-id;
- bh=3OTzGBVIZ8ORDzdAR2evGh9u50RlQENEChX8Gm9LDGQ=;
- b=Z26tBwth0OhKWdNTT60zHQUs/56GJv5o26lj8tm46XtvruSvkXu3239VjMygxRr6DYADT7Djh
- A4ZMbuA4MRzC0GVs1C6WSPtJXxPQdxNomdnSl0cmz3p/ZJz1QqiVz94
+ bh=+Jjheqx1UHt5hzN7V7CLYxJ2s05CGlgulaE60S8y8Q8=;
+ b=ZDcrWAFZ6LkOZxIUtOqcS7rVJh5qkgRnkD2x2qTJJHuyhsWSqlKZ0KkHLvRGret1S++/WXHz1
+ zi05vEIcBncA7wev7uuop2phINyvtUbC9igg0MRSMenPx5KQfPkXVTU
 X-Developer-Key: i=peder.bergan@gmail.com; a=ed25519;
  pk=39790pn1YZCulHBoUG1uiQI1Hm01EvhBEa2zVrS/yN0=
 X-Endpoint-Received: by B4 Relay for peder.bergan@gmail.com/kernel-contributions with auth_id=1395
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-page_cache_ra_unbounded() calls read_pages() on every cache hit,
-but only the first hit in a run can have folios to submit. GCC and
-Clang set up a stack frame even when the batch is empty.
+The first two patches avoid repeated extent lookups when selecting
+defrag targets. Patch 3 skips overlapping readahead windows on
+cached data. Patch 4 checks for ordered extents once per target
+when all its folios are ready.
 
-Move the count check into a small wrapper. Use __always_inline
-because Clang 23.1 otherwise folds __read_pages() into the wrapper
-and leaves the call in the loop.
+In v2, readahead from one defrag ioctl could make the next range
+look cached. With a 4 MiB readahead limit on a cold 32 MiB file,
+only 13 of 128 successive 256 KiB requests reached page_cache_sync_ra().
+In v3 all 128 did, as before patch 3. A single whole-file ioctl on
+the cached file still triggered just one readahead call and no
+block requests.
 
-On x86-64, I timed repeated POSIX_FADV_WILLNEED calls on a fully
-cached ext4 file. Median time savings over 12 paired runs were
+I timed whole-file defrag in v2, excluding fsync. The table shows
+the geometric mean of 12 per-boot medians for each extent size.
 
-                         128 KiB     2 MiB
-  GCC 16.2                 19.5%     22.7%
-  Clang 23.1               11.0%     16.2%
-  Clang 23.1 ThinLTO        4.8%     11.5%
+                        Before patch 3    After patch 3
+  Cached,  4 KiB             2.58 ms          1.69 ms
+  Cached, 64 KiB             1.98 ms          1.06 ms
+  Cold,    4 KiB            21.65 ms         21.30 ms
+  Cold,   64 KiB             9.24 ms          9.40 ms
 
-With GCC the median time per 128 KiB call fell from 205 to 164 ns.
-
-Suggested-by: Andrew Morton <akpm@linux-foundation.org>
-Link: https://lore.kernel.org/r/20261227183714.6ff680df0f82a6f494bfcfb5@linux-foundation.org
-Signed-off-by: Peder Bergan <peder.bergan@gmail.com>
 ---
-With GCC on ext4, a 64-page hint with only the second page missing
-took 4.0% longer than v1 and 3.2% less time than the unmodified
-kernel. I saw no consistent speedup in ordinary sequential reads.
----
+Changes in v3:
+- Separate inline extent conversion from target extension in patch 1.
+- Move the extent map comment to the lookup in patch 2.
+- Skip the cache probe for nonzero offsets and disabled readahead
+  in patch 3.
+- Link to v2: https://patch.msgid.link/20261221-perf-btrfs-defrag-series-v2-0-af971d47c46c@gmail.com
+
 Changes in v2:
-- Move the check and kernel-doc to a wrapper as Andrew suggested.
-- Link to v1: https://patch.msgid.link/20261221-perf-readahead-empty-batch-v1-1-70940599ad55@gmail.com
+- Restore the early jump for compression in patch 1 and adapt the
+  lookahead in patch 2 to the revised control flow.
+- Use filemap_get_folio() in patch 3 and include timings against
+  its parent.
+- Explain the effect of large folios in patch 4 and include lookup
+  counts for folios from 4 KiB to 2 MiB.
+- Repeat the benchmarks on the revised series.
+
+Thanks to Qu Wenruo for the review and the large folio test case.
+
+Link to v1: https://patch.msgid.link/20261220-perf-btrfs-defrag-series-v1-0-bfb7b5e7c95e@gmail.com
+
 ---
- mm/readahead.c | 33 ++++++++++++++++++---------------
- 1 file changed, 18 insertions(+), 15 deletions(-)
+Peder Bergan (4):
+      btrfs: defrag: skip the next extent lookup when extending a target
+      btrfs: defrag: reuse the extent map from the lookahead
+      btrfs: defrag: skip readahead until the first page cache gap
+      btrfs: defrag: check ordered extents once for ready folios
 
-diff --git a/mm/readahead.c b/mm/readahead.c
-index 6e5563290287ed..fbb33c0426ddb0 100644
---- a/mm/readahead.c
-+++ b/mm/readahead.c
-@@ -146,26 +146,12 @@ file_ra_state_init(struct file_ra_state *ra, struct address_space *mapping)
- }
- EXPORT_SYMBOL_GPL(file_ra_state_init);
- 
--/**
-- * read_pages() - Start IO for a contiguous range of allocated folios in the
-- *                page cache.
-- * @rac: Readahead control.
-- *
-- * When read_pages() returns, it is guaranteed that all of the folios will have
-- * been processed or removed so that ``readahead_count(rac) == 0``. However,
-- * that does not imply that ``readahead_index(rac)`` will be updated to point
-- * to the end of the originally requested range because, for example, the
-- * filesystem may expand the range upwards.
-- */
--static void read_pages(struct readahead_control *rac)
-+static void __read_pages(struct readahead_control *rac)
- {
- 	const struct address_space_operations *aops = rac->mapping->a_ops;
- 	struct folio *folio;
- 	struct blk_plug plug;
- 
--	if (!readahead_count(rac))
--		return;
--
- 	if (unlikely(rac->_workingset))
- 		psi_memstall_enter(&rac->_pflags);
- 	blk_start_plug(&plug);
-@@ -192,6 +178,23 @@ static void read_pages(struct readahead_control *rac)
- 	BUG_ON(readahead_count(rac));
- }
- 
-+/**
-+ * read_pages() - Start IO for a contiguous range of allocated folios in the
-+ *                page cache.
-+ * @rac: Readahead control.
-+ *
-+ * When read_pages() returns, it is guaranteed that all of the folios will have
-+ * been processed or removed so that ``readahead_count(rac) == 0``. However,
-+ * that does not imply that ``readahead_index(rac)`` will be updated to point
-+ * to the end of the originally requested range because, for example, the
-+ * filesystem may expand the range upwards.
-+ */
-+static __always_inline void read_pages(struct readahead_control *rac)
-+{
-+	if (readahead_count(rac))
-+		__read_pages(rac);
-+}
-+
- static struct folio *ractl_alloc_folio(struct readahead_control *ractl,
- 				       gfp_t gfp_mask, unsigned int order)
- {
-
+ fs/btrfs/defrag.c | 231 ++++++++++++++++++++++++++++++++++--------------------
+ 1 file changed, 147 insertions(+), 84 deletions(-)
 ---
 base-commit: a7074f67f842e58e67310f62c9c6cf7f575798ec
-change-id: 20261221-perf-readahead-empty-batch-32eb065b73c0
+change-id: 20261219-perf-btrfs-defrag-series-f47292e044db
 
 Best regards,
 --  
