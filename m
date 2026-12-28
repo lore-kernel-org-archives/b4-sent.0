@@ -1,106 +1,89 @@
 From: Bin Kong <0x200kb@gmail.com>
-Date: Mon, 28 Dec 2026 23:55:58 +0800
-Subject: [PATCH v2] iio: adc: qcom-pm8xxx-xoadc: Assign amux_ip_rsv for
- parsed channels
+Subject: [PATCH v4 0/2] soc: qcom: spm: Fix regulator init divide-by-zero
+ and v1.1 voltage error handling
+Date: Mon, 28 Dec 2026 23:57:10 +0800
+Message-Id: <20261228-lumia-07-qcom-spm-fixes-v4-0-e0e93a8aafae@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261228-lumia-02-xoadc-rsv-v2-1-52a1544a7177@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAI2GMmsC/22NwQ6CMBAFf4X07Jp2UwE9+R+GQ2kLrAFqWmgwh
- H+3oEePk7w3s7JgPdnAbtnKvI0UyI0J8JQx3amxtUAmMUOOuUBeQD8PpIAjLE4ZDT5EUDKXiKr
- URtYsHV/eNrQc0kf15TDXT6un3bQvOgqT8++jGsW++wXwbyAKEMCvF67KQjbG8Hs7KOrP2g2s2
- rbtA/0mA9XGAAAA
-X-Change-ID: 20261207-lumia-02-xoadc-rsv-a46422a8cd4b
-To: Jonathan Cameron <jic23@kernel.org>
-Cc: Andy Shevchenko <andy@kernel.org>, 
- =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
- David Lechner <dlechner@baylibre.com>, linux-arm-msm@vger.kernel.org, 
- linux-iio@vger.kernel.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org, Bin Kong <0x200kb@gmail.com>
+X-B4-Tracking: v=1; b=H4sIANaGMmsC/43NTQ6CMBAF4KuYrh1ThtKCK+9hXJRSoIY/WyAaw
+ t1tcWPcyPJl3nxvIU5box05HxZi9Wyc6Tsf2PFAVC27SoMpfCZIkUeIApqpNRKogIfqW3BDC6V
+ 5agcxw5hTJVAzJP57sHo7+Ofr7ZPdlN+1GgMXGrVxY29f2/Qchd7/lTkCCpFK0iwpOJaZulStN
+ M3Jt0hYmXGng94RQihOJRM0KX+deKcTB0emNOUsSYs8/3bWdX0DbVpeCWABAAA=
+X-Change-ID: 20261227-lumia-07-qcom-spm-fixes-342360c72e42
+To: Bjorn Andersson <andersson@kernel.org>, 
+ Konrad Dybcio <konradybcio@kernel.org>
+Cc: linux-arm-msm@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Abel Vesa <abelvesa@kernel.org>, stable@vger.kernel.org, 
+ Bin Kong <0x200kb@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798473371; l=3065;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798473441; l=2727;
  i=0x200kb@gmail.com; s=lumia-b4; h=from:subject:message-id;
- bh=hjog4UQDYPZjb6mqDlxjXRdIcAm0tRFoGYeApDFN+X4=;
- b=6qwJOisl0ZFSsWlQem8I234vY29CyGoPqDTi2AQk7Pn0GrSCBbP/fQLsi62Ugqda7NPa97ebH
- ReAYcfrUZ+jC4hfR9VITt3vZmSyaV1kxdd5bYcyKShWXSnm6lHx4fKu
+ bh=RZjROvLpBPMjObEVeqF18BJGZXL0uvTIEg8dE+51TPA=;
+ b=l2g3j2ckHt057y9wRbmyDurcWXoQD8wmd8s5wktmP+J+phl0mnrMPCZ3F23m4AtdPAkzYdwWS
+ wd7mQP0BCgaCsF+/knAVP2lkYBXluQ9HfNAGYFNAfll0tviCAQuTeCi
 X-Developer-Key: i=0x200kb@gmail.com; a=ed25519;
  pk=JxrXstI7t0Ch0PtgQy9T7B6frkqCxfLPD8H4RK9kxxU=
 X-Endpoint-Received: by B4 Relay for 0x200kb@gmail.com/lumia-b4 with auth_id=1779
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-pm8xxx_read_channel_rsv() uses ch->amux_ip_rsv to program the
-ADC_ARB_USRP_RSV reference selection bits on variants without
-broken_ratiometric (PM8018, PM8038, and PM8921), and
-pm8xxx_xoadc_parse_channel() validates the optional "qcom,ratiometric"
-property into local variable rsv. However, ch->amux_ip_rsv is never
-assigned anywhere in pm8xxx_xoadc_parse_channel(), leaving it stuck at
-0 (AMUX_RSV0) for every channel instead of the channel table default or
-the device-tree override.
-
-Check for "qcom,ratiometric" with fwnode_property_present(), propagate
-any property read error, and assign ch->amux_ip_rsv to the validated
-override or fall back to hwchan->amux_ip_rsv when absent.
-
-Fixes: 63c3ecd946d4 ("iio: adc: add a driver for Qualcomm PM8xxx HK/XOADC")
-Cc: stable@vger.kernel.org
-Signed-off-by: Bin Kong <0x200kb@gmail.com>
----
 Base: linux-next (next-20261221)
 
-Tool disclosure: an AI coding assistant assisted with investigating the
-PM8921 XOADC miscalibration and drafting this patch. The v1 fix was
-verified on Nokia Lumia 1020 (MSM8960 + PM8921) running Linux 6.12.
-This v2 was compile-tested for ARM.
+Two bug fixes for the SAW2 v1.1 voltage regulator path in
+drivers/soc/qcom/spm.c:
+1. Remove a bogus DIV_ROUND_UP() with rdesc->uV_step == 0 in
+   spm_register_regulator() that divides by zero before
+   linear_range_get_selector_high() initializes drv->volt_sel.
+2. Mask SPM_REG_STS1 with SPM_VCTL_VLVL in smp_set_vdd_v1_1(), keep
+   PMIC_DATA_0/1, AVS_CTL, and drv->volt_sel synchronized on timeout,
+   propagate -ETIMEDOUT errors to callers, and preserve probe success
+   when the target CPU is offline (-ENXIO).
+
+Tool disclosure: an AI coding assistant assisted with investigating
+MSM8960 SAW2 v1.1 regulator failures and drafting these patches.
+The original fixes were verified on Nokia Lumia 1020 (MSM8960)
+running Linux 6.12. This v4 was compile-tested for ARM.
+
 ---
+Changes in v4:
+- Patch 1: unchanged.
+- Patch 2: defer SPM_REG_PMIC_DATA_0/1 writes until after polling STS1
+  so timeout recovery updates PMIC_DATA_0/1, AVS_CTL limits, and
+  drv->volt_sel from the same validated STS1 selector (or preserves the
+  previous configuration if STS1 is invalid).
+- Link to v3: https://patch.msgid.link/20261227-lumia-07-qcom-spm-fixes-v3-0-7a8086458dbb@gmail.com
+
+Changes in v3:
+- Patch 1: unchanged.
+- Patch 2:
+  - Drop writing orig_vctl back to SPM_REG_VCTL on timeout (which could
+    command an uninitialized reset value during probe or leave an
+    unpolled PMIC transition in flight while re-enabling AVS). Instead,
+    restore only SPM_REG_PMIC_DATA_0/1 (always initialized by probe) and
+    sync drv->volt_sel from the actual STS1 VLVL field when valid,
+    rolling back to previous only when the IPI did not run or STS1 has
+    no valid selector.
+- Link to v2: https://patch.msgid.link/20261227-lumia-07-qcom-spm-fixes-v2-0-777c60a4705f@gmail.com
+
 Changes in v2:
-- Check for "qcom,ratiometric" with fwnode_property_present(), propagate
-  read errors, and assign the default in the else branch (Jonathan
-  Cameron).
-- Link to v1: https://patch.msgid.link/20261227-lumia-02-xoadc-rsv-v1-1-0950a874fdd0@gmail.com
+- Patch 1: unchanged.
+- Patch 2:
+  - Address timeout register/state handling in smp_set_vdd_v1_1().
+  - Handle -ENXIO from spm_set_voltage() in spm_register_regulator()
+    when the target CPU is offline (e.g. maxcpus=1), keeping init_sel
+    cached without failing probe or breaking cpuidle registration.
+- Link to v1: https://patch.msgid.link/20261227-lumia-07-qcom-spm-fixes-v1-0-1c5895d62f9c@gmail.com
+
 ---
- drivers/iio/adc/qcom-pm8xxx-xoadc.c | 11 ++++++++++-
- 1 file changed, 10 insertions(+), 1 deletion(-)
+Bin Kong (2):
+      soc: qcom: spm: Remove bogus DIV_ROUND_UP() with zero uV_step
+      soc: qcom: spm: Mask STS1 VLVL and propagate v1.1 voltage errors
 
-diff --git a/drivers/iio/adc/qcom-pm8xxx-xoadc.c b/drivers/iio/adc/qcom-pm8xxx-xoadc.c
-index bb86b2f3a..482f4651b 100644
---- a/drivers/iio/adc/qcom-pm8xxx-xoadc.c
-+++ b/drivers/iio/adc/qcom-pm8xxx-xoadc.c
-@@ -742,6 +742,7 @@ static int pm8xxx_xoadc_parse_channel(struct device *dev,
- 	const char *name = fwnode_get_name(fwnode);
- 	const struct xoadc_channel *hwchan;
- 	u32 pre_scale_mux, amux_channel, reg[2];
-+	const char *prop_name;
- 	u32 rsv, dec;
- 	int ret;
- 	int chid;
-@@ -781,7 +782,12 @@ static int pm8xxx_xoadc_parse_channel(struct device *dev,
- 	/* Everyone seems to use default ("type 2") decimation */
- 	ch->decimation = VADC_DEF_DECIMATION;
- 
--	if (!fwnode_property_read_u32(fwnode, "qcom,ratiometric", &rsv)) {
-+	prop_name = "qcom,ratiometric";
-+	if (fwnode_property_present(fwnode, prop_name)) {
-+		ret = fwnode_property_read_u32(fwnode, prop_name, &rsv);
-+		if (ret)
-+			return ret;
-+
- 		ch->calibration = VADC_CALIB_RATIOMETRIC;
- 		if (rsv > XOADC_RSV_MAX) {
- 			dev_err(dev, "%s too large RSV value %d\n", name, rsv);
-@@ -791,6 +797,9 @@ static int pm8xxx_xoadc_parse_channel(struct device *dev,
- 			dev_err(dev, "%s invalid RSV value %d\n", name, rsv);
- 			return -EINVAL;
- 		}
-+		ch->amux_ip_rsv = rsv;
-+	} else {
-+		ch->amux_ip_rsv = hwchan->amux_ip_rsv;
- 	}
- 
- 	/* Optional decimation, if omitted we use the default */
-
+ drivers/soc/qcom/spm.c | 66 ++++++++++++++++++++++++++++++++++++++------------
+ 1 file changed, 50 insertions(+), 16 deletions(-)
 ---
 base-commit: 742bc5bf1c12d4ca86de3d45fc3347781332dd54
-change-id: 20261207-lumia-02-xoadc-rsv-a46422a8cd4b
+change-id: 20261227-lumia-07-qcom-spm-fixes-342360c72e42
 
 Best regards,
 --  
