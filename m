@@ -1,97 +1,266 @@
 From: Qianyou Wu <qianywu@gmail.com>
-Subject: [PATCH v3 0/3] platform/x86: bitland-mifs-wmi: Add Xiaomi TM2424
- feature support
-Date: Mon, 28 Dec 2026 20:09:04 +0800
-Message-Id: <20261228-b4-bitland-mifs-tm2424-v3-0-84f407de38f5@gmail.com>
+Date: Mon, 28 Dec 2026 20:09:05 +0800
+Subject: [PATCH v3 1/3] platform/x86: bitland-mifs-wmi: Describe optional
+ features with bitflags
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAGBRMmsC/yXMQQ6CMBBA0auQWTuJDKWiVzEuaDvVMVJJpxoTw
- t0tunyL/xdQzsIKp2aBzG9ReaaKbteAv43pyiihGmhPtiUa0Bl0Uh5jCjhJVCwTGTJoY9eHoz/
- Y1g5Q4zlzlM9vfL78rS93Z1+2G6zrF+DiAD16AAAA
-X-Change-ID: 20261228-b4-bitland-mifs-tm2424-6f35d9c76168
+Message-Id: <20261228-b4-bitland-mifs-tm2424-v3-1-84f407de38f5@gmail.com>
+References: <20261228-b4-bitland-mifs-tm2424-v3-0-84f407de38f5@gmail.com>
+In-Reply-To: <20261228-b4-bitland-mifs-tm2424-v3-0-84f407de38f5@gmail.com>
 To: Hans de Goede <hansg@kernel.org>, 
  =?utf-8?q?Ilpo_J=C3=A4rvinen?= <ilpo.jarvinen@linux.intel.com>, 
  platform-driver-x86@vger.kernel.org
 Cc: Mingyou Chen <qby140326@gmail.com>, Chris <chris@miget.com>, 
  Qianyou Wu <qianywu@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798459745; l=3469;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798459745; l=9300;
  i=qianywu@gmail.com; s=20261217; h=from:subject:message-id;
- bh=Y07Ha5ZVXVvUuUT4BQn8okY+oMz6SCVnO5Tg2FpA1eQ=;
- b=nuLBHV5Q6syKUCC3UmW68O7jb2xo7X1wy2K9lRp+lMpiZTj7hU/Vhhvacvd5rmn2l54cqIdec
- LR88/vSpQfSAjd94WOtlzkpeV1e4D9sETV79GDOQhSsBFLtwM6dgVG8
+ bh=lccfDQ0RAJHWCENjjj1qQBa36CoeekRXDTlrjAwrAiA=;
+ b=6eq1TZ+AMw8D8l2fgcoxRH0A65mH+k+d/Ezk4RaxD6IQk4R+JfA2GKaluAO8VPUZUHiNZEzDI
+ BYX56lXbGeTDEec6IfAcsyeya17CNFQIJQyRscPSCgYAL4Pp62y7WTy
 X-Developer-Key: i=qianywu@gmail.com; a=ed25519;
  pk=Nthg+JDZMJ66YGVlWLzIr5xCrxmmrALxLFo1e+2MFcg=
 X-Endpoint-Received: by B4 Relay for qianywu@gmail.com/20261217 with auth_id=1905
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On the Xiaomi Book Pro 14 2026 (board TM2424, BIOS XMAPT4B0P0A0A),
-several Bitland MIFS WMI functions (GPU mode, fan speeds, keyboard
-backlight brightness, max fan switch, CPU temperature) are unimplemented
-(0xE000 / -EOPNOTSUPP), while function 0x1000 sub-command 0x02 manages
-battery charging end thresholds and 0x0A00 sub-command 0x05 controls the
-microphone mute LED.
+On Xiaomi Book Pro 14 2026 (TM2424), several WMI functions (GPU mode
+0x0900, fan speeds 0x0D00, keyboard backlight 0x1200, max fan 0x1400,
+and CPU temperature 0x1600) are not implemented and return 0xE000
+(-EOPNOTSUPP), while 0x1000 is used for battery/power control rather
+than RGB keyboard mode. Additionally, sysfs control attributes are
+currently exposed on the BITLAND_WMI_EVENT device where no control
+methods exist.
 
-This 3-patch series adds full TM2424 support on top of pdx86/for-next
-without altering existing models:
+Add a supported_features bitmask to struct bitland_mifs_quirks, keeping
+all existing features enabled by default on other models while leaving
+them disabled on tm2424_quirks:
+- Hide unsupported control sysfs attributes via .is_visible_const (and
+  hide them on the event WMI device where pp_dev is unset).
+- Skip registering non-functional hwmon and kbd_backlight LED devices,
+  and guard notifier callbacks accordingly.
+- Let WMI_EVENT_KBD_BRIGHTNESS fall through to the keymap when
+  BITLAND_FEATURE_KBD_LED is unset, and mark CapsLock state events as
+  KE_IGNORE.
 
-1. Replace unconditional legacy feature registration with a
-   supported_features bitmask in struct bitland_mifs_quirks (keeping all
-   existing features enabled on legacy models while disabling them on
-   tm2424_quirks), hide control sysfs attributes on the event WMI device,
-   mark CapsLock events as KE_IGNORE, and let WMI_EVENT_KBD_BRIGHTNESS
-   reach the keymap when BITLAND_FEATURE_KBD_LED is unset.
-2. Add native battery charge_control_end_threshold support (40%..100%)
-   via devm_acpi_battery_hook_register() and
-   power_supply_register_extension(), plus depends on ACPI_BATTERY in
-   Kconfig.
-3. Add native "platform::micmute" LED support with default_trigger set to
-   "audio-micmute", suppressing the synthetic 0x21 echo emitted ~150 ms
-   after WMAA updates.
-
-Changes in v3 (addressing review feedback from Mingyou Chen):
-- Drop "MIFS v1" / "MIFS v2" naming throughout commit messages and
-  comments since TM2424 shares the same WMI GUID and data structure.
-- Patch 1-3: Replace individual bool capability fields in struct
-  bitland_mifs_quirks with a u32 supported_features bitmask matching the
-  BITLAND_FEATURE_* convention (keeping BIT(0)..BIT(2) aligned with the
-  WUJIE15 PRO HPT series).
-- Patch 1: Drop the unnecessary !data NULL check in
-  laptop_attr_is_visible() (keeping !data->pp_dev to hide control
-  attributes on the event WMI device).
-- Patch 2: Update devm_battery_hook_register() to
-  devm_acpi_battery_hook_register() for current pdx86/for-next.
-- Patch 3: Sort added #include directives alphabetically.
-
-Changes in v2:
-- Patch 2: Serialize bitland_charge_limit_get() under data->battery_lock
-  across the 80 ms threshold latch sleep in bitland_charge_limit_set().
-- Patch 2: Round valid 0..100 percentages to the nearest supported
-  threshold (40%..100% in 10% steps) per sysfs-class-power ABI instead of
-  returning -EINVAL on intermediate values.
-- Patch 3: Replace jiffies with a 64-bit monotonic ktime_get_ns()
-  deadline stored in atomic64_t (0 = inactive) and gate echo suppression
-  on the mic-mute LED feature flag to eliminate 32-bit INITIAL_JIFFIES /
-  wraparound issues.
-- Patch 3: Arm the echo suppression deadline inside data->lock right
-  before wmidev_invoke_method() and clear it on WMI call failure.
-
-Link: https://lore.kernel.org/r/20261220-bitland-mifs-v2-v2-0-1797729526@gmail.com [v2]
+Signed-off-by: Qianyou Wu <qianywu@gmail.com>
 ---
-Qianyou Wu (3):
-      platform/x86: bitland-mifs-wmi: Describe optional features with bitflags
-      platform/x86: bitland-mifs-wmi: Support battery charge end threshold
-      platform/x86: bitland-mifs-wmi: Support mic-mute LED
+ drivers/platform/x86/bitland-mifs-wmi.c | 115 ++++++++++++++++++++++++--------
+ 1 file changed, 87 insertions(+), 28 deletions(-)
 
- drivers/platform/x86/Kconfig            |   1 +
- drivers/platform/x86/bitland-mifs-wmi.c | 410 +++++++++++++++++++++++++++++---
- 2 files changed, 379 insertions(+), 32 deletions(-)
----
-base-commit: 47c288728a64eb14e1a8f739bcb6309dcb0173e7
-change-id: 20261228-b4-bitland-mifs-tm2424-6f35d9c76168
+diff --git a/drivers/platform/x86/bitland-mifs-wmi.c b/drivers/platform/x86/bitland-mifs-wmi.c
+index e0f7911fa..f6b7d793e 100644
+--- a/drivers/platform/x86/bitland-mifs-wmi.c
++++ b/drivers/platform/x86/bitland-mifs-wmi.c
+@@ -94,9 +94,22 @@ struct bitland_profile_entry {
+ 	bool battery;	/* Set in place of the AC entry while on battery */
+ };
+ 
++#define BITLAND_FEATURE_GPU_MODE	BIT(0)
++#define BITLAND_FEATURE_RGB_MODE	BIT(1)
++#define BITLAND_FEATURE_FAN_BOOST	BIT(2)
++#define BITLAND_FEATURE_HWMON		BIT(3)
++#define BITLAND_FEATURE_KBD_LED		BIT(4)
++
++#define BITLAND_DEFAULT_FEATURES (BITLAND_FEATURE_GPU_MODE | \
++				  BITLAND_FEATURE_RGB_MODE | \
++				  BITLAND_FEATURE_FAN_BOOST | \
++				  BITLAND_FEATURE_HWMON | \
++				  BITLAND_FEATURE_KBD_LED)
++
+ struct bitland_mifs_quirks {
+ 	const struct bitland_profile_entry *profile_entries;
+ 	size_t num_profile_entries;
++	u32 supported_features;
+ 
+ 	bool return_code_at_end;
+ 	bool skip_ac_type_check;
+@@ -112,6 +125,7 @@ static const struct bitland_profile_entry default_profile_entries[] = {
+ static const struct bitland_mifs_quirks default_quirks = {
+ 	.profile_entries = default_profile_entries,
+ 	.num_profile_entries = ARRAY_SIZE(default_profile_entries),
++	.supported_features = BITLAND_DEFAULT_FEATURES,
+ };
+ 
+ static const struct bitland_profile_entry tm2107_profile_entries[] = {
+@@ -123,6 +137,7 @@ static const struct bitland_profile_entry tm2107_profile_entries[] = {
+ static const struct bitland_mifs_quirks tm2107_quirks = {
+ 	.profile_entries = tm2107_profile_entries,
+ 	.num_profile_entries = ARRAY_SIZE(tm2107_profile_entries),
++	.supported_features = BITLAND_DEFAULT_FEATURES,
+ 	.return_code_at_end = true,
+ 	.skip_ac_type_check = true,
+ };
+@@ -136,6 +151,7 @@ static const struct bitland_profile_entry tm2135_profile_entries[] = {
+ static const struct bitland_mifs_quirks tm2135_quirks = {
+ 	.profile_entries = tm2135_profile_entries,
+ 	.num_profile_entries = ARRAY_SIZE(tm2135_profile_entries),
++	.supported_features = BITLAND_DEFAULT_FEATURES,
+ 	.skip_ac_type_check = true,
+ };
+ 
+@@ -152,6 +168,7 @@ static const struct bitland_profile_entry tm2309_profile_entries[] = {
+ static const struct bitland_mifs_quirks tm2309_quirks = {
+ 	.profile_entries = tm2309_profile_entries,
+ 	.num_profile_entries = ARRAY_SIZE(tm2309_profile_entries),
++	.supported_features = BITLAND_DEFAULT_FEATURES,
+ 	.skip_ac_type_check = true,
+ };
+ 
+@@ -847,13 +864,41 @@ static const DEVICE_ATTR_RW(gpu_mode);
+ static const DEVICE_ATTR_RW(kb_mode);
+ static const DEVICE_ATTR_WO(fan_boost);
+ 
++static umode_t laptop_attr_is_visible(struct kobject *kobj,
++				      const struct attribute *attr, int idx)
++{
++	struct bitland_mifs_wmi_data *data = dev_get_drvdata(kobj_to_dev(kobj));
++	u32 features;
++
++	if (!data->pp_dev)
++		return 0;
++
++	features = data->quirks->supported_features;
++	if (attr == &dev_attr_gpu_mode.attr &&
++	    !(features & BITLAND_FEATURE_GPU_MODE))
++		return 0;
++	if (attr == &dev_attr_kb_mode.attr &&
++	    !(features & BITLAND_FEATURE_RGB_MODE))
++		return 0;
++	if (attr == &dev_attr_fan_boost.attr &&
++	    !(features & BITLAND_FEATURE_FAN_BOOST))
++		return 0;
++
++	return attr->mode;
++}
++
+ static const struct attribute *const laptop_attrs[] = {
+ 	&dev_attr_gpu_mode.attr,
+ 	&dev_attr_kb_mode.attr,
+ 	&dev_attr_fan_boost.attr,
+ 	NULL,
+ };
+-ATTRIBUTE_GROUPS(laptop);
++
++static const struct attribute_group laptop_group = {
++	.is_visible_const = laptop_attr_is_visible,
++	.attrs_const = laptop_attrs,
++};
++__ATTRIBUTE_GROUPS(laptop);
+ 
+ static const struct key_entry bitland_mifs_wmi_keymap[] = {
+ 	{ KE_KEY, BI_HOTKEY_CODE(WMI_EVENT_OPEN_APP, 1, 0), { KEY_PROG1 } },
+@@ -879,6 +924,9 @@ static const struct key_entry bitland_mifs_wmi_keymap[] = {
+ 	{ KE_KEY, BI_HOTKEY_CODE(WMI_EVENT_SWITCHVIDEOMODE, 0, 0), { KEY_SWITCHVIDEOMODE } },
+ 	{ KE_KEY, BI_HOTKEY_CODE(WMI_EVENT_REFRESH_RATE, 0, 0), { KEY_REFRESH_RATE_TOGGLE } },
+ 
++	{ KE_IGNORE, BI_HOTKEY_CODE(WMI_EVENT_CAPSLOCK_STATE, 0, 0), {} },
++	{ KE_IGNORE, BI_HOTKEY_CODE(WMI_EVENT_CAPSLOCK_STATE, 1, 0), {} },
++
+ 	/* Mic-mute key */
+ 	{ KE_KEY,    BI_HOTKEY_CODE(WMI_EVENT_MIC_MUTE, 0, 0), { KEY_MICMUTE } },
+ 	{ KE_KEY,    BI_HOTKEY_CODE(WMI_EVENT_MIC_MUTE, 1, 0), { KEY_MICMUTE } },
+@@ -920,9 +968,11 @@ static int bitland_notifier_callback(struct notifier_block *nb,
+ 
+ 	switch (action) {
+ 	case BITLAND_NOTIFY_KBD_BRIGHTNESS:
+-		brightness = data;
+-		led_classdev_notify_brightness_hw_changed(&data_ctx->kbd_led,
+-							  *brightness);
++		if (data_ctx->quirks->supported_features & BITLAND_FEATURE_KBD_LED) {
++			brightness = data;
++			led_classdev_notify_brightness_hw_changed(&data_ctx->kbd_led,
++								  *brightness);
++		}
+ 		break;
+ 	case BITLAND_NOTIFY_PLATFORM_PROFILE:
+ 		platform_profile_notify(data_ctx->pp_dev);
+@@ -932,10 +982,11 @@ static int bitland_notifier_callback(struct notifier_block *nb,
+ 			platform_profile_cycle();
+ 		break;
+ 	case BITLAND_NOTIFY_HWMON:
+-		fan_info = data;
+-
+-		hwmon_notify_event(data_ctx->hwmon_dev, hwmon_fan,
+-				   hwmon_fan_input, fan_info->channel);
++		if (data_ctx->hwmon_dev) {
++			fan_info = data;
++			hwmon_notify_event(data_ctx->hwmon_dev, hwmon_fan,
++					   hwmon_fan_input, fan_info->channel);
++		}
+ 		break;
+ 	}
+ 
+@@ -1014,26 +1065,31 @@ static int bitland_mifs_wmi_probe(struct wmi_device *wdev, const void *context)
+ 			return ret;
+ 	}
+ 
+-	/* Register hwmon */
+-	drv_data->hwmon_dev = devm_hwmon_device_register_with_info(&wdev->dev,
+-								   "bitland_mifs",
+-								   drv_data,
+-								   &laptop_chip_info,
+-								   NULL);
+-	if (IS_ERR(drv_data->hwmon_dev))
+-		return PTR_ERR(drv_data->hwmon_dev);
+-
+-	/* Register keyboard LED */
+-	drv_data->kbd_led.max_brightness = 3;
+-	drv_data->kbd_led.brightness_set_blocking = laptop_kbd_led_set;
+-	drv_data->kbd_led.brightness_get = laptop_kbd_led_get;
+-	drv_data->kbd_led.brightness = laptop_kbd_led_get(&drv_data->kbd_led);
+-	drv_data->kbd_led.flags = LED_CORE_SUSPENDRESUME |
+-				  LED_BRIGHT_HW_CHANGED |
+-				  LED_REJECT_NAME_CONFLICT;
+-	ret = devm_led_classdev_register_ext(&wdev->dev, &drv_data->kbd_led, &init_data);
+-	if (ret)
+-		return ret;
++	if (drv_data->quirks->supported_features & BITLAND_FEATURE_HWMON) {
++		drv_data->hwmon_dev =
++			devm_hwmon_device_register_with_info(&wdev->dev,
++							     "bitland_mifs",
++							     drv_data,
++							     &laptop_chip_info,
++							     NULL);
++		if (IS_ERR(drv_data->hwmon_dev))
++			return PTR_ERR(drv_data->hwmon_dev);
++	}
++
++	if (drv_data->quirks->supported_features & BITLAND_FEATURE_KBD_LED) {
++		drv_data->kbd_led.max_brightness = 3;
++		drv_data->kbd_led.brightness_set_blocking = laptop_kbd_led_set;
++		drv_data->kbd_led.brightness_get = laptop_kbd_led_get;
++		drv_data->kbd_led.brightness = laptop_kbd_led_get(&drv_data->kbd_led);
++		drv_data->kbd_led.flags = LED_CORE_SUSPENDRESUME |
++					  LED_BRIGHT_HW_CHANGED |
++					  LED_REJECT_NAME_CONFLICT;
++		ret = devm_led_classdev_register_ext(&wdev->dev,
++						     &drv_data->kbd_led,
++						     &init_data);
++		if (ret)
++			return ret;
++	}
+ 
+ 	drv_data->notifier.notifier_call = bitland_notifier_callback;
+ 	return devm_blocking_notifier_chain_register(&wdev->dev,
+@@ -1073,6 +1129,7 @@ static void bitland_mifs_wmi_report_key(struct wmi_device *wdev, u32 payload)
+ static void bitland_mifs_wmi_notify(struct wmi_device *wdev,
+ 				    const struct wmi_buffer *buffer)
+ {
++	struct bitland_mifs_wmi_data *data = dev_get_drvdata(&wdev->dev);
+ 	const struct bitland_mifs_event *event = buffer->data;
+ 	struct bitland_fan_notify_data fan_data;
+ 	u8 brightness;
+@@ -1088,6 +1145,8 @@ static void bitland_mifs_wmi_notify(struct wmi_device *wdev,
+ 
+ 	switch (event->event_id) {
+ 	case WMI_EVENT_KBD_BRIGHTNESS:
++		if (!(data->quirks->supported_features & BITLAND_FEATURE_KBD_LED))
++			break;
+ 		brightness = event->value_low;
+ 		blocking_notifier_call_chain(&bitland_notifier_list,
+ 					     BITLAND_NOTIFY_KBD_BRIGHTNESS,
 
-Best regards,
---  
-Qianyou Wu <qianywu@gmail.com>
+-- 
+2.98.0
 
