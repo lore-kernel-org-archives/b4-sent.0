@@ -1,132 +1,153 @@
 From: Peder Bergan <peder.bergan@gmail.com>
-Date: Mon, 28 Dec 2026 22:06:26 +0100
-Subject: [PATCH v3 1/4] btrfs: defrag: skip the next extent lookup when
- extending a target
+Date: Mon, 28 Dec 2026 22:06:27 +0100
+Subject: [PATCH v3 2/4] btrfs: defrag: reuse the extent map from the
+ lookahead
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261228-perf-btrfs-defrag-series-v3-1-3e1332ffd9fa@gmail.com>
+Message-Id: <20261228-perf-btrfs-defrag-series-v3-2-3e1332ffd9fa@gmail.com>
 References: <20261228-perf-btrfs-defrag-series-v3-0-3e1332ffd9fa@gmail.com>
 In-Reply-To: <20261228-perf-btrfs-defrag-series-v3-0-3e1332ffd9fa@gmail.com>
 To: David Sterba <dsterba@suse.com>
 Cc: Chris Mason <mason@kernel.org>, Qu Wenruo <wqu@suse.com>, 
  linux-btrfs@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798491992; l=3758;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798491992; l=4384;
  i=peder.bergan@gmail.com; s=kernel-contributions; h=from:subject:message-id;
- bh=TkdwyEq4BWNhXeG59VZvzT5rt6RvF4Q3+CbZ9UZAJ3o=;
- b=lQHoNCrbpJc29Bs1yIcemWHOe1ZUcqX2xY9Vk0XcTIfuEJtxjVHwBa2V+NlIkqty5F5JQUrwL
- UQ1W5A4VTVlDMaCDdVW/yH1TOBcdQz4rO7+NTDlSLVAhbPtWAakVD5F
+ bh=4J8fBzRWrLIKoiqYB4weCquxMKPNvNOpN06a2a8+/Zg=;
+ b=0f5cQhhkppjsYCuowLrVOgmDo/Gf8fG4Hq6GWX1/tnS0ODn7d17F9Tn10MOGzSl00mTd9NP7s
+ U/xNyVOL8O3CXrY0CLxu0M9PNxinBcJcyfAJdTW9GBZtj8iATk7KjOh
 X-Developer-Key: i=peder.bergan@gmail.com; a=ed25519;
  pk=39790pn1YZCulHBoUG1uiQI1Hm01EvhBEa2zVrS/yN0=
 X-Endpoint-Received: by B4 Relay for peder.bergan@gmail.com/kernel-contributions with auth_id=1395
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When collecting defrag targets we look up the next extent to check
-whether it can be merged with the current one. On an extent map
-cache miss this can require a tree search. The result does not
-matter if the current extent can extend the previous target.
+When deciding whether to start a target, we look up the extent at
+the end of the current extent. The next iteration starts at that
+same offset. Dropping the map immediately can force a second tree
+search since defrag_get_extent() does not populate the map cache.
 
-Remember whether the previous target ends at the current offset.
-After the size checks, go straight to adding the extent if it
-extends that target.
+Pass the referenced map to the next iteration, including when it
+describes a hole. Run the usual eligibility checks on it and drop
+any unused reference when the scan ends. Keep the two passes
+independent so the locked scan still revalidates the targets.
 
-On a 4 MiB file with 1024 adjacent 4 KiB file extents, tracing a
-defrag shows 2080 calls to defrag_lookup_extent() instead of 4094
-across both passes. With alternating 4 KiB extents and holes the
-count stays at 1536.
+For a 4 MiB file with alternating 4 KiB extents and holes this
+reduces defrag_lookup_extent() calls from 1536 to 1025.
 
 Signed-off-by: Peder Bergan <peder.bergan@gmail.com>
 ---
- fs/btrfs/defrag.c | 53 +++++++++++++++--------------------------------------
- 1 file changed, 15 insertions(+), 38 deletions(-)
+ fs/btrfs/defrag.c | 54 ++++++++++++++++++++++--------------------------------
+ 1 file changed, 22 insertions(+), 32 deletions(-)
 
 diff --git a/fs/btrfs/defrag.c b/fs/btrfs/defrag.c
-index 32d4975874f2dd..a6a263281b3987 100644
+index a6a263281b3987..824930ebce29ba 100644
 --- a/fs/btrfs/defrag.c
 +++ b/fs/btrfs/defrag.c
-@@ -959,7 +959,8 @@ static int defrag_collect_targets(struct btrfs_inode *inode,
- 	while (cur < start + len) {
- 		struct extent_map *em;
+@@ -798,47 +798,26 @@ static u32 get_extent_max_capacity(const struct btrfs_fs_info *fs_info,
+ 	return fs_info->max_extent_size;
+ }
+ 
+-static bool defrag_check_next_extent(struct inode *inode, struct extent_map *em,
+-				     u32 extent_thresh, u64 newer_than, bool locked)
++static bool defrag_check_next_extent(struct btrfs_fs_info *fs_info,
++				     const struct extent_map *next,
++				     u32 extent_thresh, u64 newer_than)
+ {
+-	struct btrfs_fs_info *fs_info = inode_to_fs_info(inode);
+-	struct extent_map *next;
+-	const u64 em_end = btrfs_extent_map_end(em);
+-	bool ret = false;
+-
+-	/* This is the last extent */
+-	if (em_end >= i_size_read(inode))
+-		return false;
+-
+-	/*
+-	 * Here we need to pass @newer_then when checking the next extent, or
+-	 * we will hit a case we mark current extent for defrag, but the next
+-	 * one will not be a target.
+-	 * This will just cause extra IO without really reducing the fragments.
+-	 */
+-	next = defrag_lookup_extent(inode, em_end, newer_than, locked);
+ 	/* No more em or hole */
+ 	if (!next || next->disk_bytenr >= EXTENT_MAP_LAST_BYTE)
+-		goto out;
++		return false;
+ 	if (next->flags & EXTENT_FLAG_PREALLOC)
+-		goto out;
++		return false;
+ 	/*
+ 	 * If the next extent is at its max capacity, defragging current extent
+ 	 * makes no sense, as the total number of extents won't change.
+ 	 */
+ 	if (next->len >= get_extent_max_capacity(fs_info, next))
+-		goto out;
++		return false;
+ 	/* Skip older extent */
+ 	if (next->generation < newer_than)
+-		goto out;
+-	/* Also check extent size */
+-	if (next->len >= extent_thresh)
+-		goto out;
++		return false;
+ 
+-	ret = true;
+-out:
+-	btrfs_free_extent_map(next);
+-	return ret;
++	return next->len < extent_thresh;
+ }
+ 
+ /*
+@@ -952,6 +931,7 @@ static int defrag_collect_targets(struct btrfs_inode *inode,
+ 				  u64 *last_scanned_ret)
+ {
+ 	struct btrfs_fs_info *fs_info = inode->root->fs_info;
++	struct extent_map *next_em = NULL;
+ 	bool last_is_target = false;
+ 	u64 cur = start;
+ 	int ret = 0;
+@@ -961,10 +941,14 @@ static int defrag_collect_targets(struct btrfs_inode *inode,
  		struct defrag_target_range *new;
--		bool next_mergeable = true;
-+		struct defrag_target_range *last;
-+		bool extend;
+ 		struct defrag_target_range *last;
+ 		bool extend;
++		u64 end;
  		u64 range_len;
  
  		last_is_target = false;
-@@ -1019,6 +1020,10 @@ static int defrag_collect_targets(struct btrfs_inode *inode,
- 						EXTENT_DELALLOC))
- 			goto next;
+-		em = defrag_lookup_extent(&inode->vfs_inode, cur, newer_than, locked);
++		em = next_em;
++		next_em = NULL;
++		if (!em)
++			em = defrag_lookup_extent(&inode->vfs_inode, cur, newer_than, locked);
+ 		if (!em)
+ 			break;
  
-+		last = list_last_entry_or_null(target_list, struct defrag_target_range, list);
-+		ASSERT(!last || last->start + last->len <= cur);
-+		extend = last && last->start + last->len == cur;
-+
- 		/*
- 		 * For do_compress case, we want to compress all valid file
- 		 * extents, thus no @extent_thresh or mergeable check.
-@@ -1037,51 +1042,23 @@ static int defrag_collect_targets(struct btrfs_inode *inode,
- 		if (em->len >= get_extent_max_capacity(fs_info, em))
- 			goto next;
- 
--		/*
--		 * Normally there are no more extents after an inline one, thus
--		 * @next_mergeable will normally be false and not defragged.
--		 * So if an inline extent passed all above checks, just add it
--		 * for defrag, and be converted to regular extents.
--		 */
-+		/* An inline extent can be converted on its own. */
- 		if (em->disk_bytenr == EXTENT_MAP_INLINE)
+@@ -1049,8 +1033,13 @@ static int defrag_collect_targets(struct btrfs_inode *inode,
+ 		if (extend)
  			goto add;
  
--		next_mergeable = defrag_check_next_extent(&inode->vfs_inode, em,
--						extent_thresh, newer_than, locked);
--		if (!next_mergeable) {
--			struct defrag_target_range *last;
-+		if (extend)
-+			goto add;
- 
--			/* Empty target list, no way to merge with last entry */
--			if (list_empty(target_list))
--				goto next;
--			last = list_last_entry(target_list,
--					       struct defrag_target_range, list);
--			/* Not mergeable with last entry */
--			if (last->start + last->len != cur)
--				goto next;
--
--			/* Mergeable, fall through to add it to @target_list. */
--		}
-+		if (!defrag_check_next_extent(&inode->vfs_inode, em, extent_thresh,
-+					      newer_than, locked))
+-		if (!defrag_check_next_extent(&inode->vfs_inode, em, extent_thresh,
+-					      newer_than, locked))
++		end = btrfs_extent_map_end(em);
++		if (end >= i_size_read(&inode->vfs_inode))
 +			goto next;
++
++		/* Keep next_em for the next iteration, even for a hole. */
++		next_em = defrag_lookup_extent(&inode->vfs_inode, end, newer_than, locked);
++		if (!defrag_check_next_extent(fs_info, next_em, extent_thresh, newer_than))
+ 			goto next;
  
  add:
- 		last_is_target = true;
- 		range_len = min(btrfs_extent_map_end(em), start + len) - cur;
--		/*
--		 * This one is a good target, check if it can be merged into
--		 * last range of the target list.
--		 */
--		if (!list_empty(target_list)) {
--			struct defrag_target_range *last;
--
--			last = list_last_entry(target_list,
--					       struct defrag_target_range, list);
--			ASSERT(last->start + last->len <= cur);
--			if (last->start + last->len == cur) {
--				/* Mergeable, enlarge the last entry */
--				last->len += range_len;
--				goto next;
--			}
--			/* Fall through to allocate a new entry */
-+		if (extend) {
-+			last->len += range_len;
-+			goto next;
- 		}
- 
- 		/* Allocate new defrag_target_range */
+@@ -1076,6 +1065,7 @@ static int defrag_collect_targets(struct btrfs_inode *inode,
+ 		cur = btrfs_extent_map_end(em);
+ 		btrfs_free_extent_map(em);
+ 	}
++	btrfs_free_extent_map(next_em);
+ 	if (ret < 0) {
+ 		struct defrag_target_range *entry;
+ 		struct defrag_target_range *tmp;
 
 -- 
 2.98.0
