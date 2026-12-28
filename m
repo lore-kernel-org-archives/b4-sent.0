@@ -1,11 +1,11 @@
 From: Ronald Claveau <linux-kernel-dev@aliel.fr>
-Date: Mon, 28 Dec 2026 18:28:39 +0100
-Subject: [PATCH v7 02/11] dt-bindings: phy: amlogic: add GXBB, GXL and G12A
- HDMI TX PHY
+Date: Mon, 28 Dec 2026 18:28:40 +0100
+Subject: [PATCH v7 03/11] dt-bindings: soc: amlogic: meson-gx-hhi-sysctrl:
+ Add hdmi-phy child node
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261228-meson-drm-create-hdmitx-phy-v7-2-69cab331c28c@aliel.fr>
+Message-Id: <20261228-meson-drm-create-hdmitx-phy-v7-3-69cab331c28c@aliel.fr>
 References: <20261228-meson-drm-create-hdmitx-phy-v7-0-69cab331c28c@aliel.fr>
 In-Reply-To: <20261228-meson-drm-create-hdmitx-phy-v7-0-69cab331c28c@aliel.fr>
 To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
@@ -22,95 +22,96 @@ Cc: devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org,
  linux-kernel@vger.kernel.org, dri-devel@lists.freedesktop.org, 
  Ronald Claveau <linux-kernel-dev@aliel.fr>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2730;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2447;
  i=linux-kernel-dev@aliel.fr; h=from:subject:message-id;
- bh=x6S+I3RKSDKAUQgyWZrDEx1N3ZwHPMh0WfhWDcYGhWw=;
- b=owGbwMvMwCWm1SvKXP3cUInxtFoSQ7bRnPLwTAah0IjN3hN2T18cv79bONP669uatr52iUMzL
- q8U+VrUUcrCIMbFICumyNI/1/LEu8tHz3zdo54CM4eVCWQIAxenAExk8kuG/6kck6od/pjV3dmm
- KNHIW127uG7XQfYdNosL9jBmRIuHJTMyTMpT5FX+lcIeW/Rgs8X1+wHlz+9JZ/rdMNFjbvdb9DS
- GEQA=
+ bh=Xa98Q2v0P9AbVWzKTqoVWLxaSWVf5k0GTfK0VLATfs4=;
+ b=owGbwMvMwCWm1SvKXP3cUInxtFoSQ7bRnPKfmX3FB4MKBPUUVO5cmM/rnF2gey6DMa73gvb1a
+ 6zW/5Z2lLIwiHExyIopsvTPtTzx7vLRM1/3qKfAzGFlAhnCwMUpABN5MpHhf6nsu9CcWdI+5soX
+ 36WJzFvUkNHDs3he+oajCa3G7Xsiqhn++xzT9vGwkZfJUtLOaBe35pRMzVHpebl24SLbattkO1Z
+ eAA==
 X-Developer-Key: i=linux-kernel-dev@aliel.fr; a=openpgp;
  fpr=DFD863F61375BF917F0012173953305EF1D0EC3E
 X-Endpoint-Received: by B4 Relay for linux-kernel-dev@aliel.fr/default with auth_id=744
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Extend the existing Meson8 HDMI TX PHY binding to also cover the PHY
-found on the GXBB, GXL and G12A SoCs, using the following compatible
-strings:
+The HDMI TX PHY found on Amlogic Meson SoCs is a child of the HHI
+system controller.
 
-  - amlogic,meson-gxbb-hdmi-tx-phy
-  - amlogic,meson-gxl-hdmi-tx-phy
-  - amlogic,meson-g12a-hdmi-tx-phy
+Add an optional "hdmi-phy" child node referencing the
+amlogic,meson-hdmi-tx-phy binding, and add it to the example.
 
-The PHY is a child of the HHI system controller.
+Also add "#address-cells" and "#size-cells" properties needed to
+describe its "reg" property.
 
-Since the binding is no longer specific to the Meson8 family, rename it
-to amlogic,meson-hdmi-tx-phy.yaml and update its title accordingly.
-
-Also remove the "clocks" property and drop it from the examples as it is
-managed by the VPU.
+The node is forbidden for the other system controller variants.
 
 Signed-off-by: Ronald Claveau <linux-kernel-dev@aliel.fr>
 ---
- ...-hdmi-tx-phy.yaml => amlogic,meson-hdmi-tx-phy.yaml} | 17 +++++++----------
- 1 file changed, 7 insertions(+), 10 deletions(-)
+ .../soc/amlogic/amlogic,meson-gx-hhi-sysctrl.yaml  | 23 ++++++++++++++++++++++
+ 1 file changed, 23 insertions(+)
 
-diff --git a/Documentation/devicetree/bindings/phy/amlogic,meson8-hdmi-tx-phy.yaml b/Documentation/devicetree/bindings/phy/amlogic,meson-hdmi-tx-phy.yaml
-similarity index 79%
-rename from Documentation/devicetree/bindings/phy/amlogic,meson8-hdmi-tx-phy.yaml
-rename to Documentation/devicetree/bindings/phy/amlogic,meson-hdmi-tx-phy.yaml
-index 6f9fd1c953f0..0c9c5d810905 100644
---- a/Documentation/devicetree/bindings/phy/amlogic,meson8-hdmi-tx-phy.yaml
-+++ b/Documentation/devicetree/bindings/phy/amlogic,meson-hdmi-tx-phy.yaml
-@@ -1,10 +1,10 @@
- # SPDX-License-Identifier: (GPL-2.0 OR BSD-2-Clause)
- %YAML 1.2
- ---
--$id: http://devicetree.org/schemas/phy/amlogic,meson8-hdmi-tx-phy.yaml#
-+$id: http://devicetree.org/schemas/phy/amlogic,meson-hdmi-tx-phy.yaml#
- $schema: http://devicetree.org/meta-schemas/core.yaml#
+diff --git a/Documentation/devicetree/bindings/soc/amlogic/amlogic,meson-gx-hhi-sysctrl.yaml b/Documentation/devicetree/bindings/soc/amlogic/amlogic,meson-gx-hhi-sysctrl.yaml
+index 285edac4c082..137d3b6aad9f 100644
+--- a/Documentation/devicetree/bindings/soc/amlogic/amlogic,meson-gx-hhi-sysctrl.yaml
++++ b/Documentation/devicetree/bindings/soc/amlogic/amlogic,meson-gx-hhi-sysctrl.yaml
+@@ -36,6 +36,17 @@ properties:
+   phy:
+     type: object
  
--title: Amlogic Meson8, Meson8b and Meson8m2 HDMI TX PHY
-+title: Amlogic Meson HDMI TX PHY
++  "#address-cells":
++    const: 1
++
++  "#size-cells":
++    const: 1
++
++patternProperties:
++  "^hdmi-phy@[0-9a-f]+$":
++    type: object
++    $ref: /schemas/phy/amlogic,meson-hdmi-tx-phy.yaml
++
+ allOf:
+   - if:
+       properties:
+@@ -80,6 +91,8 @@ allOf:
  
- maintainers:
-   - Martin Blumenstingl <martin.blumenstingl@googlemail.com>
-@@ -29,16 +29,15 @@ properties:
-               - amlogic,meson8b-hdmi-tx-phy
-               - amlogic,meson8m2-hdmi-tx-phy
-           - const: amlogic,meson8-hdmi-tx-phy
--      - const: amlogic,meson8-hdmi-tx-phy
-+      - enum:
-+          - amlogic,meson-gxbb-hdmi-tx-phy
-+          - amlogic,meson-gxl-hdmi-tx-phy
-+          - amlogic,meson-g12a-hdmi-tx-phy
-+          - amlogic,meson8-hdmi-tx-phy
+         power-controller: false
+         phy: false
++      patternProperties:
++        "^hdmi-phy@[0-9a-f]+$": false
  
-   reg:
-     maxItems: 1
+   - if:
+       properties:
+@@ -104,6 +117,8 @@ allOf:
+           oneOf:
+             - $ref: /schemas/phy/amlogic,g12a-mipi-dphy-analog.yaml
+             - $ref: /schemas/phy/amlogic,meson-axg-mipi-pcie-analog.yaml
++      patternProperties:
++        "^hdmi-phy@[0-9a-f]+$": false
  
--  clocks:
--    minItems: 1
--    description:
--      HDMI TMDS clock
--
-   "#phy-cells":
-     const: 0
+ required:
+   - compatible
+@@ -124,6 +139,8 @@ examples:
+         sysctrl: system-controller@0 {
+             compatible = "amlogic,meson-gx-hhi-sysctrl", "simple-mfd", "syscon";
+             reg = <0 0x400>;
++            #address-cells = <1>;
++            #size-cells = <1>;
  
-@@ -53,13 +52,11 @@ examples:
-     hdmi-phy@3a0 {
-       compatible = "amlogic,meson8-hdmi-tx-phy";
-       reg = <0x3a0 0xc>;
--      clocks = <&tmds_clock>;
-       #phy-cells = <0>;
+             clock-controller {
+                 compatible = "amlogic,gxbb-clkc";
+@@ -155,6 +172,12 @@ examples:
+                 clocks = <&clk_vpu>, <&clk_vapb>;
+                 clock-names = "vpu", "vapb";
+             };
++
++            hdmi-phy@3a0 {
++                compatible = "amlogic,meson-g12a-hdmi-tx-phy";
++                reg = <0x3a0 0x1c>;
++                #phy-cells = <0>;
++            };
+         };
      };
-   - |
-     hdmi-phy@3a0 {
-       compatible = "amlogic,meson8b-hdmi-tx-phy", "amlogic,meson8-hdmi-tx-phy";
-       reg = <0x3a0 0xc>;
--      clocks = <&tmds_clock>;
-       #phy-cells = <0>;
-     };
+ 
 
 -- 
 2.56.1
