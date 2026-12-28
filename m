@@ -1,61 +1,90 @@
 From: Matt Cabrices <mattcabrices@gmail.com>
-Subject: [PATCH bluetooth-next 0/3] Bluetooth: L2CAP: Fix the reassembly of
- received frames
-Date: Sun, 27 Dec 2026 19:37:55 -0500
-Message-Id: <20261227-bluetooth-l2cap-reassembly-v1-0-d57f96131c07@gmail.com>
+Date: Sun, 27 Dec 2026 19:37:56 -0500
+Subject: [PATCH bluetooth-next 1/3] Bluetooth: L2CAP: Fix use-after-free
+ when data arrives during disconnect
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/0WNQQrCMBREr1L+2kATJIJXERc/cWojMSn5aamU3
- t2oC5ePx7zZSFAChM7dRgVLkJBTA33oyI+c7lDh1phMb6w25qRcnFFzrqOKxvOkClgETxdfyvP
- R2561HRjUAlPBENZv/EL/XcJa6frzMrsHfP080L6/ARaGkEWOAAAA
-X-Change-ID: 20261227-bluetooth-l2cap-reassembly-ca4c60a16fae
+Message-Id: <20261227-bluetooth-l2cap-reassembly-v1-1-d57f96131c07@gmail.com>
+References: <20261227-bluetooth-l2cap-reassembly-v1-0-d57f96131c07@gmail.com>
+In-Reply-To: <20261227-bluetooth-l2cap-reassembly-v1-0-d57f96131c07@gmail.com>
 To: Marcel Holtmann <marcel@holtmann.org>, 
  Luiz Augusto von Dentz <luiz.dentz@gmail.com>
 Cc: linux-bluetooth@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Haipeng Lin <jimmie.lin@gmail.com>, stable@vger.kernel.org, 
  Matt Cabrices <mattcabrices@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798418275; l=1438;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798418275; l=2251;
  i=mattcabrices@gmail.com; s=20261227; h=from:subject:message-id;
- bh=HdvOgbpf7Grps5MYRjWYFK+P25MDuFQE7HcO8y39QgE=;
- b=Dm3+m4evbMmwvDzTRP2iRL+NZ/l3/KCQx7tEwq8hFh8bpzLgyIcVZe2xpHrN9lwSc+lYMAVHB
- /NzB2fw4/ycCxNZ46zXwW2wndZgDj40QxZ/6FSUde5q6ZQquKtKEvHo
+ bh=a8pw2oUPFEJOF1Jqo/qv3xNg24q3MAhB7bpqgQYluZo=;
+ b=zI44w0WJPqtXftePznP2zfFdNUMhZkhtse0GJGewcmMel9Tseyif89qARCY/kXCCJTDA0YJ59
+ cHW5J4z8cKmBiOjwFOe7NzJNtTDCjSiq1F41JnTFtVVbD8wVF/srt/4
 X-Developer-Key: i=mattcabrices@gmail.com; a=ed25519;
  pk=O3EYwFJ6RGuQV3rCuhEBLpdFyMKFDsZy/HLXUaj1LU8=
 X-Endpoint-Received: by B4 Relay for mattcabrices@gmail.com/20261227 with auth_id=2005
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Three bugs in how l2cap_recv_acldata() puts fragments together: a pending
-frame is used after l2cap_conn_del() freed it (patch 1), and frames are lost
-if they are close to 64 KiB (patch 2), or if their length field is split
-and they do not fit into the first buffer (patch 3).
+l2cap_recv_acldata() takes a reference to the l2cap_conn, drops
+hci_dev_lock() and then waits for conn->lock. l2cap_conn_del() can run in
+between, as hci_abort_conn_sync() calls it from the command work queue,
+without waiting for the receive work. It frees conn->rx_skb and leaves the
+pointer, so l2cap_recv_acldata() uses the freed packet if an incomplete
+frame was pending:
 
-All three were found in a review of the code, not in use. They were
-reproduced under QEMU and on an MT6835 tablet with a virtual controller, a
-small test module. Of 18 long frames, 4 were answered before and 18 after.
-For patch 1 the module has to force the timing. No real device that sends
-such frames was tried. I can post the module if it is of use.
+  BUG: KASAN: slab-use-after-free in l2cap_recv_acldata+0xbb8/0xda8
 
-The tablet runs 7.4 with Haipeng Lin's port. The code in question is the same
-there as in bluetooth-next, apart from line numbers.
+  Allocated:
+   l2cap_recv_frag
+   l2cap_recv_acldata
 
-The patches, tests and changelogs were written with Claude (Anthropic), and
-Gemini (Google) found the bugs. The patches say so.
+  Freed:
+   l2cap_conn_del
+   l2cap_connect_cfm
 
+Even without a pending frame, nobody would free a packet that is stored in
+the connection after that.
+
+conn->hchan is NULL once l2cap_conn_del() was called, and it is set before
+anyone else can see the connection. Check it under conn->lock, like
+l2cap_register_user() does, and drop the packet.
+
+Reproduced in QEMU with a virtual controller that sends incomplete frames
+and never confirms the disconnect. The window is small: KASAN only reported
+it with a delay of 1 ms added before mutex_lock(). With this patch it stays
+silent.
+
+A test module can also force the order without any change to the kernel, by
+holding conn->lock until both sides wait for it. Without this patch, the
+freed packet is then used in 20 of 20 rounds on an MT6835 tablet, and with
+it in none of 20. QEMU shows the same.
+
+Found by Gemini 4 Neon (Google) in a review. Patch, test and changelog
+written with Claude (Anthropic).
+
+Fixes: b4f82f9ed43a ("Bluetooth: L2CAP: Fix slab-use-after-free Read in l2cap_send_cmd")
+Cc: stable@vger.kernel.org
+Cc: Haipeng Lin <jimmie.lin@gmail.com>
+Signed-off-by: Matt Cabrices <mattcabrices@gmail.com>
 ---
-Matt Cabrices (3):
-      Bluetooth: L2CAP: Fix use-after-free when data arrives during disconnect
-      Bluetooth: L2CAP: Fix reassembly of frames close to 64 KiB
-      Bluetooth: L2CAP: Fix length of frames whose length field is split
+ net/bluetooth/l2cap_core.c | 4 ++++
+ 1 file changed, 4 insertions(+)
 
- net/bluetooth/l2cap_core.c | 11 +++++++----
- 1 file changed, 7 insertions(+), 4 deletions(-)
----
-base-commit: 0c7c851510a20a7151e0df64861ed380f17e07dc
-change-id: 20261227-bluetooth-l2cap-reassembly-ca4c60a16fae
+diff --git a/net/bluetooth/l2cap_core.c b/net/bluetooth/l2cap_core.c
+index c2e3327e6..5c806375f 100644
+--- a/net/bluetooth/l2cap_core.c
++++ b/net/bluetooth/l2cap_core.c
+@@ -8677,6 +8677,10 @@ int l2cap_recv_acldata(struct hci_dev *hdev, u16 handle,
+ 
+ 	mutex_lock(&conn->lock);
+ 
++	/* conn->hchan is NULL after l2cap_conn_del() was called */
++	if (!conn->hchan)
++		goto drop;
++
+ 	switch (flags) {
+ 	case ACL_START:
+ 	case ACL_START_NO_FLUSH:
 
-Best regards,
---  
-Matt Cabrices <mattcabrices@gmail.com>
+-- 
+2.98.0
 
