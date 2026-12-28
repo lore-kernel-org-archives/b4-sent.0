@@ -1,86 +1,133 @@
 From: Peder Bergan <peder.bergan@gmail.com>
-Subject: [PATCH v3 0/4] btrfs: speed up defrag of files with many extents
-Date: Mon, 28 Dec 2026 22:06:25 +0100
-Message-Id: <20261228-perf-btrfs-defrag-series-v3-0-3e1332ffd9fa@gmail.com>
+Date: Mon, 28 Dec 2026 22:06:26 +0100
+Subject: [PATCH v3 1/4] btrfs: defrag: skip the next extent lookup when
+ extending a target
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAFHPMmsC/33Oyw7CIBAF0F8xrB0tiJK68j+MCx5Di+krUInG9
- N8F66IudHknd07ukwT0DgM5rp7EY3TB9V0Ku/WK6Fp2FYIzKRNWsANltIQBvQU1ehvAoPWyglk
- AywUrGRacG0XS++DRuvubPl/mHG7qinrMXm4oGRCUl52u82nsfZSNCdsvPZdyuXYhFR7voZFm9
- LOJFb83RQoFKKuE2qPQ5R5PVStds9F9S/KmyJYQ/QOxBElbCmq40Pygl9A0TS+H0TEySAEAAA=
- =
-X-Change-ID: 20261219-perf-btrfs-defrag-series-f47292e044db
+Message-Id: <20261228-perf-btrfs-defrag-series-v3-1-3e1332ffd9fa@gmail.com>
+References: <20261228-perf-btrfs-defrag-series-v3-0-3e1332ffd9fa@gmail.com>
+In-Reply-To: <20261228-perf-btrfs-defrag-series-v3-0-3e1332ffd9fa@gmail.com>
 To: David Sterba <dsterba@suse.com>
 Cc: Chris Mason <mason@kernel.org>, Qu Wenruo <wqu@suse.com>, 
  linux-btrfs@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798491992; l=2495;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798491992; l=3758;
  i=peder.bergan@gmail.com; s=kernel-contributions; h=from:subject:message-id;
- bh=+Jjheqx1UHt5hzN7V7CLYxJ2s05CGlgulaE60S8y8Q8=;
- b=ZDcrWAFZ6LkOZxIUtOqcS7rVJh5qkgRnkD2x2qTJJHuyhsWSqlKZ0KkHLvRGret1S++/WXHz1
- zi05vEIcBncA7wev7uuop2phINyvtUbC9igg0MRSMenPx5KQfPkXVTU
+ bh=TkdwyEq4BWNhXeG59VZvzT5rt6RvF4Q3+CbZ9UZAJ3o=;
+ b=lQHoNCrbpJc29Bs1yIcemWHOe1ZUcqX2xY9Vk0XcTIfuEJtxjVHwBa2V+NlIkqty5F5JQUrwL
+ UQ1W5A4VTVlDMaCDdVW/yH1TOBcdQz4rO7+NTDlSLVAhbPtWAakVD5F
 X-Developer-Key: i=peder.bergan@gmail.com; a=ed25519;
  pk=39790pn1YZCulHBoUG1uiQI1Hm01EvhBEa2zVrS/yN0=
 X-Endpoint-Received: by B4 Relay for peder.bergan@gmail.com/kernel-contributions with auth_id=1395
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The first two patches avoid repeated extent lookups when selecting
-defrag targets. Patch 3 skips overlapping readahead windows on
-cached data. Patch 4 checks for ordered extents once per target
-when all its folios are ready.
+When collecting defrag targets we look up the next extent to check
+whether it can be merged with the current one. On an extent map
+cache miss this can require a tree search. The result does not
+matter if the current extent can extend the previous target.
 
-In v2, readahead from one defrag ioctl could make the next range
-look cached. With a 4 MiB readahead limit on a cold 32 MiB file,
-only 13 of 128 successive 256 KiB requests reached page_cache_sync_ra().
-In v3 all 128 did, as before patch 3. A single whole-file ioctl on
-the cached file still triggered just one readahead call and no
-block requests.
+Remember whether the previous target ends at the current offset.
+After the size checks, go straight to adding the extent if it
+extends that target.
 
-I timed whole-file defrag in v2, excluding fsync. The table shows
-the geometric mean of 12 per-boot medians for each extent size.
+On a 4 MiB file with 1024 adjacent 4 KiB file extents, tracing a
+defrag shows 2080 calls to defrag_lookup_extent() instead of 4094
+across both passes. With alternating 4 KiB extents and holes the
+count stays at 1536.
 
-                        Before patch 3    After patch 3
-  Cached,  4 KiB             2.58 ms          1.69 ms
-  Cached, 64 KiB             1.98 ms          1.06 ms
-  Cold,    4 KiB            21.65 ms         21.30 ms
-  Cold,   64 KiB             9.24 ms          9.40 ms
-
+Signed-off-by: Peder Bergan <peder.bergan@gmail.com>
 ---
-Changes in v3:
-- Separate inline extent conversion from target extension in patch 1.
-- Move the extent map comment to the lookup in patch 2.
-- Skip the cache probe for nonzero offsets and disabled readahead
-  in patch 3.
-- Link to v2: https://patch.msgid.link/20261221-perf-btrfs-defrag-series-v2-0-af971d47c46c@gmail.com
+ fs/btrfs/defrag.c | 53 +++++++++++++++--------------------------------------
+ 1 file changed, 15 insertions(+), 38 deletions(-)
 
-Changes in v2:
-- Restore the early jump for compression in patch 1 and adapt the
-  lookahead in patch 2 to the revised control flow.
-- Use filemap_get_folio() in patch 3 and include timings against
-  its parent.
-- Explain the effect of large folios in patch 4 and include lookup
-  counts for folios from 4 KiB to 2 MiB.
-- Repeat the benchmarks on the revised series.
+diff --git a/fs/btrfs/defrag.c b/fs/btrfs/defrag.c
+index 32d4975874f2dd..a6a263281b3987 100644
+--- a/fs/btrfs/defrag.c
++++ b/fs/btrfs/defrag.c
+@@ -959,7 +959,8 @@ static int defrag_collect_targets(struct btrfs_inode *inode,
+ 	while (cur < start + len) {
+ 		struct extent_map *em;
+ 		struct defrag_target_range *new;
+-		bool next_mergeable = true;
++		struct defrag_target_range *last;
++		bool extend;
+ 		u64 range_len;
+ 
+ 		last_is_target = false;
+@@ -1019,6 +1020,10 @@ static int defrag_collect_targets(struct btrfs_inode *inode,
+ 						EXTENT_DELALLOC))
+ 			goto next;
+ 
++		last = list_last_entry_or_null(target_list, struct defrag_target_range, list);
++		ASSERT(!last || last->start + last->len <= cur);
++		extend = last && last->start + last->len == cur;
++
+ 		/*
+ 		 * For do_compress case, we want to compress all valid file
+ 		 * extents, thus no @extent_thresh or mergeable check.
+@@ -1037,51 +1042,23 @@ static int defrag_collect_targets(struct btrfs_inode *inode,
+ 		if (em->len >= get_extent_max_capacity(fs_info, em))
+ 			goto next;
+ 
+-		/*
+-		 * Normally there are no more extents after an inline one, thus
+-		 * @next_mergeable will normally be false and not defragged.
+-		 * So if an inline extent passed all above checks, just add it
+-		 * for defrag, and be converted to regular extents.
+-		 */
++		/* An inline extent can be converted on its own. */
+ 		if (em->disk_bytenr == EXTENT_MAP_INLINE)
+ 			goto add;
+ 
+-		next_mergeable = defrag_check_next_extent(&inode->vfs_inode, em,
+-						extent_thresh, newer_than, locked);
+-		if (!next_mergeable) {
+-			struct defrag_target_range *last;
++		if (extend)
++			goto add;
+ 
+-			/* Empty target list, no way to merge with last entry */
+-			if (list_empty(target_list))
+-				goto next;
+-			last = list_last_entry(target_list,
+-					       struct defrag_target_range, list);
+-			/* Not mergeable with last entry */
+-			if (last->start + last->len != cur)
+-				goto next;
+-
+-			/* Mergeable, fall through to add it to @target_list. */
+-		}
++		if (!defrag_check_next_extent(&inode->vfs_inode, em, extent_thresh,
++					      newer_than, locked))
++			goto next;
+ 
+ add:
+ 		last_is_target = true;
+ 		range_len = min(btrfs_extent_map_end(em), start + len) - cur;
+-		/*
+-		 * This one is a good target, check if it can be merged into
+-		 * last range of the target list.
+-		 */
+-		if (!list_empty(target_list)) {
+-			struct defrag_target_range *last;
+-
+-			last = list_last_entry(target_list,
+-					       struct defrag_target_range, list);
+-			ASSERT(last->start + last->len <= cur);
+-			if (last->start + last->len == cur) {
+-				/* Mergeable, enlarge the last entry */
+-				last->len += range_len;
+-				goto next;
+-			}
+-			/* Fall through to allocate a new entry */
++		if (extend) {
++			last->len += range_len;
++			goto next;
+ 		}
+ 
+ 		/* Allocate new defrag_target_range */
 
-Thanks to Qu Wenruo for the review and the large folio test case.
-
-Link to v1: https://patch.msgid.link/20261220-perf-btrfs-defrag-series-v1-0-bfb7b5e7c95e@gmail.com
-
----
-Peder Bergan (4):
-      btrfs: defrag: skip the next extent lookup when extending a target
-      btrfs: defrag: reuse the extent map from the lookahead
-      btrfs: defrag: skip readahead until the first page cache gap
-      btrfs: defrag: check ordered extents once for ready folios
-
- fs/btrfs/defrag.c | 231 ++++++++++++++++++++++++++++++++++--------------------
- 1 file changed, 147 insertions(+), 84 deletions(-)
----
-base-commit: a7074f67f842e58e67310f62c9c6cf7f575798ec
-change-id: 20261219-perf-btrfs-defrag-series-f47292e044db
-
-Best regards,
---  
-Peder Bergan <peder.bergan@gmail.com>
+-- 
+2.98.0
 
