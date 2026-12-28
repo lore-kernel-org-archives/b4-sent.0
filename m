@@ -1,11 +1,11 @@
 From: Xingjian Du <xingjian.du97@gmail.com>
-Date: Sun, 27 Dec 2026 23:38:43 -0500
-Subject: [PATCH 5/6] pcmcia: pxa2xx: update socket timing after every CPU
- frequency change
+Date: Sun, 27 Dec 2026 23:38:44 -0500
+Subject: [PATCH 6/6] ARM: pxa27x: enable PCFR_PI2CEN when power I2C is
+ enabled in DT
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261227-b4-series-1-pxa27x-fixes-v1-5-a63c1416be8d@gmail.com>
+Message-Id: <20261227-b4-series-1-pxa27x-fixes-v1-6-a63c1416be8d@gmail.com>
 References: <20261227-b4-series-1-pxa27x-fixes-v1-0-a63c1416be8d@gmail.com>
 In-Reply-To: <20261227-b4-series-1-pxa27x-fixes-v1-0-a63c1416be8d@gmail.com>
 To: Daniel Mack <daniel@zonque.org>, 
@@ -21,76 +21,72 @@ Cc: Arnd Bergmann <arnd@kernel.org>, soc@kernel.org,
  linux-gpio@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Xingjian Du <xingjian.du97@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798432719; l=2293;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798432719; l=1729;
  i=xingjian.du97@gmail.com; s=20261228; h=from:subject:message-id;
- bh=JAGU4GYlXLsp5edOE+YkpxXZskwGCgdEMi9vBVizmYw=;
- b=RmNdj4eztQ5tH0sv3wvu/DLCPEDtUa1PDi2Nvg4Zgvui1vlCsoOP/w9WRpIWepxxcr/EkJcvu
- hmEXM31pa40AfKDSyLd7o/eGwot1lqFaAlyc2RNwQRLTYtaAB+uKiQJ
+ bh=gMFEAoDzg67WmgHSDjGApHA8LVj61OwPAQbG2al8yUg=;
+ b=AGrmhCHnJy1D4uHR4H+qi5AcYtY5Pj8DtlbhOxA13i1vksYeOzR39WzxSd2qRUNrtiYSv4Tj0
+ xhGs4Yz661hAQAiPJhU699xkhxk2lXyO75ZsDriwR5D7wt3cRA83Wz4
 X-Developer-Key: i=xingjian.du97@gmail.com; a=ed25519;
  pk=GpFy4vAWEcPF9KpjB4bG0NmCI97UaWCgbQow8i5E0gc=
 X-Endpoint-Received: by B4 Relay for xingjian.du97@gmail.com/20261228 with auth_id=2024
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-pxa2xx_pcmcia_frequency_change() currently updates socket timings on
-CPUFREQ_PRECHANGE when speeding up and on CPUFREQ_POSTCHANGE when
-slowing down.
+On PXA27x SoCs, the Power Manager I2C (PI2C) controller at 0x40f00180
+(used to talk to the core voltage PMIC) only drives its pins when
+PCFR[PI2CEN] is set. Previously, legacy board files called
+pxa27x_set_i2c_power_info(), which set PCFR_PI2CEN before registering
+the controller.
 
-However, pxa2xx_pcmcia_set_timing() obtains the bus clock by calling
-clk_get_rate(skt->clk). During CPUFREQ_PRECHANGE, the clock transition
-has not happened yet, so clk_get_rate() still returns the old, slower
-frequency. That leaves the socket programmed with wait states calculated
-for the old clock, making the strobes too short once the faster clock
-takes effect.
+With legacy board files removed and boards booting from Device Tree,
+nothing sets PCFR_PI2CEN if the bootloader left it clear, so transfers
+on the power I2C bus fail.
 
-Update the socket timings on CPUFREQ_POSTCHANGE for all frequency
-transitions so clk_get_rate() always reports the actual post-change
-memory clock rate.
+In pxa27x_init() (which runs at postcore_initcall, before i2c-pxa
+probes), check whether /pxabus/i2c@40f00180 is enabled in the Device
+Tree and set PCFR_PI2CEN if so.
 
 Signed-off-by: Xingjian Du <xingjian.du97@gmail.com>
 ---
- drivers/pcmcia/pxa2xx_base.c | 29 +++++++++--------------------
- 1 file changed, 9 insertions(+), 20 deletions(-)
+ arch/arm/mach-pxa/pxa27x.c | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
 
-diff --git a/drivers/pcmcia/pxa2xx_base.c b/drivers/pcmcia/pxa2xx_base.c
-index 370a8e16d..eb879461e 100644
---- a/drivers/pcmcia/pxa2xx_base.c
-+++ b/drivers/pcmcia/pxa2xx_base.c
-@@ -179,26 +179,15 @@ pxa2xx_pcmcia_frequency_change(struct soc_pcmcia_socket *skt,
- 			       unsigned long val,
- 			       struct cpufreq_freqs *freqs)
- {
--	switch (val) {
--	case CPUFREQ_PRECHANGE:
--		if (freqs->new > freqs->old) {
--			debug(skt, 2, "new frequency %u.%uMHz > %u.%uMHz, "
--			       "pre-updating\n",
--			       freqs->new / 1000, (freqs->new / 100) % 10,
--			       freqs->old / 1000, (freqs->old / 100) % 10);
--			pxa2xx_pcmcia_set_timing(skt);
--		}
--		break;
--
--	case CPUFREQ_POSTCHANGE:
--		if (freqs->new < freqs->old) {
--			debug(skt, 2, "new frequency %u.%uMHz < %u.%uMHz, "
--			       "post-updating\n",
--			       freqs->new / 1000, (freqs->new / 100) % 10,
--			       freqs->old / 1000, (freqs->old / 100) % 10);
--			pxa2xx_pcmcia_set_timing(skt);
--		}
--		break;
-+	/*
-+	 * clk_get_rate() reports the updated memory clock only after the
-+	 * transition completes; refresh PCMCIA wait states on POSTCHANGE.
-+	 */
-+	if (val == CPUFREQ_POSTCHANGE) {
-+		debug(skt, 2, "frequency %u.%uMHz -> %u.%uMHz, updating\n",
-+		      freqs->old / 1000, (freqs->old / 100) % 10,
-+		      freqs->new / 1000, (freqs->new / 100) % 10);
-+		pxa2xx_pcmcia_set_timing(skt);
+diff --git a/arch/arm/mach-pxa/pxa27x.c b/arch/arm/mach-pxa/pxa27x.c
+index 617af2256..06bc4ef39 100644
+--- a/arch/arm/mach-pxa/pxa27x.c
++++ b/arch/arm/mach-pxa/pxa27x.c
+@@ -16,6 +16,7 @@
+ #include <linux/kernel.h>
+ #include <linux/init.h>
+ #include <linux/irqchip.h>
++#include <linux/of.h>
+ #include <linux/suspend.h>
+ #include <linux/platform_device.h>
+ #include <linux/syscore_ops.h>
+@@ -273,12 +274,24 @@ static int __init pxa27x_init(void)
+ 	int ret = 0;
+ 
+ 	if (cpu_is_pxa27x()) {
++		struct device_node *np;
++
+ 		pxa_register_wdt(RCSR);
+ 
+ 		pxa27x_init_pm();
+ 
+ 		register_syscore(&pxa_irq_syscore);
+ 		register_syscore(&pxa2xx_mfp_syscore);
++
++		np = of_find_node_by_path("/pxabus/i2c@40f00180");
++		if (np && of_device_is_available(np)) {
++			unsigned long flags;
++
++			local_irq_save(flags);
++			PCFR |= PCFR_PI2CEN;
++			local_irq_restore(flags);
++		}
++		of_node_put(np);
  	}
- 	return 0;
- }
+ 
+ 	return ret;
 
 -- 
 2.98.0
