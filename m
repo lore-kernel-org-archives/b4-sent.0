@@ -1,69 +1,134 @@
-From: Jing Lin <kayano050408@gmail.com>
-Date: Mon, 28 Dec 2026 20:32:58 +0900
-Subject: [PATCH v13 5/5] usb: gadget: gadgetfs: avoid writing through the
- const setup pointer
+From: Tom Fitzhenry <tom@tom-fitzhenry.me.uk>
+Date: Mon, 28 Dec 2026 22:37:30 +1100
+Subject: [PATCH b4] ez: support openssh keys in auth_new()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261228-gadgetfs-ep0-v13-5-f8b718b57bc1@gmail.com>
-References: <20261228-gadgetfs-ep0-v13-0-f8b718b57bc1@gmail.com>
-In-Reply-To: <20261228-gadgetfs-ep0-v13-0-f8b718b57bc1@gmail.com>
-To: Neill Kapron <nkapron@google.com>, 
- Greg Kroah-Hartman <gregkh@linuxfoundation.org>
-Cc: Alan Stern <stern@rowland.harvard.edu>, linux-usb@vger.kernel.org, 
- linux-kernel@vger.kernel.org, 
- syzbot+c73e1942197af9f54ca3@syzkaller.appspotmail.com, 
- stable@vger.kernel.org, Jing Lin <kayano050408@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798457604; l=1664;
- i=kayano050408@gmail.com; s=20261106-gadgetfs-gmail;
- h=from:subject:message-id; bh=/xHVp0yriiUpwwQn6w8WEDVMG796+O65xKpMMd1eefA=;
- b=7AJqXHed/ENv3s/59B5nW+WgOABuzDNE20DVRUomKiRwQuLNXJeKXX8NJz77nfvdGvNfSM9Ce
- cEK9mwi6rK4Bk6SWLOGIrh6BcjhxhZocZkaESFRNWNk9HxutfDv/gJv
-X-Developer-Key: i=kayano050408@gmail.com; a=ed25519;
- pk=DtAI52kU3F0sVbAiS4n+5b4UKMnVF398eKHlj3H9KBY=
-X-Endpoint-Received: by B4 Relay for kayano050408@gmail.com/20261106-gadgetfs-gmail with auth_id=1433
+Message-Id: <20261228-openssh-web-auth-v1-1-d4217d65ea7b@tom-fitzhenry.me.uk>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMzQqDMBAGX0X23AUNGqSvUnpw9avZHqJk/QPx3
+ Zu2xxmYOcmQFEb34qSETU2nmKG6FdSHLo5gHTKTK52vnGt5mhHNAu8Q7tYlsAiGxpdeGl9Tzua
+ Elx6/5YOkpuff2Spv9Mv3Rdf1AcesOb94AAAA
+X-Change-ID: 20261228-openssh-web-auth-bbed5606b564
+To: "Kernel.org Tools" <tools@kernel.org>
+Cc: Konstantin Ryabitsev <konstantin@linuxfoundation.org>, 
+ Tom Fitzhenry <tom@tom-fitzhenry.me.uk>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=openssh-sha256; t=1798457863; l=3944;
+ i=tom@tom-fitzhenry.me.uk; h=from:subject:message-id;
+ bh=SCC3REPgnPOFpSB2z4mLQOCs4xTv7ISJwaMZrgXizN8=;
+ b=U1NIU0lHAAAAAQAAAEoAAAAac2stc3NoLWVkMjU1MTlAb3BlbnNzaC5jb20AAAAgDXehCuTKA
+ LHgb0dV4iN0i0u2llSZLYgKMx+YPQY94aMAAAAEc3NoOgAAAAZwYXRhdHQAAAAAAAAABnNoYTUx
+ MgAAAGcAAAAac2stc3NoLWVkMjU1MTlAb3BlbnNzaC5jb20AAABAiLMfPf0FGXqWCGRfMzi6WO5
+ 6T70+nJJlbEHLl6a07aixkFgCe++UwDmY4zm/wEyBl3ckTBzM8SEkQJCcyS3lCQEAAPL3
+X-Developer-Key: i=tom@tom-fitzhenry.me.uk; a=openssh;
+ fpr=SHA256:iW7ZhkItpYkdkVqq2vhEns5lEAcinyFe0f7Wyyt9NdA
+X-Endpoint-Received: by B4 Relay for tom@tom-fitzhenry.me.uk/default with auth_id=2025
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-gadgetfs_setup() receives the setup packet as const, but clamps an
-oversized control-IN request by casting away the constness and writing
-the truncated length back into the caller's wLength field.
+The web submission endpoint (misc/send-receive.py) already delegates
+signature verification to patatt.PatattMessage.validate(), which
+supports openssh keys, including FIDO2 (ed25519-sk) keys.
 
-The setup() callback has no business modifying the setup packet, and
-ctrl->wLength is only used afterwards when initializing event->u.setup.
-Store the clamped w_length into event->u.setup.wLength directly instead.
+Read the OpenSSH public key in auth_new() and send its '<type> <key>'
+representation so contributors using openssh signing keys can register
+with a web submission endpoint.
 
-Suggested-by: Alan Stern <stern@rowland.harvard.edu>
-Signed-off-by: Jing Lin <kayano050408@gmail.com>
+Signed-off-by: Tom Fitzhenry <tom@tom-fitzhenry.me.uk>
 ---
- drivers/usb/gadget/legacy/inode.c | 6 ++----
- 1 file changed, 2 insertions(+), 4 deletions(-)
+ src/b4/ez.py                   | 16 ++++++++++++++++
+ src/tests/test_send_receive.py | 39 +++++++++++++++++++++++++++++++++++++++
+ 2 files changed, 55 insertions(+)
 
-diff --git a/drivers/usb/gadget/legacy/inode.c b/drivers/usb/gadget/legacy/inode.c
-index ca0cc045e..90057dcc9 100644
---- a/drivers/usb/gadget/legacy/inode.c
-+++ b/drivers/usb/gadget/legacy/inode.c
-@@ -1758,10 +1758,6 @@ gadgetfs_do_setup(struct dev_data *dev, const struct usb_ctrlrequest *ctrl,
+diff --git a/src/b4/ez.py b/src/b4/ez.py
+index 20278bc..009b8fb 100644
+--- a/src/b4/ez.py
++++ b/src/b4/ez.py
+@@ -222,6 +222,22 @@ def auth_new() -> None:
  
- 	if (w_length > RBUF_SIZE) {
- 		if (ctrl->bRequestType & USB_DIR_IN) {
--			/* Cast away the const, we are going to overwrite on purpose. */
--			__le16 *temp = (__le16 *)&ctrl->wLength;
--
--			*temp = cpu_to_le16(RBUF_SIZE);
- 			w_length = RBUF_SIZE;
- 		} else {
- 			return value;
-@@ -1921,6 +1917,8 @@ gadgetfs_do_setup(struct dev_data *dev, const struct usb_ctrlrequest *ctrl,
- 			/* state changes when reader collects event */
- 			event = next_event (dev, GADGETFS_SETUP);
- 			event->u.setup = *ctrl;
-+			/* Report the length we can actually handle */
-+			event->u.setup.wLength = cpu_to_le16(w_length);
- 			ep0_readable (dev);
- 			/*
- 			 * Return USB_GADGET_DELAYED_STATUS as a workaround to
+         sk = SigningKey(keydata.encode(), encoder=Base64Encoder)
+         pubkey = base64.b64encode(sk.verify_key.encode()).decode()
++    elif algo == 'openssh':
++        keypath = pathlib.Path(os.path.expanduser(os.path.expandvars(keydata)))
++        if keypath.suffix != '.pub':
++            pubpath = keypath.with_name(f'{keypath.name}.pub')
++            if pubpath.exists():
++                keypath = pubpath
++        try:
++            parts = keypath.read_text().split()
++            if len(parts) < 2 or not parts[0].startswith(('ssh-', 'ecdsa-', 'sk-')):
++                raise ValueError('not a valid OpenSSH public key')
++            pubkey = f'{parts[0]} {parts[1]}'
++        except (OSError, ValueError) as ex:
++            logger.critical(
++                'CRITICAL: unable to read OpenSSH public key %s: %s', keypath, ex
++            )
++            sys.exit(1)
+     else:
+         logger.critical(
+             'CRITICAL: algorithm %s not currently supported for web endpoint submission',
+diff --git a/src/tests/test_send_receive.py b/src/tests/test_send_receive.py
+index 8178c08..9af8992 100644
+--- a/src/tests/test_send_receive.py
++++ b/src/tests/test_send_receive.py
+@@ -13,6 +13,7 @@ import importlib.util
+ import logging
+ import pathlib
+ import re
++import shutil
+ import smtplib
+ import sqlite3
+ import subprocess
+@@ -267,6 +268,44 @@ def test_auth_lifecycle(endpoint: Endpoint, tmp_path: pathlib.Path) -> None:
+     assert endpoint.rows()[0][0] > 1
+ 
+ 
++def test_auth_lifecycle_openssh(endpoint: Endpoint, tmp_path: pathlib.Path) -> None:
++    if not shutil.which('ssh-keygen'):
++        pytest.skip('ssh-keygen not available')
++
++    keyfile = tmp_path / 'id_ed25519'
++    subprocess.run(
++        ['ssh-keygen', '-t', 'ed25519', '-N', '', '-f', str(keyfile), '-q'],
++        check=True,
++    )
++    parts = keyfile.with_name('id_ed25519.pub').read_text().split()
++    pubkey = f'{parts[0]} {parts[1]}'
++
++    res = endpoint.post(
++        action='auth-new', identity=IDENTITY, selector='ssh', pubkey=pubkey
++    )
++    assert res['result'] == 'success', res
++    challenge = endpoint.last_challenge()
++
++    patatt.KEYCACHE.pop(IDENTITY, None)
++    msg = email.message.EmailMessage()
++    msg.add_header('From', IDENTITY)
++    msg.add_header('Subject', 'b4-send-verify')
++    msg.add_header('Message-ID', b4.make_msgid())
++    msg.set_payload(f'verify:{challenge}\n', charset='utf-8')
++    signed = patatt.rfc2822_sign(
++        msg.as_bytes(policy=b4.emlpolicy),
++        config={
++            'identity': IDENTITY,
++            'selector': 'ssh',
++            'signingkey': f'openssh:{keyfile}',
++        },
++    ).decode()
++
++    res = endpoint.post(action='auth-verify', msg=signed)
++    assert res['result'] == 'success', res
++    assert endpoint.rows() == [(1, pubkey, None, 1)]
++
++
+ def test_auth_new_replaces_pending_challenge(
+     endpoint: Endpoint, tmp_path: pathlib.Path
+ ) -> None:
 
--- 
-Git-155)
+---
+base-commit: 106ec9d7f7a8d9da96812dbd76b66e936cb35ece
+change-id: 20261228-openssh-web-auth-bbed5606b564
+
+Best regards,
+--  
+Tom Fitzhenry <tom@tom-fitzhenry.me.uk>
 
