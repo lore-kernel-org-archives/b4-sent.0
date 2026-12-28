@@ -1,97 +1,73 @@
 From: Christopher Griffin <christophergriffin05@gmail.com>
-Date: Mon, 28 Dec 2026 09:47:16 -0600
-Subject: [PATCH] phy: qcom: qmp-pcie: Fix init of PHYs with serdes tables
- per mode
+Date: Mon, 28 Dec 2026 09:47:21 -0600
+Subject: [PATCH] phy: qcom: qmp-pcie: Fix the second lane PCS writes of the
+ SDX65
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261228-qmp-pcie-mode-serdes-v1-1-79a8e4cc834c@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAIOEMmsC/yXMQQ6CQAxG4auQrm3CNIGIVzEuYPqjNQHGqRoTw
- t0Zdfkt3lvJkQ1Op2qljLe5LXNBOFQUb/18BZsWk9TSBpEjP6bEKRp4WhRcaoWzNj0ktGPodKC
- SpozRPr/t+fK3v4Y74vP7om3bAetYpdp4AAAA
-X-Change-ID: 20261228-qmp-pcie-mode-serdes-d5ae216f19db
+Message-Id: <20261228-qmp-pcie-sdx65-lane1-v1-1-979e4642cf00@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAIiEMmsC/yXMQQ6CQAxA0auQrm1Ci4DxKsbFOFSp0XGYqiEh3
+ J0Blm/x/wQmScXgXEyQ5K+mn5BBhwJ878JDULts4JIbYj7h8I4YvQpaNzY1vlwQQi7royeqKnI
+ t5DQmueu4bS/X3fa7PcV/1xfM8wKJ7ANTeAAAAA==
+X-Change-ID: 20261228-qmp-pcie-sdx65-lane1-2054c11331a7
 To: Vinod Koul <vkoul@kernel.org>, 
  Neil Armstrong <neil.armstrong@linaro.org>
 Cc: Manivannan Sadhasivam <mani@kernel.org>, 
  Dmitry Baryshkov <lumag@kernel.org>, linux-arm-msm@vger.kernel.org, 
  linux-phy@lists.infradead.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org, 
  Christopher Griffin <christophergriffin05@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798472835; l=2750;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798472840; l=1756;
  i=christophergriffin05@gmail.com; s=20261024; h=from:subject:message-id;
- bh=8ctq6zQvX2q4dnnPHOv3imkaGepoRQ5ncMKsHI0my3I=;
- b=d0s0s3o/RTDnoHmhoi82F7Xw8dVr7fvuCF3O4JVSbzlLwTK+3tI7DZVmXMn0OkwyWa4LkwAND
- jfgvOH8UVFFBLXgMAW2rPWxD1lIwk1s4L7asOh4Wd6VDWX42RKKwQZL
+ bh=YrVW1V/p6oQcpZecf5U7sJwWveoeo/CVL8ttVVbwfs4=;
+ b=JN5UFs4k6JiJ9kt23exDQfYqYtIl2KdVsmyN7+mY8zOR4bGxMdoTvJNDGe4h4gK8TS4CvUsD6
+ nq4/dTlsNUCCPh8iMWztd6ApA54Y3fUhHgCCIiJA2mIfr5gs/Kk0UTx
 X-Developer-Key: i=christophergriffin05@gmail.com; a=ed25519;
  pk=oa9tkTNpiGoFWdGvpDHXLSobApmsh9BfrJRJrRJAvWA=
 X-Endpoint-Received: by B4 Relay for christophergriffin05@gmail.com/20261024 with auth_id=1309
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-qmp_pcie_init() returns -ENODATA with "Init sequence not available" when
-cfg->tbls has no serdes table. The gen3x2 PHY of the SAR2130P has none
-there: its serdes tables differ between Root Complex and Endpoint mode,
-so they are in cfg->tbls_rc and cfg->tbls_ep.
+The init sequence of the SDX65 PHY sets two registers in the PCS block of
+the second lane, at 0x1e24 and 0x1e28. They used to be in the PCS_MISC
+table, with offsets from that block. When they moved to a table of their
+own, qmp_pcie_offsets_v5_20 got the offset of the new block, but
+qmp_pcie_offsets_v6_20, which the SDX65 uses, did not. Since then the two
+writes go to 0x24 and 0x28 from the start of the PHY, in the TX block of
+the first lane, and the intended registers are not written.
 
-The check is skipped only for a PHY that has a "phy_nocsr" reset and was
-started by the boot loader. sar2130p.dtsi describes no such reset, so
-since the check was added the init of this PHY fails every time, before
-it touches the hardware.
+Add the offset. The SDX65 is the only user of qmp_pcie_offsets_v6_20 that
+has a table for this block, so nothing changes for the others.
 
-Accept a serdes table in the tables of the mode in use as well.
+Found by reading the code.
 
-Fixes: 0cc22f5a861c ("phy: qcom: qmp-pcie: Add PHY register retention support")
-Cc: stable@vger.kernel.org
+Fixes: f9d35dd39bf4 ("phy: qualcomm: qmp-pcie: split PCS_LANE1 region")
 Signed-off-by: Christopher Griffin <christophergriffin05@gmail.com>
 ---
-Found on a router with an SDX72, of the SDX75 family. Its gen3x2 PHY has
-its serdes tables per mode too; the patch that adds it is not merged yet.
-
-This version is only compile tested. A backport to 6.18 ran on that
-router: without the fix the init of the gen3x2 PHY fails with the message
-above, with it the PHY brings up a link at 2.5 GT/s. Not tested on a
-SAR2130P; that part comes from reading the driver and sar2130p.dtsi.
+Compile tested only. I have no SDX65, so neither the wrong writes nor the
+fix were seen on hardware.
 
 This work was written with Claude, an AI coding assistant, from the
 analysis to the text.
 ---
- drivers/phy/qualcomm/phy-qcom-qmp-pcie.c | 9 ++++++++-
- 1 file changed, 8 insertions(+), 1 deletion(-)
+ drivers/phy/qualcomm/phy-qcom-qmp-pcie.c | 1 +
+ 1 file changed, 1 insertion(+)
 
 diff --git a/drivers/phy/qualcomm/phy-qcom-qmp-pcie.c b/drivers/phy/qualcomm/phy-qcom-qmp-pcie.c
-index 85c04c506..8a7b9a6a9 100644
+index 85c04c506..089bc48f8 100644
 --- a/drivers/phy/qualcomm/phy-qcom-qmp-pcie.c
 +++ b/drivers/phy/qualcomm/phy-qcom-qmp-pcie.c
-@@ -5714,9 +5714,15 @@ static int qmp_pcie_init(struct phy *phy)
- {
- 	struct qmp_pcie *qmp = phy_get_drvdata(phy);
- 	const struct qmp_phy_cfg *cfg = qmp->cfg;
-+	const struct qmp_phy_cfg_tbls *mode_tbls;
- 	void __iomem *pcs = qmp->pcs;
- 	int ret;
- 
-+	if (qmp->mode == PHY_MODE_PCIE_RC)
-+		mode_tbls = cfg->tbls_rc;
-+	else
-+		mode_tbls = cfg->tbls_ep;
-+
- 	/*
- 	 * We can skip PHY initialization if all of the following conditions
- 	 * are met:
-@@ -5730,7 +5736,8 @@ static int qmp_pcie_init(struct phy *phy)
- 		qphy_checkbits(pcs, cfg->regs[QPHY_START_CTRL], SERDES_START | PCS_START) &&
- 		qphy_checkbits(pcs, cfg->regs[QPHY_PCS_POWER_DOWN_CONTROL], cfg->pwrdn_ctrl);
- 
--	if (!qmp->skip_init && !cfg->tbls.serdes_num) {
-+	if (!qmp->skip_init && !cfg->tbls.serdes_num &&
-+	    !(mode_tbls && mode_tbls->serdes_num)) {
- 		dev_err(qmp->dev, "Init sequence not available\n");
- 		return -ENODATA;
- 	}
+@@ -4231,6 +4231,7 @@ static const struct qmp_pcie_offsets qmp_pcie_offsets_v6_20 = {
+ 	.serdes		= 0x1000,
+ 	.pcs		= 0x1200,
+ 	.pcs_misc	= 0x1400,
++	.pcs_lane1	= 0x1e00,
+ 	.tx		= 0x0000,
+ 	.rx		= 0x0200,
+ 	.tx2		= 0x0800,
 
 ---
 base-commit: fe6ff8d5d675c01793b9f051d16055dd4aa75244
-change-id: 20261228-qmp-pcie-mode-serdes-d5ae216f19db
+change-id: 20261228-qmp-pcie-sdx65-lane1-2054c11331a7
 
 Best regards,
 --  
