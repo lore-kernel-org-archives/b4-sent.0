@@ -1,276 +1,408 @@
-From: Alex Knop <alexknoptech@protonmail.com>
-Date: Tue, 29 Dec 2026 14:14:52 -0500
-Subject: [PATCH v2] ACPI: video: Use native backlight on Razer Blade 15
- (2022)
+From: =?utf-8?q?Umut_=C3=87a=C4=9Fan_DEM=C4=B0RER?= <umutcagand@protonmail.com>
+Date: Tue, 29 Dec 2026 22:31:42 +0300
+Subject: [PATCH] HID: msi: Add battery level of the FORGE GK600 TKL
+ WIRELESS
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-master-v2-1-b9c4c4f0c6a9@protonmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/2XMQQrCMBCF4auUWRvJjLa2rryHdBGS0Q7YpiQhK
- CV3N3br8n88vg0iB+EI12aDwFmi+KUGHRqwk1merMTVBtLUIZFWs4mJg+rYuYGMbftzC/W8Bn7
- Ie4fuY+1JYvLhs7sZf+sfkVGhIkSj+xPyoC+3Nfjkl9nI62j9DGMp5QslRib2oQAAAA==
-X-Change-ID: 20261220-master-6edd92ac5845
-To: "Rafael J. Wysocki" <rafael@kernel.org>, Len Brown <lenb@kernel.org>, 
- Hans de Goede <hansg@kernel.org>, 
- =?utf-8?q?Ilpo_J=C3=A4rvinen?= <ilpo.jarvinen@linux.intel.com>
-Cc: Daniel Dadap <ddadap@nvidia.com>, platform-driver-x86@vger.kernel.org, 
- linux-acpi@vger.kernel.org, Alex Knop <alexknoptech@protonmail.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=openpgp-sha256; l=9159;
- i=alexknoptech@protonmail.com; h=from:subject:message-id;
- bh=6yyaO7PMRfTDc9dXGlvwwApqn2l5n9nUqfa9jMuxJNg=;
- b=owGbwMvMwCVWdqXVolfr9V7G02pJDNkmbFs/ffNJZp23MrgxWiqK7chc2R9Ce5e/3Xrpfwa3y
- IHXzx0edpSyMIhxMciKKbK8+fGS+Y2F91Yep3vXYeawMoEMYeDiFICJNBkz/HdufBKo90BzxreY
- ZI2Xsnc5yxKcGb61NqjWuuZIbOdTusHI8P7Xqqv/7Sb3dYYuKLMwWMhfbT2da96T+2uXnvB+5Hl
- hGTMA
-X-Developer-Key: i=alexknoptech@protonmail.com; a=openpgp;
- fpr=ECF8E903EC384BB50C42DED776D485388D2AEBBD
-X-Endpoint-Received: by B4 Relay for alexknoptech@protonmail.com/default with auth_id=1945
+Content-Transfer-Encoding: 8bit
+Message-Id: <20261229-hid-msi-gk600-battery-v1-1-1216f231c368@protonmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yWMQQrCMBAAvxL23IU01Ur6Felhk67tKo2SjaKU/
+ l2ixxmG2UA5CysMZoPML1G5JxhM2xiIC6WZUSYYDDjr+tY5j4tMuKrgfOutxUClcP7gMXZ88J5
+ OHbXQGHhkvsj79z2Pf9ZnuHIsdVaLQMoYMqW4VLWSFs6w71/Ck+mgkgAAAA==
+X-Change-ID: 20261229-hid-msi-gk600-battery-5c3e499a73a1
+To: Jiri Kosina <jikos@kernel.org>, Benjamin Tissoires <bentiss@kernel.org>, 
+ "Derek J. Clark" <derekjohn.clark@gmail.com>
+Cc: linux-input@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ =?utf-8?q?Umut_=C3=87a=C4=9Fan_DEM=C4=B0RER?= <umutcagand@protonmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798572703; l=13282;
+ i=umutcagand@protonmail.com; s=lkml; h=from:subject:message-id;
+ bh=WirUIn0cRc+JQKifCT5AwLUbjPjDHp3Y5n2+k2V1K2c=;
+ b=R1vpg94vQTgi6DFm0GGeI/3+7bFisbDOuSrddhyHSfOEPvErCZV2hzfMC8tlGuwjsTlZda6yk
+ hKaUAhqB/f4CNk3+LxfrgK4KC2CyUp4yHzHNhoufkw9O3bSkFXy/mND
+X-Developer-Key: i=umutcagand@protonmail.com; a=ed25519;
+ pk=0UKI+lKVbovo4Wc1+LUkvF7w0O3KnnDuLGOdwM9gLbI=
+X-Endpoint-Received: by B4 Relay for umutcagand@protonmail.com/lkml with auth_id=2047
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The Razer Blade 15 (2022) has a BIOS setting to drive the internal panel
-from either the Intel iGPU (hybrid mode) or the NVIDIA dGPU (discrete
-mode). Its firmware implements the nvidia-wmi-ec brightness interface,
-and the backlight type detection selects nvidia-wmi-ec-backlight in both
-modes. That causes two problems:
+The 2.4 GHz receiver (0db0:8a8f) of the MSI FORGE GK600 TKL WIRELESS
+keyboard only tells the battery level when asked: the output report
+"20 01 00 .. <checksum>" on the interface with usage page 0xff60 is
+answered by an input report with the same first three bytes, followed by
+the level in percent, or 0 while the keyboard is offline. It does not
+tell whether the keyboard is charging, so the battery is always reported
+as discharging, the default of hid-input.
 
- - In hybrid mode the panel goes dark during early boot after a cold
-   boot, as soon as the GPU driver loads, and stays dark until userspace
-   (systemd-backlight) restores a brightness level. With i915 in the
-   initramfs this hides the LUKS passphrase prompt. Warm reboots are not
-   affected.
+Map that byte to a battery usage, so that hid-input creates the power
+supply, and send the request once a minute. Keep the last level for half
+an hour while the keyboard is offline, as it goes to sleep after a few
+minutes, then report the battery as not present.
 
- - In discrete mode the EC brightness level has no effect on the panel,
-   so brightness control does not work at all.
+Keep hid-input from querying the level with GET_REPORT, and report the
+battery as not present until the first reply. Otherwise UPower, which
+reads the level as soon as the battery appears, ignored the battery.
 
-Both come from the firmware's WMI brightness method
-(\_SB.PC00.AWMI.WMAA). Querying the brightness source, which
-nvidia_wmi_ec_supported() does on the first
-acpi_video_get_backlight_type() call, is not side-effect free and always
-reports EC control, whatever the BIOS GPU mode:
+Programs that have the hidraw node of this interface open also see the
+replies to the driver's requests.
 
-    Case (0x02)
-    {
-        If ((MODF == Zero))
-        {
-            \_SB.PC00.LPCB.EC0.SCPS |= 0x40
-            Return (0x02)
-        }
+Two of the receiver's interfaces have the endpoint addresses by which
+the driver recognizes the Claw, so keep the Claw code away from them.
 
-After a cold boot the EC brightness level is still 0 at this point, so
-switching to EC control turns the backlight off. The EC keeps its mode
-and level over a warm reboot, which is why only cold boots are affected.
+The request was documented by the BatteryHub and HaloBattery projects.
 
-The native backlight works in both modes: intel_backlight in hybrid mode
-and the NVIDIA driver's backlight in discrete mode. Add a DMI quirk which
-selects the native backlight and, instead of querying the brightness
-source, sets it to GPU. Setting the source also clears EC control left
-enabled by another OS before a warm reboot. Passing
-acpi_backlight=nvidia_wmi_ec still queries the source as before.
+The code and this changelog were written by an AI coding assistant,
+Claude Opus 5.6. The submitter asked it for battery reporting in the
+kernel that builds on what similar drivers do, and to address findings
+of AI reviews.
 
-Move the WMI brightness method call into a static inline helper in the
-nvidia-wmi-ec-backlight header, shared by the source get and set calls,
-and define pr_fmt for video_detect.c.
-
-Tested on a Razer Blade 15 (RZ09-0421, BIOS 2.06): cold boots in hybrid
-and discrete mode, and warm reboots from and to Windows in hybrid mode.
-The panel stays lit through early boot, and brightness control works in
-both modes and in Windows.
-
-Suggested-by: Daniel Dadap <ddadap@nvidia.com>
-Signed-off-by: Alex Knop <alexknoptech@protonmail.com>
+Link: https://github.com/HeyOkay/HaloBattery/pull/790
+Signed-off-by: Umut Çağan DEMİRER <umutcagand@protonmail.com>
 ---
-Tested on a Razer Blade 15 (2022), BIOS 2.06, with a Fedora 7.3.11
-kernel, with cold boots in hybrid and discrete GPU mode and warm
-reboots to and from Windows. ACPI dump and boot logs available on
-request.
----
-Changes in v2:
-- Instead of setting the EC brightness level when it reads 0 after the
-  source query, select the native backlight and set the brightness
-  source to GPU instead of querying it (suggested by Daniel Dadap). This
-  also fixes brightness control in discrete GPU mode, where the EC level
-  has no effect.
-- Drop the video.nvidia_wmi_ec_initial_level parameter
-- Move the WMI call into a static inline helper in the
-  nvidia-wmi-ec-backlight header (Daniel Dadap)
-- Define pr_fmt as "ACPI: video: " (Daniel Dadap)
-- New subject; v1 was "ACPI: video: Fix dark panel after cold boot on
-  Razer Blade 15 (2022)"
-- Link to v1: https://lore.kernel.org/r/20261220-master-v1-1-211a0831e907@protonmail.com
----
- drivers/acpi/video_detect.c                        | 64 ++++++++++++++++++----
- .../platform_data/x86/nvidia-wmi-ec-backlight.h    | 33 +++++++++++
- 2 files changed, 86 insertions(+), 11 deletions(-)
+Tested with a FORGE GK600 TKL WIRELESS (keyboard firmware 1.22, receiver
+bcdDevice 1.38) on 7.5-rc0, with earlier revisions of hid-msi built as
+an external module: the level shows up in UPower and KDE and is updated,
+the keyboard works, also after replugging the receiver and after s2idle,
+and polling works with USB autosuspend enabled.
 
-diff --git a/drivers/acpi/video_detect.c b/drivers/acpi/video_detect.c
-index 2050b8ff5..53246085a 100644
---- a/drivers/acpi/video_detect.c
-+++ b/drivers/acpi/video_detect.c
-@@ -26,6 +26,8 @@
-  * always return acpi_backlight_vendor.
-  */
+Tested this revision in a VM with KASAN, lockdep and debug objects. With
+the real receiver passed through: nothing is reported before the first
+reply, then the level. With one emulated by dummy_hcd and f_hid: first
+read before any reply, level updates, other and out of range replies,
+going offline and coming back, device suspend (pm_test), autosuspend,
+replugging and unbind/bind. The offline and suspend cases ran with
+shorter poll and expiry times. hid-msi.o also builds with
+CONFIG_HID_BATTERY_STRENGTH disabled.
+
+Not tested on MSI Claw devices, which I do not have.
+---
+ drivers/hid/Kconfig     |   6 +-
+ drivers/hid/hid-ids.h   |   1 +
+ drivers/hid/hid-input.c |   2 +
+ drivers/hid/hid-msi.c   | 181 +++++++++++++++++++++++++++++++++++++++++++++++-
+ 4 files changed, 186 insertions(+), 4 deletions(-)
+
+diff --git a/drivers/hid/Kconfig b/drivers/hid/Kconfig
+index 7c4c47afb..777983f5e 100644
+--- a/drivers/hid/Kconfig
++++ b/drivers/hid/Kconfig
+@@ -499,13 +499,15 @@ config HID_GT683R
+ 	  - MSI GT683R
  
-+#define pr_fmt(fmt) "ACPI: video: " fmt
-+
- #include <linux/export.h>
- #include <linux/acpi.h>
- #include <linux/apple-gmux.h>
-@@ -77,26 +79,41 @@ find_video(acpi_handle handle, u32 lvl, void *context, void **rv)
- 	return AE_OK;
- }
+ config HID_MSI
+-	tristate "MSI Claw Gamepad Support"
++	tristate "MSI Claw gamepad and wireless keyboard support"
+ 	depends on USB_HID
+ 	select NEW_LEDS
+ 	select LEDS_CLASS
+ 	select LEDS_CLASS_MULTICOLOR
+ 	help
+-	Support for the MSI Claw RGB and controller configuration
++	Support for the MSI Claw RGB and controller configuration, and for the
++	battery level of the MSI FORGE GK600 TKL WIRELESS keyboard. The latter
++	needs HID_BATTERY_STRENGTH.
  
--static bool nvidia_wmi_ec_supported(void)
-+/*
-+ * On some models the firmware's brightness source query is not side-effect
-+ * free: it switches the EC to EC brightness control and reports EC control
-+ * regardless of the GPU mode set in the BIOS. Instead of querying it, tell the
-+ * firmware that the GPU controls the backlight, so the native GPU backlight
-+ * (selected by the DMI quirk) controls the panel.
-+ */
-+static bool nvidia_wmi_ec_use_gpu;
-+
-+static void nvidia_wmi_ec_set_gpu_source(void)
- {
--	struct wmi_brightness_args args = {
--		.mode = WMI_BRIGHTNESS_MODE_GET,
--		.val = 0,
--		.ret = 0,
--	};
--	struct acpi_buffer buf = { (acpi_size)sizeof(args), &args };
- 	acpi_status status;
+ 	Say Y here to include configuration interface support for the MSI Claw Line
+ 	of Handheld Console Controllers. Say M here to compile this driver as a
+diff --git a/drivers/hid/hid-ids.h b/drivers/hid/hid-ids.h
+index 2131f8922..f72be309e 100644
+--- a/drivers/hid/hid-ids.h
++++ b/drivers/hid/hid-ids.h
+@@ -1124,6 +1124,7 @@
+ #define USB_DEVICE_ID_MSI_CLAW_DINPUT	0x1902
+ #define USB_DEVICE_ID_MSI_CLAW_DESKTOP	0x1903
+ #define USB_DEVICE_ID_MSI_CLAW_BIOS	0x1904
++#define USB_DEVICE_ID_MSI_GK600_RECEIVER	0x8a8f
  
--	status = wmi_evaluate_method(WMI_BRIGHTNESS_GUID, 0,
--				     WMI_BRIGHTNESS_METHOD_SOURCE, &buf, &buf);
-+	status = nvidia_wmi_ec_brightness_call(WMI_BRIGHTNESS_METHOD_SOURCE,
-+					       WMI_BRIGHTNESS_MODE_SET,
-+					       WMI_BRIGHTNESS_SOURCE_GPU, NULL);
- 	if (ACPI_FAILURE(status))
-+		pr_warn("Failed to set the EC brightness source to GPU: %s\n",
-+			acpi_format_exception(status));
+ #define USB_VENDOR_ID_NATIONAL_SEMICONDUCTOR 0x0400
+ #define USB_DEVICE_ID_N_S_HARMONY	0xc359
+diff --git a/drivers/hid/hid-input.c b/drivers/hid/hid-input.c
+index 20d4cd8a6..95e7e6aec 100644
+--- a/drivers/hid/hid-input.c
++++ b/drivers/hid/hid-input.c
+@@ -392,6 +392,8 @@ static const struct hid_device_id hid_battery_quirks[] = {
+ 	{ HID_BLUETOOTH_DEVICE(USB_VENDOR_ID_LOGITECH,
+ 		USB_DEVICE_ID_LOGITECH_DINOVO_EDGE_KBD),
+ 	  HID_BATTERY_QUIRK_IGNORE },
++	{ HID_USB_DEVICE(USB_VENDOR_ID_MSI_2, USB_DEVICE_ID_MSI_GK600_RECEIVER),
++	  HID_BATTERY_QUIRK_AVOID_QUERY | HID_BATTERY_QUIRK_DYNAMIC },
+ 	{ HID_USB_DEVICE(USB_VENDOR_ID_UGEE, USB_DEVICE_ID_UGEE_XPPEN_TABLET_DECO_L),
+ 	  HID_BATTERY_QUIRK_AVOID_QUERY },
+ 	{ HID_USB_DEVICE(USB_VENDOR_ID_UGEE, USB_DEVICE_ID_UGEE_XPPEN_TABLET_DECO_PRO_MW),
+diff --git a/drivers/hid/hid-msi.c b/drivers/hid/hid-msi.c
+index 23d731f70..a6f6ce4a5 100644
+--- a/drivers/hid/hid-msi.c
++++ b/drivers/hid/hid-msi.c
+@@ -1,6 +1,6 @@
+ // SPDX-License-Identifier: GPL-2.0-or-later
+ /*
+- *  HID driver for MSI Claw Handheld PC gamepads.
++ *  HID driver for MSI Claw Handheld PC gamepads and MSI keyboards.
+  *
+  *  Provides configuration support for the MSI Claw series of handheld PC
+  *  gamepads. Multiple iterations of the device firmware has led to some
+@@ -21,12 +21,14 @@
+ #include <linux/delay.h>
+ #include <linux/device.h>
+ #include <linux/hid.h>
++#include <linux/jiffies.h>
+ #include <linux/kobject.h>
+ #include <linux/led-class-multicolor.h>
+ #include <linux/leds.h>
+ #include <linux/module.h>
+ #include <linux/mutex.h>
+ #include <linux/pm.h>
++#include <linux/power_supply.h>
+ #include <linux/spinlock.h>
+ #include <linux/sysfs.h>
+ #include <linux/types.h>
+@@ -374,6 +376,12 @@ struct claw_drvdata {
+ 	u16 rgb_addr;
+ };
+ 
++/* The endpoint addresses of the receiver overlap with those of the Claw. */
++static bool is_gk600(struct hid_device *hdev)
++{
++	return hdev->product == USB_DEVICE_ID_MSI_GK600_RECEIVER;
 +}
 +
-+static bool nvidia_wmi_ec_supported(void)
-+{
-+	u32 source;
+ static int get_endpoint_address(struct hid_device *hdev)
+ {
+ 	struct usb_host_endpoint *ep;
+@@ -550,11 +558,160 @@ static int claw_raw_event(struct claw_drvdata *drvdata, struct hid_report *repor
+ 	return ret;
+ }
+ 
++/* MSI FORGE GK600 TKL WIRELESS: battery level through the 2.4 GHz receiver */
 +
-+	if (ACPI_FAILURE(nvidia_wmi_ec_brightness_call(WMI_BRIGHTNESS_METHOD_SOURCE,
-+						       WMI_BRIGHTNESS_MODE_GET,
-+						       0, &source)))
- 		return false;
- 
- 	/*
- 	 * If brightness is handled by the EC then nvidia-wmi-ec-backlight
- 	 * should be used, else the GPU driver(s) should be used.
- 	 */
--	return args.ret == WMI_BRIGHTNESS_SOURCE_EC;
-+	return source == WMI_BRIGHTNESS_SOURCE_EC;
- }
- 
- /* Force to use vendor driver when the ACPI device is known to be
-@@ -119,6 +136,13 @@ static int video_detect_force_native(const struct dmi_system_id *d)
- 	return 0;
- }
- 
-+static int video_detect_nvidia_wmi_ec_use_gpu(const struct dmi_system_id *d)
++#define GK600_VENDOR_USAGE		0xff600061
++#define GK600_BATTERY_INTERVAL		(60 * HZ)
++#define GK600_BATTERY_EXPIRY		(30 * 60 * HZ)
++
++/* Report ID 0, command, padding and checksum. The reply is 20 01 00 <percent>. */
++static const u8 gk600_battery_request[] = { 0x00, 0x20, 0x01, 0x00, [32] = 0x21 };
++
++struct gk600_drvdata {
++	struct hid_device *hdev;
++	struct delayed_work battery_work;
++	unsigned long last_level; /* jiffies */
++	u8 *request;
++};
++
++static struct hid_battery *gk600_get_battery(struct hid_device *hdev)
 +{
-+	nvidia_wmi_ec_use_gpu = true;
-+	acpi_backlight_dmi = acpi_backlight_native;
++#ifdef CONFIG_HID_BATTERY_STRENGTH
++	return hid_get_battery(hdev);
++#else
++	return NULL;
++#endif
++}
++
++static void gk600_battery_work_fn(struct work_struct *work)
++{
++	struct gk600_drvdata *drvdata = container_of(work, struct gk600_drvdata,
++						     battery_work.work);
++	struct hid_device *hdev = drvdata->hdev;
++	int ret;
++
++	/* The receiver may be runtime suspended. */
++	ret = hid_hw_power(hdev, PM_HINT_FULLON);
++	if (!ret) {
++		ret = hid_hw_output_report(hdev, drvdata->request,
++					   sizeof(gk600_battery_request));
++		hid_hw_power(hdev, PM_HINT_NORMAL);
++	}
++	if (ret < 0)
++		hid_dbg(hdev, "Failed to request the battery level: %d\n", ret);
++
++	queue_delayed_work(system_freezable_power_efficient_wq, &drvdata->battery_work,
++			   GK600_BATTERY_INTERVAL);
++}
++
++/*
++ * The vendor interface has no input device, so hid-input creates the battery but
++ * never processes its reports. Update the battery here.
++ */
++static int gk600_raw_event(struct hid_device *hdev, u8 *data, int size)
++{
++	struct gk600_drvdata *drvdata = hid_get_drvdata(hdev);
++	struct hid_battery *bat = gk600_get_battery(hdev);
++
++	if (!bat || size < 4 || memcmp(data, &gk600_battery_request[1], 3) ||
++	    data[3] > 100)
++		return 0;
++
++	/* The keyboard is offline. It may just be asleep, so keep the level for a while. */
++	if (!data[3]) {
++		if (bat->present &&
++		    time_after(jiffies, drvdata->last_level + GK600_BATTERY_EXPIRY)) {
++			bat->present = false;
++			power_supply_changed(bat->ps);
++		}
++		return 0;
++	}
++
++	drvdata->last_level = jiffies;
++	bat->present = true;
++	bat->capacity = data[3];
++	bat->status = HID_BATTERY_REPORTED;
++	power_supply_changed(bat->ps);
++
 +	return 0;
 +}
 +
- static int video_detect_portege_r100(const struct dmi_system_id *d)
- {
- 	struct pci_dev *dev;
-@@ -884,6 +908,20 @@ static const struct dmi_system_id video_detect_dmi_table[] = {
- 		},
- 	},
- 
-+	/*
-+	 * Models where querying the nvidia-wmi-ec brightness source switches
-+	 * the EC to EC brightness control, and reports EC control even when
-+	 * the panel is driven by a GPU whose native backlight should be used.
-+	 */
-+	{
-+	 .callback = video_detect_nvidia_wmi_ec_use_gpu,
-+	 /* Razer Blade 15 (2022) */
-+	 .matches = {
-+		DMI_MATCH(DMI_SYS_VENDOR, "Razer"),
-+		DMI_MATCH(DMI_PRODUCT_NAME, "RZ09-0421"),
-+		},
-+	},
-+
- 	/*
- 	 * Models which have nvidia-ec-wmi support, but should not use it.
- 	 * Note this indicates a likely firmware bug on these models and should
-@@ -1026,7 +1064,11 @@ enum acpi_backlight_type __acpi_video_get_backlight_type(bool native, bool *auto
- 		acpi_walk_namespace(ACPI_TYPE_DEVICE, ACPI_ROOT_OBJECT,
- 				    ACPI_UINT32_MAX, find_video, NULL,
- 				    &video_caps, NULL);
--		nvidia_wmi_ec_present = nvidia_wmi_ec_supported();
-+		if (nvidia_wmi_ec_use_gpu &&
-+		    acpi_backlight_cmdline != acpi_backlight_nvidia_wmi_ec)
-+			nvidia_wmi_ec_set_gpu_source();
-+		else
-+			nvidia_wmi_ec_present = nvidia_wmi_ec_supported();
- 		apple_gmux_present = apple_gmux_detect(NULL, NULL);
- 		dell_uart_present = acpi_dev_present("DELL0501", NULL, -1);
- 		init_done = true;
-diff --git a/include/linux/platform_data/x86/nvidia-wmi-ec-backlight.h b/include/linux/platform_data/x86/nvidia-wmi-ec-backlight.h
-index 23d601302..245cab86d 100644
---- a/include/linux/platform_data/x86/nvidia-wmi-ec-backlight.h
-+++ b/include/linux/platform_data/x86/nvidia-wmi-ec-backlight.h
-@@ -6,6 +6,9 @@
- #ifndef __PLATFORM_DATA_X86_NVIDIA_WMI_EC_BACKLIGHT_H
- #define __PLATFORM_DATA_X86_NVIDIA_WMI_EC_BACKLIGHT_H
- 
-+#include <linux/acpi.h>
-+#include <linux/types.h>
-+
- #define WMI_BRIGHTNESS_GUID "603E9613-EF25-4338-A3D0-C46177516DB7"
- 
- /**
-@@ -73,4 +76,34 @@ struct wmi_brightness_args {
- 	u32 ignored[3];
- };
- 
-+/**
-+ * nvidia_wmi_ec_brightness_call() - evaluate a WMI brightness method
-+ * @method: the WMI method to call
-+ * @mode:   the operation to perform on the method
-+ * @val:    the value to write, for set operations
-+ * @ret:    where to store the returned value, may be NULL
-+ *
-+ * For callers without a struct wmi_device, such as the ACPI video backlight
-+ * type detection code.
-+ *
-+ * Return: the ACPI status of the method evaluation.
-+ */
-+static inline acpi_status
-+nvidia_wmi_ec_brightness_call(enum wmi_brightness_method method,
-+			      enum wmi_brightness_mode mode, u32 val, u32 *ret)
++static int gk600_probe(struct hid_device *hdev)
 +{
-+	struct wmi_brightness_args args = {
-+		.mode = mode,
-+		.val = val,
-+	};
-+	struct acpi_buffer buf = { (acpi_size)sizeof(args), &args };
-+	acpi_status status;
++	unsigned int connect_mask = HID_CONNECT_DEFAULT;
++	struct gk600_drvdata *drvdata;
++	int ret;
 +
-+	status = wmi_evaluate_method(WMI_BRIGHTNESS_GUID, 0, method, &buf, &buf);
-+	if (ACPI_SUCCESS(status) && ret)
-+		*ret = args.ret;
++	drvdata = devm_kzalloc_obj(&hdev->dev, *drvdata);
++	if (!drvdata)
++		return -ENOMEM;
 +
-+	return status;
++	drvdata->request = devm_kmemdup(&hdev->dev, gk600_battery_request,
++					sizeof(gk600_battery_request), GFP_KERNEL);
++	if (!drvdata->request)
++		return -ENOMEM;
++
++	drvdata->hdev = hdev;
++	INIT_DELAYED_WORK(&drvdata->battery_work, gk600_battery_work_fn);
++	hid_set_drvdata(hdev, drvdata);
++
++	ret = hid_parse(hdev);
++	if (ret)
++		return ret;
++
++	/* Let hid-input look at the vendor collection, see msi_input_mapping() */
++	if (hdev->collection[0].usage == GK600_VENDOR_USAGE)
++		connect_mask |= HID_CONNECT_HIDINPUT_FORCE;
++
++	hdev->quirks |= HID_QUIRK_INPUT_PER_APP;
++	ret = hid_hw_start(hdev, connect_mask);
++	if (ret || !gk600_get_battery(hdev))
++		return ret;
++
++	ret = hid_hw_open(hdev);
++	if (ret) {
++		hid_hw_stop(hdev);
++		return ret;
++	}
++
++	queue_delayed_work(system_freezable_power_efficient_wq, &drvdata->battery_work, HZ);
++	return 0;
 +}
 +
- #endif
++static void gk600_remove(struct hid_device *hdev)
++{
++	struct gk600_drvdata *drvdata = hid_get_drvdata(hdev);
++
++	if (gk600_get_battery(hdev)) {
++		cancel_delayed_work_sync(&drvdata->battery_work);
++		hid_hw_close(hdev);
++	}
++	hid_hw_stop(hdev);
++}
++
++static int msi_input_mapping(struct hid_device *hdev, struct hid_input *hi,
++			     struct hid_field *field, struct hid_usage *usage,
++			     unsigned long **bit, int *max)
++{
++	if (!is_gk600(hdev) || field->application != GK600_VENDOR_USAGE)
++		return 0;
++
++	/* hid-input creates the battery from this usage. */
++	if (field->report_type != HID_INPUT_REPORT || usage->usage_index != 3)
++		return -1;
++
++	usage->hid = HID_BAT_ABSOLUTESTATEOFCHARGE;
++	return 0;
++}
++
+ static int msi_raw_event(struct hid_device *hdev, struct hid_report *report,
+ 			 u8 *data, int size)
+ {
+ 	struct claw_drvdata *drvdata = hid_get_drvdata(hdev);
+ 
++	if (is_gk600(hdev))
++		return gk600_raw_event(hdev, data, size);
++
+ 	if (!drvdata || (drvdata->ep != CLAW_XINPUT_CFG_INTF_IN &&
+ 			 drvdata->ep != CLAW_DINPUT_CFG_INTF_IN))
+ 		return 0;
+@@ -1893,6 +2050,13 @@ static int msi_probe(struct hid_device *hdev, const struct hid_device_id *id)
+ 		goto err_probe;
+ 	}
+ 
++	if (is_gk600(hdev)) {
++		ret = gk600_probe(hdev);
++		if (ret)
++			goto err_probe;
++		return 0;
++	}
++
+ 	ret = hid_parse(hdev);
+ 	if (ret)
+ 		goto err_probe;
+@@ -1963,6 +2127,11 @@ static void msi_remove(struct hid_device *hdev)
+ 	int ret;
+ 	u8 ep;
+ 
++	if (is_gk600(hdev)) {
++		gk600_remove(hdev);
++		return;
++	}
++
+ 	/* Safe assumption. SET_INTERFACE ioctl can't be used while driver is bound */
+ 	ret = get_endpoint_address(hdev);
+ 	if (ret <= 0)
+@@ -1993,6 +2162,9 @@ static int msi_resume(struct hid_device *hdev)
+ 	int ret;
+ 	u8 ep;
+ 
++	if (is_gk600(hdev))
++		return 0;
++
+ 	/* Safe assumption. SET_INTERFACE ioctl can't be used while driver is bound */
+ 	ret = get_endpoint_address(hdev);
+ 	if (ret <= 0)
+@@ -2024,6 +2196,9 @@ static int msi_suspend(struct hid_device *hdev, pm_message_t msg)
+ 	int ret;
+ 	u8 ep;
+ 
++	if (is_gk600(hdev))
++		return 0;
++
+ 	/* Safe assumption. SET_INTERFACE ioctl can't be used while driver is bound */
+ 	ret = get_endpoint_address(hdev);
+ 	if (ret <= 0)
+@@ -2041,6 +2216,7 @@ static const struct hid_device_id msi_devices[] = {
+ 	{ HID_USB_DEVICE(USB_VENDOR_ID_MSI_2, USB_DEVICE_ID_MSI_CLAW_DINPUT) },
+ 	{ HID_USB_DEVICE(USB_VENDOR_ID_MSI_2, USB_DEVICE_ID_MSI_CLAW_DESKTOP) },
+ 	{ HID_USB_DEVICE(USB_VENDOR_ID_MSI_2, USB_DEVICE_ID_MSI_CLAW_BIOS) },
++	{ HID_USB_DEVICE(USB_VENDOR_ID_MSI_2, USB_DEVICE_ID_MSI_GK600_RECEIVER) },
+ 	{ }
+ };
+ MODULE_DEVICE_TABLE(hid, msi_devices);
+@@ -2048,6 +2224,7 @@ MODULE_DEVICE_TABLE(hid, msi_devices);
+ static struct hid_driver msi_driver = {
+ 	.name		= "hid-msi",
+ 	.id_table	= msi_devices,
++	.input_mapping	= msi_input_mapping,
+ 	.raw_event	= msi_raw_event,
+ 	.probe		= msi_probe,
+ 	.remove		= msi_remove,
+@@ -2060,4 +2237,4 @@ MODULE_LICENSE("GPL");
+ MODULE_AUTHOR("Denis Benato <denis.benato@linux.dev>");
+ MODULE_AUTHOR("Zhouwang Huang <honjow311@gmail.com>");
+ MODULE_AUTHOR("Derek J. Clark <derekjohn.clark@gmail.com>");
+-MODULE_DESCRIPTION("HID driver for MSI Claw Handheld PC gamepads");
++MODULE_DESCRIPTION("HID driver for MSI Claw Handheld PC gamepads and MSI keyboards");
 
 ---
-base-commit: 87b69755cfd30f028f8f8822a7f1ea88036f7d88
-change-id: 20261220-master-6edd92ac5845
+base-commit: ec4bfec84a86f7dc056c3d44d7bf27e394e2c2d7
+change-id: 20261229-hid-msi-gk600-battery-5c3e499a73a1
 
 Best regards,
--- 
-Alex Knop <alexknoptech@protonmail.com>
+--  
+Umut Çağan DEMİRER <umutcagand@protonmail.com>
 
