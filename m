@@ -1,130 +1,91 @@
 From: David Zhuang <i@dz.ax>
-Date: Mon, 28 Dec 2026 22:41:22 -0700
-Subject: [PATCH 2/2] selftests/mm: test soft-dirty after moving a page
- table with mremap()
+Subject: [PATCH 0/2] io_uring/net: fix MSG_WAITALL receives with MSG_PEEK
+ or MSG_TRUNC
+Date: Mon, 28 Dec 2026 23:25:51 -0700
+Message-Id: <20261228-iouring-waitall-v1-0-102f3c6ab40c@dz.ax>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261228-mremap-softdirty-v1-2-3c73d5dfbedc@dz.ax>
-References: <20261228-mremap-softdirty-v1-0-3c73d5dfbedc@dz.ax>
-In-Reply-To: <20261228-mremap-softdirty-v1-0-3c73d5dfbedc@dz.ax>
-To: David Hildenbrand <david@kernel.org>, 
- "Liam R. Howlett" <liam@infradead.org>, Vlastimil Babka <vbabka@kernel.org>, 
- Mike Rapoport <rppt@kernel.org>, Michal Hocko <mhocko@suse.com>, 
- Andrew Morton <akpm@linux-foundation.org>, Lorenzo Stoakes <ljs@kernel.org>, 
- Suren Baghdasaryan <surenb@google.com>, Pedro Falcato <pfalcato@suse.de>, 
- Shuah Khan <shuah@kernel.org>
-Cc: linux-mm@kvack.org, linux-kselftest@vger.kernel.org, 
- David Zhuang <i@dz.ax>
+X-B4-Tracking: v=1; b=H4sIAG9SM2sC/yXMTQqAIBBA4avErBPMKKyrRAuzySbEQvuD6O5ZL
+ b/FexcE9IQB6uQCjzsFml1EliagR+UMMuqjQXBRZkJIRvPmyRl2KFqVtUxyrUteSVXkEmK1eBz
+ o/I5N+zts3YR6fTdw3w+uSWSccwAAAA==
+X-Change-ID: 20261228-iouring-waitall-80cc6098a538
+To: Jens Axboe <axboe@kernel.dk>
+Cc: io-uring@vger.kernel.org, David Zhuang <i@dz.ax>, 
+ stable@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798522884; l=3537; i=i@dz.ax;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798525566; l=2920; i=i@dz.ax;
  s=20261229; h=from:subject:message-id;
- bh=0PF7xJ+M/VdGU3haJk2iKlwKBp4zNY/0iWlfxQ0TRqQ=;
- b=UTgF/cx2I3DQDWG3J/Q0koQG0OehA/6MVPjOF0JjacWT/2Zhma5HZtmadHqDDZRKzj58usX/A
- 4XhH/+CMWp/AU0dKB3vfLSrckPbsMtXnIA1bl1V8sr3PQDalOUyET45
+ bh=1Yvc2AoNIO0E2s7wfEclUTxN8j9eeyBb3zlQ1Xft0dI=;
+ b=0gFIb4QBs3zoEbZRzkood3cjRDStuP5zKui/muJ82YPs7y9AwoLE+kbDdxkjk9Em462S9BeqQ
+ MGgog1kIwxvAqtfFjR79Pc36kNEvWONYweJ8IM5TfHzZlEQo6nCwgG5
 X-Developer-Key: i=i@dz.ax; a=ed25519;
  pk=TtanTREq5cWOG+6e8sZXtulzH2BkVckrxTxQ7i9Wna4=
 X-Endpoint-Received: by B4 Relay for i@dz.ax/20261229 with auth_id=2033
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Move one PMD worth of base pages to a PMD-aligned address, with and without
-MREMAP_DONTUNMAP, and check that every moved page is reported as
-soft-dirty. In both cases mremap() can move the page table as a whole.
+If a MSG_WAITALL receive on a stream socket comes up short, io_uring
+retries it to get the rest. This goes wrong with two other flags:
 
-Also move the same range to an address that is not PMD-aligned. That
-forces mremap() to move the PTEs one by one and serves as a control.
+ - MSG_PEEK: the retry peeks at the same data again and appends it. The
+   request returns bytes that were never sent. (patch 1)
+ - MSG_TRUNC on TCP and MPTCP: the retry asks for the full length again.
+   It discards too much data and may never complete. (patch 2)
 
-Without the preceding fix, the two aligned cases fail with none of the
-moved pages reported, and the control passes.
+Example with an 8 byte IORING_OP_RECV on TCP. "AAAA" is queued, "BBBB" (for
+MSG_PEEK) or "BBBBCC" (for MSG_TRUNC) follows 50 ms later:
 
-This test was written with the help of AI coding assistants (Claude Code
-among them).
+               recv(2)            before                 after
+  MSG_PEEK     8 AAAABBBB         8 AAAAAAAA             4 AAAA
+  MSG_TRUNC    8, leaves 2 bytes  hangs, leaves 0 bytes  8, leaves 2 bytes
+
+With patch 1 a peek can return less than recv(2) does on TCP, where
+recv(2) waits for the full length. Polling can't wait for that, because
+the socket is already readable. A short peek is what recv(2) returns on
+AF_UNIX, and links fail as for any short MSG_WAITALL receive. If you would
+rather have it wait, for example by going to io-wq, I can look into that.
+
+I don't know of an application that uses either combination of flags.
+
+Tested on x86-64 in a KVM guest, on the base commit with and without the
+series, with KASAN and PROVE_LOCKING enabled:
+
+ - The two reproducers fail on the base in 3 out of 3 runs and pass with
+   the series in 3 out of 3.
+ - A local test compares recvmsg(2) with IORING_OP_RECV and
+   IORING_OP_RECVMSG on TCP, MPTCP, AF_UNIX and AF_VSOCK: inline,
+   IOSQE_ASYNC, poll first, provided and registered buffers. MSG_WAITALL
+   without the two flags still collects data across sends, and so do peeks
+   with SO_PEEK_OFF set.
+ - The recv and send tests of liburing that I ran, recv-msgall* among them,
+   give the same results with and without the series.
+ - No KASAN, lockdep or other kernel warnings.
+
+Not tested: other architectures, kTLS, SMC and older kernels.
+
+Not fixed here: a bundle receive with MSG_PEEK also returns the same data
+twice, with or without MSG_WAITALL. That is the retry in io_recv_finish(),
+not the one changed here. I can send a separate patch.
+
+I can turn the reproducers into liburing tests if that is useful.
+
+Use of tools: AI coding assistants (Claude Code among them) were used to
+find the problems, to write the reproducers, both patches, the changelogs
+and this cover letter, and to build and test the kernels as described above.
 
 Signed-off-by: David Zhuang <i@dz.ax>
 ---
- tools/testing/selftests/mm/soft-dirty.c | 54 ++++++++++++++++++++++++++++++++-
- 1 file changed, 53 insertions(+), 1 deletion(-)
+David Zhuang (2):
+      io_uring/net: don't retry MSG_WAITALL receives with MSG_PEEK
+      io_uring/net: fix MSG_WAITALL retry of receives with MSG_TRUNC
 
-diff --git a/tools/testing/selftests/mm/soft-dirty.c b/tools/testing/selftests/mm/soft-dirty.c
-index f9fdf0298..0d3ee7c9e 100644
---- a/tools/testing/selftests/mm/soft-dirty.c
-+++ b/tools/testing/selftests/mm/soft-dirty.c
-@@ -312,6 +312,54 @@ static void test_merge(int pagemap_fd, int pagesize)
- 	munmap(map, 2 * pagesize);
- }
- 
-+/*
-+ * When source and destination are both PMD-aligned, mremap() can move a whole
-+ * page table without walking its PTEs. The moved pages must still be reported
-+ * soft-dirty, just like when the PTEs are moved one by one.
-+ */
-+static void test_mremap(int pagemap_fd, int pagesize, int flags, int offset,
-+			const char *name)
-+{
-+	const size_t len = pmd_psize();
-+	char *area, *src, *dst;
-+	size_t i, nr_dirty = 0;
-+
-+	if (!len) {
-+		ksft_test_result_skip("Test %s %s\n", __func__, name);
-+		return;
-+	}
-+
-+	/* Leave room to align src, and a gap between src and dst. */
-+	area = mmap(NULL, 4 * len, PROT_READ | PROT_WRITE,
-+		    MAP_ANON | MAP_PRIVATE, -1, 0);
-+	if (area == MAP_FAILED)
-+		ksft_exit_fail_msg("mmap failed\n");
-+	src = (char *)(((uintptr_t)area + len - 1) & ~(len - 1));
-+	dst = src + 2 * len + offset;
-+
-+	/* A PMD-mapped THP is moved differently, so use base pages. */
-+	if (madvise(src, len, MADV_NOHUGEPAGE))
-+		ksft_exit_fail_msg("madvise failed\n");
-+	memset(src, 1, len);
-+
-+	/* This will clear VM_SOFTDIRTY too. */
-+	clear_softdirty();
-+
-+	if (mremap(src, len, len, MREMAP_FIXED | MREMAP_MAYMOVE | flags,
-+		   dst) == MAP_FAILED)
-+		ksft_exit_fail_msg("mremap failed\n");
-+
-+	for (i = 0; i < len; i += pagesize)
-+		nr_dirty += pagemap_is_softdirty(pagemap_fd, dst + i);
-+
-+	ksft_print_msg("%zu of %zu moved pages are soft-dirty\n",
-+		       nr_dirty, len / pagesize);
-+	ksft_test_result(nr_dirty == len / pagesize, "Test %s %s\n",
-+			 __func__, name);
-+
-+	munmap(area, 4 * len);
-+}
-+
- static void test_mprotect_anon(int pagemap_fd, int pagesize)
- {
- 	test_mprotect(pagemap_fd, pagesize, true);
-@@ -332,7 +380,7 @@ int main(int argc, char **argv)
- 	if (!softdirty_supported())
- 		ksft_exit_skip("soft-dirty is not support\n");
- 
--	ksft_set_plan(19);
-+	ksft_set_plan(22);
- 	pagemap_fd = open(PAGEMAP_FILE_PATH, O_RDONLY);
- 	if (pagemap_fd < 0)
- 		ksft_exit_fail_msg("Failed to open %s\n", PAGEMAP_FILE_PATH);
-@@ -345,6 +393,10 @@ int main(int argc, char **argv)
- 	test_mprotect_anon(pagemap_fd, pagesize);
- 	test_mprotect_file(pagemap_fd, pagesize);
- 	test_merge(pagemap_fd, pagesize);
-+	test_mremap(pagemap_fd, pagesize, 0, 0, "PMD-aligned");
-+	test_mremap(pagemap_fd, pagesize, MREMAP_DONTUNMAP, 0,
-+		    "PMD-aligned, MREMAP_DONTUNMAP");
-+	test_mremap(pagemap_fd, pagesize, 0, pagesize, "not PMD-aligned");
- 
- 	close(pagemap_fd);
- 
+ io_uring/net.c | 20 ++++++++++++++++++++
+ 1 file changed, 20 insertions(+)
+---
+base-commit: ec4bfec84a86f7dc056c3d44d7bf27e394e2c2d7
+change-id: 20261228-iouring-waitall-80cc6098a538
 
--- 
-2.47.3
+Best regards,
+--  
+David Zhuang <i@dz.ax>
 
