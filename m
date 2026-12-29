@@ -1,86 +1,70 @@
-From: Maksim Kukuruza <cyeteam@proton.me>
-Date: Tue, 29 Dec 2026 12:54:22 +0400
-Subject: [PATCH net] net: usb: r8152: Avoid adding an empty RX fragment
+From: Samuel Fritz <samuel@sfritz.at>
+Date: Tue, 29 Dec 2026 10:20:23 +0100
+Subject: [PATCH v2] leds: mlxreg: Return LED_ON from brightness get
+ callback
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-r8152-empty-rx-frag-v1-1-0a07934d8b4a@proton.me>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMwQqDMBAFf0Xe2YVkwWL7K+LB2tVuoVE2sSjiv
- zetxxmY2RHFVCJuxQ6Tj0adQgZfFuifXRiF9JEZ7Pjima9kta+Y5D2njWylwbqRnHMeuZhNBl3
- /twZBEtpTxuX+kj79PjiOL3oSGRZ0AAAA
-X-Change-ID: 20261229-r8152-empty-rx-frag-0001
-To: Andrew Lunn <andrew+netdev@lunn.ch>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>
-Cc: Hayes Wang <hayeswang@realtek.com>, linux-usb@vger.kernel.org, 
- netdev@vger.kernel.org, Maksim Kukuruza <cyeteam@proton.me>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798534461; l=2187;
- i=cyeteam@proton.me; s=proton; h=from:subject:message-id;
- bh=6Xh1DNoZFeO0TW9JS2+L82vd/DwiwrJDcpiBrUYzcrs=;
- b=gRvMIhMyTYvO6Sc3BWHlDt0Nb3LG3B/XFETIYeeflG63h+smvJA+F5LKzDwaOxZ3NgWyRH3fA
- OkIX2dOZYDBCI65Z0YjHdC5yMrjS+2dWo9jnfjaXrGquFqTqsuKdulB
-X-Developer-Key: i=cyeteam@proton.me; a=ed25519;
- pk=uUJG+WREb5BxI+5gcvuWh+gdI+boUQNjJ4NhBkL1ptI=
-X-Endpoint-Received: by B4 Relay for cyeteam@proton.me/proton with auth_id=1847
+Message-Id: <20261229-mlxreg-max-brightness-v2-1-aa88d3cb534b@sfritz.at>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/x3MUQrCMAwG4KuE/3mBNerAXkV8qC52AVclESmM3
+ V3wO8C3IdRNA5k2uH4t7NWQSQbCfSmtKtuMTJBRpiRy4vXZXSuvpfPNrS6fphGcpkM56jymc0k
+ YCG/Xh/X/e7nu+w9lLCY8ZwAAAA==
+X-Change-ID: 20261225-mlxreg-max-brightness-163a4ed019a1
+To: Vadim Pasternak <vadimp@nvidia.com>, Lee Jones <lee@kernel.org>, 
+ Pavel Machek <pavel@kernel.org>, Griffin Kroah-Hartman <griffin@kroah.com>, 
+ Jacek Anaszewski <jacek.anaszewski@gmail.com>
+Cc: linux-leds@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Samuel Fritz <samuel@sfritz.at>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798536050; l=1531;
+ i=samuel@sfritz.at; s=20261228; h=from:subject:message-id;
+ bh=Uu7v56dj8ya5iEsKt1m8vXo0T+WreM253FDe6WLNo+E=;
+ b=r9sPGlRc6yJdxuxVFla4WSB7QOuy7HYCahDJu7VXCz1nhRBo7wL28zjZwUBjDrDDMBvxC9e4J
+ 0bvQboolFYYCRgm05itlIMYQHcqbagtqEXM4+Wz2MqiswYGwjNR7M5J
+X-Developer-Key: i=samuel@sfritz.at; a=ed25519;
+ pk=Epozph06g9TvQJcra/Mt8uDDwDO8QQ3UJCM2psJ4ons=
+X-Endpoint-Received: by B4 Relay for samuel@sfritz.at/20261228 with auth_id=2035
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When an aggregate runs past the NAPI budget, rx_bottom() copies
-tp->rx_copybreak bytes into a fresh skb so the driver can queue it in
-tp->rx_queue. If a spare aggregate is available and the frame is exactly
-tp->rx_copybreak bytes long after stripping FCS, that copy consumes the
-whole frame and leaves len at zero.
+The driver sets max_brightness to LED_ON, but mlxreg_led_get_hw()
+returns LED_FULL when the LED is lit. Reading the brightness therefore
+reports 255, which exceeds max_brightness.
 
-Commit 788d30daa8f9 ("r8152: use napi_gro_frags") removed the remaining
-length check before skb_add_rx_frag() and get_page(). As a result,
-rx_bottom() attaches a zero-length fragment and holds an extra page
-reference on agg->page until the skb is freed.
+Return LED_ON instead.
 
-Only attach the fragment and take the page reference when len is non-zero.
-Leave the strict tp->rx_copybreak > len check alone, since a frame of
-rx_copybreak bytes still belongs on the napi_gro_frags() path when NAPI
-budget is left.
-
-I checked the extracted branch in a host C test built with GCC and Clang
-for 255, 256, and 257 byte frames across budget and spare-buffer states,
-including allocation failure, and build-tested r8152 with GCC and Clang at
-W=1. This was not tested on USB hardware.
-
-OpenAI Codex assisted with the patch, host test, and commit message.
-
-Fixes: 788d30daa8f9 ("r8152: use napi_gro_frags")
-Signed-off-by: Maksim Kukuruza <cyeteam@proton.me>
+Fixes: 386570d76f2f ("leds: add driver for support Mellanox regmap LEDs for BMC and x86 platform")
+Signed-off-by: Samuel Fritz <samuel@sfritz.at>
 ---
- drivers/net/usb/r8152.c | 10 ++++++----
- 1 file changed, 6 insertions(+), 4 deletions(-)
+Tested in a VM with a test module providing a fake platform device
+(register kept in RAM): without the patch brightness reads back 255
+while max_brightness is 1, with the patch it reads 1.
 
-diff --git a/drivers/net/usb/r8152.c b/drivers/net/usb/r8152.c
-index 0cbcee527..6bf3b3bb4 100644
---- a/drivers/net/usb/r8152.c
-+++ b/drivers/net/usb/r8152.c
-@@ -3080,10 +3080,12 @@ static int rx_bottom(struct r8152 *tp, int budget)
- 								       netdev);
- 				}
+v2: v1 was meant as a test mail to myself but reached the lists by
+mistake, and it was mangled by my mail setup. Please ignore v1.
+Link to v1: https://lore.kernel.org/r/20261228-mlxreg-max-brightness-v1-1-57da77cc886d@sfritz.at
+---
+ drivers/leds/leds-mlxreg.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/leds/leds-mlxreg.c b/drivers/leds/leds-mlxreg.c
+index e428531f4ac5..665f11e3deb8 100644
+--- a/drivers/leds/leds-mlxreg.c
++++ b/drivers/leds/leds-mlxreg.c
+@@ -125,7 +125,7 @@ mlxreg_led_get_hw(struct mlxreg_led_data *led_data)
+ 		 data->bit) : ror32(regval, data->bit + 4);
+ 	if (regval >= led_data->base_color &&
+ 	    regval <= (led_data->base_color + MLXREG_LED_OFFSET_BLINK_6HZ))
+-		return LED_FULL;
++		return LED_ON;
  
--				skb_add_rx_frag(skb, 0, agg->page,
--						agg_offset(agg, rx_data),
--						len, SKB_DATA_ALIGN(len));
--				get_page(agg->page);
-+				if (len) {
-+					skb_add_rx_frag(skb, 0, agg->page,
-+							agg_offset(agg, rx_data),
-+							len, SKB_DATA_ALIGN(len));
-+					get_page(agg->page);
-+				}
- 			} else {
- 				memcpy(skb->data, rx_data, len);
- 				skb_put(skb, len);
+ 	return LED_OFF;
+ }
 
 ---
-base-commit: a786e9f71866ac875e994e166e555e1da57042c4
-change-id: 20261229-r8152-empty-rx-frag-0001
+base-commit: 811324a0480318c72c662f66b2f895998ded4be7
+change-id: 20261225-mlxreg-max-brightness-163a4ed019a1
 
 Best regards,
---  
-Maksim Kukuruza <cyeteam@proton.me>
+-- 
+Samuel Fritz <samuel@sfritz.at>
 
