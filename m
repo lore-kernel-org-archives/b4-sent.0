@@ -1,16 +1,13 @@
 From: Maksim Kukuruza <cyeteam@proton.me>
-Subject: [PATCH net v2 0/2] net: wwan: t7xx: Fix TX release and raw IP RX
- headers
-Date: Tue, 29 Dec 2026 12:54:13 +0400
-Message-Id: <20261229-b4-t7xx-fm350-s1-v2-0-ec45ade0692a@proton.me>
+Date: Tue, 29 Dec 2026 12:54:14 +0400
+Subject: [PATCH net v2 1/2] net: wwan: t7xx: Skip TX release when no DRB is
+ done
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WNwQ6CMBBEf4Xs2TV0wRY4+R+Gg8Wt1ISWtJVgC
- P8u4NnjTN68WSBysByhyRYIPNlovdsCnTLo+rt7MtrHloFykoIEoS4xqXlGMxSXHKNAU1EtK60
- q1RFsszGwsfOhvIHjBO2vjG/94i7tsh3rbUw+fI7jSRzw/49JYI6qKIwpJclayesYfPLuPDC06
- 7p+ASGpFYfHAAAA
-X-Change-ID: 20261212-b4-t7xx-fm350-s1-f82968b787c2
+Message-Id: <20261229-b4-t7xx-fm350-s1-v2-1-ec45ade0692a@proton.me>
+References: <20261229-b4-t7xx-fm350-s1-v2-0-ec45ade0692a@proton.me>
+In-Reply-To: <20261229-b4-t7xx-fm350-s1-v2-0-ec45ade0692a@proton.me>
 To: Chandrashekar Devegowda <chandrashekar.devegowda@intel.com>, 
  Liu Haijun <haijun.liu@mediatek.com>, 
  Ricardo Martinez <ricardo.martinez@linux.intel.com>, 
@@ -24,61 +21,60 @@ Cc: netdev@vger.kernel.org, Willem de Bruijn <willemb@google.com>,
  Ilpo Jarvinen <ilpo.jarvinen@linux.intel.com>, 
  Maksim Kukuruza <cyeteam@proton.me>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798534453; l=2259;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798534453; l=2209;
  i=cyeteam@proton.me; s=proton; h=from:subject:message-id;
- bh=XEgAjoRw0B3DP7+VsGQiMvt5+DzJxQmRE6TvOAiIP7o=;
- b=x2wr78QhE/wXCRtlPEcv+Zb/gtoBb86GtdOU0m85VGe4agqCiDY5TE2E2YhJieFxIukm6yDuF
- rakBz96l3WoCDsYmz6Pv9kXQC1Y11k7HhhBroFljpLYHq0viLN8bEI+
+ bh=pUSMzdb0pGL0BIuYYL8GdCVpuDpuoiAJlj6qP2rn5XQ=;
+ b=d6oeNP56NobxrflfNPqzy4wDjc6+ItnEQL7L0SlWkBiazgs50N1f12i0qJcCufDGRjNUk3i0d
+ fENLo9/UZhfD9v+3YGdfRaA48sqXnNXMW/Hk1g2rNwyN6r4omKFYxMP
 X-Developer-Key: i=cyeteam@proton.me; a=ed25519;
  pk=uUJG+WREb5BxI+5gcvuWh+gdI+boUQNjJ4NhBkL1ptI=
 X-Endpoint-Received: by B4 Relay for cyeteam@proton.me/proton with auth_id=1847
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This v2 replaces the nine-patch v1 series with two small, independent fixes
-for the MediaTek T700 data path: skip TX buffer release when hardware hasn't
-completed any descriptor, and set the MAC header before handing a raw IP
-packet to GRO.
+When the release and read indices match, rel_cnt is zero and
+min_not_zero(budget, 0) returns the budget instead of zero. Because the
+only caller passes the full ring size (6144), the release loop runs 6144
+iterations with nothing completed. It can unmap and free buffers the modem
+still owns, then repeatedly log "DRB check fail, invalid skb".
 
-Both bugs showed up on my Fibocom FM350-GL, which had TX stalls and an RX
-panic on an out-of-tree driver carrying a larger set of fixes. I haven't
-booted this exact two-patch series on hardware. Instead, I tested the pair,
-each patch on its own, and the unpatched baseline in x86-64 QEMU with
-instrumented KUnit builds on 38541e187605. The TX test used fixed ring
-indices without DMA, and the RX test checked IPv4 and IPv6 skbs at the GRO
-call. The net_core KUnit suite passed in all four builds. After rebasing
-onto net/main (a786e9f71866), I also built t7xx with GCC and Clang at W=1.
+Cap the release count at rel_cnt even when rel_cnt is zero, while keeping a
+zero budget meaning no limit.
 
-Claude helped track down both bugs and wrote the original patches. Codex
-reviewed the series, changed the TX expression to preserve zero-budget
-callers, ran the local checks, and drafted the v2 commit messages.
+I hit these TX stalls on a Fibocom FM350-GL in an ASUS VivoBook S14 M433IA,
+with invalid skb messages and DMA unmap warnings in the log. Reading the
+code with Claude turned up the empty pass, and an instrumented out-of-tree
+driver reproduced it by rejecting a simulated bad read index.
 
-Changes in v2:
-- Rebase onto current net/main (a786e9f71866) as Willem de Bruijn requested.
-- Trim the series to v1 1/9 and 8/9 as 1/2 and 2/2, replacing all of v1.
-- Use a conditional minimum in TX release so a zero budget still means no
-  limit. Leave the RX diff unchanged and update the test notes in both
-  patches.
-- Drop Cc: stable@vger.kernel.org.
-- Hold v1 3/9 and 4/9 for a separate polling series.
-- Drop v1 2/9, 5/9, 6/9, 7/9, and 9/9 while reworking credit accounting,
-  suspend handling, queue wakeups, and empty fragments after Sashiko's
-  review.
-- Link to v1: https://lore.kernel.org/netdev/20261212-b4-t7xx-fm350-s1-v1-0-733ff4626976@proton.me/
+In a local KUnit test with fixed indices and no DMA (on 38541e187605), an
+idle pass raised the free count from 6 to 14 on an eight-entry ring before
+this fix and kept it at 6 afterward. Partial release, wraparound, and the
+net_core KUnit tests all passed. The modem ran an equivalent early return
+inside a larger out-of-tree patch, not this exact commit, and I
+build-tested this rebased version with GCC and Clang at W=1.
 
+Claude wrote the original fix. Codex revised the expression and commit
+message and put together the local tests.
+
+Fixes: d642b012df70 ("net: wwan: t7xx: Add data path interface")
 Signed-off-by: Maksim Kukuruza <cyeteam@proton.me>
 ---
-Maksim Kukuruza (2):
-      net: wwan: t7xx: Skip TX release when no DRB is done
-      net: wwan: t7xx: Set the MAC header of RX packets
-
  drivers/net/wwan/t7xx/t7xx_hif_dpmaif_tx.c | 2 +-
- drivers/net/wwan/t7xx/t7xx_netdev.c        | 1 +
- 2 files changed, 2 insertions(+), 1 deletion(-)
----
-base-commit: a786e9f71866ac875e994e166e555e1da57042c4
-change-id: 20261212-b4-t7xx-fm350-s1-f82968b787c2
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
-Best regards,
---  
-Maksim Kukuruza <cyeteam@proton.me>
+diff --git a/drivers/net/wwan/t7xx/t7xx_hif_dpmaif_tx.c b/drivers/net/wwan/t7xx/t7xx_hif_dpmaif_tx.c
+index 236d632cf..3fee2925a 100644
+--- a/drivers/net/wwan/t7xx/t7xx_hif_dpmaif_tx.c
++++ b/drivers/net/wwan/t7xx/t7xx_hif_dpmaif_tx.c
+@@ -143,7 +143,7 @@ static int t7xx_dpmaif_tx_release(struct dpmaif_ctrl *dpmaif_ctrl,
+ 	rel_cnt = t7xx_ring_buf_rd_wr_count(txq->drb_size_cnt, txq->drb_release_rd_idx,
+ 					    txq->drb_rd_idx, DPMAIF_READ);
+ 
+-	real_rel_cnt = min_not_zero(budget, rel_cnt);
++	real_rel_cnt = budget ? min(budget, rel_cnt) : rel_cnt;
+ 	if (real_rel_cnt)
+ 		real_rel_cnt = t7xx_dpmaif_release_tx_buffer(dpmaif_ctrl, q_num, real_rel_cnt);
+ 
+
+-- 
+2.98.0
 
