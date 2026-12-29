@@ -1,11 +1,10 @@
 From: James Sawyer <james@jamessawyer.co.uk>
-Date: Tue, 29 Dec 2026 14:43:53 +0000
-Subject: [PATCH net v2 1/3] gre: fix the checksum of partially segmented
- UDP packets
+Date: Tue, 29 Dec 2026 14:43:54 +0000
+Subject: [PATCH net v2 2/3] gre: set SKB_GSO_GRE_CSUM when completing GRO
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-gre-gro-csum-v2-1-5ce71096ac65@jamessawyer.co.uk>
+Message-Id: <20261229-gre-gro-csum-v2-2-5ce71096ac65@jamessawyer.co.uk>
 References: <20261229-gre-gro-csum-v2-0-5ce71096ac65@jamessawyer.co.uk>
 In-Reply-To: <20261229-gre-gro-csum-v2-0-5ce71096ac65@jamessawyer.co.uk>
 To: "David S. Miller" <davem@davemloft.net>, 
@@ -15,63 +14,71 @@ To: "David S. Miller" <davem@davemloft.net>,
  Alice Mikityanska <alice.kernel@fastmail.im>
 Cc: Alexander Duyck <alexanderduyck@fb.com>, 
  Brad Fitzpatrick <bradfitz@tailscale.com>, netdev@vger.kernel.org, 
- stable@vger.kernel.org, Sashiko <sashiko-bot@kernel.org>, 
- James Sawyer <james@jamessawyer.co.uk>
+ stable@vger.kernel.org, James Sawyer <james@jamessawyer.co.uk>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798555435; l=1891;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798555435; l=2338;
  i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
- bh=Dp1a863IRqgay99lNq80kRx9ezJjLGdh/uABl0gUf7o=;
- b=jwKc/okTYTJgPOZY5gQnrPIsMwmHXXDLJzH7teWTsHHPxwQpPv7hGEvrKXIHTIur6QplT6fMI
- QcpaPeqLL7KDDYh2oi1EZUTQm0Gi4p0EQiT4CQXzer6gKPWJpsN3B7t
+ bh=8G41dUtWFK2UOMhf2byqkdVJl3F0Xp5up0rnIu+6Q0k=;
+ b=kZtG4odwBURIEqRMKSl6YgRCnn3WlURoDr9f7kcyoeiuxHyXSUddHk/ANUMwqOzdKEoCCsCdq
+ bbKIwReyKUfACguMk5zsCVBXTNSDSgMQD5MlQDdeknVenJZJWNKzqe2
 X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
  pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
 X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-With NETIF_F_GSO_PARTIAL, gre_gso_segment() adjusts the GRE checksum
-seed, because the partial checksum of the inner packet is normally based
-on the actual size and the headers need the MSS size.
+GRO merges GRE packets that carry a checksum, but gre_gro_complete()
+marks the result as SKB_GSO_GRE even then. If the packet is forwarded
+and segmented again, gre_gso_segment() takes need_csum from
+SKB_GSO_GRE_CSUM and leaves the GRE checksum of the first packet on
+every segment.
 
-Since commit 5f17ae0f595a ("udp: gso: Fix handling checksum in
-__udp_gso_segment") the inner UDP checksum is already based on the MSS
-size. The adjustment is then applied on top of it, and the segments that
-the device sends have a wrong GRE checksum.
+That value stays correct for segments of the same length. The inner IP
+and TCP or UDP checksums cancel out their own data, so what is left
+depends on the length. A shorter segment, normally the last one of a
+train, gets a wrong checksum, and a receiver that checks it drops the
+packet.
 
-Skip the adjustment for SKB_GSO_UDP_L4.
+Before commit 2e598af7135d ("gre: Use GSO flags to determine csum need
+instead of GRE flags") the segmentation code looked at the flag in the
+GRE header, so it did not depend on GRO setting the GSO type.
 
-I have no NIC with this feature. I tested with a dummy device that
-advertises the same GSO features as ice, and checked the GRE checksum of
-the first segment that the hardware would send. A UDP_SEGMENT send over
-a GRE tunnel with csum had a wrong checksum before and has a correct one
-now. TCP is correct in both cases.
+Set SKB_GSO_GRE_CSUM if the GRE header has a checksum, as
+gre_handle_offloads() does for locally built packets.
 
-The fix was written and tested with AI assistance (Claude).
+Tested in a VM that routes trains of 15 full packets and a short one.
+In every test where GRO merged them, 38 to 40 of the 40 short packets
+left with a wrong GRE checksum, and a GRE device with icsum dropped
+them. With this patch all 640 packets of each test are correct. This
+was the same for inner TCP and UDP, for GRE over IPv4 and IPv6, and
+with rx-gro-list. A TCP transfer of 3 MB through such a tunnel had 22
+to 47 retransmits before and none after.
 
-Fixes: 5f17ae0f595a ("udp: gso: Fix handling checksum in __udp_gso_segment")
-Cc: stable@vger.kernel.org
-Reported-by: Sashiko <sashiko-bot@kernel.org>
-Closes: https://lore.kernel.org/netdev/179849878938.2435140.8491465395640622703@kernel.org/
+This issue was found and the fix written with AI assistance (Claude).
+
+Fixes: 2e598af7135d ("gre: Use GSO flags to determine csum need instead of GRE flags")
+Cc: stable@vger.kernel.org # 6.1+
 Signed-off-by: James Sawyer <james@jamessawyer.co.uk>
 ---
- net/ipv4/gre_offload.c | 5 +++++
- 1 file changed, 5 insertions(+)
+ net/ipv4/gre_offload.c | 6 +++++-
+ 1 file changed, 5 insertions(+), 1 deletion(-)
 
 diff --git a/net/ipv4/gre_offload.c b/net/ipv4/gre_offload.c
-index c8129782d39d..ef8c49145d80 100644
+index ef8c49145d80..b5dbde09fd1e 100644
 --- a/net/ipv4/gre_offload.c
 +++ b/net/ipv4/gre_offload.c
-@@ -101,6 +101,11 @@ static struct sk_buff *gre_gso_segment(struct sk_buff *skb,
- 			partial_adj = skb->len + skb_headroom(skb) -
- 				      SKB_GSO_CB(skb)->data_offset -
- 				      skb_shinfo(skb)->gso_size;
-+
-+			/* __udp_gso_segment() already uses the MSS size */
-+			if (skb_shinfo(skb)->gso_type & SKB_GSO_UDP_L4)
-+				partial_adj = 0;
-+
- 			*pcsum = ~csum_fold((__force __wsum)htonl(partial_adj));
- 		} else {
- 			*pcsum = 0;
+@@ -247,7 +247,11 @@ static int gre_gro_complete(struct sk_buff *skb, int nhoff)
+ 	__be16 type;
+ 
+ 	skb->encapsulation = 1;
+-	skb_shinfo(skb)->gso_type |= SKB_GSO_GRE;
++	/* gre_gso_segment() only updates the GRE checksum of the segments
++	 * if SKB_GSO_GRE_CSUM is set.
++	 */
++	skb_shinfo(skb)->gso_type |= (greh->flags & GRE_CSUM) ?
++				     SKB_GSO_GRE_CSUM : SKB_GSO_GRE;
+ 
+ 	type = greh->protocol;
+ 	if (greh->flags & GRE_KEY)
 
 -- 
 2.98.0
