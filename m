@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Tue, 29 Dec 2026 18:17:25 +0200
-Subject: [PATCH RFC v2 29/55] Input: pm8941-pwrkey - support devices
- created by the PMIC driver
+Date: Tue, 29 Dec 2026 18:17:26 +0200
+Subject: [PATCH RFC v2 30/55] watchdog: pm8916_wdt: Support devices created
+ by the PMIC driver
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-b4-spmi-pmic-flat-v2-29-93df25316059@oss.qualcomm.com>
+Message-Id: <20261229-b4-spmi-pmic-flat-v2-30-93df25316059@oss.qualcomm.com>
 References: <20261229-b4-spmi-pmic-flat-v2-0-93df25316059@oss.qualcomm.com>
 In-Reply-To: <20261229-b4-spmi-pmic-flat-v2-0-93df25316059@oss.qualcomm.com>
 To: Stephen Boyd <sboyd@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
@@ -43,117 +43,88 @@ Cc: linux-kernel@vger.kernel.org, devicetree@vger.kernel.org,
  linux-watchdog@vger.kernel.org, linux-usb@vger.kernel.org, 
  linux-sound@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=3579;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2556;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=BMQg94Rj/5zqi/SOii9U7qqRhOYZg07+NuPMW5cTlaA=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrM91I5PcAZy/DR687+5wKYd8ku37Giyo503hz8
- e+6fDBfOiKJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazPdSAAKCRCLPIo+Aiko
- 1VGHCACiG0Rl+gVOA/qU5+80ikzyhnbWH/G0hvXt4eux7mN7RG+wJbqpaAgCSBhrHXapivz6wkV
- Uj2jhotjO107cIVoO/pfI61UJrA72uJb7B+yGME6hvrh9DFynm3sWMZs2ns30yn8Ve0OVLRiyFk
- fLqYqJi8nZKovT1Yia07COenTmEy30FFQ4cvjpI0b5bptR/1XAh4FnCefcCdTMVPyOuaIAA7ySS
- J5j1j8BCg1ZCHXILfs1Cwzs2P5xXxJ4Xyh8gBEWAxdtwfmq3OmBRrqyoGWlwuIKJg7RwH6Ezdqx
- cqx+KhCnyYfgchfbarWOHRCanq+ZTopdpHUO0af/K4/1tL9f
+ bh=zCBp2za0/z5c1JO5QC87RHMrRQdQyOTtpTrx+j2hAyk=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrM91J9t1XyUJDfFjjgkAtJrPcVzgAhfmfKyhKe
+ IxpeeopLI6JATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazPdSQAKCRCLPIo+Aiko
+ 1bxeB/47RJ3PO1x3LGa5VcPbbiyRW6rDR1miezmlxmo6MMfZdjig0La6vgMJ2nctlM9YOQ521nJ
+ M9sURmBFrQQpEJLWtou7G/QEtIYM9VP8FvifeOfjy4FtEMMuxcEAPRYNm2fDy5gvBuSm9gnBcKK
+ vAE8fp4SzAJxVWepPcfUS74Gjw4fJHDw9cahZGPOZPFUaHSR9N1vOyp7GZs3Ppk77AfqnHRD/yF
+ INHSX/7agBiU+2A8FNrzimocJUr0dms8nipf2WSROg9ieWAz8HdXbRDVQXLYl9L3kwTReHMYhRH
+ DQcsGzUwDZ+6X1y+Kw8JstWLouNUPz2kg3Q1V+X5TWOa5JX8
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The driver depends on the device node of the function for the register
-base and the match data. This prevents it from being used if the
-function is instantiated by the PMIC driver, as such a function has no
-reg or compatible properties.
+The driver expects its device to be a child of the PON one and gets the
+register base from the device node of the latter. This prevents it from
+being used if the watchdog is instantiated by the PMIC driver, as it is
+then a direct child of the PMIC and there is no PON device node.
 
-Get the base addresses from the platform device resources if there are
-any, use the helper which gets the match data in both cases and add a
-platform device ID table, so that the driver can be matched and loaded
-for such devices.
+Use the resources of the device if there are any and add a platform
+device ID table, so that the driver can be matched and loaded for such
+devices.
 
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/input/misc/pm8941-pwrkey.c | 47 ++++++++++++++++++++++++++++----------
- 1 file changed, 35 insertions(+), 12 deletions(-)
+ drivers/watchdog/pm8916_wdt.c | 21 +++++++++++++++++++--
+ 1 file changed, 19 insertions(+), 2 deletions(-)
 
-diff --git a/drivers/input/misc/pm8941-pwrkey.c b/drivers/input/misc/pm8941-pwrkey.c
-index 034db0ccc9b3..cb9ed63b19d0 100644
---- a/drivers/input/misc/pm8941-pwrkey.c
-+++ b/drivers/input/misc/pm8941-pwrkey.c
-@@ -252,6 +252,7 @@ static int pm8941_pwrkey_probe(struct platform_device *pdev)
- 	bool pull_up, wakeup;
- 	struct device *parent;
- 	struct device_node *regmap_node;
-+	struct resource *res;
- 	const __be32 *addr;
- 	u32 req_delay, mask, delay_shift;
- 	int error;
-@@ -271,7 +272,7 @@ static int pm8941_pwrkey_probe(struct platform_device *pdev)
- 		return -ENOMEM;
+diff --git a/drivers/watchdog/pm8916_wdt.c b/drivers/watchdog/pm8916_wdt.c
+index 16778c67d429..cf13440df0ca 100644
+--- a/drivers/watchdog/pm8916_wdt.c
++++ b/drivers/watchdog/pm8916_wdt.c
+@@ -9,6 +9,8 @@
+ #include <linux/regmap.h>
+ #include <linux/watchdog.h>
  
- 	pwrkey->dev = &pdev->dev;
--	pwrkey->data = of_device_get_match_data(&pdev->dev);
-+	pwrkey->data = platform_get_match_data(pdev);
- 
- 	parent = pdev->dev.parent;
- 	regmap_node = pdev->dev.of_node;
-@@ -290,18 +291,30 @@ static int pm8941_pwrkey_probe(struct platform_device *pdev)
- 		}
- 	}
- 
--	addr = of_get_address(regmap_node, 0, NULL, NULL);
--	if (!addr) {
--		dev_err(&pdev->dev, "reg property missing\n");
--		return -EINVAL;
--	}
--	pwrkey->baseaddr = be32_to_cpup(addr);
-+	res = platform_get_resource(pdev, IORESOURCE_REG, 0);
-+	if (res) {
-+		pwrkey->baseaddr = res->start;
++#include <soc/qcom/qcom-spmi-pmic.h>
 +
-+		if (pwrkey->data->has_pon_pbs) {
-+			/* PON_PBS base address is optional */
-+			res = platform_get_resource(pdev, IORESOURCE_REG, 1);
-+			if (res)
-+				pwrkey->pon_pbs_baseaddr = res->start;
-+		}
+ #define PON_POFF_REASON1		0x0c
+ #define PON_POFF_REASON1_PMIC_WD	BIT(2)
+ #define PON_POFF_REASON2		0x0d
+@@ -157,14 +159,22 @@ static int pm8916_wdt_probe(struct platform_device *pdev)
+ 	 * of the pm8916 mfd device. We want access to the pm8916 registers.
+ 	 * Retrieve regmap from pm8916 (parent->parent) and base address
+ 	 * from pm8916-pon (pon).
++	 * If the device is created by the pm8916 mfd driver, it is a direct
++	 * child of the latter and has the base address in its resources.
+ 	 */
+-	wdt->regmap = dev_get_regmap(parent->parent, NULL);
++	if (platform_get_resource(pdev, IORESOURCE_REG, 0)) {
++		wdt->regmap = dev_get_regmap(parent, NULL);
++		err = qcom_pmic_get_base(pdev, 0, &wdt->baseaddr);
 +	} else {
-+		addr = of_get_address(regmap_node, 0, NULL, NULL);
-+		if (!addr) {
-+			dev_err(&pdev->dev, "reg property missing\n");
-+			return -EINVAL;
-+		}
-+		pwrkey->baseaddr = be32_to_cpup(addr);
- 
--	if (pwrkey->data->has_pon_pbs) {
--		/* PON_PBS base address is optional */
--		addr = of_get_address(regmap_node, 1, NULL, NULL);
--		if (addr)
--			pwrkey->pon_pbs_baseaddr = be32_to_cpup(addr);
-+		if (pwrkey->data->has_pon_pbs) {
-+			/* PON_PBS base address is optional */
-+			addr = of_get_address(regmap_node, 1, NULL, NULL);
-+			if (addr)
-+				pwrkey->pon_pbs_baseaddr = be32_to_cpup(addr);
-+		}
++		wdt->regmap = dev_get_regmap(parent->parent, NULL);
++		err = device_property_read_u32(parent, "reg", &wdt->baseaddr);
++	}
++
+ 	if (!wdt->regmap) {
+ 		dev_err(dev, "failed to locate regmap\n");
+ 		return -ENODEV;
  	}
  
- 	pwrkey->irq = platform_get_irq(pdev, 0);
-@@ -474,7 +487,17 @@ static const struct of_device_id pm8941_pwr_key_id_table[] = {
+-	err = device_property_read_u32(parent, "reg", &wdt->baseaddr);
+ 	if (err) {
+ 		dev_err(dev, "failed to get pm8916-pon address\n");
+ 		return err;
+@@ -262,7 +272,14 @@ static const struct of_device_id pm8916_wdt_id_table[] = {
  };
- MODULE_DEVICE_TABLE(of, pm8941_pwr_key_id_table);
+ MODULE_DEVICE_TABLE(of, pm8916_wdt_id_table);
  
-+static const struct platform_device_id pm8941_pwrkey_platform_id_table[] = {
-+	{ .name = "pm8941-pwrkey", .driver_data = (kernel_ulong_t)&pwrkey_data },
-+	{ .name = "pm8941-resin", .driver_data = (kernel_ulong_t)&resin_data },
-+	{ .name = "pmk8350-pwrkey", .driver_data = (kernel_ulong_t)&pon_gen3_pwrkey_data },
-+	{ .name = "pmk8350-resin", .driver_data = (kernel_ulong_t)&pon_gen3_resin_data },
++static const struct platform_device_id pm8916_wdt_platform_id_table[] = {
++	{ .name = "pm8916-wdt" },
 +	{ }
 +};
-+MODULE_DEVICE_TABLE(platform, pm8941_pwrkey_platform_id_table);
++MODULE_DEVICE_TABLE(platform, pm8916_wdt_platform_id_table);
 +
- static struct platform_driver pm8941_pwrkey_driver = {
-+	.id_table = pm8941_pwrkey_platform_id_table,
- 	.probe = pm8941_pwrkey_probe,
- 	.remove = pm8941_pwrkey_remove,
+ static struct platform_driver pm8916_wdt_driver = {
++	.id_table = pm8916_wdt_platform_id_table,
+ 	.probe = pm8916_wdt_probe,
  	.driver = {
+ 		.name = "pm8916-wdt",
 
 -- 
 2.47.3
