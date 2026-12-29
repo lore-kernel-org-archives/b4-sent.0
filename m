@@ -1,251 +1,105 @@
-From: Bin Luo <luob87709@gmail.com>
-Date: Tue, 29 Dec 2026 12:54:00 +0800
-Subject: [PATCH net] net: phonet: protect GPRS socket callbacks with RCU
-To: Remi Denis-Courmont <courmisch@gmail.com>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Simon Horman <horms@kernel.org>
-Cc: netdev@vger.kernel.org, linux-kernel@vger.kernel.org
-Message-ID: <179852005539.515.13262833247922613396.phonet-gprs-rcu-v1@b4>
-X-Mailer: b4 0.16.0
+From: David Zhuang <i@dz.ax>
+Subject: [PATCH 0/2] mm/mremap: keep soft-dirty when moving whole page
+ tables
+Date: Mon, 28 Dec 2026 22:41:20 -0700
+Message-Id: <20261228-mremap-softdirty-v1-0-3c73d5dfbedc@dz.ax>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798520055; l=6624;
- i=luob87709@gmail.com; h=from:subject:message-id;
- bh=hNzH81WSBTSFHQEop7OUtFLv9A8uKPYdUq/4kQcfkEk=;
- b=jgj9h1f/peNzwNquhaHibsRMFWrEM+FDRKrwSJPcZTBV2rcbIbWSJJvSpQ0XzaxjJXnfrO5xz
- ijwpjCOU21BC3Yq7++e4JgzON8Ftv2rQDw9xqGyF1D5SKBR5p6rmSN9
-X-Developer-Key: i=luob87709@gmail.com; a=ed25519;
- pk=qac/JyfPpjPD91IsbcZY5AvHG2LdM5meIPeVzh4kuN0=
-X-Endpoint-Received: by B4 Relay for luob87709@gmail.com/default with auth_id=1739
+X-B4-Tracking: v=1; b=H4sIAABIM2sC/yXMSQ6DMAxA0asgr4kEbhnEVRCLFJzWSAyyQwVCu
+ XtTWL7F/ycoCZNCk5wg9GXlZY7I0wT6j53fZHiIBsywzBFrMwlNdjW6OD+w+MNU+HBPyoqyQAs
+ xW4Uc79ey7W7r9hqp9/8PhPAD4JF3OXQAAAA=
+X-Change-ID: 20261228-mremap-softdirty-723f4e05652a
+To: David Hildenbrand <david@kernel.org>, 
+ "Liam R. Howlett" <liam@infradead.org>, Vlastimil Babka <vbabka@kernel.org>, 
+ Mike Rapoport <rppt@kernel.org>, Michal Hocko <mhocko@suse.com>, 
+ Andrew Morton <akpm@linux-foundation.org>, Lorenzo Stoakes <ljs@kernel.org>, 
+ Suren Baghdasaryan <surenb@google.com>, Pedro Falcato <pfalcato@suse.de>, 
+ Shuah Khan <shuah@kernel.org>
+Cc: linux-mm@kvack.org, linux-kselftest@vger.kernel.org, 
+ David Zhuang <i@dz.ax>, stable@vger.kernel.org
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798522884; l=3668; i=i@dz.ax;
+ s=20261229; h=from:subject:message-id;
+ bh=ajXZXFHC+U41Y+Pzq1qkGuTIQzqyPowzFrYB8QR0Cv4=;
+ b=P64lyqWnlfa1V5VBVq91MeOH3EvE5Lq2vfc87RpgNxsRRCIHQZy4AdmeiVy5h6JPCwSfKzzoI
+ FCoB/18+VUKDUaXxMBFoYJCBtTzge8Z0VtKCiXcOgdSHpLKN4CmPhnV
+X-Developer-Key: i=i@dz.ax; a=ed25519;
+ pk=TtanTREq5cWOG+6e8sZXtulzH2BkVckrxTxQ7i9Wna4=
+X-Endpoint-Received: by B4 Relay for i@dz.ax/20261229 with auth_id=2033
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-gprs_attach() and gprs_detach() update sk->sk_user_data and the socket
-callbacks under lock_sock(sk), while sock_wfree() invokes
-sk->sk_write_space() (gprs_write_space()) without holding the socket
-lock. When an outbound skb owned by the PEP socket is freed concurrently
-with gprs_detach(), gprs_write_space() can dereference a NULL or freed
-sk->sk_user_data pointer, causing a NULL pointer dereference or
-use-after-free.
+An incremental CRIU dump can restore stale data after a process moves
+memory with mremap(). If source and destination are both PMD- or
+PUD-aligned, mremap() relinks whole page tables and, unlike when it moves
+individual entries, does not mark the moved pages as soft-dirty. The
+destination then reads as clean although its contents changed.
 
-In addition, gprs_attach() took sock_hold(sk), logged dev->name, and
-read dev->ifindex after releasing lock_sock(sk), while gprs_detach()
-read sk->sk_user_data before taking lock_sock(sk) and pep_setsockopt()
-updated pn->ifindex outside the socket lock.
+Patch 1 marks the destination VMA soft-dirty when a page table was moved.
+The page table is still moved as a whole. Patch 2 adds a selftest.
 
-Protect sk->sk_user_data with RCU in the GPRS socket callbacks (safe
-because unregister_netdev() waits for an RCU grace period via
-synchronize_net() before freeing the netdev private data), order
-callback updates with rcu_assign_sk_user_data() and WRITE_ONCE(), and
-keep pn->ifindex, sock_hold(), and the detach check under lock_sock(sk).
+A small reproducer populates the source, clears soft-dirty, calls mremap()
+and counts the moved pages that pagemap does not report as soft-dirty:
 
-Found by static analysis and verified with a concurrent AF_PHONET
-loopback reproducer under KASAN.
+                                              pages   missed   missed
+                                                      before   after
+  8 MiB, PMD-aligned                           2048     2048        0
+  8 MiB, PMD-aligned, MREMAP_DONTUNMAP         2048     2048        0
+  8 MiB, not PMD-aligned (control)             2048        0        0
+  3 MiB, PMD-aligned                            768      512        0
+  1 GiB, PUD-aligned, one page per 2 MiB        512      512        0
 
-Fixes: 02a47617cdce ("Phonet: implement GPRS virtual interface over PEP socket")
-Signed-off-by: Bin Luo <luob87709@gmail.com>
+The trade-off: VM_SOFTDIRTY covers a whole VMA. If the destination was
+merged with an adjacent VMA, the clean pages of that neighbour are reported
+as soft-dirty too, until soft-dirty is cleared the next time. The next
+incremental dump can therefore be larger than necessary, but it is not
+missing any data. Marking the moved entries one by one would be precise,
+but it would bring back the walk that moving the page table avoids. Moves
+that do not relink a page table are not affected.
+
+UFFDIO_MOVE had similar gaps, which were recently fixed in commit
+0d6153c3e4af ("userfaultfd: mark zero pages moved by UFFDIO_MOVE
+soft-dirty") and commit c1bbd603c642 ("userfaultfd: mark THPs moved by
+UFFDIO_MOVE soft-dirty"), with mremap() as the reference behaviour.
+
+Testing, on x86-64 in a KVM guest, on the base commit with and without
+patch 1, with PROVE_LOCKING, DEBUG_VM and PAGE_TABLE_CHECK enabled:
+
+ - soft-dirty: the two new PMD-aligned cases fail without patch 1 and pass
+   with it, in 3 out of 3 runs each. All other cases pass on both kernels.
+ - mremap_test: no failures on either kernel.
+ - With allocation failures injected into mremap() after it had moved a
+   page table, the move was reverted and the adjacent, merged VMA stayed
+   clean.
+ - No lockdep, DEBUG_VM or page table check reports.
+ - mm/mremap.c also builds with CONFIG_MEM_SOFT_DIRTY=n.
+
+Not tested: other architectures, and soft-dirty after moving file-backed or
+shared mappings. Performance was not measured.
+
+Use of tools: AI coding assistants (Pi among them) were used to
+find the problem, to write the reproducer, both patches, the changelogs and
+this cover letter, and to build and test the kernels as described above.
+
+Note for stable trees: trees without commit 6707915e030a ("mm: propagate
+VM_SOFTDIRTY on merge") need that commit as well, because a later VMA merge
+can otherwise drop the flag again.
+
+Signed-off-by: David Zhuang <i@dz.ax>
 ---
- net/phonet/pep-gprs.c | 82 ++++++++++++++++++++++++++++++-------------
- net/phonet/pep.c      | 13 +++----
- 2 files changed, 62 insertions(+), 33 deletions(-)
+David Zhuang (2):
+      mm/mremap: mark the VMA soft-dirty when moving whole page tables
+      selftests/mm: test soft-dirty after moving a page table with mremap()
 
-diff --git a/net/phonet/pep-gprs.c b/net/phonet/pep-gprs.c
-index 7f68d86..7680c52 100644
---- a/net/phonet/pep-gprs.c
-+++ b/net/phonet/pep-gprs.c
-@@ -18,6 +18,7 @@
- #include <linux/if_phonet.h>
- #include <net/tcp_states.h>
- #include <net/phonet/gprs.h>
-+#include <net/phonet/pep.h>
- 
- #include <trace/events/sock.h>
- 
-@@ -64,14 +65,17 @@ static void gprs_writeable(struct gprs_dev *gp)
- 
- static void gprs_state_change(struct sock *sk)
- {
--	struct gprs_dev *gp = sk->sk_user_data;
-+	struct gprs_dev *gp;
- 
--	if (sk->sk_state == TCP_CLOSE_WAIT) {
-+	rcu_read_lock();
-+	gp = rcu_dereference_sk_user_data(sk);
-+	if (gp && sk->sk_state == TCP_CLOSE_WAIT) {
- 		struct net_device *dev = gp->dev;
- 
- 		netif_stop_queue(dev);
- 		netif_carrier_off(dev);
- 	}
-+	rcu_read_unlock();
- }
- 
- static int gprs_recv(struct gprs_dev *gp, struct sk_buff *skb)
-@@ -137,23 +141,41 @@ drop:
- 
- static void gprs_data_ready(struct sock *sk)
- {
--	struct gprs_dev *gp = sk->sk_user_data;
-+	struct gprs_dev *gp;
- 	struct sk_buff *skb;
- 
- 	trace_sk_data_ready(sk);
- 
--	while ((skb = pep_read(sk)) != NULL) {
--		skb_orphan(skb);
--		gprs_recv(gp, skb);
-+	rcu_read_lock();
-+	gp = rcu_dereference_sk_user_data(sk);
-+	if (gp) {
-+		while ((skb = pep_read(sk)) != NULL) {
-+			skb_orphan(skb);
-+			gprs_recv(gp, skb);
-+		}
- 	}
-+	rcu_read_unlock();
- }
- 
- static void gprs_write_space(struct sock *sk)
- {
--	struct gprs_dev *gp = sk->sk_user_data;
-+	void (*write_space)(struct sock *sk) = NULL;
-+	struct gprs_dev *gp;
- 
--	if (netif_running(gp->dev))
--		gprs_writeable(gp);
-+	rcu_read_lock();
-+	gp = rcu_dereference_sk_user_data(sk);
-+	if (gp) {
-+		if (netif_running(gp->dev))
-+			gprs_writeable(gp);
-+	} else {
-+		/* Pairs with rcu_assign_sk_user_data() in gprs_detach(). */
-+		smp_rmb();
-+		write_space = READ_ONCE(sk->sk_write_space);
-+	}
-+	rcu_read_unlock();
-+
-+	if (write_space && write_space != gprs_write_space)
-+		write_space(sk);
- }
- 
- /*
-@@ -243,7 +265,7 @@ int gprs_attach(struct sock *sk)
- 	static const char ifname[] = "gprs%d";
- 	struct gprs_dev *gp;
- 	struct net_device *dev;
--	int err;
-+	int err, ifindex;
- 
- 	if (unlikely(sk->sk_type == SOCK_STREAM))
- 		return -EINVAL; /* need packet boundaries */
-@@ -273,18 +295,22 @@ int gprs_attach(struct sock *sk)
- 		err = -EINVAL;
- 		goto out_rel;
- 	}
--	sk->sk_user_data	= gp;
-+	sock_hold(sk);
- 	gp->old_state_change	= sk->sk_state_change;
- 	gp->old_data_ready	= sk->sk_data_ready;
- 	gp->old_write_space	= sk->sk_write_space;
--	sk->sk_state_change	= gprs_state_change;
--	sk->sk_data_ready	= gprs_data_ready;
--	sk->sk_write_space	= gprs_write_space;
-+	rcu_assign_sk_user_data(sk, gp);
-+	/* Ensure sk_user_data is published before installing callbacks. */
-+	smp_wmb();
-+	WRITE_ONCE(sk->sk_state_change, gprs_state_change);
-+	WRITE_ONCE(sk->sk_data_ready, gprs_data_ready);
-+	WRITE_ONCE(sk->sk_write_space, gprs_write_space);
-+
-+	ifindex = dev->ifindex;
-+	WRITE_ONCE(pep_sk(sk)->ifindex, ifindex);
-+	netdev_dbg(dev, "attached\n");
- 	release_sock(sk);
--	sock_hold(sk);
--
--	printk(KERN_DEBUG"%s: attached\n", dev->name);
--	return dev->ifindex;
-+	return ifindex;
- 
- out_rel:
- 	release_sock(sk);
-@@ -294,14 +320,22 @@ out_rel:
- 
- void gprs_detach(struct sock *sk)
- {
--	struct gprs_dev *gp = sk->sk_user_data;
--	struct net_device *dev = gp->dev;
-+	struct gprs_dev *gp;
-+	struct net_device *dev;
- 
- 	lock_sock(sk);
--	sk->sk_user_data	= NULL;
--	sk->sk_state_change	= gp->old_state_change;
--	sk->sk_data_ready	= gp->old_data_ready;
--	sk->sk_write_space	= gp->old_write_space;
-+	gp = sk->sk_user_data;
-+	if (!gp) {
-+		release_sock(sk);
-+		return;
-+	}
-+	dev = gp->dev;
-+
-+	WRITE_ONCE(sk->sk_state_change, gp->old_state_change);
-+	WRITE_ONCE(sk->sk_data_ready, gp->old_data_ready);
-+	WRITE_ONCE(sk->sk_write_space, gp->old_write_space);
-+	rcu_assign_sk_user_data(sk, NULL);
-+	WRITE_ONCE(pep_sk(sk)->ifindex, 0);
- 	release_sock(sk);
- 
- 	printk(KERN_DEBUG"%s: detached\n", dev->name);
-diff --git a/net/phonet/pep.c b/net/phonet/pep.c
-index bd1cdd0..b29ee9b 100644
---- a/net/phonet/pep.c
-+++ b/net/phonet/pep.c
-@@ -768,7 +768,6 @@ static void pep_sock_close(struct sock *sk, long timeout)
- 	sk->sk_state = TCP_CLOSE;
- 
- 	ifindex = pn->ifindex;
--	pn->ifindex = 0;
- 	release_sock(sk);
- 
- 	if (ifindex)
-@@ -1044,16 +1043,12 @@ static int pep_setsockopt(struct sock *sk, int level, int optname,
- 			err = -EPERM;
- 			break;
- 		}
-+		release_sock(sk);
- 		if (val) {
--			release_sock(sk);
- 			err = gprs_attach(sk);
--			if (err > 0) {
--				pn->ifindex = err;
-+			if (err > 0)
- 				err = 0;
--			}
- 		} else {
--			pn->ifindex = 0;
--			release_sock(sk);
- 			gprs_detach(sk);
- 			err = 0;
- 		}
-@@ -1087,11 +1082,11 @@ static int do_pep_getsockopt(struct sock *sk, int optname, sockopt_t *opt)
- 
- 	switch (optname) {
- 	case PNPIPE_ENCAP:
--		val = pn->ifindex ? PNPIPE_ENCAP_IP : PNPIPE_ENCAP_NONE;
-+		val = READ_ONCE(pn->ifindex) ? PNPIPE_ENCAP_IP : PNPIPE_ENCAP_NONE;
- 		break;
- 
- 	case PNPIPE_IFINDEX:
--		val = pn->ifindex;
-+		val = READ_ONCE(pn->ifindex);
- 		break;
- 
- 	case PNPIPE_HANDLE:
--- 
-2.43.0
+ mm/internal.h                           |  1 +
+ mm/mremap.c                             | 11 +++++++
+ tools/testing/selftests/mm/soft-dirty.c | 54 ++++++++++++++++++++++++++++++++-
+ 3 files changed, 65 insertions(+), 1 deletion(-)
+---
+base-commit: ec4bfec84a86f7dc056c3d44d7bf27e394e2c2d7
+change-id: 20261228-mremap-softdirty-723f4e05652a
 
+Best regards,
+--  
+David Zhuang <i@dz.ax>
 
