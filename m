@@ -1,103 +1,113 @@
-From: David Zhuang <i@dz.ax>
-Date: Mon, 28 Dec 2026 23:25:53 -0700
-Subject: [PATCH 2/2] io_uring/net: fix MSG_WAITALL retry of receives with
- MSG_TRUNC
+From: Yihuan Lai <ot_yihuan.lai@mediatek.com>
+Date: Tue, 29 Dec 2026 15:02:01 +0800
+Subject: [PATCH] drm/mediatek: dp: Handle AUX write status updates
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261228-iouring-waitall-v1-2-102f3c6ab40c@dz.ax>
-References: <20261228-iouring-waitall-v1-0-102f3c6ab40c@dz.ax>
-In-Reply-To: <20261228-iouring-waitall-v1-0-102f3c6ab40c@dz.ax>
-To: Jens Axboe <axboe@kernel.dk>
-Cc: io-uring@vger.kernel.org, David Zhuang <i@dz.ax>, 
- stable@vger.kernel.org
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798525566; l=3043; i=i@dz.ax;
- s=20261229; h=from:subject:message-id;
- bh=c5lXiMTQkzOhW25LUu7Q67Ruwry8RDsifF+v+hbzYdc=;
- b=2lfrSYWJNAVDEIR43hHBgPoJiuLdytUmDTjqPzAwwxYMgxdWFoEhapU1HpK72klIRadeV6i+R
- ndF20u/Ts4TDsBMfMUyi0EyKLeU1KRejo8/G1AmQoneRGLVziAuB8WU
-X-Developer-Key: i=i@dz.ax; a=ed25519;
- pk=TtanTREq5cWOG+6e8sZXtulzH2BkVckrxTxQ7i9Wna4=
-X-Endpoint-Received: by B4 Relay for i@dz.ax/20261229 with auth_id=2033
+Message-Id: <20261229-aux-wsu-v1-1-ad6726f0d170@mediatek.com>
+X-B4-Tracking: v=1; b=H4sIAOhaM2sC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDIyNL3cTSCt3y4lJdU4tki9REk6QkI/MUJaDqgqLUtMwKsEnRsbW1ACr
+ 2iNpZAAAA
+X-Change-ID: 20261229-aux-wsu-58c8ea4bb27d
+To: Chun-Kuang Hu <chunkuang.hu@kernel.org>, 
+ Philipp Zabel <p.zabel@pengutronix.de>
+Cc: dri-devel@lists.freedesktop.org, linux-mediatek@lists.infradead.org, 
+ Yihuan Lai <ot_yihuan.lai@mediatek.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798527757; l=3170;
+ i=ot_yihuan.lai@mediatek.com; s=20261229; h=from:subject:message-id;
+ bh=GDOYYL5dhcqZqo8sSoKpVliVOiCac+Ru4x5hj3HAt9A=;
+ b=zyiU95XevdHVIl2f1WM6mdQuXWMCpc2Df56A1nQ1GLxWSOdS/S36J6YNHUuUHG0zJFGsQkMzI
+ 5SLIhcgkNtiCcIliH3vO0dFOGqS3W6+C9BHM5gt16Cz/khdu82ffTEc
+X-Developer-Key: i=ot_yihuan.lai@mediatek.com; a=ed25519;
+ pk=VvXJWG1cOgQZHjqoVSi6Lyg1324EFoUo03D3ntYAdOc=
+X-Endpoint-Received: by B4 Relay for ot_yihuan.lai@mediatek.com/20261229 with auth_id=2034
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-With MSG_TRUNC, TCP and MPTCP discard the data instead of copying it and
-don't advance the iterator. If such a receive also has MSG_WAITALL set and
-comes up short, the retry uses the iterator as it is and asks for the full
-length again, not just for the missing bytes. It discards data beyond the
-requested length, and if there isn't enough of that, the request doesn't
-complete.
+mtk_dp_aux_transfer() clears DP_AUX_I2C_WRITE_STATUS_UPDATE from
+the request, so a write-status-update poll is sent as a plain I2C
+write that re-sends the previous payload. It also treats only
+AUX_RX_AUX_RECV_COMPLETE_IRQ (0x3640 bit 6) as transfer
+completion and ignores the EDID (bit 5) and MCCS (bit 4)
+receive-complete bits, so a reply that raises only those is never
+seen as completion and the transfer times out.
 
-With 4 bytes queued, 6 more sent 50 ms later and a length of 8:
+Keep the WRITE_STATUS_UPDATE command as requested and send it as a
+zero-length transfer: the TX FIFO stays empty and the existing
+length-0 path sets AUX_NO_LENGTH in 0x362C. Accept AUX, EDID and
+MCCS receive-complete as completion.
 
-  recv(2)               returns 8, 2 bytes left in the socket
-  IORING_OP_RECV        doesn't complete, 0 bytes left in the socket
-
-Advance the iterator before the retry if the protocol didn't. This doesn't
-change receives that copy the data, as the iterator is then already where
-it should be. AF_UNIX and AF_VSOCK stream sockets do that even with
-MSG_TRUNC.
-
-IORING_OP_RECVMSG has had this problem since the retry was added.
-IORING_OP_RECV got it when it began to keep the iterator across retries.
-Before that, each retry set it up again with the remaining length.
-
-No application is known to be affected.
-
-The problem was found with the help of AI coding assistants (Claude Code
-among them), which also wrote the reproducer, this patch and the
-changelog, and tested it.
-
-Fixes: 7ba89d2af17a ("io_uring: ensure recv and recvmsg handle MSG_WAITALL correctly")
-Fixes: 4a3223f7bfda ("io_uring/net: switch io_recv() to using io_async_msghdr")
-Cc: stable@vger.kernel.org
-Signed-off-by: David Zhuang <i@dz.ax>
+Fixes: f70ac097a2cf ("drm/mediatek: Add MT8195 Embedded DisplayPort driver")
+Signed-off-by: Yihuan Lai <ot_yihuan.lai@mediatek.com>
 ---
- io_uring/net.c | 15 +++++++++++++++
- 1 file changed, 15 insertions(+)
+ drivers/gpu/drm/mediatek/mtk_dp.c | 24 ++++++++++++++++++++++--
+ 1 file changed, 22 insertions(+), 2 deletions(-)
 
-diff --git a/io_uring/net.c b/io_uring/net.c
-index f3a72b635..0474471bf 100644
---- a/io_uring/net.c
-+++ b/io_uring/net.c
-@@ -176,6 +176,19 @@ static bool io_net_recv_retry(struct socket *sock, int flags)
- 	return sock->type == SOCK_STREAM || sock->sk->sk_family == AF_ALG;
- }
+diff --git a/drivers/gpu/drm/mediatek/mtk_dp.c b/drivers/gpu/drm/mediatek/mtk_dp.c
+index 5be69622242f..df7ad35a7c31 100644
+--- a/drivers/gpu/drm/mediatek/mtk_dp.c
++++ b/drivers/gpu/drm/mediatek/mtk_dp.c
+@@ -882,7 +882,9 @@ static int mtk_dp_aux_wait_for_completion(struct mtk_dp *mtk_dp, bool is_read)
+ 		}
  
-+/*
-+ * With MSG_TRUNC, protocols like TCP discard the data rather than copy it, and
-+ * leave the iter where it was. Advance it for them, so that a retry asks only
-+ * for the bytes that are still missing.
-+ */
-+static void io_net_recv_advance(struct io_async_msghdr *kmsg, size_t missing)
-+{
-+	size_t count = iov_iter_count(&kmsg->msg.msg_iter);
-+
-+	if (count > missing)
-+		iov_iter_advance(&kmsg->msg.msg_iter, count - missing);
-+}
-+
- static void io_netmsg_iovec_free(struct io_async_msghdr *kmsg)
+ 		aux_irq_status = mtk_dp_read(mtk_dp, MTK_DP_AUX_P0_3640);
+-		if (aux_irq_status & AUX_RX_AUX_RECV_COMPLETE_IRQ_AUX_TX_P0)
++		if (aux_irq_status & (AUX_RX_AUX_RECV_COMPLETE_IRQ_AUX_TX_P0 |
++				      AUX_RX_EDID_RECV_COMPLETE_IRQ_AUX_TX_P0 |
++				      AUX_RX_MCCS_RECV_COMPLETE_IRQ_AUX_TX_P0))
+ 			return 0;
+ 
+ 		if (aux_irq_status & AUX_400US_TIMEOUT_IRQ_AUX_TX_P0)
+@@ -2232,6 +2234,7 @@ static ssize_t mtk_dp_aux_transfer(struct drm_dp_aux *mtk_aux,
  {
- 	if (kmsg->vec.iovec)
-@@ -1192,6 +1205,7 @@ int io_recvmsg(struct io_kiocb *req, unsigned int issue_flags)
- 			sr->done_io += ret;
- 			/* msg_name and msg_namelen are filled in, leave them */
- 			kmsg->uaddr = NULL;
-+			io_net_recv_advance(kmsg, min_ret - ret);
- 			return io_net_kbuf_recyle(req, sel.buf_list, kmsg, ret);
- 		}
- 		if (ret == -ERESTARTSYS)
-@@ -1365,6 +1379,7 @@ int io_recv(struct io_kiocb *req, unsigned int issue_flags)
- 			sr->len -= ret;
- 			sr->buf += ret;
- 			sr->done_io += ret;
-+			io_net_recv_advance(kmsg, min_ret - ret);
- 			return io_net_kbuf_recyle(req, sel.buf_list, kmsg, ret);
- 		}
- 		if (ret == -ERESTARTSYS)
+ 	struct mtk_dp *mtk_dp = container_of(mtk_aux, struct mtk_dp, aux);
+ 	bool is_read;
++	bool is_write_status_update = false;
+ 	u8 request;
+ 	size_t accessed_bytes = 0;
+ 	int ret;
+@@ -2246,10 +2249,14 @@ static ssize_t mtk_dp_aux_transfer(struct drm_dp_aux *mtk_aux,
+ 	case DP_AUX_I2C_MOT:
+ 	case DP_AUX_I2C_WRITE:
+ 	case DP_AUX_NATIVE_WRITE:
++		request = msg->request;
++		is_read = false;
++		break;
+ 	case DP_AUX_I2C_WRITE_STATUS_UPDATE:
+ 	case DP_AUX_I2C_WRITE_STATUS_UPDATE | DP_AUX_I2C_MOT:
+-		request = msg->request & ~DP_AUX_I2C_WRITE_STATUS_UPDATE;
++		request = msg->request;
+ 		is_read = false;
++		is_write_status_update = true;
+ 		break;
+ 	case DP_AUX_I2C_READ:
+ 	case DP_AUX_NATIVE_READ:
+@@ -2264,6 +2271,19 @@ static ssize_t mtk_dp_aux_transfer(struct drm_dp_aux *mtk_aux,
+ 		goto err;
+ 	}
+ 
++	if (is_write_status_update) {
++		/* A write status update polls the previous write; it has no payload. */
++		ret = mtk_dp_aux_do_transfer(mtk_dp, false, request, msg->address,
++					     NULL, 0, &msg->reply);
++		if (ret) {
++			dev_info(mtk_dp->dev,
++				 "Failed to do AUX transfer: %d\n", ret);
++			goto err;
++		}
++
++		return msg->size;
++	}
++
+ 	do {
+ 		size_t to_access = min_t(size_t, DP_AUX_MAX_PAYLOAD_BYTES,
+ 					 msg->size - accessed_bytes);
 
+---
+base-commit: a79543c10b2022bbe6bc557a4c2f945f3b959e9e
+change-id: 20261229-aux-wsu-58c8ea4bb27d
+
+Best regards,
 -- 
-2.47.3
+Yihuan Lai <ot_yihuan.lai@mediatek.com>
 
