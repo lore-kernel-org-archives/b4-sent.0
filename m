@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Tue, 29 Dec 2026 18:17:45 +0200
-Subject: [PATCH RFC v2 49/55] arm64: dts: qcom: qrb5165-rb5: Describe PMICs
- in the board file
+Date: Tue, 29 Dec 2026 18:17:46 +0200
+Subject: [PATCH RFC v2 50/55] arm64: dts: qcom: sc8180x-primus: Describe
+ PMICs in the board file
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-b4-spmi-pmic-flat-v2-49-93df25316059@oss.qualcomm.com>
+Message-Id: <20261229-b4-spmi-pmic-flat-v2-50-93df25316059@oss.qualcomm.com>
 References: <20261229-b4-spmi-pmic-flat-v2-0-93df25316059@oss.qualcomm.com>
 In-Reply-To: <20261229-b4-spmi-pmic-flat-v2-0-93df25316059@oss.qualcomm.com>
 To: Stephen Boyd <sboyd@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
@@ -43,105 +43,110 @@ Cc: linux-kernel@vger.kernel.org, devicetree@vger.kernel.org,
  linux-watchdog@vger.kernel.org, linux-usb@vger.kernel.org, 
  linux-sound@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=16525;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=8836;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=NVud8DQUudjOCS8hZkYYdEMh9odf+JX0bwoGSp5jkeM=;
- b=owGbwMvMwMXYbdNlx6SpcZXxtFoSQ7bx3fxMn+SPsicWa/dePiruqBajM+3iGrvnE73iJZq5Z
- x990aneyWjMwsDIxSArpsjiU9AyNWZTctiHHVPrYQaxMoFMYeDiFICJnO1i/+93Sj+ho7zQvjMy
- S7M4KCv4OmtKhfXlK1nHLmhwJ+5++U30/rX6S3ckrvVV9qxlCPPku/HG8/gX+5Cv4d98eD3allq
- InEwVyr7cK9Lee/5Ay5qfyxOdVX23mh7hPlj+99we/oVP9mrNcZT4pvLI4MP6aTwJfiX/N9y5mP
- m7SbH/ybEUrf07HgeWqxYlVJxK8zWYs9NIiO/KlBcFn5k/7rma9OXT7TaBzMi7Xh80rmoK/e5K3
- LCg44euiWFeAGt+RMr8zvXbfiZmL3dQtn7ecuObiIDrAha7H72qFd1T3jSnHy9cU/ffr/KhXmlA
- ysrEe6K/nhyJ6GBYd3AKgzGfZ79x57S+XLmwlQrJkq6sAA==
+ bh=KGODEv1POLnHpVW7YzJt0PPm+dddlSh8qmRQ3VA/7II=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrM91xeCr9Onx8aiqFrcCesdPxyIHExlbN4u7Ky
+ 2Gn1Qnsq72JATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazPdcQAKCRCLPIo+Aiko
+ 1W7PCACEQ+BDRjcQepm8LeiVG1SR4ZIczu4TGsr6qFur7oEinrpWOReX1EU/tXNTu7663ad1WyB
+ 5n+xJOIQWWBcETQ440Io4xnrAIdvTwlnjxO/8KKpMXeEWB5n8tI3arJGZehODGsipQwetKhgRQ1
+ DgFkDa6TLDr6F+Fvor9pKtGst8cA/NhM/kH8Scrli2/zGvXtncY7UynokNcUXn3RuIDbbPl/eiO
+ dtz7KsTeZ702ZlRozak2Wwz397Nj6MOEa4n5ax80RQKvYFZpz9b5nUf0HkbeYsAkvu0uFE+jSxE
+ +7Xesbzx1zcIshLeT2OeVqRUSUV/kqtWYiuQLnBhGnfxF4p+
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Description of the PMICs is split between the board file and three PMIC
-DTSI files, with the latter describing the internals of the PMICs and
-the former overriding parts of them. It is hard to see which functions
-of the PMIC are used by the board.
+SC8180X has two PMC8180 PMICs, which need two copies of the same nodes
+in the DTSI file, with a different user ID in the interrupts. On top of
+that, two user IDs of the same PMIC are described as different PMICs:
+PM8150 and PMC8180, PM8150C and PMC8180C.
 
-Switch to the new bindings, which leave only the board-specific data in
-the device tree, and describe the PMICs in the board file. Thermal zones
-come from the PMIC DTSI files without changes.
+Describe the PMICs in the board file. Use the new bindings for both
+PMC8180 and for PMC8180C, using PM8150 and PM8150C as fallbacks. The
+second PMC8180 is only used for its GPIOs, so disable its RTC. SMB2351
+and PMK8002 keep using the existing bindings. The PMIC at the user ID 6
+is PMK8002 (subtype 0x21), while the DTSI file has PM8150C there.
 
-The thermistor zones refer to the ADC channels, which are marked for
-monitoring instead of being described again in the adc-tm nodes.
+The DTSI file is left as is, it is now used only by Lenovo Flex 5G.
 
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- arch/arm64/boot/dts/qcom/qrb5165-rb5.dts | 668 +++++++++++++++++++------------
- 1 file changed, 404 insertions(+), 264 deletions(-)
+ arch/arm64/boot/dts/qcom/sc8180x-primus.dts | 295 ++++++++++++++++++++++++----
+ 1 file changed, 260 insertions(+), 35 deletions(-)
 
-diff --git a/arch/arm64/boot/dts/qcom/qrb5165-rb5.dts b/arch/arm64/boot/dts/qcom/qrb5165-rb5.dts
-index e737998cae4b..26c303360e6e 100644
---- a/arch/arm64/boot/dts/qcom/qrb5165-rb5.dts
-+++ b/arch/arm64/boot/dts/qcom/qrb5165-rb5.dts
-@@ -5,15 +5,15 @@
+diff --git a/arch/arm64/boot/dts/qcom/sc8180x-primus.dts b/arch/arm64/boot/dts/qcom/sc8180x-primus.dts
+index 2311c5fb44e4..b0f59ddce92b 100644
+--- a/arch/arm64/boot/dts/qcom/sc8180x-primus.dts
++++ b/arch/arm64/boot/dts/qcom/sc8180x-primus.dts
+@@ -8,11 +8,13 @@
  
- /dts-v1/;
- 
+ #include <dt-bindings/firmware/qcom,scm.h>
+ #include <dt-bindings/gpio/gpio.h>
 +#include <dt-bindings/iio/qcom,spmi-vadc.h>
-+#include <dt-bindings/input/input.h>
- #include <dt-bindings/leds/common.h>
+ #include <dt-bindings/input/gpio-keys.h>
+ #include <dt-bindings/input/input.h>
++#include <dt-bindings/interrupt-controller/irq.h>
  #include <dt-bindings/regulator/qcom,rpmh-regulator.h>
- #include <dt-bindings/sound/qcom,q6afe.h>
- #include <dt-bindings/sound/qcom,q6asm.h>
 +#include <dt-bindings/spmi/spmi.h>
- #include <dt-bindings/usb/pd.h>
- #include "sm8250.dtsi"
--#include "pm8150.dtsi"
--#include "pm8150b.dtsi"
--#include "pm8150l.dtsi"
+ #include "sc8180x.dtsi"
+-#include "sc8180x-pmics.dtsi"
  
- / {
- 	model = "Qualcomm Technologies, Inc. Robotics RB5";
-@@ -55,7 +55,7 @@ led-user4 {
- 			label = "green:user4";
- 			function = LED_FUNCTION_INDICATOR;
- 			color = <LED_COLOR_ID_GREEN>;
--			gpios = <&pm8150_gpios 10 GPIO_ACTIVE_HIGH>;
-+			gpios = <&pm8150 10 GPIO_ACTIVE_HIGH>;
- 			default-state = "off";
- 			panic-indicator;
- 		};
-@@ -64,7 +64,7 @@ led-wlan {
- 			label = "yellow:wlan";
- 			function = LED_FUNCTION_WLAN;
- 			color = <LED_COLOR_ID_YELLOW>;
--			gpios = <&pm8150_gpios 9 GPIO_ACTIVE_HIGH>;
-+			gpios = <&pm8150 9 GPIO_ACTIVE_HIGH>;
- 			linux,default-trigger = "phy0tx";
- 			default-state = "off";
- 		};
-@@ -73,7 +73,7 @@ led-bt {
- 			label = "blue:bt";
- 			function = LED_FUNCTION_BLUETOOTH;
- 			color = <LED_COLOR_ID_BLUE>;
--			gpios = <&pm8150_gpios 7 GPIO_ACTIVE_HIGH>;
-+			gpios = <&pm8150 7 GPIO_ACTIVE_HIGH>;
- 			linux,default-trigger = "bluetooth-power";
- 			default-state = "off";
- 		};
-@@ -162,7 +162,7 @@ vreg_pmu_pcie_1p8: ldo9 {
+ /delete-node/ &gpu_mem;
  
- 	thermal-zones {
- 		conn-thermal {
--			thermal-sensors = <&pm8150b_adc_tm 0>;
-+			thermal-sensors = <&pm8150b_adc ADC5_AMUX_THM3_100K_PU>;
+@@ -28,7 +30,7 @@ aliases {
+ 	backlight: backlight {
+ 		compatible = "pwm-backlight";
+ 		pwms = <&pmc8180c_lpg 4 1000000>;
+-		enable-gpios = <&pmc8180c_gpios 8 GPIO_ACTIVE_HIGH>;
++		enable-gpios = <&pmc8180c 8 GPIO_ACTIVE_HIGH>;
+ 		power-supply = <&vled_bl_pw>;
  
- 			trips {
- 				active-config0 {
-@@ -173,8 +173,60 @@ active-config0 {
- 			};
- 		};
+ 		pinctrl-0 = <&bl_pwm_default>;
+@@ -175,7 +177,7 @@ vled_bl_pw: regulator-vled-bl-pw {
+ 		regulator-min-microvolt = <3300000>;
+ 		regulator-max-microvolt = <3300000>;
  
-+		pm8150-thermal {
+-		gpio = <&pmc8180_2_gpios 1 GPIO_ACTIVE_HIGH>;
++		gpio = <&pmc8180_2 1 GPIO_ACTIVE_HIGH>;
+ 		enable-active-high;
+ 
+ 		pinctrl-0 = <&bl_pwr_en>;
+@@ -217,7 +219,7 @@ vreg_nvme_3p3: regulator-nvme-3p3 {
+ 		regulator-min-microvolt = <3300000>;
+ 		regulator-max-microvolt = <3300000>;
+ 
+-		gpio = <&pmc8180c_gpios 11 0>;
++		gpio = <&pmc8180c 11 0>;
+ 		enable-active-high;
+ 
+ 		regulator-always-on;
+@@ -265,7 +267,7 @@ vreg_usb2_host_en: regulator-usb2-host-en {
+ 		regulator-min-microvolt = <5000000>;
+ 		regulator-max-microvolt = <5000000>;
+ 
+-		gpio = <&pmc8180_1_gpios 9 GPIO_ACTIVE_HIGH>;
++		gpio = <&pmc8180_1 9 GPIO_ACTIVE_HIGH>;
+ 		enable-active-high;
+ 
+ 		regulator-always-on;
+@@ -278,12 +280,66 @@ vreg_usb3_host_en: regulator-usb3-host-en {
+ 		regulator-min-microvolt = <5000000>;
+ 		regulator-max-microvolt = <5000000>;
+ 
+-		gpio = <&pmc8180_2_gpios 9 GPIO_ACTIVE_HIGH>;
++		gpio = <&pmc8180_2 9 GPIO_ACTIVE_HIGH>;
+ 		enable-active-high;
+ 
+ 		regulator-always-on;
+ 	};
+ 
++	thermal-zones {
++		pmc8180-thermal {
 +			polling-delay-passive = <100>;
 +
-+			thermal-sensors = <&pm8150>;
++			thermal-sensors = <&pmc8180_1>;
 +
 +			trips {
 +				trip0 {
@@ -164,10 +169,10 @@ index e737998cae4b..26c303360e6e 100644
 +			};
 +		};
 +
-+		pm8150b-thermal {
++		pmc8180c-thermal {
 +			polling-delay-passive = <100>;
 +
-+			thermal-sensors = <&pm8150b>;
++			thermal-sensors = <&pmc8180c>;
 +
 +			trips {
 +				trip0 {
@@ -189,321 +194,50 @@ index e737998cae4b..26c303360e6e 100644
 +				};
 +			};
 +		};
++	};
 +
- 		pm8150l-pcb-thermal {
--			thermal-sensors = <&pm8150l_adc_tm 1>;
-+			thermal-sensors = <&pm8150l_adc ADC5_AMUX_THM3_100K_PU>;
+ 	usbprim-sbu-mux {
+ 		compatible = "pericom,pi3usb102", "gpio-sbu-mux";
  
- 			trips {
- 				active-config0 {
-@@ -185,8 +237,34 @@ active-config0 {
- 			};
- 		};
- 
-+		pm8150l-thermal {
-+			polling-delay-passive = <100>;
-+
-+			thermal-sensors = <&pm8150l>;
-+
-+			trips {
-+				trip0 {
-+					temperature = <95000>;
-+					hysteresis = <0>;
-+					type = "passive";
-+				};
-+
-+				trip1 {
-+					temperature = <115000>;
-+					hysteresis = <0>;
-+					type = "hot";
-+				};
-+
-+				trip2 {
-+					temperature = <145000>;
-+					hysteresis = <0>;
-+					type = "critical";
-+				};
-+			};
-+		};
-+
- 		skin-msm-thermal {
--			thermal-sensors = <&pm8150l_adc_tm 0>;
-+			thermal-sensors = <&pm8150l_adc ADC5_AMUX_THM2_100K_PU>;
- 
- 			trips {
- 				active-config0 {
-@@ -198,7 +276,7 @@ active-config0 {
- 		};
- 
- 		wifi-thermal {
--			thermal-sensors = <&pm8150_adc_tm 1>;
-+			thermal-sensors = <&pm8150_adc ADC5_AMUX_THM2_100K_PU>;
- 
- 			trips {
- 				active-config0 {
-@@ -210,7 +288,7 @@ active-config0 {
- 		};
- 
- 		xo-thermal {
--			thermal-sensors = <&pm8150_adc_tm 0>;
-+			thermal-sensors = <&pm8150_adc ADC5_XO_THERM_100K_PU>;
- 
- 			trips {
- 				active-config0 {
-@@ -580,7 +658,7 @@ lt9611_codec: hdmi-bridge@2b {
- 
- 		interrupts-extended = <&tlmm 63 IRQ_TYPE_EDGE_FALLING>;
- 
--		reset-gpios = <&pm8150l_gpios 5 GPIO_ACTIVE_HIGH>;
-+		reset-gpios = <&pm8150l 5 GPIO_ACTIVE_HIGH>;
- 
- 		vdd-supply = <&lt9611_1v2>;
- 		vcc-supply = <&lt9611_3v3>;
-@@ -700,40 +778,6 @@ &mdss_dsi0_phy {
- 	vdds-supply = <&vreg_l5a_0p88>;
+@@ -610,14 +666,6 @@ &pcie1_port0 {
+ 	wake-gpios = <&tlmm 177 GPIO_ACTIVE_LOW>;
  };
  
--&pm8150_adc {
--	channel@4c {
--		reg = <ADC5_XO_THERM_100K_PU>;
--		qcom,ratiometric;
--		qcom,hw-settle-time = <200>;
--		label = "xo_therm";
--	};
--
--	channel@4e {
--		reg = <ADC5_AMUX_THM2_100K_PU>;
--		qcom,ratiometric;
--		qcom,hw-settle-time = <200>;
--		label = "wifi_therm";
--	};
--};
--
--&pm8150_adc_tm {
--	status = "okay";
--
--	xo-therm@0 {
--		reg = <0>;
--		io-channels = <&pm8150_adc ADC5_XO_THERM_100K_PU>;
--		qcom,ratiometric;
--		qcom,hw-settle-time-us = <200>;
--	};
--
--	wifi-therm@1 {
--		reg = <1>;
--		io-channels = <&pm8150_adc ADC5_AMUX_THM2_100K_PU>;
--		qcom,ratiometric;
--		qcom,hw-settle-time-us = <200>;
--	};
--};
--
- &pcie0 {
- 	status = "okay";
- };
-@@ -781,163 +825,6 @@ &pcie2_phy {
- 	vdda-pll-supply = <&vreg_l9a_1p2>;
- };
- 
--&pm8150_gpios {
--	gpio-reserved-ranges = <1 1>, <3 2>, <7 1>;
--	gpio-line-names =
--		"NC",
--		"OPTION2",
--		"PM_GPIO-F",
--		"PM_SLP_CLK_IN",
--		"OPTION1",
--		"VOL_UP_N",
--		"PM8250_GPIO7", /* Blue LED */
--		"SP_ARI_PWR_ALARM",
--		"GPIO_9_P", /* Yellow LED */
--		"GPIO_10_P"; /* Green LED */
--};
--
--&pm8150b_adc {
--	channel@4f {
--		reg = <ADC5_AMUX_THM3_100K_PU>;
--		qcom,ratiometric;
--		qcom,hw-settle-time = <200>;
--		label = "conn_therm";
--	};
--};
--
--&pm8150b_adc_tm {
--	status = "okay";
--
--	conn-therm@0 {
--		reg = <0>;
--		io-channels = <&pm8150b_adc ADC5_AMUX_THM3_100K_PU>;
--		qcom,ratiometric;
--		qcom,hw-settle-time-us = <200>;
--	};
--};
--
--&pm8150b_gpios {
--	gpio-line-names =
--		"NC",
--		"NC",
--		"NC",
--		"NC",
--		"HAP_BOOST_EN", /* SOM */
--		"SMB_STAT", /* SOM */
--		"NC",
--		"NC",
--		"SDM_FORCE_USB_BOOT",
--		"NC",
--		"NC",
--		"NC";
--};
--
--&pm8150l_adc {
--	channel@4e {
--		reg = <ADC5_AMUX_THM2_100K_PU>;
--		qcom,ratiometric;
--		qcom,hw-settle-time = <200>;
--		label = "skin_msm_therm";
--	};
--
--	channel@4f {
--		reg = <ADC5_AMUX_THM3_100K_PU>;
--		qcom,ratiometric;
--		qcom,hw-settle-time = <200>;
--		label = "pm8150l_therm";
--	};
--};
--
--&pm8150l_adc_tm {
--	status = "okay";
--
--	skin-msm-therm@0 {
--		reg = <0>;
--		io-channels = <&pm8150l_adc ADC5_AMUX_THM2_100K_PU>;
--		qcom,ratiometric;
--		qcom,hw-settle-time-us = <200>;
--	};
--
--	pm8150l-therm@1 {
--		reg = <1>;
--		io-channels = <&pm8150l_adc ADC5_AMUX_THM3_100K_PU>;
--		qcom,ratiometric;
--		qcom,hw-settle-time-us = <200>;
--	};
--};
--
--&pm8150l_gpios {
--	gpio-line-names =
--		"NC",
--		"PM3003A_EN",
--		"NC",
--		"NC",
--		"PM_GPIO5", /* HDMI RST_N */
--		"PM_GPIO-A", /* PWM */
--		"PM_GPIO7",
--		"NC",
--		"NC",
--		"PM_GPIO-B",
--		"NC",
--		"PM3003A_MODE";
--
--	lt9611_rst_pin: lt9611-rst-state {
--		pins = "gpio5";
--		function = "normal";
--
--		output-high;
--		input-disable;
--		power-source = <0>;
--	};
--};
--
--&pm8150l_lpg {
--	status = "okay";
--
--	#address-cells = <1>;
--	#size-cells = <0>;
--
--	led@1 {
--		reg = <1>;
--		color = <LED_COLOR_ID_GREEN>;
--		function = LED_FUNCTION_HEARTBEAT;
--		function-enumerator = <3>;
--
--		linux,default-trigger = "heartbeat";
--		default-state = "on";
--	};
--
--	led@2 {
--		reg = <2>;
--		color = <LED_COLOR_ID_GREEN>;
--		function = LED_FUNCTION_INDICATOR;
--		function-enumerator = <2>;
--		default-state = "on";
--	};
--
--	led@3 {
--		reg = <3>;
--		color = <LED_COLOR_ID_GREEN>;
--		function = LED_FUNCTION_INDICATOR;
--		function-enumerator = <1>;
--	};
--};
--
--&pon {
--	mode-bootloader = <0x2>;
--	mode-recovery = <0x1>;
--};
--
--&pon_pwrkey {
+-&pmc8180_pwrkey {
 -	status = "okay";
 -};
 -
--&pon_resin {
+-&pmc8180c_lpg {
 -	status = "okay";
--
--	linux,code = <KEY_VOLUMEDOWN>;
 -};
 -
  &qupv3_id_0 {
  	status = "okay";
  };
-@@ -1107,6 +994,320 @@ can@0 {
- 	};
+@@ -644,6 +692,204 @@ &remoteproc_mpss {
+ 	status = "okay";
  };
  
 +&spmi_bus {
-+	pm8150: pmic@0 {
-+		compatible = "qcom,pm8150", "qcom,spmi-pmic";
++	pmc8180_1: pmic@0 {
++		compatible = "qcom,pmc8180", "qcom,pm8150", "qcom,spmi-pmic";
 +		reg = <0x0 SPMI_USID>, <0x1 SPMI_USID>;
 +
 +		gpio-controller;
 +		#gpio-cells = <2>;
-+		gpio-ranges = <&pm8150 0 0 10>;
-+		gpio-reserved-ranges = <1 1>, <3 2>, <7 1>;
-+		gpio-line-names =
-+			"NC",
-+			"OPTION2",
-+			"PM_GPIO-F",
-+			"PM_SLP_CLK_IN",
-+			"OPTION1",
-+			"VOL_UP_N",
-+			"PM8250_GPIO7", /* Blue LED */
-+			"SP_ARI_PWR_ALARM",
-+			"GPIO_9_P", /* Yellow LED */
-+			"GPIO_10_P"; /* Green LED */
++		gpio-ranges = <&pmc8180_1 0 0 10>;
 +
 +		interrupt-controller;
 +		#interrupt-cells = <2>;
 +
 +		#thermal-sensor-cells = <0>;
-+		io-channels = <&pm8150_adc ADC5_DIE_TEMP>;
++		io-channels = <&pmc8180_1_adc ADC5_DIE_TEMP>;
 +		io-channel-names = "thermal";
 +
-+		mode-bootloader = <0x2>;
-+		mode-recovery = <0x1>;
-+
-+		pm8150_adc: adc {
++		pmc8180_1_adc: adc {
 +			#address-cells = <1>;
 +			#size-cells = <0>;
 +			#io-channel-cells = <1>;
-+			#thermal-sensor-cells = <1>;
 +
 +			channel@0 {
 +				reg = <ADC5_REF_GND>;
@@ -518,22 +252,6 @@ index e737998cae4b..26c303360e6e 100644
 +			channel@6 {
 +				reg = <ADC5_DIE_TEMP>;
 +				label = "die_temp";
-+			};
-+
-+			channel@4c {
-+				reg = <ADC5_XO_THERM_100K_PU>;
-+				qcom,ratiometric;
-+				qcom,hw-settle-time = <200>;
-+				label = "xo_therm";
-+				qcom,adc-tm;
-+			};
-+
-+			channel@4e {
-+				reg = <ADC5_AMUX_THM2_100K_PU>;
-+				qcom,ratiometric;
-+				qcom,hw-settle-time = <200>;
-+				label = "wifi_therm";
-+				qcom,adc-tm;
 +			};
 +		};
 +
@@ -542,169 +260,61 @@ index e737998cae4b..26c303360e6e 100644
 +			bias-pull-up;
 +			linux,code = <KEY_POWER>;
 +		};
-+
-+		resin {
-+			debounce = <15625>;
-+			bias-pull-up;
-+			linux,code = <KEY_VOLUMEDOWN>;
-+		};
 +	};
 +
-+	pm8150b: pmic@2 {
-+		compatible = "qcom,pm8150b", "qcom,spmi-pmic";
-+		reg = <0x2 SPMI_USID>, <0x3 SPMI_USID>;
++	pmic@2 {
++		compatible = "qcom,smb2351", "qcom,spmi-pmic";
++		reg = <0x2 SPMI_USID>;
++		#address-cells = <1>;
++		#size-cells = <0>;
 +
-+		gpio-controller;
-+		#gpio-cells = <2>;
-+		gpio-ranges = <&pm8150b 0 0 12>;
-+		gpio-line-names =
-+			"NC",
-+			"NC",
-+			"NC",
-+			"NC",
-+			"HAP_BOOST_EN", /* SOM */
-+			"SMB_STAT", /* SOM */
-+			"NC",
-+			"NC",
-+			"SDM_FORCE_USB_BOOT",
-+			"NC",
-+			"NC",
-+			"NC";
-+
-+		interrupt-controller;
-+		#interrupt-cells = <2>;
-+
-+		#thermal-sensor-cells = <0>;
-+		io-channels = <&pm8150b_adc ADC5_DIE_TEMP>;
-+		io-channel-names = "thermal";
-+
-+		pm8150b_adc: adc {
++		adc@3100 {
++			compatible = "qcom,spmi-adc-rev2";
++			reg = <0x3100>;
 +			#address-cells = <1>;
 +			#size-cells = <0>;
 +			#io-channel-cells = <1>;
-+			#thermal-sensor-cells = <1>;
++			interrupts = <0x2 0x31 0x0 IRQ_TYPE_EDGE_RISING>;
 +
 +			channel@0 {
 +				reg = <ADC5_REF_GND>;
++				qcom,pre-scaling = <1 1>;
 +				label = "ref_gnd";
 +			};
 +
 +			channel@1 {
 +				reg = <ADC5_1P25VREF>;
++				qcom,pre-scaling = <1 1>;
 +				label = "vref_1p25";
 +			};
 +
-+			channel@6 {
-+				reg = <ADC5_DIE_TEMP>;
-+				label = "die_temp";
++			channel@85 {
++				reg = <0x85>;
++				qcom,pre-scaling = <1 1>;
++				label = "vcoin2";
 +			};
-+
-+			channel@9 {
-+				reg = <ADC5_CHG_TEMP>;
-+				label = "chg_temp";
-+			};
-+
-+			channel@4f {
-+				reg = <ADC5_AMUX_THM3_100K_PU>;
-+				qcom,ratiometric;
-+				qcom,hw-settle-time = <200>;
-+				label = "conn_therm";
-+				qcom,adc-tm;
-+			};
-+		};
-+
-+		pm8150b_typec: typec {
-+			vdd-pdphy-supply = <&vreg_l2a_3p1>;
-+
-+			connector {
-+				compatible = "usb-c-connector";
-+
-+				power-role = "source";
-+				data-role = "dual";
-+				self-powered;
-+
-+				vbus-supply = <&pm8150b_vbus>;
-+
-+				source-pdos = <PDO_FIXED(5000, 3000,
-+							 PDO_FIXED_DUAL_ROLE |
-+							 PDO_FIXED_USB_COMM |
-+							 PDO_FIXED_DATA_SWAP)>;
-+
-+				altmodes {
-+					displayport {
-+						svid = /bits/ 16 <0xff01>;
-+						vdo = <0x00001c46>;
-+					};
-+				};
-+
-+				ports {
-+					#address-cells = <1>;
-+					#size-cells = <0>;
-+
-+					port@0 {
-+						reg = <0>;
-+						pm8150b_hs_in: endpoint {
-+							remote-endpoint = <&usb_1_dwc3_hs_out>;
-+						};
-+					};
-+
-+					port@1 {
-+						reg = <1>;
-+						pm8150b_typec_mux_in: endpoint {
-+							remote-endpoint = <&redriver_usb_con_ss>;
-+						};
-+					};
-+
-+					port@2 {
-+						reg = <2>;
-+
-+						pm8150b_typec_sbu_out: endpoint {
-+							remote-endpoint = <&redriver_usb_con_sbu>;
-+						};
-+					};
-+				};
-+			};
-+		};
-+
-+		pm8150b_vbus: regulator-usb-vbus {
-+			regulator-min-microamp = <500000>;
-+			regulator-max-microamp = <3000000>;
 +		};
 +	};
 +
-+	pm8150l: pmic@4 {
-+		compatible = "qcom,pm8150l", "qcom,spmi-pmic";
++	pmc8180c: pmic@4 {
++		compatible = "qcom,pmc8180c", "qcom,pm8150c", "qcom,spmi-pmic";
 +		reg = <0x4 SPMI_USID>, <0x5 SPMI_USID>;
 +
 +		gpio-controller;
 +		#gpio-cells = <2>;
-+		gpio-ranges = <&pm8150l 0 0 12>;
-+		gpio-line-names =
-+			"NC",
-+			"PM3003A_EN",
-+			"NC",
-+			"NC",
-+			"PM_GPIO5", /* HDMI RST_N */
-+			"PM_GPIO-A", /* PWM */
-+			"PM_GPIO7",
-+			"NC",
-+			"NC",
-+			"PM_GPIO-B",
-+			"NC",
-+			"PM3003A_MODE";
++		gpio-ranges = <&pmc8180c 0 0 12>;
 +
 +		interrupt-controller;
 +		#interrupt-cells = <2>;
 +
 +		#thermal-sensor-cells = <0>;
-+		io-channels = <&pm8150l_adc ADC5_DIE_TEMP>;
++		io-channels = <&pmc8180c_adc ADC5_DIE_TEMP>;
 +		io-channel-names = "thermal";
 +
-+		pm8150l_adc: adc {
++		pmc8180c_adc: adc {
 +			#address-cells = <1>;
 +			#size-cells = <0>;
 +			#io-channel-cells = <1>;
-+			#thermal-sensor-cells = <1>;
 +
 +			channel@0 {
 +				reg = <ADC5_REF_GND>;
@@ -720,139 +330,123 @@ index e737998cae4b..26c303360e6e 100644
 +				reg = <ADC5_DIE_TEMP>;
 +				label = "die_temp";
 +			};
-+
-+			channel@4e {
-+				reg = <ADC5_AMUX_THM2_100K_PU>;
-+				qcom,ratiometric;
-+				qcom,hw-settle-time = <200>;
-+				label = "skin_msm_therm";
-+				qcom,adc-tm;
-+			};
-+
-+			channel@4f {
-+				reg = <ADC5_AMUX_THM3_100K_PU>;
-+				qcom,ratiometric;
-+				qcom,hw-settle-time = <200>;
-+				label = "pm8150l_therm";
-+				qcom,adc-tm;
-+			};
 +		};
 +
 +		pinctrl {
-+			lt9611_rst_pin: lt9611-rst-state {
-+				pins = "gpio5";
-+				function = "normal";
++			bl_pwm_default: bl-pwm-default-state {
++				en-pins {
++					pins = "gpio8";
++					function = "normal";
++				};
 +
-+				output-high;
-+				input-disable;
-+				power-source = <0>;
++				pwm-pins {
++					pins = "gpio10";
++					function = "func1";
++				};
 +			};
 +		};
 +
-+		pwm {
++		pmc8180c_lpg: pwm {
++			#pwm-cells = <2>;
++		};
++	};
++
++	pmic@6 {
++		compatible = "qcom,pmk8002", "qcom,spmi-pmic";
++		reg = <0x6 SPMI_USID>;
++		#address-cells = <1>;
++		#size-cells = <0>;
++	};
++
++	pmc8180_2: pmic@8 {
++		compatible = "qcom,pmc8180", "qcom,pm8150", "qcom,spmi-pmic";
++		reg = <0x8 SPMI_USID>, <0x9 SPMI_USID>;
++
++		gpio-controller;
++		#gpio-cells = <2>;
++		gpio-ranges = <&pmc8180_2 0 0 10>;
++
++		interrupt-controller;
++		#interrupt-cells = <2>;
++
++		pinctrl {
++			bl_pwr_en: bl-pwr-en-state {
++				pins = "gpio1";
++				function = "normal";
++			};
++		};
++
++		rtc {
++			status = "disabled";
++		};
++	};
++
++	pmic@a {
++		compatible = "qcom,smb2351", "qcom,spmi-pmic";
++		reg = <0xa SPMI_USID>;
++		#address-cells = <1>;
++		#size-cells = <0>;
++
++		adc@3100 {
++			compatible = "qcom,spmi-adc-rev2";
++			reg = <0x3100>;
 +			#address-cells = <1>;
 +			#size-cells = <0>;
-+			#pwm-cells = <2>;
++			#io-channel-cells = <1>;
++			interrupts = <0xa 0x31 0x0 IRQ_TYPE_EDGE_RISING>;
 +
-+			led@1 {
-+				reg = <1>;
-+				color = <LED_COLOR_ID_GREEN>;
-+				function = LED_FUNCTION_HEARTBEAT;
-+				function-enumerator = <3>;
-+
-+				linux,default-trigger = "heartbeat";
-+				default-state = "on";
++			channel@0 {
++				reg = <ADC5_REF_GND>;
++				qcom,pre-scaling = <1 1>;
++				label = "ref_gnd";
 +			};
 +
-+			led@2 {
-+				reg = <2>;
-+				color = <LED_COLOR_ID_GREEN>;
-+				function = LED_FUNCTION_INDICATOR;
-+				function-enumerator = <2>;
-+				default-state = "on";
++			channel@1 {
++				reg = <ADC5_1P25VREF>;
++				qcom,pre-scaling = <1 1>;
++				label = "vref_1p25";
 +			};
 +
-+			led@3 {
-+				reg = <3>;
-+				color = <LED_COLOR_ID_GREEN>;
-+				function = LED_FUNCTION_INDICATOR;
-+				function-enumerator = <1>;
++			channel@85 {
++				reg = <0x85>;
++				qcom,pre-scaling = <1 1>;
++				label = "vcoin";
 +			};
 +		};
 +	};
 +};
 +
- &swr0 {
+ &uart12 {
+ 	compatible = "qcom,geni-debug-uart";
  	status = "okay";
- 
-@@ -1480,67 +1681,6 @@ &qup_spi0_data_clk {
- 	bias-disable;
+@@ -806,27 +1052,6 @@ &wifi {
  };
  
--&pm8150b_vbus {
--	regulator-min-microamp = <500000>;
--	regulator-max-microamp = <3000000>;
--	status = "okay";
+ /* PINCTRL */
+-&pmc8180_2_gpios {
+-	bl_pwr_en: bl-pwr-en-state {
+-		pins = "gpio1";
+-		function = "normal";
+-	};
 -};
 -
--&pm8150b_typec {
--	status = "okay";
--
--	vdd-pdphy-supply = <&vreg_l2a_3p1>;
--
--	connector {
--		compatible = "usb-c-connector";
--
--		power-role = "source";
--		data-role = "dual";
--		self-powered;
--
--		vbus-supply = <&pm8150b_vbus>;
--
--		source-pdos = <PDO_FIXED(5000, 3000,
--					 PDO_FIXED_DUAL_ROLE |
--					 PDO_FIXED_USB_COMM |
--					 PDO_FIXED_DATA_SWAP)>;
--
--		altmodes {
--			displayport {
--				svid = /bits/ 16 <0xff01>;
--				vdo = <0x00001c46>;
--			};
+-&pmc8180c_gpios {
+-	bl_pwm_default: bl-pwm-default-state {
+-		en-pins {
+-			pins = "gpio8";
+-			function = "normal";
 -		};
 -
--		ports {
--			#address-cells = <1>;
--			#size-cells = <0>;
--
--			port@0 {
--				reg = <0>;
--				pm8150b_hs_in: endpoint {
--					remote-endpoint = <&usb_1_dwc3_hs_out>;
--				};
--			};
--
--			port@1 {
--				reg = <1>;
--				pm8150b_typec_mux_in: endpoint {
--					remote-endpoint = <&redriver_usb_con_ss>;
--				};
--			};
--
--			port@2 {
--				reg = <2>;
--
--				pm8150b_typec_sbu_out: endpoint {
--					remote-endpoint = <&redriver_usb_con_sbu>;
--				};
--			};
+-		pwm-pins {
+-			pins = "gpio10";
+-			function = "func1";
 -		};
 -	};
 -};
 -
- &usb_1_qmpphy_dp_in {
- 	remote-endpoint = <&mdss_dp_out>;
- };
+ &tlmm {
+ 	gpio-reserved-ranges = <0 4>, <47 4>, <126 4>;
+ 
 
 -- 
 2.47.3
