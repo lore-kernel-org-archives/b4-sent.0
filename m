@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Tue, 29 Dec 2026 18:17:08 +0200
-Subject: [PATCH RFC v2 12/55] mfd: core: Allow cells to share the OF node
- of the parent
+Date: Tue, 29 Dec 2026 18:17:09 +0200
+Subject: [PATCH RFC v2 13/55] soc: qcom: spmi-pmic: Add a helper to get the
+ base of a function
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-b4-spmi-pmic-flat-v2-12-93df25316059@oss.qualcomm.com>
+Message-Id: <20261229-b4-spmi-pmic-flat-v2-13-93df25316059@oss.qualcomm.com>
 References: <20261229-b4-spmi-pmic-flat-v2-0-93df25316059@oss.qualcomm.com>
 In-Reply-To: <20261229-b4-spmi-pmic-flat-v2-0-93df25316059@oss.qualcomm.com>
 To: Stephen Boyd <sboyd@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
@@ -43,93 +43,83 @@ Cc: linux-kernel@vger.kernel.org, devicetree@vger.kernel.org,
  linux-watchdog@vger.kernel.org, linux-usb@vger.kernel.org, 
  linux-sound@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2649;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2127;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=0LdqYKxye+WLPeXxtuu3hiiHK3Zb9RM+WeQjLfdTUAk=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrM90vdlvoNZYQBKkMuwHhDyT0WhdaZTxYzCtKj
- 4ZmeJw5zDSJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazPdLwAKCRCLPIo+Aiko
- 1co5B/0e3LNusSLPyuL3kXFvfnk/h7vwy6EXYBvjYylnmj4ZeiyluXUvnfolhI0FM+mGxJs2X5S
- rj0bGU8xgJIJDXFKxVdawDyhGGpT6gkjBBHoky/xKOjnP1z7k2iHJLNH+ondVbRhMBvxAOEEm6s
- BKa0RJJZzkUk1Jdhk9M4qoi3WUaZE+rJBVFL0DSOzbQH80V8GakLaSPpErpeq6yaRvZ/SPvxqtP
- yjTewjckr6pQVZK6OuxqUHM9e8FrOE7DJyMOaNRpirAXyHUR63ugiSLvjqOjS7O1IQRDd249Vb8
- oOIPBzC2iim8OI/w0s+4cc4IGszbtUvOBD6aZY3HykUia7uL
+ bh=jVSguLv0JrzjMLtxhVS+se0xgincqLTwpuAYmY8SQls=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrM90weWTliUELuiZ1R31zRglLPIzd1Tm/0+/HL
+ PpeSPRTSviJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazPdMAAKCRCLPIo+Aiko
+ 1bqXB/9QV0nD358//ipakpXJVuvQylyGFMTxhCNXf5Skq/+lgWKoVJN3MlspQ3TOMiTtNFJqGRy
+ PY42RUAmkAox/cufyY8t5CMFprFSjAg1Guhp2z/kac8dPX8fgIn2/89vb4+9juvTpt7h+9Tdfc/
+ ZTjjyLdlmdo8B47/KUFCRvF/gZHquLPv+UHLgmKHmdgqzpw/g5y+F3le2xLs+wmptxJzs3cnYCt
+ v0fkSSZdiNdOEKp8wNZEpxGT0q/sD0uGQtJGl6YPW5Nj1HsmjaxQRAUoWOdDgxsmukTGe8NZWhg
+ sh2EuqWx0iyP4yazhSRCcmA5H43DtUmPW6Mqn2w4zDpG9cIZ
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-If the functions of an MFD device have no OF nodes of their own, the cells
-are created without a node. However, a function still needs one if it is a
-provider, like a thermal sensor or a PWM controller, as its consumers
-refer to the node of the parent. The function drivers have to replace the
-node of the device while probing it.
+Drivers for the functions of the SPMI PMICs get the register base from
+the device node of the function. If the PMIC driver instantiates the
+function on its own, the device either has a node with just the board
+configuration or shares the node with the PMIC. In the latter case the
+reg property is the bus address of the PMIC rather than the address of
+the function.
 
-Add a flag to share the OF node of the parent with the cell and a macro to
-define such cells. A software node can't be attached to such a cell, as it
-would become the secondary node of the parent.
+Add a helper which gets the base from the resources of the platform
+device, if there are any, and falls back to the device node otherwise.
+It depends neither on the bus used by the PMIC nor on the driver which
+created the device.
 
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/mfd/mfd-core.c   |  6 ++++++
- include/linux/mfd/core.h | 14 ++++++++++++++
- 2 files changed, 20 insertions(+)
+ include/soc/qcom/qcom-spmi-pmic.h | 29 +++++++++++++++++++++++++++++
+ 1 file changed, 29 insertions(+)
 
-diff --git a/drivers/mfd/mfd-core.c b/drivers/mfd/mfd-core.c
-index 16ad4fd26357..3c9afd62a1ab 100644
---- a/drivers/mfd/mfd-core.c
-+++ b/drivers/mfd/mfd-core.c
-@@ -161,6 +161,9 @@ static int mfd_add_device(struct device *parent, int id,
- 	int platform_id;
- 	int r;
+diff --git a/include/soc/qcom/qcom-spmi-pmic.h b/include/soc/qcom/qcom-spmi-pmic.h
+index 997fa18d70fe..29dc46ccb5de 100644
+--- a/include/soc/qcom/qcom-spmi-pmic.h
++++ b/include/soc/qcom/qcom-spmi-pmic.h
+@@ -7,6 +7,9 @@
+ #define __QCOM_SPMI_PMIC_H__
  
-+	if (cell->use_parent_of_node && cell->swnode)
-+		return -EINVAL;
+ #include <linux/device.h>
++#include <linux/ioport.h>
++#include <linux/of.h>
++#include <linux/platform_device.h>
+ 
+ #define COMMON_SUBTYPE		0x00
+ #define PM8941_SUBTYPE		0x01
+@@ -85,4 +88,30 @@ struct qcom_spmi_pmic {
+ 
+ const struct qcom_spmi_pmic *qcom_pmic_get(struct device *dev);
+ 
++/**
++ * qcom_pmic_get_base() - Get base address of the PMIC function
++ * @pdev: the PMIC function device
++ * @index: index of the register block
++ * @base: returned base address
++ *
++ * Return: 0 on success or a negative error code.
++ */
++static inline int qcom_pmic_get_base(struct platform_device *pdev, unsigned int index,
++				     u32 *base)
++{
++	struct resource *res;
 +
- 	if (id == PLATFORM_DEVID_AUTO)
- 		platform_id = id;
- 	else
-@@ -191,6 +194,9 @@ static int mfd_add_device(struct device *parent, int id,
- 	if (ret < 0)
- 		goto fail_res;
- 
-+	if (cell->use_parent_of_node && parent->of_node)
-+		platform_device_set_of_node_from_dev(pdev, parent);
-+
- 	if (IS_ENABLED(CONFIG_OF) && parent->of_node && cell->of_compatible) {
- 		for_each_child_of_node_scoped(parent->of_node, np) {
- 			if (of_device_is_compatible(np, cell->of_compatible)) {
-diff --git a/include/linux/mfd/core.h b/include/linux/mfd/core.h
-index faeea7abd688..93d374ae9a42 100644
---- a/include/linux/mfd/core.h
-+++ b/include/linux/mfd/core.h
-@@ -43,6 +43,14 @@
- #define MFD_CELL_RES(_name, _res) \
- 	MFD_CELL_ALL(_name, _res, NULL, 0, 0, NULL, 0, false, NULL)
- 
-+#define MFD_CELL_WITH_PARENT_OF_NODE(_name, _res)			\
-+	{								\
-+		.name = (_name),					\
-+		.resources = (_res),					\
-+		.num_resources = MFD_RES_SIZE((_res)),			\
-+		.use_parent_of_node = true,				\
++	res = platform_get_resource(pdev, IORESOURCE_REG, index);
++	if (res) {
++		*base = res->start;
++		return 0;
 +	}
 +
- #define MFD_CELL_NAME(_name) \
- 	MFD_CELL_ALL(_name, NULL, NULL, 0, 0, NULL, 0, false, NULL)
- 
-@@ -97,6 +105,12 @@ struct mfd_cell {
- 	/* Set to 'true' to use 'of_reg' (above) - allows for of_reg=0 */
- 	bool use_of_reg;
- 
-+	/*
-+	 * Set to 'true' to share the OF node of the parent, if the cell is
-+	 * described by it rather than by a node of its own
-+	 */
-+	bool use_parent_of_node;
++	/* The reg property is the bus address of the PMIC in such a case */
++	if (dev_of_node_reused(&pdev->dev))
++		return -ENXIO;
 +
- 	/*
- 	 * These resources can be specified relative to the parent device.
- 	 * For accessing hardware you should use resources from the platform dev
++	return of_property_read_u32_index(pdev->dev.of_node, "reg", index, base);
++}
++
+ #endif /* __QCOM_SPMI_PMIC_H__ */
 
 -- 
 2.47.3
