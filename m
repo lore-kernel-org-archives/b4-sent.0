@@ -1,240 +1,160 @@
-From: "David R. Hedges" <linuxdev844@thelittleman.net>
-Date: Tue, 29 Dec 2026 14:36:31 -0600
-Subject: [PATCH v2 6/6] drm/nouveau/dp: restart an active link when the
- sink reasserts HPD
+From: David Heidelberg <david@ixit.cz>
+Date: Tue, 29 Dec 2026 22:34:36 +0100
+Subject: [PATCH] nfc: port100: don't wait forever for a sync command to
+ complete
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-nouveau-dp-relink-v2-6-7dd29fe01bb8@thelittleman.net>
-References: <20261229-nouveau-dp-relink-v2-0-7dd29fe01bb8@thelittleman.net>
-In-Reply-To: <20261229-nouveau-dp-relink-v2-0-7dd29fe01bb8@thelittleman.net>
-To: Lyude Paul <lyude@redhat.com>, Danilo Krummrich <dakr@kernel.org>, 
- Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
- Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
- Jani Nikula <jani.nikula@intel.com>, Ben Skeggs <bskeggs@nvidia.com>
-Cc: dri-devel@lists.freedesktop.org, nouveau@lists.freedesktop.org, 
- linux-kernel@vger.kernel.org, 
- =?utf-8?q?Fr=C3=A9d=C3=A9ric_Mah=C3=A9?= <frederic.mahe@cirad.fr>, 
- "David R. Hedges" <linuxdev844@thelittleman.net>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798576588; l=8816;
- i=linuxdev844@thelittleman.net; s=20261103; h=from:subject:message-id;
- bh=Se6ay7nPspO316WjIn+AtGlwkHTS+M4fNwSqIvDDjH0=;
- b=c0ZC7x4VYtAxKdBWwBloRR2Wp+Iwg0q//pI6Z9+5H6GaDbSqHSoL6X9HzbHngHOYRoYUutxrw
- e6rbeStJVC1AXLJfs4quOd0W4Zzf+t1rPnEKmj4c28FiHA/I1YTWHic
-X-Developer-Key: i=linuxdev844@thelittleman.net; a=ed25519;
- pk=Cynzuei/w0GLdh3LuNJdvH7aaszLrHSxY5UyujS7l+g=
-X-Endpoint-Received: by B4 Relay for linuxdev844@thelittleman.net/20261103 with auth_id=1397
+Message-Id: <20261229-port100-sync-cmd-timeout-v1-1-40896b8137d6@ixit.cz>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQrCMBBA0auUWTuQDEWNVxEXbTrREZqUTCKW0
+ rsbdfkW/2+gnIUVLt0GmV+ikmKDPXTgH0O8M8rUDGToaIkcLikXawzqGj36ecIiM6daMLjzSCd
+ HJlAPLV8yB3n/1tfb31rHJ/vy/cG+fwDM63JufAAAAA==
+X-Change-ID: 20261229-port100-sync-cmd-timeout-f98b27920f24
+To: Thierry Escande <thierry.escande@linux.intel.com>, 
+ Samuel Ortiz <sameo@linux.intel.com>
+Cc: oe-linux-nfc@lists.linux.dev, 
+ Palla Raghunath <raghunathpalla.0209@gmail.com>, 
+ syzbot+3decf7252f8521fa80ff@syzkaller.appspotmail.com, 
+ stable@vger.kernel.org, David Heidelberg <david@ixit.cz>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=openpgp-sha256; l=4211; i=david@ixit.cz;
+ h=from:subject:message-id; bh=IKfKx5T2MN/sxTyhHDPOjOd+7TH1s4XA3FeagXkAeB4=;
+ b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrNCdvOPHcX39desaFqYl4ZCcVfYkGtEZv3oyXf
+ Wq5HOVMscmJAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCazQnbwAKCRBgAj/E00kg
+ ckCUEACMZfVloPrDOO5RMAq+MhGbOuIJtmoaTZ4xejdqLkpVyeyIKsnMUYxh8OXol/Vc+mTE48/
+ m58XH9wn2CTXuGCqSsHuH2WSfb7GbL+sw3HpNNbRswplRsBsQelG6grP9oQmDOWwACaECFgYH0z
+ R845fJkIHQ07OSl/tzbo2uL87RL/kUYeBhKMCAk5UrgSqhh43QXrY/f8FKVNqD9PsssdJjQoGHA
+ TiyhgS91+q0Hv/6PF8ThERQtgFFh71xKSjCFRvgobQKvvuaGCdzDvcDwwb6d1tk/noU4cpjHJFM
+ qAkwlfxloAPUUeaYLUyZkostVTulmcsjHCcDCb7qOP/oli9gvliauAwh025t9SnWyy92jHN/Q1X
+ oFYNoiAuEJw0ETvRO+I39S/Id75fi6OKFQTNFnMBVrkOLTldFZ/zCT+R5XG5Joq+kjVLH+KGjWZ
+ bRk56hnOElch4xNtVnv5WYvkBVVsPVUo1ntGgykuiLpYWZwHXbKqs5ImeU54krBOPD/FYxoum7E
+ SrleRdohcje7luU+CUO9Bct5ftBd5GbjYbd7e93GQiVYP5hZIOxCYouN25GxiL5kLXN4AgqOHGj
+ z3mONv2o6655qsXgQG/urXFIwhFd3J7HWDmEwWzb32hqVAkEkI8oCSvIURiVcepm1FYw1eYwDTd
+ Rv/WjPNj/TwY17A==
+X-Developer-Key: i=david@ixit.cz; a=openpgp;
+ fpr=D77A09CFEEDC2BBD53A7047460023FC4D3492072
+X-Endpoint-Received: by B4 Relay for david@ixit.cz/default with auth_id=355
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When a DP sink drops HPD for longer than an IRQ_HPD pulse, it may have
-reset its end of the link.  nouveau handles the unplug and plug by
-re-running connector detection and sending hotplug events, but if the
-same display comes back, userspace sees nothing that needs a modeset
-and leaves the CRTC as it was.  Nothing trains the link again, and the
-sink is left without a picture.
+From: Palla Raghunath <raghunathpalla.0209@gmail.com>
 
-That's what happens with an IGM L28TN4K on a GA102 (GSP-RM 570.144)
-after waking it from DPMS off.  If the link is trained before the
-monitor has finished waking up, training succeeds at 4 x HBR2, but
-about two seconds later the monitor raises IRQ_HPD and shows "No input
-signal", and two seconds after that it drops HPD briefly and reasserts
-it.  The link status read on the IRQ_HPD is 77 77 01 03 (DPCD
-0x202-0x205: all lanes locked, interlane-aligned, sink in sync), and
-DP_SET_POWER still reads D0 once HPD is back, so there's nothing to
-check that would show the problem.  Whenever the IRQ_HPD came before
-link training instead, the picture came up normally.  The same happens
-after replugging the cable and after resuming from S3, and the screen
-stays dark until the cable is replugged, often several times.
+port100_send_cmd_sync() sends a command and then sleeps in
+wait_for_completion() until the device answers. There is no timeout,
+so if the device never sends anything back, the caller sleeps forever.
 
-When a plug or unplug event leaves a DP connector connected while it
-still drives an active CRTC, restart the link with a modeset, using
-the restart added for lost links on GSP-RM, on any GPU.  NVIDIA's own
-DisplayPort library does the equivalent:
-ConnectorImpl::notifyLongPulseInternal() calls assessLink(), which
-retrains the link, for an SST sink that's still connected.  i915, by
-contrast, only retrains on hotplug if the link status says the link is
-bad.  With this applied, the monitor above comes back four to five
-seconds after being woken, replugged or resumed.  On resume,
-nouveau_display_hpd_resume() schedules the HPD worker without any
-events, so this doesn't add a restart to the resume modeset.
+syzbot hit this in probe, with a fake RC-S380 that enumerates fine and
+then never answers GET_COMMAND_TYPE:
 
-Switched on with its power button, which it reports only as a plug
-event, the same monitor first advertises DPCD 1.1 and HBR, which can't
-carry the 3840x2160@60 mode its CRTC still has.  The restart then fails
-atomic check, link-status is set to BAD, and userspace, which gets a
-hotplug event, picks a mode that fits.  About a second later the
-monitor drops and reasserts HPD with its full capabilities, and
-userspace goes back to 3840x2160@60.
+  INFO: task kworker/0:1:10 blocked for more than 143 seconds.
+  Workqueue: usb_hub_wq hub_event
+   wait_for_completion+0x2ca/0x5e0
+   port100_send_cmd_sync drivers/nfc/port100.c:933 [inline]
+   port100_get_command_type_mask+0x1df/0x3a0 drivers/nfc/port100.c:1018
+   port100_probe+0x694/0xba0 drivers/nfc/port100.c:1549
+   usb_probe_interface+0x788/0xe50 drivers/usb/core/driver.c:399
 
-Only restart a link that the connector's DP encoder is driving, to a
-sink that is still detected as DP.  On a DP++ connector, a sink behind
-a passive HDMI or DVI adapter is driven through the TMDS encoder, and
-when one kind of sink replaces the other, the CRTC's state still routes
-it through the old encoder: drm_atomic_helper_reset_crtc() doesn't
-update connector routing.  Both are left to userspace and the hotplug
-event.
+Probe runs from hub_event() with the USB device lock held, so it's not
+only this device that gets stuck. The hub worker is stuck too, and so
+is anything else that needs that lock. In the syzbot case the process
+behind the fake device is itself waiting for that lock in
+usbdev_open(), so it can never answer, and the two wait on each other
+for good.
 
-A sink that dropped HPD every time its link was trained would have the
-link restarted for ever, so stop after five restarts that each came
-within ten seconds of the one before, until ten seconds have passed
-without one.  If userspace has already responded to a hotplug event
-with a modeset of its own by the time the HPD worker runs, the link is
-restarted a second time, which costs another brief blank but is
-otherwise harmless.
+Use wait_for_completion_timeout() instead. On timeout, stop out_urb
+first under out_urb_lock (unless a cancel ACK owns it via cmd_cancel)
+so the USB host controller cannot still reference req->data when
+port100_send_async_complete() frees the request skb, then kill in_urb
+so the command finishes with an error via cmd_complete_work. Wait for
+that completion before returning since the completion handler still
+writes to arg on the stack.
 
-Closes: https://gitlab.freedesktop.org/drm/nouveau/-/work_items/515
-Signed-off-by: David R. Hedges <linuxdev844@thelittleman.net>
+Fixes: 0347a6ab300a ("NFC: port100: Commands mechanism implementation")
+Reported-by: syzbot+3decf7252f8521fa80ff@syzkaller.appspotmail.com
+Closes: https://syzkaller.appspot.com/bug?extid=3decf7252f8521fa80ff
+Cc: stable@vger.kernel.org
+Signed-off-by: Palla Raghunath <raghunathpalla.0209@gmail.com>
+Co-developed-by: David Heidelberg <david@ixit.cz>
+Signed-off-by: David Heidelberg <david@ixit.cz>
 ---
- drivers/gpu/drm/nouveau/nouveau_connector.h |  5 ++
- drivers/gpu/drm/nouveau/nouveau_display.c   | 78 +++++++++++++++++++++++------
- 2 files changed, 67 insertions(+), 16 deletions(-)
+ drivers/nfc/port100.c | 15 ++++++++++++++-
+ 1 file changed, 14 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/gpu/drm/nouveau/nouveau_connector.h b/drivers/gpu/drm/nouveau/nouveau_connector.h
-index 74ed76a40555..d76d96fc4543 100644
---- a/drivers/gpu/drm/nouveau/nouveau_connector.h
-+++ b/drivers/gpu/drm/nouveau/nouveau_connector.h
-@@ -135,6 +135,11 @@ struct nouveau_connector {
- 	struct nvif_event irq;
- 	struct work_struct irq_work;
- 	struct work_struct link_bad_work;
-+	/* Recent link restarts, see nouveau_display_relink() */
-+	struct {
-+		unsigned long last;
-+		unsigned int count;
-+	} relink;
+diff --git a/drivers/nfc/port100.c b/drivers/nfc/port100.c
+index 993cd2db74721..c521c55d1d525 100644
+--- a/drivers/nfc/port100.c
++++ b/drivers/nfc/port100.c
+@@ -1,16 +1,17 @@
+ // SPDX-License-Identifier: GPL-2.0-only
+ /*
+  * Sony NFC Port-100 Series driver
+  * Copyright (c) 2013, Intel Corporation.
+  *
+  * Partly based/Inspired by Stephen Tiedemann's nfcpy
+  */
  
- 	struct drm_dp_aux aux;
++#include <linux/jiffies.h>
+ #include <linux/module.h>
+ #include <linux/usb.h>
+ #include <net/nfc/digital.h>
  
-diff --git a/drivers/gpu/drm/nouveau/nouveau_display.c b/drivers/gpu/drm/nouveau/nouveau_display.c
-index ae4f1dfe6380..0b99c8b4de19 100644
---- a/drivers/gpu/drm/nouveau/nouveau_display.c
-+++ b/drivers/gpu/drm/nouveau/nouveau_display.c
-@@ -418,16 +418,44 @@ nouveau_display_hpd_resume(struct nouveau_drm *drm)
- 	schedule_work(&drm->hpd_work);
+ #define VERSION "0.1"
+ 
+ #define SONY_VENDOR_ID		0x054c
+ #define RCS380S_PRODUCT_ID	0x06c1
+@@ -81,16 +82,18 @@ static const u8 ack_frame[PORT100_FRAME_ACK_SIZE] = {
+ #define PORT100_CMD_TYPE_IS_SUPPORTED(mask, cmd_type) \
+ 	((mask) & (0x01 << (cmd_type)))
+ #define PORT100_CMD_TYPE_0	0
+ #define PORT100_CMD_TYPE_1	1
+ 
+ #define PORT100_CMD_STATUS_OK      0x00
+ #define PORT100_CMD_STATUS_TIMEOUT 0x80
+ 
++#define PORT100_SYNC_CMD_TIMEOUT 5000
++
+ #define PORT100_MDAA_TGT_HAS_BEEN_ACTIVATED_MASK 0x01
+ #define PORT100_MDAA_TGT_WAS_ACTIVATED_MASK      0x02
+ 
+ struct port100;
+ 
+ typedef void (*port100_send_async_complete_t)(struct port100 *dev, void *arg,
+ 					      struct sk_buff *resp);
+ 
+@@ -931,17 +934,27 @@ static struct sk_buff *port100_send_cmd_sync(struct port100 *dev, u8 cmd_code,
+ 
+ 	rc = port100_send_cmd_async(dev, cmd_code, req,
+ 				    port100_send_sync_complete, &arg);
+ 	if (rc) {
+ 		dev_kfree_skb(req);
+ 		return ERR_PTR(rc);
+ 	}
+ 
+-	wait_for_completion(&arg.done);
++	if (!wait_for_completion_timeout(&arg.done,
++					 msecs_to_jiffies(PORT100_SYNC_CMD_TIMEOUT))) {
++		/* Kill out_urb first (unless a cancel ACK owns it). */
++		mutex_lock(&dev->out_urb_lock);
++		if (!dev->cmd_cancel)
++			usb_kill_urb(dev->out_urb);
++		mutex_unlock(&dev->out_urb_lock);
++
++		usb_kill_urb(dev->in_urb);
++		wait_for_completion(&arg.done);
++	}
+ 
+ 	return arg.resp;
  }
  
-+/* A sink that responds to link training by dropping HPD would otherwise have
-+ * its link restarted for ever.  Stop after a few restarts that each came soon
-+ * after the one before, until things have been quiet for a while.
-+ */
-+#define NOUVEAU_RELINK_MAX	5
-+#define NOUVEAU_RELINK_QUIET	(10 * HZ)
-+
-+static bool
-+nouveau_display_relink_allowed(struct drm_connector *connector)
-+{
-+	struct nouveau_connector *nv_connector = nouveau_connector(connector);
-+	unsigned long now = jiffies;
-+
-+	if (time_after(now, nv_connector->relink.last + NOUVEAU_RELINK_QUIET))
-+		nv_connector->relink.count = 0;
-+	nv_connector->relink.last = now;
-+
-+	if (nv_connector->relink.count++ < NOUVEAU_RELINK_MAX)
-+		return true;
-+
-+	if (nv_connector->relink.count == NOUVEAU_RELINK_MAX + 1)
-+		NV_WARN(nouveau_drm(connector->dev),
-+			"%s: link restarted %d times in quick succession, giving up\n",
-+			connector->name, NOUVEAU_RELINK_MAX);
-+	return false;
-+}
-+
- /* Restart the pipe driving @connector with a full modeset, so that its link is
-  * trained again along with everything else.
-  */
- static void
- nouveau_display_relink(struct drm_connector *connector)
+ static void port100_send_complete(struct urb *urb)
  {
-+	struct nouveau_connector *nv_connector = nouveau_connector(connector);
- 	struct drm_device *dev = connector->dev;
- 	struct drm_modeset_acquire_ctx ctx;
- 	struct drm_crtc *crtc;
--	bool link_bad = false;
-+	bool counted = false, link_bad = false;
- 	int ret;
+ 	struct port100 *dev = urb->context;
  
- 	drm_modeset_acquire_init(&ctx, 0);
-@@ -436,28 +464,37 @@ nouveau_display_relink(struct drm_connector *connector)
- 	if (ret)
- 		goto out;
- 
-+	/* Only restart a link that the connector's DP encoder is driving. */
- 	crtc = connector->state->crtc;
--	if (!crtc)
-+	if (!crtc ||
-+	    connector->state->best_encoder != to_drm_encoder(nv_connector->dp_encoder))
- 		goto out;
- 
- 	ret = drm_modeset_lock(&crtc->mutex, &ctx);
- 	if (ret)
- 		goto out;
- 
--	if (crtc->state->active) {
--		drm_dbg_kms(dev, "[CONNECTOR:%d:%s] restarting link\n",
--			    connector->base.id, connector->name);
--		ret = drm_atomic_helper_reset_crtc(crtc, &ctx);
-+	if (!crtc->state->active)
-+		goto out;
- 
--		/* The sink may now advertise less than the mode needs.  Mark
--		 * the link bad while holding the connection mutex, as
--		 * drm_connector_set_link_status_property() would, so that it's
--		 * done before any hotplug event goes out.
--		 */
--		if (ret == -EINVAL) {
--			connector->state->link_status = DRM_LINK_STATUS_BAD;
--			link_bad = true;
--		}
-+	if (!counted) {
-+		if (!nouveau_display_relink_allowed(connector))
-+			goto out;
-+		counted = true;
-+	}
-+
-+	drm_dbg_kms(dev, "[CONNECTOR:%d:%s] restarting link\n",
-+		    connector->base.id, connector->name);
-+	ret = drm_atomic_helper_reset_crtc(crtc, &ctx);
-+
-+	/* The sink may now advertise less than the mode needs.  Mark the link
-+	 * bad while holding the connection mutex, as
-+	 * drm_connector_set_link_status_property() would, so that it's done
-+	 * before any hotplug event goes out.
-+	 */
-+	if (ret == -EINVAL) {
-+		connector->state->link_status = DRM_LINK_STATUS_BAD;
-+		link_bad = true;
- 	}
- out:
- 	if (ret == -EDEADLK) {
-@@ -523,6 +560,14 @@ nouveau_display_hpd_work(struct work_struct *work)
- 			    !!(bits & NVIF_CONN_EVENT_V0_UNPLUG),
- 			    !!(bits & NVIF_CONN_EVENT_V0_IRQ));
- 
-+		/* If a DP sink dropped HPD while we were driving it, it may have
-+		 * reset its end of the link whatever its link status says, and
-+		 * userspace won't modeset again if nothing else has changed.
-+		 */
-+		if (nv_connector->dp_encoder &&
-+		    (bits & (NVIF_CONN_EVENT_V0_PLUG | NVIF_CONN_EVENT_V0_UNPLUG)))
-+			modeset = true;
-+
- 		/* A plug or unplug event pending alongside the IRQ, such as a
- 		 * sink count change reported by nouveau_dp_irq(), still needs
- 		 * connector detection.
-@@ -534,7 +579,8 @@ nouveau_display_hpd_work(struct work_struct *work)
- 		}
- 
- 		connector->status = drm_helper_probe_detect(connector, NULL, false);
--		if (modeset && connector->status == connector_status_connected)
-+		if (modeset && connector->status == connector_status_connected &&
-+		    nv_connector->detected_encoder == nv_connector->dp_encoder)
- 			relink |= drm_connector_mask(connector);
- 
- 		if (old_epoch_counter == connector->epoch_counter)
 
--- 
-2.55.0
+---
+base-commit: 853aea2671a074ebb7fa8c4412f571cfbe96d7ad
+change-id: 20261229-port100-sync-cmd-timeout-f98b27920f24
+
+Best regards,
+--  
+David Heidelberg <david@ixit.cz>
 
