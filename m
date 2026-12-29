@@ -1,97 +1,75 @@
 From: Maoyi Xie <maoyixie.tju@gmail.com>
-Date: Tue, 29 Dec 2026 16:39:25 +0800
-Subject: [PATCH net] net: eql: look up the slave in the netns of the master
+Date: Tue, 29 Dec 2026 16:40:48 +0800
+Subject: [PATCH] iio: accel: kionix-kx022a: Check for FIFO status read
+ errors
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-eql-slave-netns-v1-1-bffd2d1b47f5@gmail.com>
-X-B4-Tracking: v=1; b=H4sIALxxM2sC/12MwQrCMBBEf6Xs2QUbtVB/RTxs4sRGyqrZWoTSf
- zfRm8eZefMWMuQEo2OzUMacLN21hHbTUBhEr+B0KZnc1nWtcz3jObKNMoMVkxpH8V3cx152OFB
- 5PTJien+NJyoInX+lvfwNYaquinkxsM+iYajVv7XOtK4fqfgwG58AAAA=
-X-Change-ID: 20261229-eql-slave-netns-fab6f4f9a3e5
-To: Andrew Lunn <andrew+netdev@lunn.ch>, Paolo Abeni <pabeni@redhat.com>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>
-Cc: "Eric W. Biederman" <ebiederm@xmission.com>, netdev@vger.kernel.org, 
- Maoyi Xie <maoyixie.tju@gmail.com>
+Message-Id: <20261229-kx022a-fifo-status-error-v1-1-0e7212757de6@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAA9yM2sC/3WMQQrCMBBFr1Jm7UA72IBeRVxM0omNQiIzbSmU3
+ t1G1y7f5/23gYkmMbg2G6gsyVLJB3SnBsLI+SGYhoOBWnId0QVfa0vEGFMsaBNPs6GoFsW+6wd
+ /dj1TdHDc3yoxrd/07f5jm/1TwlR71fBsgl45h7FOf8vVg33/ACOhiHisAAAA
+X-Change-ID: 20261229-kx022a-fifo-status-error-515db465a2f6
+To: Matti Vaittinen <mazziesaccount@gmail.com>, 
+ Jonathan Cameron <jic23@kernel.org>
+Cc: Mehdi Djait <mehdi.djait@linux.intel.com>, 
+ Maoyi Xie <maoyixie.tju@gmail.com>, Andy Shevchenko <andy@kernel.org>, 
+ David Lechner <dlechner@baylibre.com>, 
+ =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, linux-iio@vger.kernel.org
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798533564; l=2729;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798533647; l=1820;
  i=maoyixie.tju@gmail.com; s=20261205; h=from:subject:message-id;
- bh=7GYUCN5DzcKCtCOyoDkTEUyF5FT6MdoD5JE4DmaxYlk=;
- b=a05itoBXbi7K5tHwDO9iFHuXYqvczbs+VuuHII6ypRlKkqTehcCKiWSyeJYeTad+hcMf50Qs6
- YONQke51O3tDwsT5jD9lOP+/V4LBRa+f9gNxPH9BbbIeDIg80tJPZxt
+ bh=qEXNm/armfssAuizzr9a2MQpgxtpoAV29gv4qZKIow4=;
+ b=Cdfn8rIrSC4bXO63+WbI5vBkVukZfmMHoOkXQss+ZYetNz50mTNfecqQC6cqnKEN4bUrYHNVq
+ QmZyRlfFFBpDbTZntjZ9qx5cYSrEvkrANyIJjI9FMLOA4GbpVvYBXiE
 X-Developer-Key: i=maoyixie.tju@gmail.com; a=ed25519;
  pk=ydzJ0f1uQvj5L6EhJ06HNQgqdJc9AbK3VpVFt+TW8R8=
 X-Endpoint-Received: by B4 Relay for maoyixie.tju@gmail.com/20261205 with auth_id=1755
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The eql ioctls look up the slave by name in init_net, even when eql is in
-another netns. A container that owns eql does not find its own devices.
-EQL_GETSLAVECFG needs no capability and shows which device names exist on
-the host. The other three need CAP_NET_ADMIN in the initial user namespace
-and act on the device of the host with that name.
+get_fifo_bytes_available() returns a negative error code when the buffer
+status read fails, but __kx022a_fifo_flush() uses the value as a byte
+count. With -ENXIO, for example after a missing ACK on I2C, the sample
+count becomes -1. The comparison with the unsigned number of requested
+samples then sets the count to that number, which can exceed the FIFO
+length.
 
-Use the netns of the eql device.
+If the next transfer works, a non-blocking read of 44 samples from a
+KX022A can write 264 bytes into the 258 bytes of fifo_buffer.
 
-Commit 680451326592 ("ieee802154: look up the wpan_phy dump ifindex in the
-caller's netns") fixed the same kind of lookup.
+Return the error, as the driver did before the status read was moved
+into a callback.
 
-Found with a CodeQL-based static analysis tool that we are developing.
-Reproduced in QEMU on an unmodified kernel, with eql in another netns. The
-fix was tested with the same reproducer.
-
-Fixes: 881d966b48b0 ("[NET]: Make the device list and device lookups per namespace.")
+Fixes: 774c3fabc9ff ("iio: accel: kionix-kx022a: Add a function to retrieve number of bytes in buffer")
+Cc: stable@vger.kernel.org
 Signed-off-by: Maoyi Xie <maoyixie.tju@gmail.com>
 ---
-I used an LLM to help write the reproducer and this patch.
----
- drivers/net/eql.c | 8 ++++----
- 1 file changed, 4 insertions(+), 4 deletions(-)
+Found with a CodeQL-based static analysis tool that we are developing.
+Reproduced in a userspace harness under AddressSanitizer. Not tested on
+hardware.
 
-diff --git a/drivers/net/eql.c b/drivers/net/eql.c
-index 06083b9841ba..ab87ac1afd46 100644
---- a/drivers/net/eql.c
-+++ b/drivers/net/eql.c
-@@ -418,7 +418,7 @@ static int eql_enslave(struct net_device *master_dev, slaving_request_t __user *
- 	if (copy_from_user(&srq, srqp, sizeof (slaving_request_t)))
- 		return -EFAULT;
+I used an LLM to help write the harness and this patch.
+---
+ drivers/iio/accel/kionix-kx022a.c | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/drivers/iio/accel/kionix-kx022a.c b/drivers/iio/accel/kionix-kx022a.c
+index a132af87fb5e..77cae979dad4 100644
+--- a/drivers/iio/accel/kionix-kx022a.c
++++ b/drivers/iio/accel/kionix-kx022a.c
+@@ -789,6 +789,8 @@ static int __kx022a_fifo_flush(struct iio_dev *idev, unsigned int samples,
+ 	int ret, i;
  
--	slave_dev = __dev_get_by_name(&init_net, srq.slave_name);
-+	slave_dev = __dev_get_by_name(dev_net(master_dev), srq.slave_name);
- 	if (!slave_dev)
- 		return -ENODEV;
+ 	fifo_bytes = data->chip_info->get_fifo_bytes_available(data);
++	if (fifo_bytes < 0)
++		return fifo_bytes;
  
-@@ -461,7 +461,7 @@ static int eql_emancipate(struct net_device *master_dev, slaving_request_t __use
- 	if (copy_from_user(&srq, srqp, sizeof (slaving_request_t)))
- 		return -EFAULT;
- 
--	slave_dev = __dev_get_by_name(&init_net, srq.slave_name);
-+	slave_dev = __dev_get_by_name(dev_net(master_dev), srq.slave_name);
- 	if (!slave_dev)
- 		return -ENODEV;
- 
-@@ -490,7 +490,7 @@ static int eql_g_slave_cfg(struct net_device *dev, slave_config_t __user *scp)
- 	if (copy_from_user(&sc, scp, sizeof (slave_config_t)))
- 		return -EFAULT;
- 
--	slave_dev = __dev_get_by_name(&init_net, sc.slave_name);
-+	slave_dev = __dev_get_by_name(dev_net(dev), sc.slave_name);
- 	if (!slave_dev)
- 		return -ENODEV;
- 
-@@ -523,7 +523,7 @@ static int eql_s_slave_cfg(struct net_device *dev, slave_config_t __user *scp)
- 	if (copy_from_user(&sc, scp, sizeof (slave_config_t)))
- 		return -EFAULT;
- 
--	slave_dev = __dev_get_by_name(&init_net, sc.slave_name);
-+	slave_dev = __dev_get_by_name(dev_net(dev), sc.slave_name);
- 	if (!slave_dev)
- 		return -ENODEV;
- 
+ 	if (fifo_bytes % KX022A_FIFO_SAMPLES_SIZE_BYTES)
+ 		dev_warn(data->dev, "Bad FIFO alignment. Data may be corrupt\n");
 
 ---
-base-commit: a786e9f71866ac875e994e166e555e1da57042c4
-change-id: 20261229-eql-slave-netns-fab6f4f9a3e5
+base-commit: 319efe8b5c29fc5ebdd095e9e2727b2b2ce3666d
+change-id: 20261229-kx022a-fifo-status-error-515db465a2f6
 
 Best regards,
 -- 
