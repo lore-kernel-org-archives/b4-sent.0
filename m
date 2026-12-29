@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Tue, 29 Dec 2026 18:17:36 +0200
-Subject: [PATCH RFC v2 40/55] mfd: qcom-spmi-pmic: Describe PM8150C
+Date: Tue, 29 Dec 2026 18:17:37 +0200
+Subject: [PATCH RFC v2 41/55] mfd: qcom-spmi-pmic: Describe PM8150L
  functions
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-b4-spmi-pmic-flat-v2-40-93df25316059@oss.qualcomm.com>
+Message-Id: <20261229-b4-spmi-pmic-flat-v2-41-93df25316059@oss.qualcomm.com>
 References: <20261229-b4-spmi-pmic-flat-v2-0-93df25316059@oss.qualcomm.com>
 In-Reply-To: <20261229-b4-spmi-pmic-flat-v2-0-93df25316059@oss.qualcomm.com>
 To: Stephen Boyd <sboyd@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
@@ -43,25 +43,24 @@ Cc: linux-kernel@vger.kernel.org, devicetree@vger.kernel.org,
  linux-watchdog@vger.kernel.org, linux-usb@vger.kernel.org, 
  linux-sound@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1614;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1570;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=IttSUWlFt+PoxcmJBj1s12Q0cTlWCYNbmJvoXwN2rJg=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrM91bRSDE6D2Eex5JsJWqscYgEe/6Dwr1MLL5g
- vK/eWfL0KCJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazPdWwAKCRCLPIo+Aiko
- 1akjB/9hzEos7/56oU3NXI6mrafQ0lYVTaZmZ/QTjUeARdPzUPVx70Hvb2ldxyr9hWjd/aeCnW7
- /5fXE9UOgAy29kGAY+SKcxzzpUr558p9OaHEg8Eo6UpODdW/EJ67Y6dKa/Xxxx3DpUizeUtz2gZ
- FKm8RBP9nLTu1asYbFolIu9iJJEz3vg5SjcRe3dTeE69GyO6XJ/B5jJFKs8V53GAUQZu4SbvJsW
- MncB5iUAw4WdWgv23WIBVoz2CNDmWG+dj3A8vARxroE6ckrrH0gQABALw/Er5i9y7HJNNvLy/O7
- sbX9xDvTx8E0D05CFN+CQHC9GAVla4aiYGO1juAz3z6xzU4J
+ bh=/7bJWU7aDcN0AdT8h8+9Q80sEQ7VfA8IZ5mDOKd6rQg=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrM91eLU4k7q21uWr33fJPRQSAgpTfSTVrvYoai
+ jRwPS5nc/uJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazPdXgAKCRCLPIo+Aiko
+ 1TrECACWgsN1QfHYAQLZ65laALlaOWCjAY3uTmPPg+IF6Pi8bECpQUZIbqG/P3gigbnzPU8ukCS
+ H0M+gfCwRgtncbJmlHh4rga0b0SIuycRo3EYFALt4ADOTz7GIznIsJAKjryWd5iYO5LEb+y0Xfa
+ LflnE4UzxZ5wpuaHrVSuvQ7125Zyum0XO4lDtaD6GtmrErTZxY73NY5Y008ui1iO0Z/jChRaX+m
+ iukxe+2TN9b8LWV2HQJ/+okYfcqD/tW9Ef/3tFdT8m14+smmIvsWPA1vbz7QhBvkIMv6TRM0H6n
+ cFEGXndnyitUqiqJVi66aFkGbQXE+VYCPw4LhOgQXbDzdjGV
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The driver can only handle PM8150C if all its functions are described in
+The driver can only handle PM8150L if all its functions are described in
 the device tree. List them in the driver to support the bindings which
-use a single device node for the PMIC. This also covers PMC8180C, which
-uses PM8150C as a fallback.
+use a single device node for the PMIC.
 
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
@@ -69,33 +68,33 @@ Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
  1 file changed, 9 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/mfd/qcom-spmi-pmic.c b/drivers/mfd/qcom-spmi-pmic.c
-index c0fb469ef85c..36ab36ed0a66 100644
+index 36ab36ed0a66..d18ebd0b9c51 100644
 --- a/drivers/mfd/qcom-spmi-pmic.c
 +++ b/drivers/mfd/qcom-spmi-pmic.c
-@@ -242,6 +242,14 @@ static const struct pmic_spmi_cell pm8150b_cells[] = {
- 	PMIC_CELL_LPG("pm8150b-lpg"),
+@@ -250,6 +250,14 @@ static const struct pmic_spmi_cell pm8150c_cells[] = {
+ 	PMIC_CELL_LPG("pm8150c-lpg"),
  };
  
-+static const struct pmic_spmi_cell pm8150c_cells[] = {
-+	PMIC_CELL_GPIO("pm8150c-gpio"),
++static const struct pmic_spmi_cell pm8150l_cells[] = {
++	PMIC_CELL_GPIO("pm8150l-gpio"),
 +	PMIC_CELL_ADC5,
 +	PMIC_CELL_TEMP_ALARM,
 +	PMIC_CELL_ADC_TM5,
-+	PMIC_CELL_LPG("pm8150c-lpg"),
++	PMIC_CELL_LPG("pm8150l-lpg"),
 +};
 +
  #define N_USIDS(n)							\
  	(&(const struct pmic_spmi_data) { .num_usids = (n) })
  
-@@ -262,7 +270,7 @@ static const struct of_device_id pmic_spmi_id_table[] = {
- 	{ .compatible = "qcom,pm8110", .data = N_USIDS(2) },
+@@ -271,7 +279,7 @@ static const struct of_device_id pmic_spmi_id_table[] = {
  	{ .compatible = "qcom,pm8150", .data = PMIC_CELLS(2, pm8150_cells) },
  	{ .compatible = "qcom,pm8150b", .data = PMIC_CELLS(2, pm8150b_cells) },
--	{ .compatible = "qcom,pm8150c", .data = N_USIDS(2) },
-+	{ .compatible = "qcom,pm8150c", .data = PMIC_CELLS(2, pm8150c_cells) },
- 	{ .compatible = "qcom,pm8150l", .data = N_USIDS(2) },
+ 	{ .compatible = "qcom,pm8150c", .data = PMIC_CELLS(2, pm8150c_cells) },
+-	{ .compatible = "qcom,pm8150l", .data = N_USIDS(2) },
++	{ .compatible = "qcom,pm8150l", .data = PMIC_CELLS(2, pm8150l_cells) },
  	{ .compatible = "qcom,pm8226", .data = N_USIDS(2) },
  	{ .compatible = "qcom,pm8841", .data = N_USIDS(2) },
+ 	{ .compatible = "qcom,pm8901", .data = N_USIDS(2) },
 
 -- 
 2.47.3
