@@ -1,112 +1,104 @@
-From: Jiasheng Jiang <jiashengjiangcool@gmail.com>
-Date: Mon, 28 Dec 2026 22:31:56 -0500
-Subject: [PATCH] scsi: scsi_transport_fc: Complete bsg job if the rport is
- not ready
+From: Pavee Zheng <pavee.zheng@gmail.com>
+Subject: [PATCH bpf 0/2] bpf: Preserve tracing helper restrictions across
+ tail calls
+Date: Tue, 29 Dec 2026 11:37:26 +0800
+Message-Id: <20261229-patch-fix-kern2-bpf-dpath-tailcall-v1-0-c4e6a5139a95@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261228-fc-bsg-rport-prep-v1-1-86732c843e9f@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAKwpM2sC/yXMwQqDMBCE4VeRPXdBU0htX6X0YOLErgcNuyoF8
- d2b1uM3MP9OBhUYPaqdFJuYzFNBc6kovrtpAEtfTK52vnGu5RQ52MCaZ104KzLfcG3v0QckeCq
- /Mib5/JvP12lbw4i4/EJ0HF9ZgHADdQAAAA==
-X-Change-ID: 20261228-fc-bsg-rport-prep-7e389c6befe6
-To: "James E.J. Bottomley" <James.Bottomley@HansenPartnership.com>, 
- "Martin K. Petersen" <mkp@kernel.org>, 
- Johannes Thumshirn <jthumshirn@suse.de>, Jens Axboe <axboe@kernel.dk>, 
- Hannes Reinecke <hare@suse.com>, Omar Sandoval <osandov@fb.com>
-Cc: linux-block@vger.kernel.org, linux-scsi@vger.kernel.org, 
- stable@vger.kernel.org, Jiasheng Jiang <jiashengjiangcool@gmail.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798515118; l=2845;
- i=jiashengjiangcool@gmail.com; h=from:subject:message-id;
- bh=zMdV6rOQsY8X1QXRCyH10CjWLsf7ATn5+c/lBXYvnNs=;
- b=I/MjdwEWEI5iexLpmUrfk5SiPsv7v7Y+DeUABMaNe5y5MgHE8Xf+WznmZTKEHVBWzWeNLsDgB
- EaMq1tsQqO5D96cZTQUvz0n+VlSHacT1wvmWDvBaMF7eVyynqVHQc28
-X-Developer-Key: i=jiashengjiangcool@gmail.com; a=ed25519;
- pk=lrFAlNKofvrA4qAFkZ63F8OfpfzLX64KYGCzxbSx0jk=
-X-Endpoint-Received: by B4 Relay for jiashengjiangcool@gmail.com/default with auth_id=2032
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWNQQrCMBBFr1Jm7UAzSmm8irhI06kZDTEkqQild
+ 3fU5fs83t+gchGucO42KPySKs+kYA4d+ODSjVFmZaCeBkNkMbvmAy7yxgeXRDjlBWcdAzYn0bs
+ Y0fRsj+PJjgMTaCgXVv93cgH14fof6zrd2bdvHvb9A1YyL7SLAAAA
+X-Change-ID: 20261229-patch-fix-kern2-bpf-dpath-tailcall-10e9384986e2
+To: Alexei Starovoitov <ast@kernel.org>, 
+ Daniel Borkmann <daniel@iogearbox.net>, Andrii Nakryiko <andrii@kernel.org>, 
+ Eduard Zingerman <eddyz87@gmail.com>, 
+ Kumar Kartikeya Dwivedi <memxor@gmail.com>, 
+ Martin KaFai Lau <martin.lau@linux.dev>, Song Liu <song@kernel.org>, 
+ Yonghong Song <yonghong.song@linux.dev>, Jiri Olsa <jolsa@kernel.org>, 
+ Emil Tsalapatis <emil@etsalapatis.com>, 
+ Ihor Solodrai <ihor.solodrai@linux.dev>, 
+ John Fastabend <john.fastabend@gmail.com>, KP Singh <kpsingh@kernel.org>, 
+ Matt Bobrowski <matt@bobrowski.net>, Steven Rostedt <rostedt@goodmis.org>, 
+ Masami Hiramatsu <mhiramat@kernel.org>, 
+ Mathieu Desnoyers <mathieu.desnoyers@efficios.com>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
+ Willem de Bruijn <willemb@google.com>, Simon Horman <horms@kernel.org>, 
+ Shuah Khan <shuah@kernel.org>
+Cc: bpf@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ linux-trace-kernel@vger.kernel.org, netdev@vger.kernel.org, 
+ linux-kselftest@vger.kernel.org, Pavee Zheng <pavee.zheng@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798515447; l=3212;
+ i=pavee.zheng@gmail.com; s=20261203; h=from:subject:message-id;
+ bh=S9e2+gZL3YwLX6A09cHV26VGUz5gUBogk92FyzAznlQ=;
+ b=lwFqiAlCu8VV9CxSzQOwfoauU6FlM2EH7i8tAmHF64E8rmj2/hide29LZ9Z8a7YVWd1Xk7Jg+
+ wImDs37cOl8BQyH3UFaotyU3SDD6e1YHmkLoUtFShyHbPes/uWNvqrW
+X-Developer-Key: i=pavee.zheng@gmail.com; a=ed25519;
+ pk=tKWX/JHvHgKJscWsVefc3+t39eSysVDI8/ZkQl1Rlyo=
+X-Endpoint-Received: by B4 Relay for pavee.zheng@gmail.com/20261203 with auth_id=1729
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-If a BSG request is sent to an rport that is not ready, for example one
-that is blocked after its link was lost, fc_bsg_dispatch_prep() returns
--EAGAIN or -EIO without calling bsg_job_done(). bsg_queue_rq() then ends
-the request with BLK_STS_IOERR without running bsg_complete(), so
-bsg_teardown_job() is never called.
+Commit 98ff9cff0b94 ("bpf: Compare what a hook tells next to its
+prototype at tail calls") tightened tail-call compatibility via
+bpf_prog_hook_key(), but kernel-targeted non-iterator tracing programs
+still share a single key (0). Two tracing programs attached to different
+kernel functions with the same prototype can therefore still share a
+PROG_ARRAY and bypass attach-target-specific helper restrictions
+enforced by bpf_d_path_allowed() and bpf_sk_storage_tracing_allowed()
+(also noted earlier in [1]).
 
-This leaks the request and reply scatterlists and the job's reference on
-the rport device. bsg_transport_sg_io_fn() also ignores the return value
-of blk_execute_rq() and only looks at job->result, which is still zero.
-So SG_IO reports success to user space and copies back whatever a
-previous request left in the reply buffer.
+Patch 1 exports both predicates (with inline stubs for disabled
+Kconfigs), guards them on saved_dst_ctx_type in addition to dst_prog for
+post-attach safety, and encodes both permissions in bpf_prog_hook_key().
+Patch 2 adds tailcalls selftests covering direct map-update, 2-hop
+non-calling bridge, reverse load-time rejection, valid cross-target
+sharing, and post-attach/post-detach dst_prog hook-key invariance.
 
-Complete the job with the error code and return zero, as the other error
-paths in this file do. SG_IO now fails with -EAGAIN or -EIO. A blocked
-rport still does not cause the request to be requeued.
+Per Documentation/bpf/bpf_devel_QA.rst, Cc: stable is omitted from the
+commit message; please consider queuing Patch 1 for stable trees. Note
+that Patch 1 builds on bpf_prog_hook_key() from 98ff9cff0b94 (v7.4), so
+older stable branches will need 98ff9cff0b94 as a prerequisite or a
+small backport adjustment in __bpf_prog_map_compatible(), and Patch 2
+uses filp_close_sync() from 3a00ecc89069 (v7.4).
 
-Found by AI-assisted code review. Compile tested only.
+Testing & disclosure:
+- Drafted and tested with assistance from an AI coding assistant.
+- Built and booted arm64 in QEMU (CONFIG_KASAN=y, CONFIG_PROVE_LOCKING=y,
+  CONFIG_DEBUG_ATOMIC_SLEEP=y, CONFIG_DEBUG_INFO_BTF=y).
+- Unpatched bpf/master (204d9a62039b) reproduced all 6 negative bypass
+  assertions (direct map-update, 2-hop bridge, and reverse load-time
+  paths for both bpf_d_path and bpf_sk_storage).
+- Patched kernel passed targeted test_progs (-t tailcalls -t d_path
+  -t sk_storage_tracing: 3/50 PASSED, 0 SKIPPED, 0 FAILED) with clean
+  dmesg.
+- W=1 clean on kernel/bpf/core.o, kernel/trace/bpf_trace.o, and
+  net/core/bpf_sk_storage.o across full config and 4 Kconfig matrix
+  combinations (CONFIG_BPF_EVENTS=n, CONFIG_NET=n with BPF_EVENTS=y,
+  CONFIG_BPF_SYSCALL=n, and minimal BPF_SYSCALL without NET/BPF_EVENTS).
+- Scope note: only arm64 was built and booted, and test_progs was built
+  for the three suites above without bpf_testmod.ko (not used by them).
 
-Fixes: cd2f076f1d7a ("bsg: convert to use blk-mq")
-Cc: stable@vger.kernel.org
-Signed-off-by: Jiasheng Jiang <jiashengjiangcool@gmail.com>
----
-This was found by static analysis and has not been run on FC hardware.
-It was compile tested with W=1 on x86_64.
-
-The issue is visible from the block layer's bsg-lib contract as well, so
-linux-block is copied.
-
-A blocked rport returned BLKPREP_DEFER before the blk-mq conversion. This
-patch fixes the leak and the false success only, and does not restore the
-requeue behaviour.
----
- drivers/scsi/scsi_transport_fc.c | 22 +++++++++++++++-------
- 1 file changed, 15 insertions(+), 7 deletions(-)
-
-diff --git a/drivers/scsi/scsi_transport_fc.c b/drivers/scsi/scsi_transport_fc.c
-index a935e0c723c2..76bba4aa9d38 100644
---- a/drivers/scsi/scsi_transport_fc.c
-+++ b/drivers/scsi/scsi_transport_fc.c
-@@ -4309,19 +4309,27 @@ static blk_status_t fc_bsg_rport_prep(struct fc_rport *rport)
- static int fc_bsg_dispatch_prep(struct bsg_job *job)
- {
- 	struct fc_rport *rport = fc_bsg_to_rport(job);
--	blk_status_t ret;
-+	struct fc_bsg_reply *bsg_reply = job->reply;
-+	int ret;
- 
--	ret = fc_bsg_rport_prep(rport);
--	switch (ret) {
-+	switch (fc_bsg_rport_prep(rport)) {
- 	case BLK_STS_OK:
--		break;
-+		return fc_bsg_dispatch(job);
- 	case BLK_STS_RESOURCE:
--		return -EAGAIN;
-+		ret = -EAGAIN;
-+		break;
- 	default:
--		return -EIO;
-+		ret = -EIO;
-+		break;
- 	}
- 
--	return fc_bsg_dispatch(job);
-+	/* return the errno failure code as the only status */
-+	bsg_reply->reply_payload_rcv_len = 0;
-+	bsg_reply->result = ret;
-+	job->reply_len = sizeof(uint32_t);
-+	bsg_job_done(job, bsg_reply->result,
-+		     bsg_reply->reply_payload_rcv_len);
-+	return 0;
- }
- 
- /**
+[1] https://lore.kernel.org/all/sashiko-outbox-232540@kernel.org/
 
 ---
-base-commit: ec4bfec84a86f7dc056c3d44d7bf27e394e2c2d7
-change-id: 20261228-fc-bsg-rport-prep-7e389c6befe6
+Pavee Zheng (2):
+      bpf: Include tracing helper permissions in bpf_prog_hook_key()
+      selftests/bpf: Test tracing helper permissions across tail calls
+
+ include/linux/bpf.h                                |  18 ++
+ kernel/bpf/core.c                                  |   9 +-
+ kernel/trace/bpf_trace.c                           |   4 +-
+ net/core/bpf_sk_storage.c                          |   4 +-
+ tools/testing/selftests/bpf/prog_tests/tailcalls.c | 327 +++++++++++++++++++++
+ .../selftests/bpf/progs/tailcall_tracing_helpers.c | 139 +++++++++
+ 6 files changed, 495 insertions(+), 6 deletions(-)
+---
+base-commit: 204d9a62039b78714199e4e77b03d07618af1f3e
+change-id: 20261229-patch-fix-kern2-bpf-dpath-tailcall-10e9384986e2
 
 Best regards,
 --  
-Jiasheng Jiang <jiashengjiangcool@gmail.com>
+Pavee Zheng <pavee.zheng@gmail.com>
 
