@@ -1,121 +1,205 @@
-From: Wiktor Krokosz <krokosik@pm.me>
-Date: Tue, 29 Dec 2026 11:48:55 +0100
-Subject: [PATCH] mtd: spi-nor: do not read the status register on resume
+From: Alexandre Rapaille <arapaille@atlr-engineering.com>
+Date: Tue, 29 Dec 2026 11:54:53 +0100
+Subject: [PATCH] interconnect: qcom: msm8974: Don't send RPM votes that are
+ refused
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-spi-nor-resume-sr-v1-1-0811129592c8@pm.me>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqDQAxG4atI1g04YRjQq0gXrf1tIzhKUktBv
- HtHu/wW723kMIVTW21k+KjrnAvCpaL+dctPsD6KSWpJQaRhX5TzbGzwdQK7caxjDIOgSSlQ6Rb
- DoN/z2V3/9vU+on8fI9r3H3Czidh1AAAA
-X-Change-ID: 20261229-spi-nor-resume-sr-40441f2e9661
-To: Pratyush Yadav <pratyush@kernel.org>, Michael Walle <mwalle@kernel.org>
-Cc: Takahiro Kuwano <takahiro.kuwano@infineon.com>, 
- Miquel Raynal <miquel.raynal@bootlin.com>, 
- Richard Weinberger <richard@nod.at>, Vignesh Raghavendra <vigneshr@ti.com>, 
- linux-mtd@lists.infradead.org, linux-kernel@vger.kernel.org, 
- regressions@lists.linux.dev, stable@vger.kernel.org, 
- Wiktor Krokosz <krokosik@pm.me>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798541336; l=3662;
- i=krokosik@pm.me; s=20261229; h=from:subject:message-id;
- bh=dMgOvm0fWPpmahWcWsAWsw08SYc/ukF9BDvO4/qIZ3g=;
- b=GXlPAyDBFSn+ABGwfKZX8eOpJO3tIOJS3e+fNurqiYDUqPuxhzpgiA6KAvjs/SnUtOw6SN2d7
- JPrv1iIRKuwD8NnB+FC/mz48I+kAnuCw1a4lDTj7AyRaRQkdFuFhEnI
-X-Developer-Key: i=krokosik@pm.me; a=ed25519;
- pk=jVC7A8ojxH4+0UJ3pBGh4+ZExEDEedGcvMNUICCGILU=
-X-Endpoint-Received: by B4 Relay for krokosik@pm.me/20261229 with auth_id=2038
+Message-Id: <20261229-msm8974-icc-ap-owned-v1-1-d28ed9935973@atlr-engineering.com>
+X-B4-Tracking: v=1; b=H4sIAHyRM2sC/y2N2w6CMBBEf4Xss5vQqlz8FeNDu11lTSiki0pC+
+ Hcp+ngmM2cWUE7CCpdigcRvURniBuZQAHUuPhglbAy2tJWxtsFe+6atTyhE6EYcPpED+rKuzJn
+ aEI4OtumY+C7zrr3efqwv/2Sasis3vFNGn1ykLkc7Rp4n/B8ZWNcvtoWK650AAAA=
+X-Change-ID: 20261228-msm8974-icc-ap-owned-b07615c9dd3a
+To: Georgi Djakov <djakov@kernel.org>
+Cc: Brian Masney <bmasney@redhat.com>, 
+ Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>, 
+ Konrad Dybcio <konradybcio@kernel.org>, linux-arm-msm@vger.kernel.org, 
+ linux-pm@vger.kernel.org, 
+ Alexandre Rapaille <arapaille@atlr-engineering.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798541692; l=5840;
+ i=arapaille@atlr-engineering.com; s=20261118; h=from:subject:message-id;
+ bh=auTSQu2r0yVhPB8vr3t2IESnrxatd87feG1uh0wdIRg=;
+ b=z2mQkj+m7aNDDHkpRF+GLckiBk6Nfs5JLZUpM0pO8RYzJdo0T60OEmpSOXTxSz9ihvaX/bgD7
+ W1Qo+tzdXKqCGM7a1mXyM8IRMYcLsyQshAMdU7TCpMZPKLvqiNqI019
+X-Developer-Key: i=arapaille@atlr-engineering.com; a=ed25519;
+ pk=xskH/sIiNU/aZCeGeBB1TK/AuiG3MXlX0m2wMlbMl08=
+X-Endpoint-Received: by B4 Relay for arapaille@atlr-engineering.com/20261118 with auth_id=1560
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Commit b7b63475903c ("mtd: spi-nor: Create a local SR cache") added a
-read of the status register to spi_nor_init(). The value goes into a
-cache that is used only by debugfs. The commit message says that the
-cache is initialized once during early init. However, spi_nor_resume()
-also calls spi_nor_init(), so the flash is now read on every resume.
+The RPM of the Fairphone 2 refuses the bandwidth votes of some nodes.
+Each one logs an error, 20 lines with the GPU enabled:
 
-On a Surface Pro 8 (Tiger Lake, intel-spi 8086:a0a4, Winbond w25q256jw),
-this read can delay resume by 5 seconds. If a UEFI variable is written
-while the system is running, the SPI controller stays busy until the
-next reboot. The read then waits for the full INTEL_SPI_TIMEOUT, and
-user space stays frozen during that time.
+  qcom_icc_rpm_smd_send mas 6 error -6
 
-These are the times with pm_print_times enabled.
+Most of them are programmed by the CPU downstream. Mark them as AP owned,
+so no vote is sent. The others are on the OCMEM path, drop their refused
+IDs.
 
-Before a UEFI variable is written:
-  mtd mtd0: PM: mtd_cls_resume [mtd] returned 0 after 42 usecs
+QoS is still not programmed.
 
-On each resume after it is written:
-  mtd mtd0: PM: mtd_cls_resume [mtd] returned 0 after 5000068 usecs
-
-To reproduce the problem:
-
-  efibootmgr --bootnext XXXX && efibootmgr --delete-bootnext
-  systemctl suspend
-
-It is probably a firmware bug that the controller stays busy. Even so,
-the kernel does not need to read this register on resume. Fill the cache
-in spi_nor_scan() instead, so that the read happens only at probe. The
-cache is still updated when the locking bits are changed.
-
-Claude Code was used to find the cause and to write this patch.
-
-Fixes: b7b63475903c ("mtd: spi-nor: Create a local SR cache")
-Cc: stable@vger.kernel.org
-Signed-off-by: Wiktor Krokosz <krokosik@pm.me>
+Signed-off-by: Alexandre Rapaille <arapaille@atlr-engineering.com>
 ---
-I found this on 7.3.1 with the linux-surface patches, which do not
-change anything in drivers/mtd. I tested the fix on the same kernel.
-After a UEFI variable was written, mtd_cls_resume took 1 usec in both of
-the resumes that I tested, and the screen responded immediately.
+Tested on two Fairphone 2 with next-20261218 and the GPU enabled locally,
+voting on every node that has a route. The errors are gone, the other
+votes and the bus clocks are the same, and the GPU still works.
 
-The controller was still busy during that test. Reading 4 KiB from
-/dev/mtd0ro took 3 ms before the variable was written. After the two
-resumes, the same read failed with ETIMEDOUT after 5 seconds.
+Nodes without a route are not tested, so I kept ignore_enxio. Other
+msm8974 phones are not tested either.
 
-This version is rebased on spi-nor/next. I compiled it there with W=1
-but have not run it.
+The kernel also had [1], [2], [3], Dmitry's IOMMU series [4] and some
+debug code.
 
-I have not bisected this. In 6.19.8, the resume code does not read the
-status register of this flash chip.
+Assisted by Claude to find the bug and write the fix.
 
-I used Claude Code to track down the cause from the system logs and the
-kernel source, and to write the patch and this text. I ran the tests on
-the laptop myself.
+[1] https://lore.kernel.org/r/20261218-smem-msgram-device-v1-1-7866eb6a692d@atlr-engineering.com
+[2] https://lore.kernel.org/r/20261221-mmssnoc-s0-axi-v1-1-60d7b7c6b508@atlr-engineering.com
+[3] https://lore.kernel.org/r/20261221-msm8974-icc-pnoc-ddr-v1-1-d5e66e8d5c1c@atlr-engineering.com
+[4] https://lore.kernel.org/r/20261219-msm8974-iommu-upstream-v2-0-12882002dc07@oss.qualcomm.com
 ---
- drivers/mtd/spi-nor/core.c | 7 ++++++-
- 1 file changed, 6 insertions(+), 1 deletion(-)
+ drivers/interconnect/qcom/msm8974.c | 32 ++++++++++++++++++++++++++------
+ 1 file changed, 26 insertions(+), 6 deletions(-)
 
-diff --git a/drivers/mtd/spi-nor/core.c b/drivers/mtd/spi-nor/core.c
-index 91e140f47..0a7015a50 100644
---- a/drivers/mtd/spi-nor/core.c
-+++ b/drivers/mtd/spi-nor/core.c
-@@ -3169,7 +3169,6 @@ static int spi_nor_init(struct spi_nor *nor)
- 	 * protection bits are volatile. The latter is indicated by
- 	 * SNOR_F_SWP_IS_VOLATILE.
- 	 */
--	spi_nor_cache_sr_lock_bits(nor, NULL);
- 	if (IS_ENABLED(CONFIG_MTD_SPI_NOR_SWP_DISABLE) ||
- 	    (IS_ENABLED(CONFIG_MTD_SPI_NOR_SWP_DISABLE_ON_VOLATILE) &&
- 	     params->flags & SNOR_F_SWP_IS_VOLATILE)) {
-@@ -3532,6 +3531,12 @@ int spi_nor_scan(struct spi_nor *nor, const char *name,
- 	if (ret)
- 		return ret;
+diff --git a/drivers/interconnect/qcom/msm8974.c b/drivers/interconnect/qcom/msm8974.c
+index c020c61126ca..6d576e58d93c 100644
+--- a/drivers/interconnect/qcom/msm8974.c
++++ b/drivers/interconnect/qcom/msm8974.c
+@@ -187,6 +187,8 @@ static struct qcom_icc_node mas_ampss_m0 = {
+ 	.buswidth = 8,
+ 	.mas_rpm_id = 0,
+ 	.slv_rpm_id = -1,
++	.qos.ap_owned = true,
++	.qos.qos_mode = NOC_QOS_MODE_INVALID,
+ };
  
-+	/*
-+	 * Only debugfs uses this cache, so fill it once here. spi_nor_init() also
-+	 * runs on resume, where a busy controller stalls the read for 5 seconds.
-+	 */
-+	spi_nor_cache_sr_lock_bits(nor, NULL);
-+
- 	/* Send all the required SPI flash commands to initialize device */
- 	ret = spi_nor_init(nor);
- 	if (ret)
+ static struct qcom_icc_node mas_ampss_m1 = {
+@@ -195,6 +197,8 @@ static struct qcom_icc_node mas_ampss_m1 = {
+ 	.buswidth = 8,
+ 	.mas_rpm_id = 0,
+ 	.slv_rpm_id = -1,
++	.qos.ap_owned = true,
++	.qos.qos_mode = NOC_QOS_MODE_INVALID,
+ };
+ 
+ static struct qcom_icc_node mas_mss_proc = {
+@@ -215,6 +219,8 @@ static struct qcom_icc_node bimc_to_mnoc = {
+ 	.buswidth = 8,
+ 	.mas_rpm_id = 2,
+ 	.slv_rpm_id = -1,
++	.qos.ap_owned = true,
++	.qos.qos_mode = NOC_QOS_MODE_INVALID,
+ 	.num_links = ARRAY_SIZE(bimc_to_mnoc_links),
+ 	.links = bimc_to_mnoc_links,
+ };
+@@ -623,6 +629,8 @@ static struct qcom_icc_node mas_graphics_3d = {
+ 	.buswidth = 16,
+ 	.mas_rpm_id = 6,
+ 	.slv_rpm_id = -1,
++	.qos.ap_owned = true,
++	.qos.qos_mode = NOC_QOS_MODE_INVALID,
+ 	.num_links = ARRAY_SIZE(mas_graphics_3d_links),
+ 	.links = mas_graphics_3d_links,
+ };
+@@ -637,6 +645,8 @@ static struct qcom_icc_node mas_jpeg = {
+ 	.buswidth = 16,
+ 	.mas_rpm_id = 7,
+ 	.slv_rpm_id = -1,
++	.qos.ap_owned = true,
++	.qos.qos_mode = NOC_QOS_MODE_INVALID,
+ 	.num_links = ARRAY_SIZE(mas_jpeg_links),
+ 	.links = mas_jpeg_links,
+ };
+@@ -651,6 +661,8 @@ static struct qcom_icc_node mas_mdp_port0 = {
+ 	.buswidth = 16,
+ 	.mas_rpm_id = 8,
+ 	.slv_rpm_id = -1,
++	.qos.ap_owned = true,
++	.qos.qos_mode = NOC_QOS_MODE_INVALID,
+ 	.num_links = ARRAY_SIZE(mas_mdp_port0_links),
+ 	.links = mas_mdp_port0_links,
+ };
+@@ -681,6 +693,8 @@ static struct qcom_icc_node mas_vfe = {
+ 	.buswidth = 16,
+ 	.mas_rpm_id = 11,
+ 	.slv_rpm_id = -1,
++	.qos.ap_owned = true,
++	.qos.qos_mode = NOC_QOS_MODE_INVALID,
+ 	.num_links = ARRAY_SIZE(mas_vfe_links),
+ 	.links = mas_vfe_links,
+ };
+@@ -703,6 +717,8 @@ static struct qcom_icc_node mnoc_to_bimc = {
+ 	.buswidth = 16,
+ 	.mas_rpm_id = -1,
+ 	.slv_rpm_id = 16,
++	.qos.ap_owned = true,
++	.qos.qos_mode = NOC_QOS_MODE_INVALID,
+ 	.num_links = ARRAY_SIZE(mnoc_to_bimc_links),
+ 	.links = mnoc_to_bimc_links,
+ };
+@@ -860,7 +876,7 @@ static struct qcom_icc_node ocmem_noc_to_ocmem_vnoc = {
+ 	.id = MSM8974_OCMEM_NOC_TO_OCMEM_VNOC,
+ 	.buswidth = 16,
+ 	.mas_rpm_id = 54,
+-	.slv_rpm_id = 78,
++	.slv_rpm_id = -1,
+ 	.num_links = ARRAY_SIZE(ocmem_noc_to_ocmem_vnoc_links),
+ 	.links = ocmem_noc_to_ocmem_vnoc_links,
+ };
+@@ -938,8 +954,8 @@ static struct qcom_icc_node ocmem_vnoc_to_onoc = {
+ 	.name = "ocmem_vnoc_to_onoc",
+ 	.id = MSM8974_OCMEM_VNOC_TO_OCMEM_NOC,
+ 	.buswidth = 16,
+-	.mas_rpm_id = 56,
+-	.slv_rpm_id = 79,
++	.mas_rpm_id = -1,
++	.slv_rpm_id = -1,
+ 	.num_links = ARRAY_SIZE(ocmem_vnoc_to_onoc_links),
+ 	.links = ocmem_vnoc_to_onoc_links,
+ };
+@@ -960,7 +976,7 @@ static struct qcom_icc_node mas_v_ocmem_gfx3d = {
+ 	.name = "mas_v_ocmem_gfx3d",
+ 	.id = MSM8974_OCMEM_VNOC_MAS_GFX3D,
+ 	.buswidth = 8,
+-	.mas_rpm_id = 55,
++	.mas_rpm_id = -1,
+ 	.slv_rpm_id = -1,
+ 	.num_links = ARRAY_SIZE(mas_v_ocmem_gfx3d_links),
+ 	.links = mas_v_ocmem_gfx3d_links,
+@@ -1380,8 +1396,8 @@ static struct qcom_icc_node snoc_to_ocmem_vnoc = {
+ 	.name = "snoc_to_ocmem_vnoc",
+ 	.id = MSM8974_SNOC_TO_OCMEM_VNOC,
+ 	.buswidth = 8,
+-	.mas_rpm_id = 53,
+-	.slv_rpm_id = 77,
++	.mas_rpm_id = -1,
++	.slv_rpm_id = -1,
+ 	.num_links = ARRAY_SIZE(snoc_to_ocmem_vnoc_links),
+ 	.links = snoc_to_ocmem_vnoc_links,
+ };
+@@ -1396,6 +1412,8 @@ static struct qcom_icc_node mas_crypto_core0 = {
+ 	.buswidth = 8,
+ 	.mas_rpm_id = 23,
+ 	.slv_rpm_id = -1,
++	.qos.ap_owned = true,
++	.qos.qos_mode = NOC_QOS_MODE_INVALID,
+ 	.num_links = ARRAY_SIZE(mas_crypto_core0_links),
+ 	.links = mas_crypto_core0_links,
+ };
+@@ -1472,6 +1490,8 @@ static struct qcom_icc_node mas_usb3 = {
+ 	.buswidth = 8,
+ 	.mas_rpm_id = 32,
+ 	.slv_rpm_id = -1,
++	.qos.ap_owned = true,
++	.qos.qos_mode = NOC_QOS_MODE_INVALID,
+ 	.num_links = ARRAY_SIZE(mas_usb3_links),
+ 	.links = mas_usb3_links,
+ };
 
 ---
-base-commit: ded8be76c0fa9ec26ffa03e8da27c0f60f0c8c1a
-change-id: 20261229-spi-nor-resume-sr-40441f2e9661
+base-commit: 742bc5bf1c12d4ca86de3d45fc3347781332dd54
+change-id: 20261228-msm8974-icc-ap-owned-b07615c9dd3a
 
 Best regards,
 --  
-Wiktor Krokosz <krokosik@pm.me>
+Alexandre Rapaille <arapaille@atlr-engineering.com>
 
