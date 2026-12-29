@@ -1,15 +1,13 @@
 From: Lewis Lakerink <lewis@retsim.com>
-Subject: [PATCH 0/2] mailbox: mtk-gpueb: fix rx_status race and noirq
- suspend IRQ
-Date: Wed, 30 Dec 2026 10:14:36 +1100
-Message-Id: <20261230-upstream-mtk-gpueb-mbox-v1-0-e451d8ded5b2@retsim.com>
+Date: Wed, 30 Dec 2026 10:14:37 +1100
+Subject: [PATCH 1/2] mailbox: mtk-gpueb: clear rx_status before
+ mbox_chan_received_data()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQrCMBBG4auUWTvQRrTqVcRFE//UUdKGTCKF0
- rsbdfkt3ltJkQRKl2alhLeozFNFt2vIPYZpBMu9mkxrjp3Zt1yi5oQhcMgvHmOB5WDnheHP/eH
- kXW/hqNYxwcvyO19vf2uxT7j83dG2fQAbOyG/ewAAAA==
-X-Change-ID: 20261230-upstream-mtk-gpueb-mbox-ef9758fc7bec
+Message-Id: <20261230-upstream-mtk-gpueb-mbox-v1-1-e451d8ded5b2@retsim.com>
+References: <20261230-upstream-mtk-gpueb-mbox-v1-0-e451d8ded5b2@retsim.com>
+In-Reply-To: <20261230-upstream-mtk-gpueb-mbox-v1-0-e451d8ded5b2@retsim.com>
 To: Jassi Brar <jassisinghbrar@gmail.com>, 
  Matthias Brugger <matthias.bgg@gmail.com>, 
  AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>
@@ -19,68 +17,80 @@ Cc: Nicolas Frattaroli <nicolas.frattaroli@collabora.com>,
  linux-kernel@vger.kernel.org, Lewis Lakerink <lewis@retsim.com>, 
  stable@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798586112; l=2325;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798586112; l=3249;
  i=lewis@retsim.com; s=default; h=from:subject:message-id;
- bh=TAJV5NPBIIo3LCLc6vILf3JpoK8chE2GUzgXXpoIxRM=;
- b=MG5RmI8OnWuo4dzRlVzlzBy2iO+fp4eWK+rZ4Xc2iv3xeYXk6fi1sWf8X8lbuFPs7lcnmodVN
- emfB8Xow81IDc4OC3EZ9LNYiEsRnbcrzangU2UFtWs6gosSiYjMQV6w
+ bh=Adeg5uVzTMdY6IKgTwvlHOeFM1HcZ9heQ5tEKvEg4YE=;
+ b=gfkQyFkyRMUzUluWRWvOJE5l3yLgIvkT91LIERreD8MWq47xtucuizJnMJjEWTx8E/gF4A7a4
+ ExI4VBK9vigDITHb3MyfMGE+DFRD+goSmsmAPsVMXjikybDq0V9XI4f
 X-Developer-Key: i=lewis@retsim.com; a=ed25519;
  pk=CexlkDNYh7/WrDMRbcGAlwteGmxj/CqQNuMsW1iGNOs=
 X-Endpoint-Received: by B4 Relay for lewis@retsim.com/default with auth_id=2048
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Hi all,
+mtk_gpueb_mbox_thread() calls mbox_chan_received_data() before clearing
+ch->rx_status, so the client's rx_callback runs while ch->rx_status is
+still GPUEB_MBOX_FULL.
 
-This series fixes two bugs in mtk-gpueb-mailbox that I ran into while
-getting s2idle working on a Lenovo Chromebook Plus 14
-(google,navi-sku5, MT8196):
+In mtk-mfg-pmdomain, mtk_mfg_mbox_rx_callback() completes rx_done and
+wakes mtk_mfg_send_ipi() on another CPU. During mtk_mfg_power_on(),
+mtk_mfg_power_control() is immediately followed by mtk_mfg_set_oppidx()
+on the same gpufreq channel. If that second send reaches
+mtk_gpueb_mbox_send_data() before the IRQ thread clears ch->rx_status,
+atomic_read(&ch->rx_status) is still non-zero and send_data() returns
+-EBUSY.
 
-1. mtk_gpueb_mbox_thread() clears ch->rx_status after calling
-   mbox_chan_received_data(), which races against back-to-back IPIs
-   from woken callers and can leave a stack-allocated message pointer
-   stranded in chan->msg_data[].
-2. mtk_gpueb_mbox_startup() doesn't pass IRQF_NO_SUSPEND, so
-   mtk-mfg-pmdomain power_off() / power_on() IPIs time out inside
-   genpd_{suspend,resume}_noirq() once suspend_device_irqs() masks the
-   mailbox IRQ.
+Because mtk-mfg-pmdomain has tx_block set to false on the gpufreq
+channel and this controller uses txdone_poll, msg_submit() in
+drivers/mailbox/mailbox.c leaves the stack-allocated message pointer
+from mtk_mfg_set_oppidx() in chan->msg_data[] with chan->active_req
+still MBOX_NO_MSG, and doesn't start poll_hrt. mbox_send_message() still
+returns a non-negative ring-buffer index, so mtk_mfg_send_ipi() waits
+500 ms and fails with -ETIMEDOUT, returning while chan->msg_data[] still
+points at the popped stack frame.
 
-Regarding the pending MT6983 GPU series, Venkat Yadlapati's December
-2026 submission ("mailbox: mtk-gpueb: Add MT6983") adds a per-variant
-irq_no_suspend flag for MT6983 only. Since MT8196 hits the same
-genpd_suspend_noirq() timeout, patch 2 passes IRQF_NO_SUSPEND
-unconditionally so MT8196 and stable kernels get the fix too, and the
-MT6983 series can drop the variant flag if this lands first.
+Clear ch->rx_status from GPUEB_MBOX_FULL to 0 with atomic_cmpxchg()
+before calling mbox_chan_received_data(). Using atomic_cmpxchg() avoids
+overwriting GPUEB_MBOX_BLOCKED if mtk_gpueb_mbox_shutdown() runs
+concurrently, and orders the clear before the callback even for clients
+that don't use a lock or completion. Because buf is already copied out
+of MMIO, GPUEB_MBOX_CTL_IRQ_CLR is already written, and IRQF_ONESHOT
+keeps the IRQ masked until mtk_gpueb_mbox_thread() returns, clearing
+rx_status here doesn't allow concurrent RX re-entry.
 
-I compile-tested both patches individually on vanilla v7.4 with
-ARCH=arm64 LLVM=1 W=1 and got zero warnings, and boot-tested this exact
-series on the MT8196 Chromebook running v7.4 with the cabochon/linux
-rauru-7.3 patch stack and local mtk-mfg-pmdomain GHPM/clock fixes
-(details in each patch). I haven't tested full s2idle on vanilla v7.4
-without those mtk-mfg-pmdomain fixes.
+On a Lenovo Chromebook Plus 14 (google,navi-sku5, MT8196) running v7.4
+with the cabochon/linux rauru-7.3 patches and local mtk-mfg-pmdomain
+GHPM/clock fixes, mtk_mfg_power_on() hit "Failed to set OPP 51:
+-ETIMEDOUT" 7 times across 4 of 5 boots before this change (I didn't log
+-EBUSY directly). Moving the clear before mbox_chan_received_data()
+stopped the timeouts across 6 subsequent boots, excluding an
+intermediate failed clock-gating test boot. Five of those boots ran an
+earlier atomic_set() version (including 11,556 genpd power cycles on one
+boot), and a follow-up boot ran this exact atomic_cmpxchg() patch across
+600 genpd power cycles and 5/5 s2idle cycles, all with zero mailbox
+errors.
 
-Following Documentation/process/generated-content.rst, I used an AI
-coding assistant to help audit the mailbox/genpd concurrency paths,
-suggest the atomic_cmpxchg() refinement, draft the commit messages and
-cover letter, and run the clean v7.4 build and checkpatch checks. I did
-all the hardware debugging and testing on my MT8196 Chromebook, and I've
-reviewed every line of the patches myself.
-
-Thanks,
-Lewis
-
+Fixes: dbca0eabb821 ("mailbox: add MediaTek GPUEB IPI mailbox")
+Cc: stable@vger.kernel.org
 Signed-off-by: Lewis Lakerink <lewis@retsim.com>
 ---
-Lewis Lakerink (2):
-      mailbox: mtk-gpueb: clear rx_status before mbox_chan_received_data()
-      mailbox: mtk-gpueb: request IRQ with IRQF_NO_SUSPEND
+ drivers/mailbox/mtk-gpueb-mailbox.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
- drivers/mailbox/mtk-gpueb-mailbox.c | 5 +++--
- 1 file changed, 3 insertions(+), 2 deletions(-)
----
-base-commit: 87b69755cfd30f028f8f8822a7f1ea88036f7d88
-change-id: 20261230-upstream-mtk-gpueb-mbox-ef9758fc7bec
+diff --git a/drivers/mailbox/mtk-gpueb-mailbox.c b/drivers/mailbox/mtk-gpueb-mailbox.c
+index cb5d830f76..6640ae33bc 100644
+--- a/drivers/mailbox/mtk-gpueb-mailbox.c
++++ b/drivers/mailbox/mtk-gpueb-mailbox.c
+@@ -116,8 +116,8 @@ static irqreturn_t mtk_gpueb_mbox_thread(int irq, void *data)
+ 
+ 		mtk_gpueb_mbox_read_rx(buf, ch);
+ 		writel(BIT(ch->num), ch->ebm->mbox_ctl + GPUEB_MBOX_CTL_IRQ_CLR);
++		atomic_cmpxchg(&ch->rx_status, GPUEB_MBOX_FULL, 0);
+ 		mbox_chan_received_data(&ch->ebm->mbox.chans[ch->num], buf);
+-		atomic_set(&ch->rx_status, 0);
+ 		return IRQ_HANDLED;
+ 	}
+ 
 
-Best regards,
---  
-Lewis Lakerink <lewis@retsim.com>
+-- 
+2.53.0.697.g625c4fb2daa
 
