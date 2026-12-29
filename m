@@ -1,216 +1,163 @@
-From: Ben Zweber <codemunkie@gmail.com>
-Date: Tue, 29 Dec 2026 09:04:54 -0600
-Subject: [PATCH v3] HID: steelseries: Fix Arctis 7 (2018) receiver lockup
- on status poll
+From: Ivan Bush <zzallirog@gmail.com>
+Date: Tue, 29 Dec 2026 17:12:38 +0200
+Subject: [PATCH] mm/page_alloc: inline free_tail_page_prepare()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-arctis7-2018-status-fix-v3-1-2b56937c7fb5@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/4XNSwrCMBSF4a2EO+6VJtEmduQ+xEHMw15RK0kMl
- dK9S3TiRBweOHz/DMlH8gl6NkP0hRKNN+iZbBjYwdxOHslBz0C0ouOi1WiizZQUipZrTNnkR8J
- AE0rrNPey0yqsoWFwjz7Q9Jb3h89Oj+PZ21y5+hgo5TE+3+nC6+9/pXDkaJRywemNklrtTldDl
- 5Udr1ArRXw729+OQI5byZ00G+OM6L6dZVleraHDaxgBAAA=
-X-Change-ID: 20261208-arctis7-2018-status-fix-3cd81e3687f4
-To: Jiri Kosina <jikos@kernel.org>, Benjamin Tissoires <bentiss@kernel.org>
-Cc: linux-input@vger.kernel.org, 
- =?utf-8?q?Erik_H=C3=A5kansson?= <erikhakan@gmail.com>, 
- Martin Oberleiter <martin.oberleiter@netixx.it>, stable@vger.kernel.org, 
- Ben Zweber <codemunkie@gmail.com>
+Message-Id: <20261229-tail-page-v1-1-bf2edd86f0dc@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAOXNM2sC/yWMyw5AMBBFf0VmrQklXr8iFtVOGRGkLZGIfze4u
+ 5N7ci7w6Ag9NNEFDg/ytC4MaRyBHtUyoCDDDDKRRSplLYKiWWyKj9JkvKrIa6uB/c2hpfNrtd3
+ Pfu8n1OENwH0/kql3zm0AAAA=
+X-Change-ID: 20261229-tail-page-7d33338649fc
+To: Vlastimil Babka <vbabka@kernel.org>, 
+ Johannes Weiner <hannes@cmpxchg.org>, 
+ Suren Baghdasaryan <surenb@google.com>, Michal Hocko <mhocko@suse.com>, 
+ Brendan Jackman <brendan.jackman@linux.dev>, Zi Yan <ziy@nvidia.com>, 
+ Andrew Morton <akpm@linux-foundation.org>, linux-mm@kvack.org, 
+ linux-kernel@vger.kernel.org
+Cc: Ivan Bush <zzallirog@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798556693; l=7068;
- i=codemunkie@gmail.com; s=20261208; h=from:subject:message-id;
- bh=rpOrz6fp3gogxrMftDOnkkbRMYApqQCl+WgIzM7bGYo=;
- b=g9V3salbLR53wG5kgOOq6OZFK2XP8p+sN3xq3ehS/Ij7LQyD2BNrypH6UKwBv/3oTmihqnmXc
- 66uteePPsYiB7VhoRSpTCQl54K+Va2lzxXtj7RlsBlZnzGWy6sGnl2J
-X-Developer-Key: i=codemunkie@gmail.com; a=ed25519;
- pk=E/Y/0OzMx7oo+NKbQJqBiDzHIp0BbcL2SHGDumIET4U=
-X-Endpoint-Received: by B4 Relay for codemunkie@gmail.com/20261208 with auth_id=1802
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798557157; l=5220;
+ i=zzallirog@gmail.com; s=20261223; h=from:subject:message-id;
+ bh=taS1dsCp1aduDdWfb/IhIFe1jWGaLMIsm+cZswk+qK4=;
+ b=UXBzsUhqFxrHmomrbwt5v5hD9VSDuOj1TKoa0Aku909VJVsWUUaJl93PXYYSIXg9d4GDlZsM9
+ LVERaf+Uej/ClpRp7L1djQ4/mCZfnKgEZWDabGr/RkYCIG53/bMlSQm
+X-Developer-Key: i=zzallirog@gmail.com; a=ed25519;
+ pk=lZz+81R9r898iMEbjgrAixZS1qFnOWjDZHnIMbutqi4=
+X-Endpoint-Received: by B4 Relay for zzallirog@gmail.com/20261223 with auth_id=1972
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Requesting the battery level while the headset is not linked to the
-receiver breaks the receiver until it is replugged. Right after
-plug-in, the hub disables the port:
+Freeing a compound page calls free_tail_page_prepare() for every tail
+page, which is 511 times for a 2 MB folio. The function has one call
+site, in __free_pages_prepare(), but that one is inlined into four
+callers, and gcc 16.2 keeps free_tail_page_prepare() out of line. For
+all tail pages but the first three it only runs a few instructions,
+with page checks enabled (init_on_alloc=1 does that) and without them.
 
-  usb usb1-port9: disabled by hub (EMI?), re-enabling...
+With Safe RET, the SRSO mitigation of AMD Zen 1 to Zen 4, every return
+is mispredicted by design, so the loop spends most of its time on
+these returns.
 
-With the headset switched off, the interrupt endpoint starts failing
-at the polling rate:
+Mark the function __always_inline, like __free_pages_prepare() which
+contains the loop.
 
-  usb 1-9: input irq status -75 received
+MADV_DONTNEED on faulted anonymous memory in a guest on Zen 4 with Safe
+RET, CPU cycles per folio, median of 12 boots per kernel. The change is
+the median over pairs of boots, with its 95% confidence interval:
 
-Send the connection request, wait for its reply, and request the
-battery level only when the headset is linked.
+                           before    after    change
+  2 MB,  init_on_alloc=1    21440    11654    -45%  [-48, -44]
+  2 MB,  init_on_alloc=0    15968    10441    -36%  [-44, -34]
+  64 KB, init_on_alloc=1     1804     1492    -18%  [-19, -16]
+  64 KB, init_on_alloc=0     1607     1433    -11%  [-17,  -7]
 
-Commit 015ab257a664 ("HID: steelseries: space Arctis 7 status
-requests") sleeps 10 ms between the two requests, so that the receiver
-no longer relabels the connection reply as a battery reply (read as 3%
-battery). A fixed delay is not enough for the lockup: whether the
-battery request may be sent at all depends on the content of the
-connection reply. Waiting for that reply also keeps the two requests
-apart, so drop the sleep.
+There are 511 fewer branch misses per 2 MB folio. A whole cycle of
+fault, clear and free gets about 4% cheaper with init_on_alloc=1 and
+stays within the noise without it. With spec_rstack_overflow=off the
+difference between the builds is within the noise.
 
-The bug was found and this fix written with an AI coding assistant
-(Claude Code, Claude Opus 5.5).
+The kernel text grows by 1.6 KB.
 
-Fixes: 7e749a797282 ("HID: steelseries: Add support for Arctis 7 (2018)")
-Cc: stable@vger.kernel.org
-Signed-off-by: Ben Zweber <codemunkie@gmail.com>
+Signed-off-by: Ivan Bush <zzallirog@gmail.com>
 ---
-Tested on v7.3.6 with an Arctis 7 receiver (1038:12ad, bcdDevice 1.19):
-plug-in and headset power cycles no longer break the receiver, and the
-3% readings are gone. For v3, a test build that reports the connection
-request as timed out (while the receiver still answers it) no longer
-sends the battery request afterwards; the v2 code did. Applies to
-hid/for-next.
+Found, written and measured with the help of an AI coding assistant
+(Claude).
 
-Martin, your patch from 3 December takes the same approach and came
-first; I missed it before sending v1. This one also arms the reply wait
-under sd->lock, which covers the race Sashiko raised on yours. I'm
-happy for the maintainers to take either.
+The cost of a return from a small function under Safe RET was shown by
+Kiryl Shutsemau in "x86/mm: Remove the zapped-entry checks"
+(https://github.com/linux-mm/linux-mm/pull/6030).
+
+Moving only the is_check_pages_enabled() test into the loop gains nothing
+with init_on_alloc=1, because the checks are enabled then and the call
+stays.
+
+The gain for 2 MB folios repeats in two more builds: -49% with all
+functions aligned to 64 bytes, and -43% with a config based on
+x86_64_defconfig. The 4 KB fault and zap paths, fork and exit, pipe and
+loopback TCP show no slowdown. Filling new slabs with small objects is
+1.4% slower [0.7, 2.2] in one code layout and unchanged in the other;
+aligning the functions of the unpatched kernel moves it by 1.3% as well.
+
+As a cross-check, a test kernel can bring the out-of-line call back at
+run time, so both forms run in the same boot and the same code layout.
+There the calls cost 10850 cycles per 2 MB folio with Safe RET, and 1690
+cycles (16% of the free, 0.4% and within the noise for the whole cycle)
+with spec_rstack_overflow=off.
+
+Setup: Ryzen 9 7940HS, QEMU/KVM guest with 2 pinned vCPUs, "Mitigation:
+Safe RET", gcc 16.2.1, the config of a distribution kernel without
+modules. Boots of the kernels were interleaved in random order.
+
+Built without new warnings: x86 allmodconfig (objects under test),
+allnoconfig, tinyconfig, i386, W=1; arm64 and riscv defconfig with clang
+(mm/page_alloc.o). With DEBUG_VM, DEBUG_PAGEALLOC and PROVE_LOCKING a
+tail page with a corrupted ->mapping is still reported. The mm selftests
+split_huge_page_test, khugepaged, madv_populate and transhuge-stress
+give the same results before and after.
+
+This small program goes from 4277 to 2134 ns per folio here (median of
+10 boots):
+
+  /* gcc -O2 repro.c; prints ns per 2 MB folio freed, needs THP enabled=always or madvise */
+  #include <stdint.h>
+  #include <stdio.h>
+  #include <sys/mman.h>
+  #include <time.h>
+
+  #define SZ (2UL << 20)
+  #define N 128
+
+  static double now(void)
+  {
+        struct timespec t;
+
+        clock_gettime(CLOCK_MONOTONIC, &t);
+        return t.tv_sec * 1e9 + t.tv_nsec;
+  }
+
+  int main(void)
+  {
+        char *p = mmap(NULL, (N + 1) * SZ, PROT_READ | PROT_WRITE,
+                       MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        double t, best = 1e18;
+
+        p = (char *)(((uintptr_t)p + SZ - 1) & ~(SZ - 1));
+        madvise(p, N * SZ, MADV_HUGEPAGE);
+        for (int r = 0; r < 50; r++) {
+                for (int i = 0; i < N; i++)
+                        p[i * SZ] = 1;
+                t = now();
+                madvise(p, N * SZ, MADV_DONTNEED);
+                t = now() - t;
+                if (t < best)
+                        best = t;
+        }
+        printf("%.0f ns\n", best / N);
+  }
 ---
-Changes in v3:
-- Rebase onto hid/for-next, which now has commit 015ab257a664
-  ("HID: steelseries: space Arctis 7 status requests"), and drop its
-  10 ms sleep: waiting for the reply already keeps the requests apart
-  (Erik).
-- Keep a failed connection send apart from a missing reply, so a send
-  error is never turned into success and the "No reply" debug message
-  follows only a real timeout (Sashiko review).
-- Link to v2: https://patch.msgid.link/20261209-arctis7-2018-status-fix-v2-1-931d3a5ada26@gmail.com
+ mm/page_alloc.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
 
-Changes in v2:
-- Arm and clear the reply wait under sd->lock, and complete only an
-  awaited reply, so a late connection reply cannot race
-  reinit_completion() (Sashiko review).
-- Wake a waiting poll in remove() and check sd->removed around the
-  wait, so teardown does not wait out the 500 ms timeout (Sashiko
-  review).
-- v1 was posted three times by mistake; this supersedes all copies.
-- Link to v1: https://patch.msgid.link/20261208-arctis7-2018-status-fix-v1-1-a77dfd857387@gmail.com
----
- drivers/hid/hid-steelseries-arctis.c | 59 ++++++++++++++++++++++++++++++++----
- 1 file changed, 53 insertions(+), 6 deletions(-)
-
-diff --git a/drivers/hid/hid-steelseries-arctis.c b/drivers/hid/hid-steelseries-arctis.c
-index e1cf1b6951..67dd3c55f5 100644
---- a/drivers/hid/hid-steelseries-arctis.c
-+++ b/drivers/hid/hid-steelseries-arctis.c
-@@ -6,6 +6,7 @@
-  *  Copyright (c) 2026 Sriman Achanta
-  */
- 
-+#include <linux/completion.h>
- #include <linux/delay.h>
- #include <linux/device.h>
- #include <linux/hid.h>
-@@ -40,6 +41,9 @@ struct steelseries_device {
- 	const struct steelseries_device_info *info;
- 
- 	struct delayed_work status_work;
-+	/* Guarded by lock; set while request_status waits on status_reply. */
-+	bool status_awaiting_reply;
-+	struct completion status_reply;
- 
- 	struct power_supply_desc battery_desc;
- 	struct power_supply *battery;
-@@ -102,21 +106,54 @@ static int steelseries_arctis_1_request_status(struct hid_device *hdev)
- 	return steelseries_send_output_report(hdev, data, sizeof(data));
+diff --git a/mm/page_alloc.c b/mm/page_alloc.c
+index eb64be8f8..dfea6aabb 100644
+--- a/mm/page_alloc.c
++++ b/mm/page_alloc.c
+@@ -1106,7 +1106,8 @@ static inline bool is_check_pages_enabled(void)
+ 	return static_branch_unlikely(&check_pages_enabled);
  }
  
-+#define STEELSERIES_ARCTIS_7_2018_REPLY_TIMEOUT_MS	500
-+
-+/*
-+ * A battery request while the headset is unlinked breaks the receiver until
-+ * it is replugged, and overlapping requests get mixed-up replies.
-+ */
- static int steelseries_arctis_7_2018_request_status(struct hid_device *hdev)
+-static int free_tail_page_prepare(struct page *head_page, struct page *page)
++static __always_inline int free_tail_page_prepare(struct page *head_page,
++						  struct page *page)
  {
-+	struct steelseries_device *sd = hid_get_drvdata(hdev);
- 	const u8 connection[] = { 0x06, 0x14 };
- 	const u8 battery[] = { 0x06, 0x18 };
-+	unsigned long timeout =
-+		msecs_to_jiffies(STEELSERIES_ARCTIS_7_2018_REPLY_TIMEOUT_MS);
-+	unsigned long flags;
-+	bool removed, replied, connected;
- 	int ret;
- 
-+	spin_lock_irqsave(&sd->lock, flags);
-+	if (sd->removed) {
-+		spin_unlock_irqrestore(&sd->lock, flags);
-+		return -ENODEV;
-+	}
-+	reinit_completion(&sd->status_reply);
-+	sd->status_awaiting_reply = true;
-+	spin_unlock_irqrestore(&sd->lock, flags);
-+
- 	ret = steelseries_send_output_report(hdev, connection, sizeof(connection));
-+	if (!ret)
-+		wait_for_completion_timeout(&sd->status_reply, timeout);
-+
-+	/* A reply that lands just after the timeout still counts. */
-+	spin_lock_irqsave(&sd->lock, flags);
-+	removed = sd->removed;
-+	replied = !sd->status_awaiting_reply;
-+	sd->status_awaiting_reply = false;
-+	connected = sd->headset_connected;
-+	spin_unlock_irqrestore(&sd->lock, flags);
-+
-+	if (removed)
-+		return -ENODEV;
- 	if (ret)
- 		return ret;
--
--	/*
--	 * Back-to-back requests may cause the device to return stale buffer
--	 * contents, resulting in incorrect battery reports.
--	 */
--	msleep(10);
-+	if (!replied) {
-+		hid_dbg(hdev, "No reply to connection status request\n");
-+		return -ETIMEDOUT;
-+	}
-+	if (!connected)
-+		return 0;
- 
- 	return steelseries_send_output_report(hdev, battery, sizeof(battery));
- }
-@@ -201,6 +238,10 @@ static void steelseries_arctis_7_2018_parse_status(struct steelseries_device *sd
- 	case 0x14:
- 		/* 0x03 means that the headset is connected to the transmitter. */
- 		sd->headset_connected = data[2] == 0x03;
-+		if (sd->status_awaiting_reply) {
-+			sd->status_awaiting_reply = false;
-+			complete(&sd->status_reply);
-+		}
- 		break;
- 	case 0x18:
- 		if (!sd->headset_connected)
-@@ -576,6 +617,7 @@ static int steelseries_arctis_probe(struct hid_device *hdev,
- 		sd->hdev = hdev;
- 		sd->info = info;
- 		spin_lock_init(&sd->lock);
-+		init_completion(&sd->status_reply);
- 		INIT_DELAYED_WORK(&sd->status_work, steelseries_status_timer_work_handler);
- 
- 		ret = hid_hw_start(hdev, HID_CONNECT_DEFAULT);
-@@ -666,6 +708,11 @@ static void steelseries_arctis_remove(struct hid_device *hdev)
- 	if (interface_num == sd->info->sync_interface) {
- 		spin_lock_irqsave(&sd->lock, flags);
- 		sd->removed = true;
-+		/* raw_event now drops replies; do not leave a status poll waiting. */
-+		if (sd->status_awaiting_reply) {
-+			sd->status_awaiting_reply = false;
-+			complete(&sd->status_reply);
-+		}
- 		battery = sd->battery;
- 		sd->battery = NULL;
- 		spin_unlock_irqrestore(&sd->lock, flags);
+ 	struct folio *folio = (struct folio *)head_page;
+ 	int ret = 1;
 
 ---
-base-commit: 2bab49aaaa1c97aa7bb5a8ba8cbf80d2019981f1
-change-id: 20261208-arctis7-2018-status-fix-3cd81e3687f4
+base-commit: 1d13ac1521613f14596217d28de93389b3cd2924
+change-id: 20261229-tail-page-7d33338649fc
 
 Best regards,
 --  
-Ben Zweber <codemunkie@gmail.com>
+Ivan Bush <zzallirog@gmail.com>
 
