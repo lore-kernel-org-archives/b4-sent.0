@@ -1,104 +1,90 @@
 From: Shahak Morag <smorag@akamai.com>
-Date: Tue, 29 Dec 2026 14:57:07 +0200
-Subject: [PATCH] misc: fastrpc: don't leave a freed buffer on fl->mmaps in
- fastrpc_req_mmap()
+Date: Tue, 29 Dec 2026 14:57:39 +0200
+Subject: [PATCH] wifi: iwlwifi: mld: check the IE sizes before building the
+ sched scan probe
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-p-18-v1-1-563cee266da7@akamai.com>
-X-B4-Tracking: v=1; b=H4sIACKuM2sC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
- vPSU3UzU4B8JSMDIzNDIyML3QJdQwtdw5TkpCQzi8RkUzMzJaDSgqLUtMwKsDHRsRB+cWlSVmp
- yCUivUm0tAG4fFcZoAAAA
-X-Change-ID: 20261228-p-18-1dcbb68ac566
-To: Srinivas Kandagatla <srini@kernel.org>, 
- Ekansh Gupta <ekansh.gupta@oss.qualcomm.com>, Arnd Bergmann <arnd@arndb.de>, 
- Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
- Jianping Li <jianping.li@oss.qualcomm.com>, 
- Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Cc: linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org, 
- Arad Cohen <arcohen@akamai.com>, stable@vger.kernel.org, 
- Shahak Morag <smorag@akamai.com>
+Message-Id: <20261229-p-19-v1-1-34a1a1aad155@akamai.com>
+X-B4-Tracking: v=1; b=H4sIAEKuM2sC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDIyML3QJdQ0tds+Sk1OTEZBMzc4MUJaDSgqLUtMwKsDHRsRB+cWlSVmp
+ yCUivUm0tAEHtcJxoAAAA
+X-Change-ID: 20261228-p-19-6cbecac4670d
+To: Miri Korenblit <miriam.rachel.korenblit@intel.com>, 
+ Yedidya Benshimol <yedidya.ben.shimol@intel.com>, 
+ Anjaneyulu <pagadala.yesu.anjaneyulu@intel.com>, 
+ Avraham Stern <avraham.stern@intel.com>, 
+ Daniel Gabay <daniel.gabay@intel.com>
+Cc: Emmanuel Grumbach <emmanuel.grumbach@intel.com>, 
+ linux-wireless@vger.kernel.org, Arad Cohen <arcohen@akamai.com>, 
+ stable@vger.kernel.org, Shahak Morag <smorag@akamai.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798549026; l=2739;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798549058; l=2311;
  i=smorag@akamai.com; s=20261228; h=from:subject:message-id;
- bh=6E6Uv8pLofqXhmPQJJ/qq3XYzBJTXJT9CnwetpabC4s=;
- b=AHIVPwTF1Cs7OSHyXSVVxVKfvCRJL0P0vFvvBneWKPGkB6Fm4bmYppRKtdRRGa3Q5JwdfVPul
- erpiMzbINfXCRM9J6Wdah0K6ZjF2mJ+8AWh+Weu4ry5DiZeqweNS58r
+ bh=f4jRbe4MGX6O1oELIUniQmmd5dPf5L6cWu2gEELu1Y0=;
+ b=as0PQIQP+IuZCYxPg1eAJcsIr1N5MWtMYAPJbua04a+Oa2CARWFmQkqWxxE8I954/xTN1aNIj
+ FFz4adKaLIeBVe1PRJbaUri3YuQfr+QP7D96hi099xW+yJTXt7EXrHX
 X-Developer-Key: i=smorag@akamai.com; a=ed25519;
  pk=q1prGq9QL1BKPmff6tqQEAiGPqJMbq6axbIXMryVotQ=
 X-Endpoint-Received: by B4 Relay for smorag@akamai.com/20261228 with auth_id=2027
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-fastrpc_req_mmap() adds the new buffer to fl->mmaps before it copies the
-result back to user space. If copy_to_user() fails, the err_assign path
-calls fastrpc_req_munmap_impl(), which unmaps and frees the buffer.
+iwl_mld_sched_scan_start() builds the probe request template with
+iwl_mld_scan_build_probe_req(), which copies the scan IEs into the
+fixed size params.preq.buf on the stack, and only afterwards checks
+with iwl_mld_scan_fits() that they fit. The IEs passed in by mac80211
+include its own elements on top of the user supplied ones, which are
+only limited to max_sched_scan_ie_len, so they can be larger than the
+template and the copy then overflows preq.buf before -ENOBUFS is
+returned.
 
-Commit 6102ceb4eab8 ("misc: fastrpc: Remove buffer from list prior to
-unmap operation") moved the list_del() out of fastrpc_req_munmap_impl()
-and into fastrpc_req_munmap(), but did not update this second caller.
-Since then the error path frees the buffer while it is still on
-fl->mmaps, so a later FASTRPC_IOCTL_MUNMAP walks freed memory and
-fastrpc_user_free() frees the buffer a second time on release.
+Commit 4f155d262b31 ("wifi: iwlwifi: mvm: fix sched scan IE sizing")
+fixed the same ordering in the mvm op-mode, but not in mld, which
+has had it since it was added. The regular scan path in mld already
+does the check first.
 
-Only add the buffer to fl->mmaps once copy_to_user() has succeeded, so
-no other thread can find it before it is fully set up, and do the debug
-print before that. If the unmap in the error path fails, the buffer is
-still mapped on the DSP, so put it on fl->mmaps to be freed on release,
-as fastrpc_req_munmap() does.
+Build the probe request only after iwl_mld_scan_fits() has passed.
+This also covers the net-detect configuration, which uses the same
+function.
 
 Found with an AI-assisted code review (Claude Code).
-Compile-tested only (x86_64, COMPILE_TEST); not tested on hardware with
-a FastRPC DSP.
+Compile-tested only (x86_64); not tested on hardware driven by iwlmld.
 
-Fixes: 6102ceb4eab8 ("misc: fastrpc: Remove buffer from list prior to unmap operation")
+Fixes: d1e879ec600f ("wifi: iwlwifi: add iwlmld sub-driver")
 Cc: stable@vger.kernel.org
 Co-developed-by: Arad Cohen <arcohen@akamai.com>
 Signed-off-by: Arad Cohen <arcohen@akamai.com>
 Signed-off-by: Shahak Morag <smorag@akamai.com>
 ---
- drivers/misc/fastrpc.c | 15 ++++++++++-----
- 1 file changed, 10 insertions(+), 5 deletions(-)
+ drivers/net/wireless/intel/iwlwifi/mld/scan.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
 
-diff --git a/drivers/misc/fastrpc.c b/drivers/misc/fastrpc.c
-index 717856b602e2..1ed841b03850 100644
---- a/drivers/misc/fastrpc.c
-+++ b/drivers/misc/fastrpc.c
-@@ -2245,10 +2245,6 @@ static int fastrpc_req_mmap(struct fastrpc_user *fl, char __user *argp)
- 	/* let the client know the address to use */
- 	req.vaddrout = rsp_msg.vaddr;
+diff --git a/drivers/net/wireless/intel/iwlwifi/mld/scan.c b/drivers/net/wireless/intel/iwlwifi/mld/scan.c
+index 929a0bacfb8a..d0dd0621529d 100644
+--- a/drivers/net/wireless/intel/iwlwifi/mld/scan.c
++++ b/drivers/net/wireless/intel/iwlwifi/mld/scan.c
+@@ -1763,8 +1763,6 @@ int iwl_mld_sched_scan_start(struct iwl_mld *mld,
+ 	if (ret)
+ 		return ret;
  
--	spin_lock(&fl->lock);
--	list_add_tail(&buf->node, &fl->mmaps);
--	spin_unlock(&fl->lock);
+-	iwl_mld_scan_build_probe_req(mld, vif, ies, &params);
 -
- 	if (copy_to_user((void __user *)argp, &req, sizeof(req))) {
- 		err = -EFAULT;
- 		goto err_assign;
-@@ -2257,10 +2253,19 @@ static int fastrpc_req_mmap(struct fastrpc_user *fl, char __user *argp)
- 	dev_dbg(dev, "mmap\t\tpt 0x%09lx OK [len 0x%08llx]\n",
- 		buf->raddr, buf->size);
+ 	ret = iwl_mld_sched_scan_handle_non_psc_channels(&params,
+ 							 &non_psc_included);
+ 	if (ret)
+@@ -1775,6 +1773,8 @@ int iwl_mld_sched_scan_start(struct iwl_mld *mld,
+ 		goto out;
+ 	}
  
-+	spin_lock(&fl->lock);
-+	list_add_tail(&buf->node, &fl->mmaps);
-+	spin_unlock(&fl->lock);
++	iwl_mld_scan_build_probe_req(mld, vif, ies, &params);
 +
- 	return 0;
- 
- err_assign:
--	fastrpc_req_munmap_impl(fl, buf);
-+	if (fastrpc_req_munmap_impl(fl, buf)) {
-+		/* still mapped on the DSP: free it on release */
-+		spin_lock(&fl->lock);
-+		list_add_tail(&buf->node, &fl->mmaps);
-+		spin_unlock(&fl->lock);
-+	}
- 
- 	return err;
- }
+ 	uid = iwl_mld_scan_build_cmd(mld, vif, &params, type,
+ 				     scan_iter_data.global_low_latency);
+ 	if (uid < 0) {
 
 ---
 base-commit: a79543c10b2022bbe6bc557a4c2f945f3b959e9e
-change-id: 20261228-p-18-1dcbb68ac566
+change-id: 20261228-p-19-6cbecac4670d
 
 Best regards,
 --  
