@@ -1,11 +1,11 @@
 From: Brad Fitzpatrick <brad@danga.com>
-Date: Tue, 29 Dec 2026 17:46:47 +0000
-Subject: [PATCH v4 1/3] dt-bindings: display: vop2: require the output
- interface id in port endpoints
+Date: Tue, 29 Dec 2026 17:46:48 +0000
+Subject: [PATCH v4 2/3] dt-bindings: arm: rockchip: add NanoPi R3S-LTS
+ board
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-bradfitz-vop2-endpoint-interface-id-v4-1-6810e8ddb453@danga.com>
+Message-Id: <20261229-bradfitz-vop2-endpoint-interface-id-v4-2-6810e8ddb453@danga.com>
 References: <20261229-bradfitz-vop2-endpoint-interface-id-v4-0-6810e8ddb453@danga.com>
 In-Reply-To: <20261229-bradfitz-vop2-endpoint-interface-id-v4-0-6810e8ddb453@danga.com>
 To: devicetree@vger.kernel.org, Sandy Huang <hjc@rock-chips.com>, 
@@ -19,63 +19,46 @@ To: devicetree@vger.kernel.org, Sandy Huang <hjc@rock-chips.com>,
  Conor Dooley <conor+dt@kernel.org>
 Cc: Shawn Lin <shawn.lin@rock-chips.com>, dri-devel@lists.freedesktop.org, 
  linux-rockchip@lists.infradead.org, linux-arm-kernel@lists.infradead.org, 
- Brad Fitzpatrick <brad@danga.com>
+ Brad Fitzpatrick <brad@danga.com>, 
+ Krzysztof Kozlowski <krzysztof.kozlowski@oss.qualcomm.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798566406; l=1980;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798566406; l=1135;
  i=brad@danga.com; s=20261011; h=from:subject:message-id;
- bh=QkYixFbpR11Kf1Mehl80pG/PjtxRdIeotgQccrdPUGY=;
- b=ki7jjxnO4GzuiUf38hiis4lR5VwanmdFfzaLamYbDunwN/8fimQX+IH5x7sPvofw0T27ZX9YM
- VwugDOhxBMtC6LgVm97BweQWwCV9uojZK7OsYdFDfDOPnd692dDEIGF
+ bh=xh/1H6oxEA+ZBCsqI6sMlYd3+uAiuY1eFHekIHiZHLY=;
+ b=1SIgAPTO7xMwzsBR6X46Nx3NLn12bwo1cp5v61gdzTDlbyuM3R8FYDsoOCbUoQcv8DF+IQe9E
+ nugJcMPzPjnAs+S17sL0bSvLLjahteLLI76lXjVOVawXEf6rvuh0jrT
 X-Developer-Key: i=brad@danga.com; a=ed25519;
  pk=RL25YdOUenVJzQaiZDrw/Aqu9ZEwUQBon30yMHGsIKY=
 X-Endpoint-Received: by B4 Relay for brad@danga.com/20261011 with auth_id=2018
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The reg of an endpoint under a VOP2 video port is the output interface
-id (ROCKCHIP_VOP2_EP_* from include/dt-bindings/soc/rockchip,vop2.h),
-not an endpoint index. rockchip_drm_encoder_set_crtc_endpoint_id()
-parses it to decide which interface mux to program, and id 0 is not a
-valid interface.
-
-The NanoPi R3S (RK3566) dts ships its HDMI port disabled with no
-endpoints, so I wired it up myself and got the vp0 endpoint wrong:
-reg = <0> instead of the interface id. It had passed dtbs_check, but at
-runtime the interface mux was never programmed and instead I was left
-debugging a mysterious port mux done timeouts and flip_done warnings
-that look like a VOP2 timing bug.
-
-I verified dtbs_check still passes on the 130 in-tree arm64 dtbs with
-a vop2.
+The LTS revision of the NanoPi R3S is distinct hardware from the original
+(FriendlyELEC's comparison shows it gained an HDMI output, a speaker
+interface, and a third button), so it gets its own board compatible
+for the upcoming board dts.
 
 Signed-off-by: Brad Fitzpatrick <brad@danga.com>
+Acked-by: Krzysztof Kozlowski <krzysztof.kozlowski@oss.qualcomm.com>
 ---
- .../devicetree/bindings/display/rockchip/rockchip-vop2.yaml | 13 +++++++++++++
- 1 file changed, 13 insertions(+)
+ Documentation/devicetree/bindings/arm/rockchip.yaml | 5 +++++
+ 1 file changed, 5 insertions(+)
 
-diff --git a/Documentation/devicetree/bindings/display/rockchip/rockchip-vop2.yaml b/Documentation/devicetree/bindings/display/rockchip/rockchip-vop2.yaml
-index 93da1fb9adc47..21a2b1248232a 100644
---- a/Documentation/devicetree/bindings/display/rockchip/rockchip-vop2.yaml
-+++ b/Documentation/devicetree/bindings/display/rockchip/rockchip-vop2.yaml
-@@ -112,6 +112,19 @@ properties:
-         $ref: /schemas/graph.yaml#/properties/port
-         description: Output endpoint of VP0/1/2/3.
+diff --git a/Documentation/devicetree/bindings/arm/rockchip.yaml b/Documentation/devicetree/bindings/arm/rockchip.yaml
+index a24949b163cff..a79d938d361c5 100644
+--- a/Documentation/devicetree/bindings/arm/rockchip.yaml
++++ b/Documentation/devicetree/bindings/arm/rockchip.yaml
+@@ -364,6 +364,11 @@ properties:
+           - const: friendlyarm,nanopi-r3s
+           - const: rockchip,rk3566
  
-+        patternProperties:
-+          "^endpoint(@[0-9a-f]+)?$":
-+            $ref: /schemas/graph.yaml#/properties/endpoint
-+            description: |
-+              Connection to one of the VOP2 output interfaces. The reg
-+              value is the interface id, one of the ROCKCHIP_VOP2_EP_*
-+              defines from dt-bindings/soc/rockchip,vop2.h.
-+            properties:
-+              reg:
-+                minimum: 1
-+            required:
-+              - reg
++      - description: FriendlyELEC NanoPi R3S-LTS
++        items:
++          - const: friendlyarm,nanopi-r3s-lts
++          - const: rockchip,rk3566
 +
-     required:
-       - port@0
- 
+       - description: FriendlyElec NanoPi4 series boards
+         items:
+           - enum:
 
 -- 
 2.43.0
