@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Tue, 29 Dec 2026 18:17:40 +0200
-Subject: [PATCH RFC v2 44/55] mfd: qcom-spmi-pmic: Describe PM7325
+Date: Tue, 29 Dec 2026 18:17:41 +0200
+Subject: [PATCH RFC v2 45/55] mfd: qcom-spmi-pmic: Describe PM8350C
  functions
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-b4-spmi-pmic-flat-v2-44-93df25316059@oss.qualcomm.com>
+Message-Id: <20261229-b4-spmi-pmic-flat-v2-45-93df25316059@oss.qualcomm.com>
 References: <20261229-b4-spmi-pmic-flat-v2-0-93df25316059@oss.qualcomm.com>
 In-Reply-To: <20261229-b4-spmi-pmic-flat-v2-0-93df25316059@oss.qualcomm.com>
 To: Stephen Boyd <sboyd@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
@@ -43,82 +43,60 @@ Cc: linux-kernel@vger.kernel.org, devicetree@vger.kernel.org,
  linux-watchdog@vger.kernel.org, linux-usb@vger.kernel.org, 
  linux-sound@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2419;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1518;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=/D4kQ//o02dnpMLZX4GfOJ4mp0SAWOyyy+eOPnNnUj4=;
- b=owGbwMvMwMXYbdNlx6SpcZXxtFoSQ7bx3RQlhbr1dx1qxBWCXNaHNMfLcsU+29PfozZrGXe4R
- uuvSOFORmMWBkYuBlkxRRafgpapMZuSwz7smFoPM4iVCWQKAxenAEyk5S0HQ/9lDxPvdTHskxiW
- C/sEPjrHdChxqu7duVofK9vOZmeuae4R7WL8ECapaqS5VaKPPXI7q9zShcJpi7i1f8zudq//v/L
- +0lcXi7YLSh37whryNfegVdu/sg8/Pfm7DQ5N0XvKWCAhLTAl4PnkI3aP59ZoRMefFPZQZYo4b5
- lgnv6idN+73ev/no87sPliyrEKndAluvN3A83qXbpP7Imjj3GrpUnWBZOo5uf3drW8vMC2QbB8M
- XOPdkX+Emb+m89Mti62rGLR0ZG5M3nXwe2+G353ya+4ZTl1/YpzFgVtOWunHl7/vtD8hfptjoS0
- epWNi1ufCOhs4H/2L069fVOgZvLetLc1F5YY32K/2tgCAA==
+ bh=xfRZ+dHx/ICTpmGHm/UshisYxtS6kTde8T1yvYls74Y=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrM91m1sDSS4dZ+DRAAhcLh4GHHd1OjWi+RNXWo
+ 342jsOo32iJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazPdZgAKCRCLPIo+Aiko
+ 1aIBB/oDqwHbu97pGxEr8upLNTsghoOcsh/rxN1PCJNi4iKwljgJJMMguFn88W3/IzCCsb9YtEa
+ yTQII8OdFvwCnogra2Jtgq+38wcHR71fIAMlRyxU/l/sxSLIqe7AFodTMwYAMmqFeIGGwyOiJ9c
+ EG+5wnZ6txwrOqiVl1m5geJ86I9+U6sntLjF9vE0Zh8sqYLRJ3VTCkilMKvZUpWNlZ5DWyjeqce
+ BByDb7acWuUqo29H00VptZF26Dhvsjfd+xBg628FV2QbpXCWcAcRW7tNFWqIwEcAXr9ycoVKYbi
+ B1GXuXkMYZG2DDJgiSI9TOAJJ3CneKiXKB7gmVyMwpamchp1
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-RB3 Gen 2 can't use the new bindings for PM7325, since the driver has no
+RB3 Gen 2 can't use the new bindings for PM8350C, since the driver has no
 description of its functions.
 
-Add one, covering the GPIOs and the temperature alarm. They are located at
-different addresses compared to the older PMICs. The PMIC uses just one
-user ID, so its node is told apart from the existing bindings only by the
-lack of the #address-cells property. All existing nodes have it.
+Add one, covering the GPIOs, the temperature alarm and the LPG. The flash
+LED controller is not covered yet.
 
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/mfd/qcom-spmi-pmic.c | 20 ++++++++++++++++++--
- 1 file changed, 18 insertions(+), 2 deletions(-)
+ drivers/mfd/qcom-spmi-pmic.c | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
 
 diff --git a/drivers/mfd/qcom-spmi-pmic.c b/drivers/mfd/qcom-spmi-pmic.c
-index 977bfc0140da..ead1801c92e4 100644
+index ead1801c92e4..d1bc061b73a7 100644
 --- a/drivers/mfd/qcom-spmi-pmic.c
 +++ b/drivers/mfd/qcom-spmi-pmic.c
-@@ -105,11 +105,21 @@ static DEFINE_MUTEX(pmic_spmi_revid_lock);
- #define PMIC_IRQ_NAMED(_name, _periph, _irq, _type)			\
- 	{ .name = (_name), .periph = (_periph), .irq = (_irq), .type = (_type) }
- 
--#define PMIC_CELL_GPIO(_name)						\
-+#define PMIC_CELL_GPIO_BASE(_name, _base)				\
- 	{								\
- 		.name = (_name),					\
- 		.prop = "gpio-controller",				\
--		.reg = { 0xc000 },					\
-+		.reg = { (_base) },					\
-+	}
-+
-+#define PMIC_CELL_GPIO(_name)	PMIC_CELL_GPIO_BASE(_name, 0xc000)
-+
-+#define PMIC_CELL_TEMP_ALARM_A00					\
-+	{								\
-+		.name = "spmi-temp-alarm",				\
-+		.prop = "#thermal-sensor-cells",			\
-+		.reg = { 0xa00 },					\
-+		PMIC_IRQS(PMIC_IRQ(0xa, 0, IRQ_TYPE_EDGE_BOTH)),	\
- 	}
- 
- #define PMIC_CELL_TEMP_ALARM						\
-@@ -228,6 +238,11 @@ static const struct pmic_spmi_cell pm7250b_cells[] = {
- 	PMIC_CELL_TYPEC_PM8150B,
+@@ -282,6 +282,15 @@ static const struct pmic_spmi_cell pm8150l_cells[] = {
+ 	PMIC_CELL_LPG("pm8150l-lpg"),
  };
  
-+static const struct pmic_spmi_cell pm7325_cells[] = {
-+	PMIC_CELL_GPIO_BASE("pm7325-gpio", 0x8800),
++static const struct pmic_spmi_cell pm8350c_cells[] = {
++	PMIC_CELL_GPIO_BASE("pm8350c-gpio", 0x8800),
 +	PMIC_CELL_TEMP_ALARM_A00,
++	{
++		.name = "pm8350c-pwm",
++		.node = "pwm",
++	},
 +};
 +
- static const struct pmic_spmi_cell pm8150_cells[] = {
- 	PMIC_CELL_GPIO("pm8150-gpio"),
- 	PMIC_CELL_ADC5,
-@@ -318,6 +333,7 @@ static const struct of_device_id pmic_spmi_id_table[] = {
- 	{ .compatible = "qcom,pm660", .data = N_USIDS(2) },
- 	{ .compatible = "qcom,pm660l", .data = N_USIDS(2) },
- 	{ .compatible = "qcom,pm7250b", .data = PMIC_CELLS(2, pm7250b_cells) },
-+	{ .compatible = "qcom,pm7325", .data = PMIC_CELLS(1, pm7325_cells) },
- 	{ .compatible = "qcom,pm8004", .data = N_USIDS(2) },
- 	{ .compatible = "qcom,pm8005", .data = N_USIDS(2) },
- 	{ .compatible = "qcom,pm8019", .data = N_USIDS(2) },
+ static const struct pmic_spmi_cell pm8916_cells[] = {
+ 	{
+ 		.name = "pm8916-gpio-mpp",
+@@ -344,6 +353,7 @@ static const struct of_device_id pmic_spmi_id_table[] = {
+ 	{ .compatible = "qcom,pm8150c", .data = PMIC_CELLS(2, pm8150c_cells) },
+ 	{ .compatible = "qcom,pm8150l", .data = PMIC_CELLS(2, pm8150l_cells) },
+ 	{ .compatible = "qcom,pm8226", .data = N_USIDS(2) },
++	{ .compatible = "qcom,pm8350c", .data = PMIC_CELLS(1, pm8350c_cells) },
+ 	{ .compatible = "qcom,pm8841", .data = N_USIDS(2) },
+ 	{ .compatible = "qcom,pm8901", .data = N_USIDS(2) },
+ 	{ .compatible = "qcom,pm8909", .data = N_USIDS(2) },
 
 -- 
 2.47.3
