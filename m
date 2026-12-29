@@ -1,90 +1,121 @@
-From: Christoph Krapp <achterin@gmail.com>
-Date: Tue, 29 Dec 2026 11:26:49 +0100
-Subject: [PATCH mt76] wifi: mt76: mt7996: keep the throttle state when a
- band starts
+From: Wiktor Krokosz <krokosik@pm.me>
+Date: Tue, 29 Dec 2026 11:48:55 +0100
+Subject: [PATCH] mtd: spi-nor: do not read the status register on resume
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261229-mt7996-throttle-v1-1-10d2310fc2fc@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQ7CIBBFr9LMWqKQBsWrGBcMjIJRambQmDS9e
- 6Eu38/7bwYhziRwHmZg+mbJU2mgdwOE5MudVI6NwRyM1cY49apH56yqiadan6QQUZ+s81bHEdr
- rzXTLv614gSZbuP5X+eCDQu2x7qGXdmZfQupTwbjf7GVZAUJTjJSUAAAA
-X-Change-ID: 20261229-mt7996-throttle-bbb1869a61d4
-To: Felix Fietkau <nbd@nbd.name>, Lorenzo Bianconi <lorenzo@kernel.org>, 
- Ryder Lee <ryder.lee@mediatek.com>
-Cc: Shayne Chen <shayne.chen@mediatek.com>, 
- Sean Wang <sean.wang@mediatek.com>, linux-wireless@vger.kernel.org, 
- linux-mediatek@lists.infradead.org, Christoph Krapp <achterin@gmail.com>
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261229-spi-nor-resume-sr-v1-1-0811129592c8@pm.me>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqDQAxG4atI1g04YRjQq0gXrf1tIzhKUktBv
+ HtHu/wW723kMIVTW21k+KjrnAvCpaL+dctPsD6KSWpJQaRhX5TzbGzwdQK7caxjDIOgSSlQ6Rb
+ DoN/z2V3/9vU+on8fI9r3H3Czidh1AAAA
+X-Change-ID: 20261229-spi-nor-resume-sr-40441f2e9661
+To: Pratyush Yadav <pratyush@kernel.org>, Michael Walle <mwalle@kernel.org>
+Cc: Takahiro Kuwano <takahiro.kuwano@infineon.com>, 
+ Miquel Raynal <miquel.raynal@bootlin.com>, 
+ Richard Weinberger <richard@nod.at>, Vignesh Raghavendra <vigneshr@ti.com>, 
+ linux-mtd@lists.infradead.org, linux-kernel@vger.kernel.org, 
+ regressions@lists.linux.dev, stable@vger.kernel.org, 
+ Wiktor Krokosz <krokosik@pm.me>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798540010; l=2666;
- i=achterin@gmail.com; s=20261228; h=from:subject:message-id;
- bh=zsKHNazUrkFZV42RrNNn1fHryCzDVHNm18Uthn9V59s=;
- b=qosjN6BygW1b9fR4QHpc1Lj8s9cZPhB2Gyz5n0wytBzHH7Gk91JI47QDWXG75fpMjhx8+pwaJ
- O2mH2yMbkz3DBF7JOBI3U9rr0CbsDRRXytRLXnuq2KBAOihWvuL/7Bd
-X-Developer-Key: i=achterin@gmail.com; a=ed25519;
- pk=9L4CrZCPWHcNu/C6ylT1u733Wn02NIbhnh/RsIJjeW4=
-X-Endpoint-Received: by B4 Relay for achterin@gmail.com/20261228 with auth_id=2023
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798541336; l=3662;
+ i=krokosik@pm.me; s=20261229; h=from:subject:message-id;
+ bh=dMgOvm0fWPpmahWcWsAWsw08SYc/ukF9BDvO4/qIZ3g=;
+ b=GXlPAyDBFSn+ABGwfKZX8eOpJO3tIOJS3e+fNurqiYDUqPuxhzpgiA6KAvjs/SnUtOw6SN2d7
+ JPrv1iIRKuwD8NnB+FC/mz48I+kAnuCw1a4lDTj7AyRaRQkdFuFhEnI
+X-Developer-Key: i=krokosik@pm.me; a=ed25519;
+ pk=jVC7A8ojxH4+0UJ3pBGh4+ZExEDEedGcvMNUICCGILU=
+X-Endpoint-Received: by B4 Relay for krokosik@pm.me/20261229 with auth_id=2038
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-mt7996_run() always sets the throttling duty cycle to its maximum, but
-cdev_state still holds the state set through the cooling device. After a
-band was stopped and started again, or after a full chip reset, the cooling
-device reports a state that is no longer in effect. Writing the same state
-again does not help, because mt7996_thermal_set_cur_throttle_state()
-returns early if the state did not change.
+Commit b7b63475903c ("mtd: spi-nor: Create a local SR cache") added a
+read of the status register to spi_nor_init(). The value goes into a
+cache that is used only by debugfs. The commit message says that the
+cache is initialized once during early init. However, spi_nor_resume()
+also calls spi_nor_init(), so the flash is now read on every resume.
 
-A state set while the band is stopped gets lost in the same way.
+On a Surface Pro 8 (Tiger Lake, intel-spi 8086:a0a4, Winbond w25q256jw),
+this read can delay resume by 5 seconds. If a UEFI variable is written
+while the system is running, the SPI controller stays busy until the
+next reboot. The read then waits for the full INTEL_SPI_TIMEOUT, and
+user space stays frozen during that time.
 
-Use cdev_state to set the duty cycle when a band starts.
+These are the times with pm_print_times enabled.
 
-Fixes: 21f290884bc1 ("wifi: mt76: connac: add thermal protection support for mt7996")
-Signed-off-by: Christoph Krapp <achterin@gmail.com>
+Before a UEFI variable is written:
+  mtd mtd0: PM: mtd_cls_resume [mtd] returned 0 after 42 usecs
+
+On each resume after it is written:
+  mtd mtd0: PM: mtd_cls_resume [mtd] returned 0 after 5000068 usecs
+
+To reproduce the problem:
+
+  efibootmgr --bootnext XXXX && efibootmgr --delete-bootnext
+  systemctl suspend
+
+It is probably a firmware bug that the controller stays busy. Even so,
+the kernel does not need to read this register on resume. Fill the cache
+in spi_nor_scan() instead, so that the read happens only at probe. The
+cache is still updated when the locking bits are changed.
+
+Claude Code was used to find the cause and to write this patch.
+
+Fixes: b7b63475903c ("mtd: spi-nor: Create a local SR cache")
+Cc: stable@vger.kernel.org
+Signed-off-by: Wiktor Krokosz <krokosik@pm.me>
 ---
-I used an LLM (Claude) to find the bug and write the fix, reviewed it and
-tested it as described below.
+I found this on 7.3.1 with the linux-surface patches, which do not
+change anything in drivers/mtd. I tested the fix on the same kernel.
+After a UEFI variable was written, mtd_cls_resume took 1 usec in both of
+the resumes that I tested, and the screen responded immediately.
 
-Tested on an ASUS RT-BE59 (MT7991AV, PCI ID 14c3:7992), using the mt76
-driver from this tree (238127baf887) on OpenWrt's 6.18 kernel and mac80211,
-with small changes to make it build and load there. For the test, I also
-lowered the minimum for temp1_crit and temp1_max so that throttling starts
-at 30 °C, and used the thermal event IDs from openwrt/mt76 commit
-d60b677dde52, because throttle1 always reads 0 without them.
+The controller was still busy during that test. Reading 4 KiB from
+/dev/mtd0ro took 3 ms before the variable was written. After the two
+resumes, the same read failed with ETIMEDOUT after 5 seconds.
 
-Duty cycle reported by the firmware and download speed on 5 GHz, with the
-cooling device at state 60. Throttling in effect is 10 %, state 0 gives
-25 %:
+This version is rebased on spi-nor/next. I compiled it there with W=1
+but have not run it.
 
-                                 without the fix    with the fix
-  5 GHz stopped and started      25 %, 241 Mbit/s   10 %, 101 Mbit/s
-  state set while 5 GHz stopped  25 %, 235 Mbit/s   10 %, 102 Mbit/s
-  full chip reset                25 %, 234 Mbit/s   10 %, 99 Mbit/s
+I have not bisected this. In 6.19.8, the resume code does not read the
+status register of this flash chip.
 
-mt7915_run() sets the maximum in the same way, so mt7915 looks affected as
-well. I left it unchanged because I have not tested it.
+I used Claude Code to track down the cause from the system logs and the
+kernel source, and to write the patch and this text. I ran the tests on
+the laptop myself.
 ---
- drivers/net/wireless/mediatek/mt76/mt7996/main.c | 3 ++-
- 1 file changed, 2 insertions(+), 1 deletion(-)
+ drivers/mtd/spi-nor/core.c | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/net/wireless/mediatek/mt76/mt7996/main.c b/drivers/net/wireless/mediatek/mt76/mt7996/main.c
-index 27d9c3cea..57591f763 100644
---- a/drivers/net/wireless/mediatek/mt76/mt7996/main.c
-+++ b/drivers/net/wireless/mediatek/mt76/mt7996/main.c
-@@ -39,7 +39,8 @@ int mt7996_run(struct mt7996_phy *phy)
+diff --git a/drivers/mtd/spi-nor/core.c b/drivers/mtd/spi-nor/core.c
+index 91e140f47..0a7015a50 100644
+--- a/drivers/mtd/spi-nor/core.c
++++ b/drivers/mtd/spi-nor/core.c
+@@ -3169,7 +3169,6 @@ static int spi_nor_init(struct spi_nor *nor)
+ 	 * protection bits are volatile. The latter is indicated by
+ 	 * SNOR_F_SWP_IS_VOLATILE.
+ 	 */
+-	spi_nor_cache_sr_lock_bits(nor, NULL);
+ 	if (IS_ENABLED(CONFIG_MTD_SPI_NOR_SWP_DISABLE) ||
+ 	    (IS_ENABLED(CONFIG_MTD_SPI_NOR_SWP_DISABLE_ON_VOLATILE) &&
+ 	     params->flags & SNOR_F_SWP_IS_VOLATILE)) {
+@@ -3532,6 +3531,12 @@ int spi_nor_scan(struct spi_nor *nor, const char *name,
  	if (ret)
- 		goto disable_radio;
+ 		return ret;
  
--	ret = mt7996_mcu_set_thermal_throttling(phy, MT7996_THERMAL_THROTTLE_MAX);
-+	ret = mt7996_mcu_set_thermal_throttling(phy, MT7996_THERMAL_THROTTLE_MAX -
-+						     phy->cdev_state);
++	/*
++	 * Only debugfs uses this cache, so fill it once here. spi_nor_init() also
++	 * runs on resume, where a busy controller stalls the read for 5 seconds.
++	 */
++	spi_nor_cache_sr_lock_bits(nor, NULL);
++
+ 	/* Send all the required SPI flash commands to initialize device */
+ 	ret = spi_nor_init(nor);
  	if (ret)
- 		goto disable_radio;
- 
 
 ---
-base-commit: 238127baf88779c7d6c4656baca0882affd8276d
-change-id: 20261229-mt7996-throttle-bbb1869a61d4
+base-commit: ded8be76c0fa9ec26ffa03e8da27c0f60f0c8c1a
+change-id: 20261229-spi-nor-resume-sr-40441f2e9661
 
 Best regards,
 --  
-Christoph Krapp <achterin@gmail.com>
+Wiktor Krokosz <krokosik@pm.me>
 
