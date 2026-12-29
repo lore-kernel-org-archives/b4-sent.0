@@ -1,77 +1,84 @@
-From: Maoyi Xie <maoyixie.tju@gmail.com>
-Date: Tue, 29 Dec 2026 16:40:48 +0800
-Subject: [PATCH] iio: accel: kionix-kx022a: Check for FIFO status read
- errors
+From: Maksim Kukuruza <cyeteam@proton.me>
+Subject: [PATCH net v2 0/2] net: wwan: t7xx: Fix TX release and raw IP RX
+ headers
+Date: Tue, 29 Dec 2026 12:54:13 +0400
+Message-Id: <20261229-b4-t7xx-fm350-s1-v2-0-ec45ade0692a@proton.me>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-kx022a-fifo-status-error-v1-1-0e7212757de6@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAA9yM2sC/3WMQQrCMBBFr1Jm7UA72IBeRVxM0omNQiIzbSmU3
- t1G1y7f5/23gYkmMbg2G6gsyVLJB3SnBsLI+SGYhoOBWnId0QVfa0vEGFMsaBNPs6GoFsW+6wd
- /dj1TdHDc3yoxrd/07f5jm/1TwlR71fBsgl45h7FOf8vVg33/ACOhiHisAAAA
-X-Change-ID: 20261229-kx022a-fifo-status-error-515db465a2f6
-To: Matti Vaittinen <mazziesaccount@gmail.com>, 
- Jonathan Cameron <jic23@kernel.org>
-Cc: Mehdi Djait <mehdi.djait@linux.intel.com>, 
- Maoyi Xie <maoyixie.tju@gmail.com>, Andy Shevchenko <andy@kernel.org>, 
- David Lechner <dlechner@baylibre.com>, 
- =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, linux-iio@vger.kernel.org
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WNwQ6CMBBEf4Xs2TV0wRY4+R+Gg8Wt1ISWtJVgC
+ P8u4NnjTN68WSBysByhyRYIPNlovdsCnTLo+rt7MtrHloFykoIEoS4xqXlGMxSXHKNAU1EtK60
+ q1RFsszGwsfOhvIHjBO2vjG/94i7tsh3rbUw+fI7jSRzw/49JYI6qKIwpJclayesYfPLuPDC06
+ 7p+ASGpFYfHAAAA
+X-Change-ID: 20261212-b4-t7xx-fm350-s1-f82968b787c2
+To: Chandrashekar Devegowda <chandrashekar.devegowda@intel.com>, 
+ Liu Haijun <haijun.liu@mediatek.com>, 
+ Ricardo Martinez <ricardo.martinez@linux.intel.com>, 
+ Loic Poulain <loic.poulain@oss.qualcomm.com>, 
+ Sergey Ryazanov <ryazanov.s.a@gmail.com>, 
+ Johannes Berg <johannes@sipsolutions.net>, 
+ Andrew Lunn <andrew+netdev@lunn.ch>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>
+Cc: netdev@vger.kernel.org, Willem de Bruijn <willemb@google.com>, 
+ Ilpo Jarvinen <ilpo.jarvinen@linux.intel.com>, 
+ Maksim Kukuruza <cyeteam@proton.me>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798533647; l=1820;
- i=maoyixie.tju@gmail.com; s=20261205; h=from:subject:message-id;
- bh=qEXNm/armfssAuizzr9a2MQpgxtpoAV29gv4qZKIow4=;
- b=Cdfn8rIrSC4bXO63+WbI5vBkVukZfmMHoOkXQss+ZYetNz50mTNfecqQC6cqnKEN4bUrYHNVq
- QmZyRlfFFBpDbTZntjZ9qx5cYSrEvkrANyIJjI9FMLOA4GbpVvYBXiE
-X-Developer-Key: i=maoyixie.tju@gmail.com; a=ed25519;
- pk=ydzJ0f1uQvj5L6EhJ06HNQgqdJc9AbK3VpVFt+TW8R8=
-X-Endpoint-Received: by B4 Relay for maoyixie.tju@gmail.com/20261205 with auth_id=1755
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798534453; l=2259;
+ i=cyeteam@proton.me; s=proton; h=from:subject:message-id;
+ bh=XEgAjoRw0B3DP7+VsGQiMvt5+DzJxQmRE6TvOAiIP7o=;
+ b=x2wr78QhE/wXCRtlPEcv+Zb/gtoBb86GtdOU0m85VGe4agqCiDY5TE2E2YhJieFxIukm6yDuF
+ rakBz96l3WoCDsYmz6Pv9kXQC1Y11k7HhhBroFljpLYHq0viLN8bEI+
+X-Developer-Key: i=cyeteam@proton.me; a=ed25519;
+ pk=uUJG+WREb5BxI+5gcvuWh+gdI+boUQNjJ4NhBkL1ptI=
+X-Endpoint-Received: by B4 Relay for cyeteam@proton.me/proton with auth_id=1847
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-get_fifo_bytes_available() returns a negative error code when the buffer
-status read fails, but __kx022a_fifo_flush() uses the value as a byte
-count. With -ENXIO, for example after a missing ACK on I2C, the sample
-count becomes -1. The comparison with the unsigned number of requested
-samples then sets the count to that number, which can exceed the FIFO
-length.
+This v2 replaces the nine-patch v1 series with two small, independent fixes
+for the MediaTek T700 data path: skip TX buffer release when hardware hasn't
+completed any descriptor, and set the MAC header before handing a raw IP
+packet to GRO.
 
-If the next transfer works, a non-blocking read of 44 samples from a
-KX022A can write 264 bytes into the 258 bytes of fifo_buffer.
+Both bugs showed up on my Fibocom FM350-GL, which had TX stalls and an RX
+panic on an out-of-tree driver carrying a larger set of fixes. I haven't
+booted this exact two-patch series on hardware. Instead, I tested the pair,
+each patch on its own, and the unpatched baseline in x86-64 QEMU with
+instrumented KUnit builds on 38541e187605. The TX test used fixed ring
+indices without DMA, and the RX test checked IPv4 and IPv6 skbs at the GRO
+call. The net_core KUnit suite passed in all four builds. After rebasing
+onto net/main (a786e9f71866), I also built t7xx with GCC and Clang at W=1.
 
-Return the error, as the driver did before the status read was moved
-into a callback.
+Claude helped track down both bugs and wrote the original patches. Codex
+reviewed the series, changed the TX expression to preserve zero-budget
+callers, ran the local checks, and drafted the v2 commit messages.
 
-Fixes: 774c3fabc9ff ("iio: accel: kionix-kx022a: Add a function to retrieve number of bytes in buffer")
-Cc: stable@vger.kernel.org
-Signed-off-by: Maoyi Xie <maoyixie.tju@gmail.com>
+Changes in v2:
+- Rebase onto current net/main (a786e9f71866) as Willem de Bruijn requested.
+- Trim the series to v1 1/9 and 8/9 as 1/2 and 2/2, replacing all of v1.
+- Use a conditional minimum in TX release so a zero budget still means no
+  limit. Leave the RX diff unchanged and update the test notes in both
+  patches.
+- Drop Cc: stable@vger.kernel.org.
+- Hold v1 3/9 and 4/9 for a separate polling series.
+- Drop v1 2/9, 5/9, 6/9, 7/9, and 9/9 while reworking credit accounting,
+  suspend handling, queue wakeups, and empty fragments after Sashiko's
+  review.
+- Link to v1: https://lore.kernel.org/netdev/20261212-b4-t7xx-fm350-s1-v1-0-733ff4626976@proton.me/
+
+Signed-off-by: Maksim Kukuruza <cyeteam@proton.me>
 ---
-Found with a CodeQL-based static analysis tool that we are developing.
-Reproduced in a userspace harness under AddressSanitizer. Not tested on
-hardware.
+Maksim Kukuruza (2):
+      net: wwan: t7xx: Skip TX release when no DRB is done
+      net: wwan: t7xx: Set the MAC header of RX packets
 
-I used an LLM to help write the harness and this patch.
+ drivers/net/wwan/t7xx/t7xx_hif_dpmaif_tx.c | 2 +-
+ drivers/net/wwan/t7xx/t7xx_netdev.c        | 1 +
+ 2 files changed, 2 insertions(+), 1 deletion(-)
 ---
- drivers/iio/accel/kionix-kx022a.c | 2 ++
- 1 file changed, 2 insertions(+)
-
-diff --git a/drivers/iio/accel/kionix-kx022a.c b/drivers/iio/accel/kionix-kx022a.c
-index a132af87fb5e..77cae979dad4 100644
---- a/drivers/iio/accel/kionix-kx022a.c
-+++ b/drivers/iio/accel/kionix-kx022a.c
-@@ -789,6 +789,8 @@ static int __kx022a_fifo_flush(struct iio_dev *idev, unsigned int samples,
- 	int ret, i;
- 
- 	fifo_bytes = data->chip_info->get_fifo_bytes_available(data);
-+	if (fifo_bytes < 0)
-+		return fifo_bytes;
- 
- 	if (fifo_bytes % KX022A_FIFO_SAMPLES_SIZE_BYTES)
- 		dev_warn(data->dev, "Bad FIFO alignment. Data may be corrupt\n");
-
----
-base-commit: 319efe8b5c29fc5ebdd095e9e2727b2b2ce3666d
-change-id: 20261229-kx022a-fifo-status-error-515db465a2f6
+base-commit: a786e9f71866ac875e994e166e555e1da57042c4
+change-id: 20261212-b4-t7xx-fm350-s1-f82968b787c2
 
 Best regards,
--- 
-Maoyi Xie <maoyixie.tju@gmail.com>
+--  
+Maksim Kukuruza <cyeteam@proton.me>
 
