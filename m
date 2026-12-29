@@ -1,10 +1,11 @@
 From: Jian Hu <jian.hu@amlogic.com>
-Date: Tue, 29 Dec 2026 19:44:26 +0800
-Subject: [PATCH 02/12] clk: versaclock3: Handle divider_get_val() errors
+Date: Tue, 29 Dec 2026 19:44:27 +0800
+Subject: [PATCH 03/12] clk: hisilicon: clkdivider-hi6220: Handle
+ divider_get_val() errors
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-clk-divider-get-val-checks-v1-2-7a2384e5ab56@amlogic.com>
+Message-Id: <20261229-clk-divider-get-val-checks-v1-3-7a2384e5ab56@amlogic.com>
 References: <20261229-clk-divider-get-val-checks-v1-0-7a2384e5ab56@amlogic.com>
 In-Reply-To: <20261229-clk-divider-get-val-checks-v1-0-7a2384e5ab56@amlogic.com>
 To: Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
@@ -45,53 +46,51 @@ Cc: linux-clk@vger.kernel.org, linux-arm-kernel@lists.infradead.org,
  linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org, 
  freedreno@lists.freedesktop.org, Jian Hu <jian.hu@amlogic.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798544668; l=1472;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798544668; l=1360;
  i=jian.hu@amlogic.com; s=20261225; h=from:subject:message-id;
- bh=k7O1NYnfGzWwePaGmaQsNxK35SBCyILvpi9/YCSEkkI=;
- b=dC+c0XmRlqoCcjI6Dunjskg8uDSHu7vsk4yNpPN6JomOgCqxE9a3zE5+CNUy6hxWsUm7bWT9c
- Nl2WyjAduIFD4LsOizYgZLiDuz51gdtOvY0VtIVVntHOutfjTq/Yf/u
+ bh=lZ44G2xqZmHW4OSv/ylrz7HiP9R8/UxQpwMLeTkHnpM=;
+ b=0JZCMtC9YopckvkaKYf5JQFcxAJrBo9uamkcFldA7OCy5h0hEEY1Dbmxhk2p8BRQSI1DqwPPo
+ IZtinXLO0EvCtR8i2yh47PO3ov1twkci3lSc4pfHCDmdC7s4lBWlcef
 X-Developer-Key: i=jian.hu@amlogic.com; a=ed25519;
  pk=s0vLpX6fGNATP1IjsnrN0QwjwQX4WKz+dLjyhwULRvU=
 X-Endpoint-Received: by B4 Relay for jian.hu@amlogic.com/20261225 with auth_id=1994
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
 divider_get_val() returns -EINVAL when the requested rate cannot be
-represented by the divider table or flags. vc3_div_set_rate() stores the
-result in an unsigned int and writes it shifted through
-regmap_update_bits() without checking for an error, so an invalid rate
-corrupts the divider field instead of failing.
+represented by the divider table or flags. hi6220_clkdiv_set_rate()
+passes the result directly to the register update without checking for
+an error, so an invalid rate corrupts the divider field instead of
+failing.
 
-Store the result in an int and return the error before updating the
-register.
+Return the error before touching the register.
 
-Fixes: 6e9aff555db7 ("clk: Add support for versa3 clock driver")
+Fixes: 72ea48610d43 ("clk: hi6220: Clock driver support for Hisilicon hi6220 SoC")
 Signed-off-by: Jian Hu <jian.hu@amlogic.com>
 ---
- drivers/clk/clk-versaclock3.c | 6 ++++--
- 1 file changed, 4 insertions(+), 2 deletions(-)
+ drivers/clk/hisilicon/clkdivider-hi6220.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/clk/clk-versaclock3.c b/drivers/clk/clk-versaclock3.c
-index 27b6cf70f3ae..b9919764094a 100644
---- a/drivers/clk/clk-versaclock3.c
-+++ b/drivers/clk/clk-versaclock3.c
-@@ -532,13 +532,15 @@ static int vc3_div_set_rate(struct clk_hw *hw, unsigned long rate,
- {
- 	struct vc3_hw_data *vc3 = container_of(hw, struct vc3_hw_data, hw);
- 	const struct vc3_div_data *div_data = vc3->data;
--	unsigned int value;
-+	int value;
+diff --git a/drivers/clk/hisilicon/clkdivider-hi6220.c b/drivers/clk/hisilicon/clkdivider-hi6220.c
+index cc53d0a33e3c..858348ce2a18 100644
+--- a/drivers/clk/hisilicon/clkdivider-hi6220.c
++++ b/drivers/clk/hisilicon/clkdivider-hi6220.c
+@@ -74,13 +74,15 @@ static int hi6220_clkdiv_set_rate(struct clk_hw *hw, unsigned long rate,
  
- 	value = divider_get_val(rate, parent_rate, div_data->table,
- 				div_data->width, div_data->flags);
+ 	value = divider_get_val(rate, parent_rate, dclk->table,
+ 				dclk->width, CLK_DIVIDER_ROUND_CLOSEST);
 +	if (value < 0)
 +		return value;
- 	return regmap_update_bits(vc3->regmap, div_data->offs,
- 				  VC3_DIV_MASK(div_data->width) << div_data->shift,
--				  value << div_data->shift);
-+				  (unsigned int)value << div_data->shift);
- }
  
- static const struct clk_ops vc3_div_ops = {
+ 	if (dclk->lock)
+ 		spin_lock_irqsave(dclk->lock, flags);
+ 
+ 	data = readl_relaxed(dclk->reg);
+ 	data &= ~(div_mask(dclk->width) << dclk->shift);
+-	data |= value << dclk->shift;
++	data |= (u32)value << dclk->shift;
+ 	data |= dclk->mask;
+ 
+ 	writel_relaxed(data, dclk->reg);
 
 -- 
 2.53.0
