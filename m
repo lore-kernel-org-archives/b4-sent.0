@@ -1,46 +1,46 @@
 From: Shahak Morag <smorag@akamai.com>
-Date: Tue, 29 Dec 2026 14:49:23 +0200
-Subject: [PATCH] fbcon: do not grow the text grid beyond the active video
- mode
+Date: Tue, 29 Dec 2026 14:50:05 +0200
+Subject: [PATCH] media: vicodec: check capture buffer size before decoding
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-p-25-v1-1-9be547153b10@akamai.com>
-X-B4-Tracking: v=1; b=H4sIAFKsM2sC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
- vPSU3UzU4B8JSMDIzNDIyML3QJdI1NdsxRL4yQjU7O0FNM0JaDSgqLUtMwKsDHRsRB+cWlSVmp
- yCUivUm0tAAnYcndoAAAA
-X-Change-ID: 20261228-p-25-6d93b256fd5f
-To: Helge Deller <deller@gmx.de>, Thomas Zimmermann <tzimmermann@suse.de>, 
- Simona Vetter <simona@ffwll.ch>
-Cc: dri-devel@lists.freedesktop.org, linux-fbdev@vger.kernel.org, 
- Arad Cohen <arcohen@akamai.com>, stable@vger.kernel.org, 
- Shahak Morag <smorag@akamai.com>
+Message-Id: <20261229-p-26-v1-1-1478f28569db@akamai.com>
+X-B4-Tracking: v=1; b=H4sIAHysM2sC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDIyML3QJdIzNdw6Rkk7SUVHMDQ9NEJaDSgqLUtMwKsDHRsRB+cWlSVmp
+ yCUivUm0tAMrnF9BoAAAA
+X-Change-ID: 20261228-p-26-1bc4fde7015a
+To: Hans Verkuil <hverkuil@kernel.org>, 
+ Mauro Carvalho Chehab <mchehab@kernel.org>, 
+ Dafna Hirschfeld <dafna3@gmail.com>
+Cc: Mauro Carvalho Chehab <mchehab+samsung@kernel.org>, 
+ linux-media@vger.kernel.org, Arad Cohen <arcohen@akamai.com>, 
+ stable@vger.kernel.org, Shahak Morag <smorag@akamai.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798548562; l=2154;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798548604; l=3488;
  i=smorag@akamai.com; s=20261228; h=from:subject:message-id;
- bh=gcti6Lz4KrvnIWJn6nIeBePwv/mKQ8fXSAigoTufPgI=;
- b=iuF/cG8GTuuLqVGoyUE02j2EpVfZeyLUSkItWIHH8GhpyQujOqR+Gl6OAbwXuKV+qfKgA7zq9
- jFPfNxuRFP6D7nPkhN/HaH6GIFaglp6mf2mrilwAHSnTVeseGWAycuw
+ bh=1ItiP2if/CfJ5ps6koZ7ciyrmKHk66pflO6C304OZIg=;
+ b=ec0nXX7yfdoaATNkfcFME12032ds8DvF1CXZPGcT/yXL36niVcySisC7ZSZuqAyvwAWoN5O4E
+ nrony+eMwDoCKiUv2/X+sKoO/tAQijPi8VvunNfiWRW8iiRfsTlWITN
 X-Developer-Key: i=smorag@akamai.com; a=ed25519;
  pk=q1prGq9QL1BKPmff6tqQEAiGPqJMbq6axbIXMryVotQ=
 X-Endpoint-Received: by B4 Relay for smorag@akamai.com/20261228 with auth_id=2027
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-fbcon_resize() accepts a console size if some mode in info->modelist
-can hold it, but it only switches to that mode for a visible KD_TEXT
-console and ignores the return value of fb_set_var(). Otherwise the
-grid is resized while the active mode stays smaller.
+The stateful decoder updates the CAPTURE format from the first stream
+header in vicodec_buf_queue(), even when CAPTURE buffers were already
+allocated for a smaller format. start_streaming() then uses the larger
+coded size, and v4l2_fwht_decode() writes a full frame past the end of
+the small capture buffer. The stateless decoder reads the reference
+buffer with the current coded size without checking its size either.
 
-bit_putcs() clips to the screen, but the rotated renderers
-cw_putcs(), ud_putcs() and ccw_putcs() do not, so on a rotated
-console text is drawn past the end of the framebuffer memory.
-
-After the optional mode switch, refuse a grid that does not fit in
-the mode that is actually set.
+Before decoding, check that the destination buffer and, for stateless
+P-frames, the reference buffer are large enough for the frame, and
+fail the job otherwise.
 
 Found with an AI-assisted code review.
 
-Fixes: 1da177e4c3f4 ("Linux-2.6.12-rc2")
+Fixes: 3b15f68e19c2 ("media: vicodec: Add support for resolution change event.")
+Fixes: 997deb811bf5 ("media: vicodec: Add support for stateless decoder.")
 Cc: stable@vger.kernel.org
 Co-developed-by: Arad Cohen <arcohen@akamai.com>
 Signed-off-by: Arad Cohen <arcohen@akamai.com>
@@ -49,36 +49,63 @@ Signed-off-by: Shahak Morag <smorag@akamai.com>
 Retested on linux-next 20261221 (x86_64, KASAN, QEMU/KVM): the bug
 reproduces without this patch and does not with it.
 A reproducer is available to the maintainers on request.
-Tested on a KASAN kernel in QEMU (vfb, fbcon=rotate:1) with the
-reproducer; not tested on real hardware.
+Tested on a KASAN kernel in QEMU with the stateful decoder reproducer; the stateless P-frame check was not exercised.
 ---
- drivers/video/fbdev/core/fbcon.c | 9 +++++++++
- 1 file changed, 9 insertions(+)
+ drivers/media/test-drivers/vicodec/vicodec-core.c | 23 +++++++++++++++++++++++
+ 1 file changed, 23 insertions(+)
 
-diff --git a/drivers/video/fbdev/core/fbcon.c b/drivers/video/fbdev/core/fbcon.c
-index 2cc199343b84..1597394af5c8 100644
---- a/drivers/video/fbdev/core/fbcon.c
-+++ b/drivers/video/fbdev/core/fbcon.c
-@@ -2157,6 +2157,15 @@ static int fbcon_resize(struct vc_data *vc, unsigned int width,
- 				FB_ACTIVATE_FORCE;
- 			fb_set_var(info, &var);
- 		}
+diff --git a/drivers/media/test-drivers/vicodec/vicodec-core.c b/drivers/media/test-drivers/vicodec/vicodec-core.c
+index a6d12ab66a0f..00bc08e20655 100644
+--- a/drivers/media/test-drivers/vicodec/vicodec-core.c
++++ b/drivers/media/test-drivers/vicodec/vicodec-core.c
+@@ -252,6 +252,16 @@ static void update_state_from_header(struct vicodec_ctx *ctx)
+ 	ctx->state.quantization = ntohl(p_hdr->quantization);
+ }
+ 
++/* Bytes written by v4l2_fwht_decode() for the current decoder state */
++static unsigned int vicodec_decoded_size(struct vicodec_ctx *ctx)
++{
++	const struct v4l2_fwht_pixfmt_info *info =
++		get_q_data(ctx, V4L2_BUF_TYPE_VIDEO_CAPTURE)->info;
++
++	return ctx->state.coded_width * ctx->state.coded_height *
++	       info->sizeimage_mult / info->sizeimage_div;
++}
++
+ static int device_process(struct vicodec_ctx *ctx,
+ 			  struct vb2_v4l2_buffer *src_vb,
+ 			  struct vb2_v4l2_buffer *dst_vb)
+@@ -291,6 +301,9 @@ static int device_process(struct vicodec_ctx *ctx,
+ 				return -EINVAL;
+ 			if (ref_vb2_buf->state == VB2_BUF_STATE_ERROR)
+ 				ret = -EINVAL;
++			if (vb2_plane_size(ref_vb2_buf, 0) <
++			    vicodec_decoded_size(ctx))
++				return -EINVAL;
+ 			ctx->state.ref_frame.buf =
+ 				vb2_plane_vaddr(ref_vb2_buf, 0);
+ 		} else {
+@@ -322,6 +335,16 @@ static int device_process(struct vicodec_ctx *ctx,
+ 		if (comp_frame_size > ctx->comp_max_size)
+ 			return -EINVAL;
+ 		state->info = q_dst->info;
 +		/*
-+		 * The mode is only changed for a visible text console, and
-+		 * fb_set_var() may fail. Never let the text grid outgrow the
-+		 * mode that is actually set: the putcs/clear/bmove helpers
-+		 * (in particular the rotated ones) do not clip to it.
++		 * The decoder writes a full coded_width x coded_height frame
++		 * from the state, but the CAPTURE buffers may have been
++		 * allocated for a smaller format before the coded size was
++		 * updated from a stream header. Do not decode into a buffer
++		 * that cannot hold the frame.
 +		 */
-+		if (virt_w > info->var.xres / virt_fw ||
-+		    virt_h > info->var.yres / virt_fh)
++		if (vb2_plane_size(&dst_vb->vb2_buf, 0) <
++		    vicodec_decoded_size(ctx))
 +			return -EINVAL;
- 		var_to_display(p, &info->var, info);
- 		par->var = info->var;
- 	}
+ 		ret = v4l2_fwht_decode(state, p_src, p_dst);
+ 		if (ret < 0)
+ 			return ret;
 
 ---
 base-commit: a79543c10b2022bbe6bc557a4c2f945f3b959e9e
-change-id: 20261228-p-25-6d93b256fd5f
+change-id: 20261228-p-26-1bc4fde7015a
 
 Best regards,
 --  
