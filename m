@@ -1,11 +1,10 @@
 From: Jian Hu <jian.hu@amlogic.com>
-Date: Tue, 29 Dec 2026 19:44:28 +0800
-Subject: [PATCH 04/12] clk: nuvoton: ma35d1-divider: Handle
- divider_get_val() errors
+Date: Tue, 29 Dec 2026 19:44:29 +0800
+Subject: [PATCH 05/12] clk: lpc32xx: Handle divider_get_val() errors
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-clk-divider-get-val-checks-v1-4-7a2384e5ab56@amlogic.com>
+Message-Id: <20261229-clk-divider-get-val-checks-v1-5-7a2384e5ab56@amlogic.com>
 References: <20261229-clk-divider-get-val-checks-v1-0-7a2384e5ab56@amlogic.com>
 In-Reply-To: <20261229-clk-divider-get-val-checks-v1-0-7a2384e5ab56@amlogic.com>
 To: Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
@@ -46,50 +45,54 @@ Cc: linux-clk@vger.kernel.org, linux-arm-kernel@lists.infradead.org,
  linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org, 
  freedreno@lists.freedesktop.org, Jian Hu <jian.hu@amlogic.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798544668; l=1371;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798544668; l=1455;
  i=jian.hu@amlogic.com; s=20261225; h=from:subject:message-id;
- bh=LeFaIpYF3Eu9T4AAyRJK5aF3PTRa7oMtUVf5X9aSs00=;
- b=3+1FIDxuxLo9i6x9fsTmQWDUdc6s9KShvtObratXAKUe7SJcSKsM1iL0OgJlnDGxelbDUN85j
- 70I8JbQ3QAcCxKVUDIGwdZEoqlOzyWaLZuK/6kqEJTJneoUAm3yVMNv
+ bh=3BYr2SmwjLJ/t7+YQXV+4uOaPergXe1COf5oA5VZ1tU=;
+ b=vLbhYw13k1cwpyLmaUitHYiJkeUvo0etwurzjWFUA3k7A/Zv4RmbMCMulu1QrSTJaJLZ/XdeR
+ TgVPiNYk/iIAtXSHTsco/hlq4xS0cmr70HmDiQEtiXylPCmxTLE6mwd
 X-Developer-Key: i=jian.hu@amlogic.com; a=ed25519;
  pk=s0vLpX6fGNATP1IjsnrN0QwjwQX4WKz+dLjyhwULRvU=
 X-Endpoint-Received: by B4 Relay for jian.hu@amlogic.com/20261225 with auth_id=1994
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
 divider_get_val() returns -EINVAL when the requested rate cannot be
-represented by the divider table or flags. ma35d1_clkdiv_set_rate()
-subtracts one from the result and writes it into the divider field
-without checking for an error, so an invalid rate corrupts the register
-instead of failing.
+represented by the divider table or flags. clk_divider_set_rate() stores
+the result in an unsigned int and writes it shifted through
+regmap_update_bits() without checking for an error, so an invalid rate
+corrupts the divider field instead of failing.
 
-Return the error before touching the register.
+Store the result in an int and return the error before updating the
+register.
 
-Fixes: 691521a367cf ("clk: nuvoton: Add clock driver for ma35d1 clock controller")
+Fixes: f7c82a60ba26 ("clk: lpc32xx: add common clock framework driver")
 Signed-off-by: Jian Hu <jian.hu@amlogic.com>
 ---
- drivers/clk/nuvoton/clk-ma35d1-divider.c | 4 +++-
- 1 file changed, 3 insertions(+), 1 deletion(-)
+ drivers/clk/nxp/clk-lpc32xx.c | 6 ++++--
+ 1 file changed, 4 insertions(+), 2 deletions(-)
 
-diff --git a/drivers/clk/nuvoton/clk-ma35d1-divider.c b/drivers/clk/nuvoton/clk-ma35d1-divider.c
-index e992e7c30341..fd2907939e67 100644
---- a/drivers/clk/nuvoton/clk-ma35d1-divider.c
-+++ b/drivers/clk/nuvoton/clk-ma35d1-divider.c
-@@ -57,12 +57,14 @@ static int ma35d1_clkdiv_set_rate(struct clk_hw *hw, unsigned long rate, unsigne
+diff --git a/drivers/clk/nxp/clk-lpc32xx.c b/drivers/clk/nxp/clk-lpc32xx.c
+index ae2fa5341a2e..961985e27bec 100644
+--- a/drivers/clk/nxp/clk-lpc32xx.c
++++ b/drivers/clk/nxp/clk-lpc32xx.c
+@@ -983,14 +983,16 @@ static int clk_divider_set_rate(struct clk_hw *hw, unsigned long rate,
+ 				unsigned long parent_rate)
+ {
+ 	struct lpc32xx_clk_div *divider = to_lpc32xx_div(hw);
+-	unsigned int value;
++	int value;
  
- 	value = divider_get_val(rate, parent_rate, dclk->table,
- 				dclk->width, CLK_DIVIDER_ROUND_CLOSEST);
+ 	value = divider_get_val(rate, parent_rate, divider->table,
+ 				divider->width, divider->flags);
 +	if (value < 0)
 +		return value;
  
- 	spin_lock_irqsave(dclk->lock, flags);
+ 	return regmap_update_bits(clk_regmap, divider->reg,
+ 				  div_mask(divider->width) << divider->shift,
+-				  value << divider->shift);
++				  (unsigned int)value << divider->shift);
+ }
  
- 	data = readl_relaxed(dclk->reg);
- 	data &= ~(clk_div_mask(dclk->width) << dclk->shift);
--	data |= (value - 1) << dclk->shift;
-+	data |= (u32)(value - 1) << dclk->shift;
- 	data |= dclk->mask;
- 	writel_relaxed(data, dclk->reg);
- 
+ static const struct clk_ops lpc32xx_clk_divider_ops = {
 
 -- 
 2.53.0
