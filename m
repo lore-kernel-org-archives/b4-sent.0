@@ -1,10 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Tue, 29 Dec 2026 18:17:14 +0200
-Subject: [PATCH RFC v2 18/55] soc: qcom: pbs: Find the PBS of the same PMIC
+Date: Tue, 29 Dec 2026 18:17:15 +0200
+Subject: [PATCH RFC v2 19/55] thermal: qcom: temp-alarm: Support devices
+ created by the PMIC driver
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-b4-spmi-pmic-flat-v2-18-93df25316059@oss.qualcomm.com>
+Message-Id: <20261229-b4-spmi-pmic-flat-v2-19-93df25316059@oss.qualcomm.com>
 References: <20261229-b4-spmi-pmic-flat-v2-0-93df25316059@oss.qualcomm.com>
 In-Reply-To: <20261229-b4-spmi-pmic-flat-v2-0-93df25316059@oss.qualcomm.com>
 To: Stephen Boyd <sboyd@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
@@ -42,95 +43,138 @@ Cc: linux-kernel@vger.kernel.org, devicetree@vger.kernel.org,
  linux-watchdog@vger.kernel.org, linux-usb@vger.kernel.org, 
  linux-sound@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2683;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=4109;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=wptt51dNNBi1+MBGVkNEZBOO6xVC6IIE29Z/3YCY9rA=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrM903pmWwrBMrY/WqOxAgzJISzXGoeZqpICmaP
- eFe+TfVRySJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazPdNwAKCRCLPIo+Aiko
- 1bYuB/wM6CQyfDAgqRtzbqWcwTzV2TruOFVBUNcIDBj8yOuqs4cZwO1OYUJ4NNs72xeDFbXqdXZ
- Lm1NczNMj6NOAl8EC2S50EP/Q2qLEQlvimRR96k20C6e6zwGiSStjqwGBdoncRXHSH9e58r3LgU
- yKqSa2AsL8YM5CQAnrbvXM29DNCavSL9waLk2LMMrk71JdZlRtm0EsW8xxwworEPLf6Kcb5/tWN
- RNKWozbqavEywutbW3cRfDtvt2pfeWDqPkqXA0C5SODKdzGHodXXCikNhSogoMHV3d7/FZ/c+Yv
- fJcXhdR8IZwx1vIPxdDHTAUiedYbZkZ2vVblDqNBNtesn1pe
+ bh=UxUExNMZsDYWhoMLKglo1gJfuPFZK+6Vgi1eSg+NNH8=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrM905cmfxsPS3M/2510rZwjv4+Aql9r9fvLjIa
+ WPy4HvTCuyJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazPdOQAKCRCLPIo+Aiko
+ 1esmB/9pVdAIRVj23oWxp4WaF5YUebHXvsNBx77+KQcaLOfXBWtErb45jxJN5dgWzKrXq89EMc1
+ cL+2THFjSHjSeOMCjj4IADFSSQ9Y9IotfsXb/zWvj3pO34N7vOYtGc5kk/Yk5uob+74Ju+QJdeb
+ 14D5kOqsqzthnMeTwRbgrMCldO1p/qpKU1fskeAQgyIQTaqm2//9s9VE3IRy4kWooT3wrxg4rpH
+ 0H0WKHZaP9e3Bnc6e+CqAWezkNJ3wEXT8ijmbBMTZVvrFIbJS9FefRcsO7cxzQtBtGdQM8Eiahj
+ +XBUYkG4Ue8RE+whTHTNRCKeg3aSwY7667Xk2WzBsqpMmx/L
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The clients find the PBS using the qcom,pbs phandle. PMICs described by a
-single device node have no node for the PBS, since there is nothing in it
-which depends on the board, so there is nothing to point the phandle to.
+The driver depends on the device node of the function for the register
+base and the interrupt. This prevents it from being used by the PMICs
+which describe all their functions with a single device node, like
+PM8008. The temperature alarm is created by the PMIC driver there and
+has neither reg nor compatible properties.
 
-The PBS is always a part of the same PMIC as its client. If the client was
-created by the PMIC driver, find the PBS device sharing the node of the
-PMIC.
+Use the helper which gets the base from the platform device resource if
+there is one, and replace the module alias with a platform device ID
+table.
+
+The interrupt is named after the device node, which now can be the PMIC
+itself. Use a fixed name, matching the node name required by the
+bindings.
+
+PM8008 is an I2C device, so let the driver be built without SPMI if the
+PM8008 driver is enabled. The driver uses the regmap of its parent and
+doesn't need REGMAP_SPMI.
 
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/soc/qcom/qcom-pbs.c | 38 +++++++++++++++++++++++++++++---------
- 1 file changed, 29 insertions(+), 9 deletions(-)
+ drivers/thermal/qcom/Kconfig                |  4 ++--
+ drivers/thermal/qcom/qcom-spmi-temp-alarm.c | 21 ++++++++++++---------
+ 2 files changed, 14 insertions(+), 11 deletions(-)
 
-diff --git a/drivers/soc/qcom/qcom-pbs.c b/drivers/soc/qcom/qcom-pbs.c
-index 878f1704b148..5e9abf454398 100644
---- a/drivers/soc/qcom/qcom-pbs.c
-+++ b/drivers/soc/qcom/qcom-pbs.c
-@@ -138,12 +138,37 @@ int qcom_pbs_trigger_event(struct pbs_dev *pbs, u8 bitmap)
- }
- EXPORT_SYMBOL_GPL(qcom_pbs_trigger_event);
+diff --git a/drivers/thermal/qcom/Kconfig b/drivers/thermal/qcom/Kconfig
+index 2b9a7bd164bb..926ed12ad6f2 100644
+--- a/drivers/thermal/qcom/Kconfig
++++ b/drivers/thermal/qcom/Kconfig
+@@ -47,8 +47,8 @@ config QCOM_SPMI_ADC_TM5_GEN3
  
-+static struct platform_driver qcom_pbs_driver;
-+
-+static struct platform_device *qcom_pbs_find_device(struct device *dev)
-+{
-+	struct device_node *pbs_dev_node __free(device_node) = of_parse_phandle(dev->of_node,
-+										"qcom,pbs", 0);
-+	if (pbs_dev_node)
-+		return of_find_device_by_node(pbs_dev_node);
-+
-+	/* Clients created by the PMIC driver use the PBS of the same PMIC */
-+	if (!of_property_present(dev->of_node, "compatible")) {
-+		struct device_node *pmic_node __free(device_node) = of_get_parent(dev->of_node);
-+		struct device *pbs_dev;
-+
-+		pbs_dev = driver_find_device_by_of_node(&qcom_pbs_driver.driver, pmic_node);
-+
-+		return pbs_dev ? to_platform_device(pbs_dev) : NULL;
-+	}
-+
-+	dev_err(dev, "Missing qcom,pbs property\n");
-+
-+	return ERR_PTR(-ENODEV);
-+}
-+
- /**
-  * get_pbs_client_device() - Get the PBS device used by client
-  * @dev: Client device
-  *
-  * This function is used to get the PBS device that is being
-- * used by the client.
-+ * used by the client. It is either specified by the qcom,pbs property or
-+ * is a part of the same PMIC.
-  *
-  * Return: pbs_dev on success, ERR_PTR on failure
-  */
-@@ -152,14 +177,9 @@ struct pbs_dev *get_pbs_client_device(struct device *dev)
- 	struct platform_device *pdev;
- 	struct pbs_dev *pbs;
+ config QCOM_SPMI_TEMP_ALARM
+ 	tristate "Qualcomm SPMI PMIC Temperature Alarm"
+-	depends on OF && SPMI && IIO
+-	select REGMAP_SPMI
++	depends on OF && IIO
++	depends on SPMI || MFD_QCOM_PM8008
+ 	help
+ 	  This enables a thermal sysfs driver for Qualcomm plug-and-play (QPNP)
+ 	  PMIC devices. It shows up in sysfs as a thermal sensor with multiple
+diff --git a/drivers/thermal/qcom/qcom-spmi-temp-alarm.c b/drivers/thermal/qcom/qcom-spmi-temp-alarm.c
+index 9fb63fa36fa7..556656d7f8a8 100644
+--- a/drivers/thermal/qcom/qcom-spmi-temp-alarm.c
++++ b/drivers/thermal/qcom/qcom-spmi-temp-alarm.c
+@@ -16,6 +16,8 @@
+ #include <linux/regmap.h>
+ #include <linux/thermal.h>
  
--	struct device_node *pbs_dev_node __free(device_node) = of_parse_phandle(dev->of_node,
--										"qcom,pbs", 0);
--	if (!pbs_dev_node) {
--		dev_err(dev, "Missing qcom,pbs property\n");
--		return ERR_PTR(-ENODEV);
--	}
++#include <soc/qcom/qcom-spmi-pmic.h>
++
+ #include "../thermal_hwmon.h"
+ 
+ #define QPNP_TM_REG_DIG_MINOR		0x00
+@@ -758,13 +760,10 @@ static int qpnp_tm_init(struct qpnp_tm_chip *chip)
+ static int qpnp_tm_probe(struct platform_device *pdev)
+ {
+ 	struct qpnp_tm_chip *chip;
+-	struct device_node *node;
+ 	u8 type, subtype, dig_major, dig_minor;
+-	u32 res, dig_revision;
++	u32 dig_revision;
+ 	int ret, irq;
+ 
+-	node = pdev->dev.of_node;
 -
--	pdev = of_find_device_by_node(pbs_dev_node);
-+	pdev = qcom_pbs_find_device(dev);
-+	if (IS_ERR(pdev))
-+		return ERR_CAST(pdev);
- 	if (!pdev) {
- 		dev_err(dev, "Unable to find PBS dev_node\n");
- 		return ERR_PTR(-EPROBE_DEFER);
+ 	chip = devm_kzalloc_obj(&pdev->dev, *chip);
+ 	if (!chip)
+ 		return -ENOMEM;
+@@ -777,7 +776,7 @@ static int qpnp_tm_probe(struct platform_device *pdev)
+ 	if (!chip->map)
+ 		return -ENXIO;
+ 
+-	ret = of_property_read_u32(node, "reg", &res);
++	ret = qcom_pmic_get_base(pdev, 0, &chip->base);
+ 	if (ret < 0)
+ 		return ret;
+ 
+@@ -794,8 +793,6 @@ static int qpnp_tm_probe(struct platform_device *pdev)
+ 			return ret;
+ 	}
+ 
+-	chip->base = res;
+-
+ 	ret = qpnp_tm_read(chip, QPNP_TM_REG_TYPE, &type);
+ 	if (ret < 0)
+ 		return dev_err_probe(&pdev->dev, ret,
+@@ -877,7 +874,7 @@ static int qpnp_tm_probe(struct platform_device *pdev)
+ 	devm_thermal_add_hwmon_sysfs(&pdev->dev, chip->tz_dev);
+ 
+ 	ret = devm_request_threaded_irq(&pdev->dev, irq, NULL, qpnp_tm_isr,
+-					IRQF_ONESHOT, node->name, chip);
++					IRQF_ONESHOT, "temp-alarm", chip);
+ 	if (ret < 0)
+ 		return ret;
+ 
+@@ -892,7 +889,14 @@ static const struct of_device_id qpnp_tm_match_table[] = {
+ };
+ MODULE_DEVICE_TABLE(of, qpnp_tm_match_table);
+ 
++static const struct platform_device_id qpnp_tm_id_table[] = {
++	{ .name = "spmi-temp-alarm" },
++	{ }
++};
++MODULE_DEVICE_TABLE(platform, qpnp_tm_id_table);
++
+ static struct platform_driver qpnp_tm_driver = {
++	.id_table = qpnp_tm_id_table,
+ 	.driver = {
+ 		.name = "spmi-temp-alarm",
+ 		.of_match_table = qpnp_tm_match_table,
+@@ -901,7 +905,6 @@ static struct platform_driver qpnp_tm_driver = {
+ };
+ module_platform_driver(qpnp_tm_driver);
+ 
+-MODULE_ALIAS("platform:spmi-temp-alarm");
+ MODULE_DESCRIPTION("QPNP PMIC Temperature Alarm driver");
+ MODULE_LICENSE("GPL v2");
+ MODULE_IMPORT_NS("IIO_CONSUMER");
 
 -- 
 2.47.3
