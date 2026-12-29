@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Tue, 29 Dec 2026 18:17:00 +0200
-Subject: [PATCH RFC v2 04/55] pinctrl: qcom: spmi-mpp: Don't report the
- level of a disabled MPP
+Date: Tue, 29 Dec 2026 18:17:01 +0200
+Subject: [PATCH RFC v2 05/55] pinctrl: qcom: spmi-mpp: Make direction
+ changes exclusive
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-b4-spmi-pmic-flat-v2-4-93df25316059@oss.qualcomm.com>
+Message-Id: <20261229-b4-spmi-pmic-flat-v2-5-93df25316059@oss.qualcomm.com>
 References: <20261229-b4-spmi-pmic-flat-v2-0-93df25316059@oss.qualcomm.com>
 In-Reply-To: <20261229-b4-spmi-pmic-flat-v2-0-93df25316059@oss.qualcomm.com>
 To: Stephen Boyd <sboyd@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
@@ -43,49 +43,99 @@ Cc: linux-kernel@vger.kernel.org, devicetree@vger.kernel.org,
  linux-watchdog@vger.kernel.org, linux-usb@vger.kernel.org, 
  linux-sound@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1143;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=3313;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=vQsTyLioUkWQW+j2oi3x3P9PGWffmoojPgVves/8aQ4=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrM90jl/rg2w1pCNoNVYAHMotviysFflroyTEMo
- qt6HgvlyNuJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazPdIwAKCRCLPIo+Aiko
- 1YMMCACG8+p6HxsJKcWtbCxTH0YD4YkaxOsu3+1blKSDeVwKzuBaDOhW7Rhvgfym+hszv1kJiN9
- eaSfu45SBY6yEVfNAJrTjFLjsS2xQ9rBnFN0i5SRaUjPa5hG1cWzoMQoO3QOxEjnc4jQnkKK986
- CBEogH8/Eh3JqwegaWBhyUfqgcqEwN/F+wQ9OpVySM2uZwpJ9s8WLxAfy5iADBTgwxp6UeyLRo0
- Vgoz7bLQqOzoJ5JiZHkyPj+6S9v9YlBhuWpi9O4zCGaXnMa2fl9avxzpD4EGflehMuAcWxH88qG
- tZBB5Dtn+CScRTOfem5MII396ifdPDyv78gBSv189DKo6PgV
+ bh=Ne5IFyjewvuW3ce5EO7sf0538Pvfgou04fPHiDb5f2E=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrM90lKlf2CZ3/C2xEwZJ3aT8a2f9Ghf4fYh0u9
+ 4yp67a0H1mJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazPdJQAKCRCLPIo+Aiko
+ 1XsPB/40dgElgkGhbvORk5eYoRCsgGkzRXwnK++EoCttskPqGsn381hvsGoydQ06GEABBmPdQbe
+ NTl4d/8ThyzGJ/jN0/UJNs2N7F3wVTWf8hVleJbgPejYr1vnNne6/u8Qs/Ulk/2r89xPobhyK6P
+ fxH/AqMrrDZBUqQFxrHTLz+FQITJUh+YCPLw4C5R0Vt/QUJu7RX5paHgVYgFypzo13M/4Cxr/fM
+ urf/bz6mU8qgPHDOfTEnfqww65YwA8RCDbagGx4ewCC1CqVuPHHmLScSp8KtkgFlqkVklfOS7A8
+ 0jhIADtz1UEIhw1EaBLFijswx3usyFp4TUVkmdqiRHlYaksQ
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Reading a disabled MPP returns a level, either the value last written or
-whatever the real time status register reports. A disabled MPP is in
-the high impedance state with its input buffer off, so neither of them
-is the level of the line, yet the caller has no way to tell.
+Neither direction callback clears the opposite buffer: .direction_input()
+only enables the input and .direction_output() only sets the level. As
+pmic_mpp_populate() seeds input_enabled and output_enabled from
+MODE_CTL, an MPP left as an output (or bidirectional) by the bootloader
+or by an earlier .direction_output() ends up in the bidirectional mode
+when it is switched to input, still driving the line, and an MPP left as
+an input becomes bidirectional instead of an output.
 
-Return -EINVAL for a disabled MPP, like the GPIO driver has done since
-it was added.
+Disable the output when switching to input and the input when switching
+to output, so that the digital mode becomes DIGITAL_INPUT or
+DIGITAL_OUTPUT, never both, and support PIN_CONFIG_OUTPUT_ENABLE for it,
+like the GPIO driver does since commit 19fc4240358b ("pinctrl: qcom:
+spmi-gpio: make direction changes exclusive"). Bidirectional MPPs can
+still be described through pinconf.
 
 Fixes: cfb24f6ebd38 ("pinctrl: Qualcomm SPMI PMIC MPP pin controller driver")
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/pinctrl/qcom/pinctrl-spmi-mpp.c | 3 +++
- 1 file changed, 3 insertions(+)
+ drivers/pinctrl/qcom/pinctrl-spmi-mpp.c | 22 ++++++++++++++++------
+ 1 file changed, 16 insertions(+), 6 deletions(-)
 
 diff --git a/drivers/pinctrl/qcom/pinctrl-spmi-mpp.c b/drivers/pinctrl/qcom/pinctrl-spmi-mpp.c
-index e27f107839ba..d7a0c041c169 100644
+index d7a0c041c169..eec1183596c0 100644
 --- a/drivers/pinctrl/qcom/pinctrl-spmi-mpp.c
 +++ b/drivers/pinctrl/qcom/pinctrl-spmi-mpp.c
-@@ -591,6 +591,9 @@ static int pmic_mpp_get(struct gpio_chip *chip, unsigned pin)
+@@ -372,6 +372,9 @@ static int pmic_mpp_config_get(struct pinctrl_dev *pctldev,
+ 			return -EINVAL;
+ 		arg = 1;
+ 		break;
++	case PIN_CONFIG_OUTPUT_ENABLE:
++		arg = pad->output_enabled;
++		break;
+ 	case PIN_CONFIG_LEVEL:
+ 		arg = pad->out_value;
+ 		break;
+@@ -449,6 +452,9 @@ static int pmic_mpp_config_set(struct pinctrl_dev *pctldev, unsigned int pin,
+ 		case PIN_CONFIG_INPUT_ENABLE:
+ 			pad->input_enabled = arg ? true : false;
+ 			break;
++		case PIN_CONFIG_OUTPUT_ENABLE:
++			pad->output_enabled = arg ? true : false;
++			break;
+ 		case PIN_CONFIG_LEVEL:
+ 			pad->output_enabled = true;
+ 			pad->out_value = arg;
+@@ -565,22 +571,26 @@ static const struct pinconf_ops pmic_mpp_pinconf_ops = {
+ static int pmic_mpp_direction_input(struct gpio_chip *chip, unsigned pin)
+ {
+ 	struct pmic_mpp_state *state = gpiochip_get_data(chip);
+-	unsigned long config;
++	unsigned long configs[2];
  
- 	pad = state->ctrl->desc->pins[pin].drv_data;
+-	config = pinconf_to_config_packed(PIN_CONFIG_INPUT_ENABLE, 1);
++	configs[0] = pinconf_to_config_packed(PIN_CONFIG_OUTPUT_ENABLE, 0);
++	configs[1] = pinconf_to_config_packed(PIN_CONFIG_INPUT_ENABLE, 1);
  
-+	if (!pad->is_enabled)
-+		return -EINVAL;
-+
- 	if (pad->input_enabled) {
- 		ret = pmic_mpp_read(state, pad, PMIC_MPP_REG_RT_STS);
- 		if (ret < 0)
+-	return pmic_mpp_config_set(state->ctrl, pin, &config, 1);
++	return pmic_mpp_config_set(state->ctrl, pin, configs,
++				   ARRAY_SIZE(configs));
+ }
+ 
+ static int pmic_mpp_direction_output(struct gpio_chip *chip,
+ 				     unsigned pin, int val)
+ {
+ 	struct pmic_mpp_state *state = gpiochip_get_data(chip);
+-	unsigned long config;
++	unsigned long configs[2];
+ 
+-	config = pinconf_to_config_packed(PIN_CONFIG_LEVEL, val);
++	configs[0] = pinconf_to_config_packed(PIN_CONFIG_INPUT_ENABLE, 0);
++	configs[1] = pinconf_to_config_packed(PIN_CONFIG_LEVEL, val);
+ 
+-	return pmic_mpp_config_set(state->ctrl, pin, &config, 1);
++	return pmic_mpp_config_set(state->ctrl, pin, configs,
++				   ARRAY_SIZE(configs));
+ }
+ 
+ static int pmic_mpp_get(struct gpio_chip *chip, unsigned pin)
 
 -- 
 2.47.3
