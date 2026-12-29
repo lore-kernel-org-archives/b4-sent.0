@@ -1,74 +1,90 @@
-From: Yash Dodia <yashdodia.work@gmail.com>
-Date: Tue, 29 Dec 2026 15:48:30 +0530
-Subject: [PATCH RESEND] staging: fbtft: zero-init init sequence sentinel
+From: Christoph Krapp <achterin@gmail.com>
+Date: Tue, 29 Dec 2026 11:26:49 +0100
+Subject: [PATCH mt76] wifi: mt76: mt7996: keep the throttle state when a
+ band starts
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-staging-fbtft-init-sentinel-v1-1-eecafa1a58ab@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAPaIM2sC/yXMsQoCMQyA4Vc5MhuwFZRz9lYHHcWhvaY1IlGaK
- MJx727V8f+HbwKlyqSw7Sao9GLlu7Rwiw7GS5BCyKk1+KVfO+97VAuFpWCOlg1Z2FBJjIVu6Fx
- OIaxy7DcJmvColPn9009wGI7Dfgfn/9dnvNJoXxrm+QNKTEI2hwAAAA==
-X-Change-ID: 20261229-staging-fbtft-init-sentinel-11fdaa3fb97d
-To: andy@kernel.org, gregkh@linuxfoundation.org
-Cc: linux-fbdev@vger.kernel.org, linux-staging@lists.linux.dev, 
- dri-devel@lists.freedesktop.org, Yash Dodia <yashdodia.work@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798539516; l=1800;
- i=yashdodia.work@gmail.com; s=20261229; h=from:subject:message-id;
- bh=jQ2UazSh5o+xxVaUX/vgYJFyvter1cXJN5o9zg7+C/0=;
- b=/6v1WyJGoZLzCFSXj/dpqSHTKwM33cLhhbKIcUVQFz/a39GjpGAmQwlGJeRK7HAovyXTp5pkI
- TgHer9OH2GaAO8VJEcflO+GcBK0DKxs/QIYkkNkrv60iozD6GzDQPfd
-X-Developer-Key: i=yashdodia.work@gmail.com; a=ed25519;
- pk=vnRHepKlVkbf85YE5Ezl7sOt3v1G+La7pLheK41pop8=
-X-Endpoint-Received: by B4 Relay for yashdodia.work@gmail.com/20261229 with auth_id=2037
+Content-Transfer-Encoding: 8bit
+Message-Id: <20261229-mt7996-throttle-v1-1-10d2310fc2fc@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQ7CIBBFr9LMWqKQBsWrGBcMjIJRambQmDS9e
+ 6Eu38/7bwYhziRwHmZg+mbJU2mgdwOE5MudVI6NwRyM1cY49apH56yqiadan6QQUZ+s81bHEdr
+ rzXTLv614gSZbuP5X+eCDQu2x7qGXdmZfQupTwbjf7GVZAUJTjJSUAAAA
+X-Change-ID: 20261229-mt7996-throttle-bbb1869a61d4
+To: Felix Fietkau <nbd@nbd.name>, Lorenzo Bianconi <lorenzo@kernel.org>, 
+ Ryder Lee <ryder.lee@mediatek.com>
+Cc: Shayne Chen <shayne.chen@mediatek.com>, 
+ Sean Wang <sean.wang@mediatek.com>, linux-wireless@vger.kernel.org, 
+ linux-mediatek@lists.infradead.org, Christoph Krapp <achterin@gmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798540010; l=2666;
+ i=achterin@gmail.com; s=20261228; h=from:subject:message-id;
+ bh=zsKHNazUrkFZV42RrNNn1fHryCzDVHNm18Uthn9V59s=;
+ b=qosjN6BygW1b9fR4QHpc1Lj8s9cZPhB2Gyz5n0wytBzHH7Gk91JI47QDWXG75fpMjhx8+pwaJ
+ O2mH2yMbkz3DBF7JOBI3U9rr0CbsDRRXytRLXnuq2KBAOihWvuL/7Bd
+X-Developer-Key: i=achterin@gmail.com; a=ed25519;
+ pk=9L4CrZCPWHcNu/C6ylT1u733Wn02NIbhnh/RsIJjeW4=
+X-Endpoint-Received: by B4 Relay for achterin@gmail.com/20261228 with auth_id=2023
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-fbtft_init_display_from_property() allocates count + 1 elements so
-that the pre-increment reads at the end of the init sequence stay in
-bounds. Only count elements are filled from the device property, so
-the extra sentinel element is uninitialized when it is read into val
-after the last command or delay entry.
+mt7996_run() always sets the throttling duty cycle to its maximum, but
+cdev_state still holds the state set through the cooling device. After a
+band was stopped and started again, or after a full chip reset, the cooling
+device reports a state that is no longer in effect. Writing the same state
+again does not help, because mt7996_thermal_set_cur_throttle_state()
+returns early if the state did not change.
 
-Use kzalloc_objs() instead of kmalloc_objs() so the sentinel reads as
-zero, which is neither a command nor a delay marker, and the loops
-terminate on the index check without consuming uninitialized memory.
+A state set while the band is stopped gets lost in the same way.
 
-Build tested with CONFIG_FB_TFT=m on x86_64 defconfig; no hardware test.
+Use cdev_state to set the duty cycle when a band starts.
 
-Fixes: 4bcd9eae7310 ("fbtft: Fix the initialization from property algorithm")
-Signed-off-by: Yash Dodia <yashdodia.work@gmail.com>
+Fixes: 21f290884bc1 ("wifi: mt76: connac: add thermal protection support for mt7996")
+Signed-off-by: Christoph Krapp <achterin@gmail.com>
 ---
-Resend with no code change. Previous mail was mangled by Gmail.
-Sending via b4 relay as Andy suggested.
+I used an LLM (Claude) to find the bug and write the fix, reviewed it and
+tested it as described below.
 
-To: Andy Shevchenko <andy@kernel.org>
-To: Greg Kroah-Hartman <gregkh@linuxfoundation.org>
-Cc: linux-staging@lists.linux.dev
-Cc: linux-fbdev@vger.kernel.org
-Cc: dri-devel@lists.freedesktop.org
+Tested on an ASUS RT-BE59 (MT7991AV, PCI ID 14c3:7992), using the mt76
+driver from this tree (238127baf887) on OpenWrt's 6.18 kernel and mac80211,
+with small changes to make it build and load there. For the test, I also
+lowered the minimum for temp1_crit and temp1_max so that throttling starts
+at 30 °C, and used the thermal event IDs from openwrt/mt76 commit
+d60b677dde52, because throttle1 always reads 0 without them.
+
+Duty cycle reported by the firmware and download speed on 5 GHz, with the
+cooling device at state 60. Throttling in effect is 10 %, state 0 gives
+25 %:
+
+                                 without the fix    with the fix
+  5 GHz stopped and started      25 %, 241 Mbit/s   10 %, 101 Mbit/s
+  state set while 5 GHz stopped  25 %, 235 Mbit/s   10 %, 102 Mbit/s
+  full chip reset                25 %, 234 Mbit/s   10 %, 99 Mbit/s
+
+mt7915_run() sets the maximum in the same way, so mt7915 looks affected as
+well. I left it unchanged because I have not tested it.
 ---
- drivers/staging/fbtft/fbtft-core.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+ drivers/net/wireless/mediatek/mt76/mt7996/main.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/staging/fbtft/fbtft-core.c b/drivers/staging/fbtft/fbtft-core.c
-index c69ba12d4..d0281168f 100644
---- a/drivers/staging/fbtft/fbtft-core.c
-+++ b/drivers/staging/fbtft/fbtft-core.c
-@@ -849,7 +849,7 @@ static int fbtft_init_display_from_property(struct fbtft_par *par)
- 	if (count == 0)
- 		return -EINVAL;
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7996/main.c b/drivers/net/wireless/mediatek/mt76/mt7996/main.c
+index 27d9c3cea..57591f763 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7996/main.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7996/main.c
+@@ -39,7 +39,8 @@ int mt7996_run(struct mt7996_phy *phy)
+ 	if (ret)
+ 		goto disable_radio;
  
--	values = kmalloc_objs(*values, count + 1);
-+	values = kzalloc_objs(*values, count + 1);
- 	if (!values)
- 		return -ENOMEM;
+-	ret = mt7996_mcu_set_thermal_throttling(phy, MT7996_THERMAL_THROTTLE_MAX);
++	ret = mt7996_mcu_set_thermal_throttling(phy, MT7996_THERMAL_THROTTLE_MAX -
++						     phy->cdev_state);
+ 	if (ret)
+ 		goto disable_radio;
  
 
 ---
-base-commit: 56a798102047d888d67c291556c659daff140593
-change-id: 20261229-staging-fbtft-init-sentinel-11fdaa3fb97d
+base-commit: 238127baf88779c7d6c4656baca0882affd8276d
+change-id: 20261229-mt7996-throttle-bbb1869a61d4
 
 Best regards,
 --  
-Yash Dodia <yashdodia.work@gmail.com>
+Christoph Krapp <achterin@gmail.com>
 
