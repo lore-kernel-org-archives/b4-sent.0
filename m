@@ -1,134 +1,94 @@
-From: Brad Fitzpatrick <brad@danga.com>
-Date: Tue, 29 Dec 2026 17:46:49 +0000
-Subject: [PATCH v4 3/3] arm64: dts: rockchip: add NanoPi R3S-LTS board
+From: Christopher Griffin <christophergriffin05@gmail.com>
+Subject: [PATCH RFC 0/2] remoteproc: qcom: pas: Hand the extra memory over
+ at each start
+Date: Tue, 29 Dec 2026 12:04:05 -0600
+Message-Id: <20261229-pas-memory-each-start-v1-0-80d492c08c83@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-bradfitz-vop2-endpoint-interface-id-v4-3-6810e8ddb453@danga.com>
-References: <20261229-bradfitz-vop2-endpoint-interface-id-v4-0-6810e8ddb453@danga.com>
-In-Reply-To: <20261229-bradfitz-vop2-endpoint-interface-id-v4-0-6810e8ddb453@danga.com>
-To: devicetree@vger.kernel.org, Sandy Huang <hjc@rock-chips.com>, 
- =?utf-8?q?Heiko_St=C3=BCbner?= <heiko@sntech.de>, 
- Andy Yan <andyshrk@163.com>, Chaoyi Chen <chaoyi.chen@rock-chips.com>, 
- Damon Ding <damon.ding@rock-chips.com>, David Airlie <airlied@gmail.com>, 
- Simona Vetter <simona@ffwll.ch>, 
- Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
- Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>
-Cc: Shawn Lin <shawn.lin@rock-chips.com>, dri-devel@lists.freedesktop.org, 
- linux-rockchip@lists.infradead.org, linux-arm-kernel@lists.infradead.org, 
- Brad Fitzpatrick <brad@danga.com>
+X-B4-Tracking: v=1; b=H4sIABX2M2sC/yWMywrCMBAAf6Xs2QUbsA+vgh/Qq3hI0o1doQ920
+ 6KU/ruxPc7AzApKwqRwzVYQWlh5HBLkpwx8Z4cXIbeJwZxNkRtT42QVe+pH+SJZ36FGKxGrEFr
+ nysJf6gCpnYQCf/bvA5r7DZ6H1Nm9ycf/EbbtBxr3kF9+AAAA
+X-Change-ID: 20261229-pas-memory-each-start-8ffdbb76c59f
+To: Bjorn Andersson <andersson@kernel.org>, 
+ Mathieu Poirier <mathieu.poirier@linaro.org>
+Cc: linux-arm-msm@vger.kernel.org, linux-remoteproc@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, 
+ Christopher Griffin <christophergriffin05@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798566406; l=2941;
- i=brad@danga.com; s=20261011; h=from:subject:message-id;
- bh=O34nBoiM8vRsVRP8UJEHDNEnX8L2hQumdSXV+Dtf4Ag=;
- b=LdA/rUTwXHhSjDIu1qKTHytJ2sSeiQKNTkuQk4Sk4S8kKwRS5YJpOKyCWsjHcrUppe1f6uisX
- ZkQKGDeksvRBWfRUUXo+/a9uQwmmmDbw7/G9E4F+v/BB+/FWu+e3QVP
-X-Developer-Key: i=brad@danga.com; a=ed25519;
- pk=RL25YdOUenVJzQaiZDrw/Aqu9ZEwUQBon30yMHGsIKY=
-X-Endpoint-Received: by B4 Relay for brad@danga.com/20261011 with auth_id=2018
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798567445; l=3113;
+ i=christophergriffin05@gmail.com; s=20261024; h=from:subject:message-id;
+ bh=92A6frrKJ5pOfGPBOHaNHI2E6KrarohVVGe86Sj1Yq4=;
+ b=HlLWsfDh7q+dqdvyxv2lG/VTYEcVFwj7HkK47T6ZEA79/cOTzQjjhimerlQgSj7Ykw5T7lqVS
+ LAqaRIIKJv5CpywMxf+nhk/maFfBb6oSOWNvmraMKvVJaja/O2a8WT7
+X-Developer-Key: i=christophergriffin05@gmail.com; a=ed25519;
+ pk=oa9tkTNpiGoFWdGvpDHXLSobApmsh9BfrJRJrRJAvWA=
+X-Endpoint-Received: by B4 Relay for christophergriffin05@gmail.com/20261024 with auth_id=1309
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The original NanoPi R3S has no HDMI port; FriendlyELEC added one on the
-LTS revision, which shares this SoC and most other hardware. Add a
-board dts for the LTS carrying the HDMI output, its connector node, and
-the i2s0_8ch DAI that the SoC dtsi wires to hdmi-sound. The shared
-rk3566-nanopi-r3s dts stays untouched, safe for the original board.
+On an SDX72 the second start of the modem in one boot reset the whole
+system. The driver leaves the extra memory regions of the modem with it
+when it stops; the vendor driver takes them back and hands them over
+again. Patch 2 does the same, patch 1 only moves two functions.
 
-Verified on hardware: 4K video and HDMI audio from this wiring.
+This is an RFC, because the change was not tested alone, and not in this
+form. All tests were on one device, an Inseego FX4200 (SDX72, of the SDX75
+family), with 6.18.68 started from RAM by the vendor kernel and with
+test-only changes, among them the IPA support for this SoC, which is not
+upstream:
 
-Signed-off-by: Brad Fitzpatrick <brad@danga.com>
+ - Without the change: the second start reset the whole system, in 2 of 2
+   tries.
+ - With this change and the one in the IPA driver named below: no reset in
+   2 of 2 tries, but only one of them says something about it.
+   In the first, qcom_scm_pas_init_image() for the modem returned -EINVAL
+   at the second start, so the modem did not get to the point where the
+   reset came before. The cause is not known.
+   In the second, the second start worked: the modem registered, carried a
+   small data session, ran for 60 s and stopped cleanly.
+
+The other change is "net: ipa: Halt the channels of the modem when it
+stops", sent to netdev as an RFC as well. Which of the two is needed is
+not known, they were only tested together. The two do not depend on each
+other to apply or to build.
+
+The tested code is the same change made in 6.18. This version is compile
+tested only, for arm64 with W=1.
+
+Not tested: recovery from a crash, and the other modems with such regions.
+
+Pending work on the same driver, as far as I found it on 2026-12-29:
+
+ - "Don't mask shutdown error with SMEM lock bust" (v2) changes the lines
+   next to the ones patch 2 adds in qcom_pas_stop(). Patch 2 keeps the
+   result of the shutdown in a variable of its own, so it does not depend
+   on that fix.
+ - "Enable the SLPI IMU clock" adds functions at the place patch 1 moves
+   its two to. That conflict is one of position only.
+ - The series for the Nord ADSP clusters changes the start and the stop as
+   well. It does not apply to the tree used here, so I did not try both.
+ - "firmware: qcom: pas" (v4) does not touch this driver. "Unbind the
+   remote processors across hibernation" (RFC) does, but on other lines.
+
+Questions: is it right to do this for every processor with regions that
+are not shared, or should it be limited to those it was seen on? And does
+anyone know what the secure world expects here?
+
+This work was written with Claude, an AI coding assistant, from the
+analysis to the text.
+
 ---
- arch/arm64/boot/dts/rockchip/Makefile              |  1 +
- .../boot/dts/rockchip/rk3566-nanopi-r3s-lts.dts    | 66 ++++++++++++++++++++++
- 2 files changed, 67 insertions(+)
+Christopher Griffin (2):
+      remoteproc: qcom: pas: Move the memory assignment functions up
+      remoteproc: qcom: pas: Hand the extra memory over at each start
 
-diff --git a/arch/arm64/boot/dts/rockchip/Makefile b/arch/arm64/boot/dts/rockchip/Makefile
-index 442d322a20cf7..716a95592ed32 100644
---- a/arch/arm64/boot/dts/rockchip/Makefile
-+++ b/arch/arm64/boot/dts/rockchip/Makefile
-@@ -137,6 +137,7 @@ dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-soquartz-model-a.dtb
- dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-box-demo.dtb
- dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-lckfb-tspi.dtb
- dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-lubancat-1.dtb
-+dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-nanopi-r3s-lts.dtb
- dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-nanopi-r3s.dtb
- dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-bigtreetech-cb2-manta.dtb
- dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-bigtreetech-pi2.dtb
-diff --git a/arch/arm64/boot/dts/rockchip/rk3566-nanopi-r3s-lts.dts b/arch/arm64/boot/dts/rockchip/rk3566-nanopi-r3s-lts.dts
-new file mode 100644
-index 0000000000000..0942c2ef82604
---- /dev/null
-+++ b/arch/arm64/boot/dts/rockchip/rk3566-nanopi-r3s-lts.dts
-@@ -0,0 +1,66 @@
-+// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
-+/*
-+ * FriendlyELEC NanoPi R3S-LTS
-+ *
-+ * The LTS revision carries an HDMI output that the original
-+ * NanoPi R3S lacks, plus a speaker interface and a third
-+ * button; only the HDMI is wired here, the rest waits on
-+ * vendor confirmation of the exact pins.
-+ *
-+ * Copyright (c) 2026 Brad Fitzpatrick <brad@danga.com>
-+ */
-+
-+/dts-v1/;
-+#include "rk3566-nanopi-r3s.dts"
-+
-+/ {
-+	model = "FriendlyELEC NanoPi R3S-LTS";
-+	compatible = "friendlyarm,nanopi-r3s-lts", "rockchip,rk3566";
-+
-+	hdmi-con {
-+		compatible = "hdmi-connector";
-+		type = "a";
-+
-+		port {
-+			hdmi_con_in: endpoint {
-+				remote-endpoint = <&hdmi_out_con>;
-+			};
-+		};
-+	};
-+};
-+
-+&hdmi {
-+	avdd-0v9-supply = <&vdda0v9_image>;
-+	avdd-1v8-supply = <&vcca1v8_image>;
-+	status = "okay";
-+};
-+
-+&hdmi_in {
-+	hdmi_in_vp0: endpoint {
-+		remote-endpoint = <&vp0_out_hdmi>;
-+	};
-+};
-+
-+&hdmi_out {
-+	hdmi_out_con: endpoint {
-+		remote-endpoint = <&hdmi_con_in>;
-+	};
-+};
-+
-+
-+&hdmi_sound {
-+	status = "okay";
-+};
-+
-+
-+&i2s0_8ch {
-+	status = "okay";
-+};
-+
-+
-+&vp0 {
-+	vp0_out_hdmi: endpoint@ROCKCHIP_VOP2_EP_HDMI0 {
-+		reg = <ROCKCHIP_VOP2_EP_HDMI0>;
-+		remote-endpoint = <&hdmi_in_vp0>;
-+	};
-+};
+ drivers/remoteproc/qcom_q6v5_pas.c | 182 ++++++++++++++++++++++---------------
+ 1 file changed, 109 insertions(+), 73 deletions(-)
+---
+base-commit: 7ad834322f1d5d4dc923aa6399346b4bfaab19a9
+change-id: 20261229-pas-memory-each-start-8ffdbb76c59f
 
--- 
-2.43.0
+Best regards,
+--  
+Christopher Griffin <christophergriffin05@gmail.com>
 
