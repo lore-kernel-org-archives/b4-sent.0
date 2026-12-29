@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Tue, 29 Dec 2026 18:16:59 +0200
-Subject: [PATCH RFC v2 03/55] gpiolib: Drop
- gpiochip_populate_parent_fwspec_fourcell()
+Date: Tue, 29 Dec 2026 18:17:00 +0200
+Subject: [PATCH RFC v2 04/55] pinctrl: qcom: spmi-mpp: Don't report the
+ level of a disabled MPP
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-b4-spmi-pmic-flat-v2-3-93df25316059@oss.qualcomm.com>
+Message-Id: <20261229-b4-spmi-pmic-flat-v2-4-93df25316059@oss.qualcomm.com>
 References: <20261229-b4-spmi-pmic-flat-v2-0-93df25316059@oss.qualcomm.com>
 In-Reply-To: <20261229-b4-spmi-pmic-flat-v2-0-93df25316059@oss.qualcomm.com>
 To: Stephen Boyd <sboyd@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
@@ -43,92 +43,49 @@ Cc: linux-kernel@vger.kernel.org, devicetree@vger.kernel.org,
  linux-watchdog@vger.kernel.org, linux-usb@vger.kernel.org, 
  linux-sound@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2863;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1143;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=lCIDFFJurdbRw+hGdS3qWh69ZvrPyZM2urWoZDTI2Fg=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrM90i7Y+wperGVdULZMmPwHKDsRHxqc+PSp2Iz
- znHZ3+UdtKJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazPdIgAKCRCLPIo+Aiko
- 1UieB/4uHeIFm/smuMARAZJQ5D/KU1o+rAjfW0zzBh4HduV7KyQ6UaNeza402MI+ME7MGaWgwog
- Xco0yXwXp5mSal771IJAVq8CLQluyw5UDj43bFPSLPrzersYCjNimaXFrdAUydIWIPKO/opAn5C
- r3GtA+pejQJA3pd6OEY9mdZd3qFv/s0dfUQCk0zQyuHXWBNNfsiIAUq5C1lt6SWE/WkNzemEdmz
- 7pA3t2SO/wLsZTl0QDndKoTUekDNSMnH3L+3GPMH1Et/8KLhDMk06cF2iFB8mw1m3XE5a+Sb15c
- +k1N+w7i0yz1lGVEZt7WLfkVUXgj2sEn0yOgJsyRbzvcM5mH
+ bh=vQsTyLioUkWQW+j2oi3x3P9PGWffmoojPgVves/8aQ4=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrM90jl/rg2w1pCNoNVYAHMotviysFflroyTEMo
+ qt6HgvlyNuJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazPdIwAKCRCLPIo+Aiko
+ 1YMMCACG8+p6HxsJKcWtbCxTH0YD4YkaxOsu3+1blKSDeVwKzuBaDOhW7Rhvgfym+hszv1kJiN9
+ eaSfu45SBY6yEVfNAJrTjFLjsS2xQ9rBnFN0i5SRaUjPa5hG1cWzoMQoO3QOxEjnc4jQnkKK986
+ CBEogH8/Eh3JqwegaWBhyUfqgcqEwN/F+wQ9OpVySM2uZwpJ9s8WLxAfy5iADBTgwxp6UeyLRo0
+ Vgoz7bLQqOzoJ5JiZHkyPj+6S9v9YlBhuWpi9O4zCGaXnMa2fl9avxzpD4EGflehMuAcWxH88qG
+ tZBB5Dtn+CScRTOfem5MII396ifdPDyv78gBSv189DKo6PgV
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The Qualcomm SPMI PMIC MPP driver was the only user of
-gpiochip_populate_parent_fwspec_fourcell(). Now that it uses its own
-callback, which fills in the user ID of the PMIC, the helper has no
-users left. It also hard-codes the first and the third cells to zero,
-a layout that only ever matched the SPMI interrupts of the PMIC at user
-ID 0, so it isn't a good fit for new users either.
+Reading a disabled MPP returns a level, either the value last written or
+whatever the real time status register reports. A disabled MPP is in
+the high impedance state with its input buffer off, so neither of them
+is the level of the line, yet the caller has no way to tell.
 
-Remove the helper together with its prototype and the reference to it
-in the documentation of the populate_parent_alloc_arg callback.
+Return -EINVAL for a disabled MPP, like the GPIO driver has done since
+it was added.
 
+Fixes: cfb24f6ebd38 ("pinctrl: Qualcomm SPMI PMIC MPP pin controller driver")
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/gpio/gpiolib.c      | 18 ------------------
- include/linux/gpio/driver.h |  8 +-------
- 2 files changed, 1 insertion(+), 25 deletions(-)
+ drivers/pinctrl/qcom/pinctrl-spmi-mpp.c | 3 +++
+ 1 file changed, 3 insertions(+)
 
-diff --git a/drivers/gpio/gpiolib.c b/drivers/gpio/gpiolib.c
-index 213d0c302892..68af94d59d5f 100644
---- a/drivers/gpio/gpiolib.c
-+++ b/drivers/gpio/gpiolib.c
-@@ -1972,24 +1972,6 @@ int gpiochip_populate_parent_fwspec_twocell(struct gpio_chip *gc,
- }
- EXPORT_SYMBOL_GPL(gpiochip_populate_parent_fwspec_twocell);
+diff --git a/drivers/pinctrl/qcom/pinctrl-spmi-mpp.c b/drivers/pinctrl/qcom/pinctrl-spmi-mpp.c
+index e27f107839ba..d7a0c041c169 100644
+--- a/drivers/pinctrl/qcom/pinctrl-spmi-mpp.c
++++ b/drivers/pinctrl/qcom/pinctrl-spmi-mpp.c
+@@ -591,6 +591,9 @@ static int pmic_mpp_get(struct gpio_chip *chip, unsigned pin)
  
--int gpiochip_populate_parent_fwspec_fourcell(struct gpio_chip *gc,
--					     union gpio_irq_fwspec *gfwspec,
--					     unsigned int parent_hwirq,
--					     unsigned int parent_type)
--{
--	struct irq_fwspec *fwspec = &gfwspec->fwspec;
--
--	fwspec->fwnode = gc->irq.parent_domain->fwnode;
--	fwspec->param_count = 4;
--	fwspec->param[0] = 0;
--	fwspec->param[1] = parent_hwirq;
--	fwspec->param[2] = 0;
--	fwspec->param[3] = parent_type;
--
--	return 0;
--}
--EXPORT_SYMBOL_GPL(gpiochip_populate_parent_fwspec_fourcell);
--
- #else
+ 	pad = state->ctrl->desc->pins[pin].drv_data;
  
- static struct irq_domain *gpiochip_hierarchy_create_domain(struct gpio_chip *gc)
-diff --git a/include/linux/gpio/driver.h b/include/linux/gpio/driver.h
-index 40da47e79d0d..bf48f11979e4 100644
---- a/include/linux/gpio/driver.h
-+++ b/include/linux/gpio/driver.h
-@@ -110,9 +110,7 @@ struct gpio_irq_chip {
- 	 *
- 	 * This optional callback allocates and populates the specific struct
- 	 * for the parent's IRQ domain. If this is not specified, then
--	 * &gpiochip_populate_parent_fwspec_twocell will be used. A four-cell
--	 * variant named &gpiochip_populate_parent_fwspec_fourcell is also
--	 * available.
-+	 * &gpiochip_populate_parent_fwspec_twocell will be used.
- 	 */
- 	int (*populate_parent_alloc_arg)(struct gpio_chip *gc,
- 					 union gpio_irq_fwspec *fwspec,
-@@ -689,10 +687,6 @@ int gpiochip_populate_parent_fwspec_twocell(struct gpio_chip *gc,
- 					    union gpio_irq_fwspec *gfwspec,
- 					    unsigned int parent_hwirq,
- 					    unsigned int parent_type);
--int gpiochip_populate_parent_fwspec_fourcell(struct gpio_chip *gc,
--					     union gpio_irq_fwspec *gfwspec,
--					     unsigned int parent_hwirq,
--					     unsigned int parent_type);
- 
- #endif /* CONFIG_IRQ_DOMAIN_HIERARCHY */
- 
++	if (!pad->is_enabled)
++		return -EINVAL;
++
+ 	if (pad->input_enabled) {
+ 		ret = pmic_mpp_read(state, pad, PMIC_MPP_REG_RT_STS);
+ 		if (ret < 0)
 
 -- 
 2.47.3
