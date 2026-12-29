@@ -1,10 +1,10 @@
 From: Jian Hu <jian.hu@amlogic.com>
-Date: Tue, 29 Dec 2026 19:44:34 +0800
-Subject: [PATCH 10/12] clk: sprd: Handle divider_get_val() errors
+Date: Tue, 29 Dec 2026 19:44:35 +0800
+Subject: [PATCH 11/12] clk: sunxi-ng: Handle divider_get_val() errors
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-clk-divider-get-val-checks-v1-10-7a2384e5ab56@amlogic.com>
+Message-Id: <20261229-clk-divider-get-val-checks-v1-11-7a2384e5ab56@amlogic.com>
 References: <20261229-clk-divider-get-val-checks-v1-0-7a2384e5ab56@amlogic.com>
 In-Reply-To: <20261229-clk-divider-get-val-checks-v1-0-7a2384e5ab56@amlogic.com>
 To: Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
@@ -45,57 +45,62 @@ Cc: linux-clk@vger.kernel.org, linux-arm-kernel@lists.infradead.org,
  linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org, 
  freedreno@lists.freedesktop.org, Jian Hu <jian.hu@amlogic.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798544668; l=1404;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798544668; l=1720;
  i=jian.hu@amlogic.com; s=20261225; h=from:subject:message-id;
- bh=cM4L2jaLdJ0ed+jYj550A72wgX60j82caZCuj6dvMb0=;
- b=75lIq7/OzciRny+NXz3JwKqafXNgcDYzl0tvMFfF8lM7FPcdAzMw+ieKAdJCtqzLai9ww76rM
- jKJBdCMjV1+BXD1jPfIWFQDyeglIQg04TCUvl/1CMu7ASBm+WvjJ0Xs
+ bh=QLwS+lojQPR2Yz8nCusfSg+1O3138iYCgMX65WHMAGA=;
+ b=r9I3PxRmuAhNAetzTLIxHx/XljleSYh2ZeGbQEoEudHLzk7HyojD+zACFN0PV+P/QZJVJ/JVo
+ qMdA5wTSW11CyB6b/mSgh2m5cHHNwfiiJ2+utFLIJu9UoR531TvPvG6
 X-Developer-Key: i=jian.hu@amlogic.com; a=ed25519;
  pk=s0vLpX6fGNATP1IjsnrN0QwjwQX4WKz+dLjyhwULRvU=
 X-Endpoint-Received: by B4 Relay for jian.hu@amlogic.com/20261225 with auth_id=1994
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
 divider_get_val() returns -EINVAL when the requested rate cannot be
-represented by the divider table or flags. sprd_div_helper_set_rate()
-stores the result in an unsigned long and writes it shifted into the
-divider register without checking for an error, so an invalid rate
-corrupts the register instead of failing.
+represented by the divider table or flags. ccu_div_set_rate() stores the
+result in an unsigned long and writes it shifted into the register
+without checking for an error, so an invalid rate corrupts the divider
+field instead of failing.
 
 Store the result in an int and return the error before updating the
 register.
 
-Fixes: e3f05d3b18e6 ("clk: sprd: add divider clock support")
+Fixes: e9b93213103f ("clk: sunxi-ng: Add divider")
 Signed-off-by: Jian Hu <jian.hu@amlogic.com>
 ---
- drivers/clk/sprd/div.c | 6 ++++--
+ drivers/clk/sunxi-ng/ccu_div.c | 6 ++++--
  1 file changed, 4 insertions(+), 2 deletions(-)
 
-diff --git a/drivers/clk/sprd/div.c b/drivers/clk/sprd/div.c
-index cd57163a7204..a00a3dfce76d 100644
---- a/drivers/clk/sprd/div.c
-+++ b/drivers/clk/sprd/div.c
-@@ -46,17 +46,19 @@ int sprd_div_helper_set_rate(const struct sprd_clk_common *common,
- 			     unsigned long rate,
- 			     unsigned long parent_rate)
+diff --git a/drivers/clk/sunxi-ng/ccu_div.c b/drivers/clk/sunxi-ng/ccu_div.c
+index c385e0160f13..c27be7be8168 100644
+--- a/drivers/clk/sunxi-ng/ccu_div.c
++++ b/drivers/clk/sunxi-ng/ccu_div.c
+@@ -103,7 +103,7 @@ static int ccu_div_set_rate(struct clk_hw *hw, unsigned long rate,
  {
+ 	struct ccu_div *cd = hw_to_ccu_div(hw);
+ 	unsigned long flags;
 -	unsigned long val;
 +	int val;
- 	unsigned int reg;
+ 	u32 reg;
  
- 	val = divider_get_val(rate, parent_rate, NULL,
- 			      div->width, 0);
+ 	parent_rate = ccu_mux_helper_apply_prediv(&cd->common, &cd->mux, -1,
+@@ -114,6 +114,8 @@ static int ccu_div_set_rate(struct clk_hw *hw, unsigned long rate,
+ 
+ 	val = divider_get_val(rate, parent_rate, cd->div.table, cd->div.width,
+ 			      cd->div.flags);
 +	if (val < 0)
 +		return val;
  
- 	regmap_read(common->regmap, common->reg + div->offset, &reg);
- 	reg &= ~GENMASK(div->width + div->shift - 1, div->shift);
+ 	spin_lock_irqsave(cd->common.lock, flags);
  
- 	regmap_write(common->regmap, common->reg + div->offset,
--			  reg | (val << div->shift));
-+			  reg | ((unsigned int)val << div->shift));
+@@ -122,7 +124,7 @@ static int ccu_div_set_rate(struct clk_hw *hw, unsigned long rate,
+ 	if (cd->common.features & CCU_FEATURE_UPDATE_BIT)
+ 		reg |= CCU_SUNXI_UPDATE_BIT;
  
- 	return 0;
+-	writel(reg | (val << cd->div.shift),
++	writel(reg | ((u32)val << cd->div.shift),
+ 	       cd->common.base + cd->common.reg);
  
+ 	spin_unlock_irqrestore(cd->common.lock, flags);
 
 -- 
 2.53.0
