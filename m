@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Tue, 29 Dec 2026 18:14:29 +0200
-Subject: [PATCH v2 04/10] drm/msm: create the display connectors from
- common code
+Date: Tue, 29 Dec 2026 18:14:30 +0200
+Subject: [PATCH v2 05/10] drm/msm/hdmi: stop storing the connector in
+ struct hdmi
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-drm-msm-bridge-connectors-v2-4-24c961ad07cc@oss.qualcomm.com>
+Message-Id: <20261229-drm-msm-bridge-connectors-v2-5-24c961ad07cc@oss.qualcomm.com>
 References: <20261229-drm-msm-bridge-connectors-v2-0-24c961ad07cc@oss.qualcomm.com>
 In-Reply-To: <20261229-drm-msm-bridge-connectors-v2-0-24c961ad07cc@oss.qualcomm.com>
 To: Rob Clark <robin.clark@oss.qualcomm.com>, 
@@ -39,279 +39,250 @@ Cc: Phong LE <ple@baylibre.com>, Francesco Dolcini <francesco@dolcini.it>,
  linux-arm-kernel@lists.infradead.org, platform-driver-x86@vger.kernel.org, 
  linux-rockchip@lists.infradead.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=8705;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=8450;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=1BlMVBB4hv1cGcLhsmU4dYv91mufvMSKJJfkC0mf6Uo=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrM9xxVhV5rb0ywEQ5WtpR30zWN2dIeGvUIEyc7
- se/LeCypWKJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazPccQAKCRCLPIo+Aiko
- 1YysB/4r2OBU+6oVqab5y5fdqhbtM69N21aCq4drgJdKTouWUqO7atbkfnRQ6wGtBI8dKVRr1mo
- EI66yqfKzyqOqwR29dpr+p9Aev0YKnOaKBOEbN4uf3mB7+36DzZkaq6hajLQIkcBOxzCLxvJHQa
- Ok9CMRis4bXGreVBDlygoLe6Nf1UXsq0BX7RKDzF/qTuoN08H6od+UkexnqZW087YO8VsqJ+GXi
- Cyo90UJjPyz2t/eEynzhdTMQQZgSjRi54igVUnURyEFWtjIeELPlJZhyHdd6cOxRdC+Tj2apGUp
- M4SKaM+DjeK3OV98/CcCgeLksFu+eowBiobkCsSB1oeon6LY
+ bh=vuRRi6Q5p1CAHnkA70eXv2JQxivz7s6KOgGRJl18MD8=;
+ b=owGbwMvMwMXYbdNlx6SpcZXxtFoSQ7bxneKovTnKDRffXPX23vP7WkXS1bs8bn0dqVMZZIRjn
+ K5tOnupk9GYhYGRi0FWTJHFp6Blasym5LAPO6bWwwxiZQKZwsDFKQATudfD/t+h78Me0RDzKzaO
+ nobTrXNO2YtlFwS8tT/mc8Rlbb76ohdqe0+EWhf8UZsVWVTGX924MPcl4yrRKbNfsohmdwWX3l7
+ SoZDqf1O8acK8pc2yfeXffk3+ufTR4/DZ8fWzZXast/o98cuKWHamlBenz756LZb4mDuT15Tp29
+ Fm9hnuyvZZXu92aatEx59qNJH7EWwR36MS+3fNO6EJ7cWaXRc4PAPqQ7+m+4hk8592ORBYEJ8RF
+ /dXspvzruvmN90vqh/n2FUuKYy127rNT7j4K1eGwP393bfmfOKwPs4mn3xIalFCpKOEgH1Lu8C9
+ orsLZzy9zvOp2Fm2NEB+V/Qq3X2fxG+9PubrIPL7hNZHAA==
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Each KMS backend (mdp4, mdp5, dpu1) open-codes the loop over the DSI, DP
-and HDMI sub-blocks and the calls to msm_dsi_modeset_init(),
-msm_dp_modeset_init() and msm_hdmi_modeset_init() that build the bridges
-and connectors. The dispatch, including the bonded-DSI handling, is
-duplicated three times with subtle variations.
+The HDMI driver stores the drm_connector in struct hdmi so that a few
+call sites can check connector->display_info.is_hdmi, and so that the
+hotplug work can pass a connector to drm_bridge_detect(). This couples
+the HDMI block to a connector it does not own.
 
-The encoder each sub-block is attached to is genuinely backend-specific
-(the DPU builds a display-info descriptor, MDP5 requests a CTL, MDP4 uses
-fixed CRTC masks), but the connector setup that follows is not. Have each
-backend only create the encoder and record it in struct msm_kms, and move
-the msm_*_modeset_init() dispatch into a common msm_kms_init_connectors()
-called from msm_drm_kms_init() after the backend's ->hw_init(), where the
-encoders and, on DPU, the GEM address space (kms->vm) that
-msm_dsi_host_modeset_init() allocates the DSI TX buffer from are set up.
+Pass the connector to msm_hdmi_audio_update() and the sink type to
+msm_hdmi_set_mode(). The atomic bridge callbacks take the connector from
+the atomic state, the audio and the HPD callbacks get it as an argument.
 
-The encoder passed to msm_*_modeset_init() is never NULL for a sub-block
-in use: every backend creates one for each sub-block it handles or fails,
-MDP5 has an HDMI interface on exactly the SoCs with an HDMI block, and a
-NULL encoder is only passed for the second link of a bonded DSI pair on
-DPU, for which msm_dsi_modeset_init() creates no bridge.
-
-No functional change intended.
+The hotplug work now calls msm_hdmi_bridge_detect() directly, which
+ignores its connector argument anyway, and the connector becomes local
+to msm_hdmi_modeset_init().
 
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c  | 34 ++++----------------
- drivers/gpu/drm/msm/disp/mdp4/mdp4_kms.c | 17 ++--------
- drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.c |  9 +++---
- drivers/gpu/drm/msm/msm_kms.c            | 55 ++++++++++++++++++++++++++++++++
- drivers/gpu/drm/msm/msm_kms.h            |  3 ++
- 5 files changed, 72 insertions(+), 46 deletions(-)
+ drivers/gpu/drm/msm/hdmi/hdmi.c        | 19 +++++++++----------
+ drivers/gpu/drm/msm/hdmi/hdmi.h        |  5 ++---
+ drivers/gpu/drm/msm/hdmi/hdmi_audio.c  |  8 ++++----
+ drivers/gpu/drm/msm/hdmi/hdmi_bridge.c | 15 +++++++++------
+ drivers/gpu/drm/msm/hdmi/hdmi_hpd.c    |  6 +++---
+ 5 files changed, 27 insertions(+), 26 deletions(-)
 
-diff --git a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
-index 20679c7fde97..99907d452384 100644
---- a/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
-+++ b/drivers/gpu/drm/msm/disp/dpu1/dpu_kms.c
-@@ -628,21 +628,11 @@ static int _dpu_kms_initialize_dsi(struct drm_device *dev,
- 			return PTR_ERR(encoder);
- 		}
+diff --git a/drivers/gpu/drm/msm/hdmi/hdmi.c b/drivers/gpu/drm/msm/hdmi/hdmi.c
+index 6c41d064b440..03cff57efe1c 100644
+--- a/drivers/gpu/drm/msm/hdmi/hdmi.c
++++ b/drivers/gpu/drm/msm/hdmi/hdmi.c
+@@ -18,7 +18,7 @@
+ #include "msm_kms.h"
+ #include "hdmi.h"
  
--		rc = msm_dsi_modeset_init(priv->kms->dsi[i], dev, encoder);
--		if (rc) {
--			DPU_ERROR("modeset_init failed for dsi[%d], rc = %d\n",
--				i, rc);
--			break;
--		}
--
--		if (msm_dsi_is_bonded_dsi(priv->kms->dsi[i]) && priv->kms->dsi[other]) {
--			rc = msm_dsi_modeset_init(priv->kms->dsi[other], dev, encoder);
--			if (rc) {
--				DPU_ERROR("modeset_init failed for dsi[%d], rc = %d\n",
--					other, rc);
--				break;
--			}
--		}
-+		/*
-+		 * A bonded pair is driven by a single encoder; the connector
-+		 * setup for both hosts is handled from common code later.
-+		 */
-+		priv->kms->dsi_encoder[i] = encoder;
- 	}
- 
- 	return rc;
-@@ -654,7 +644,6 @@ static int _dpu_kms_initialize_displayport(struct drm_device *dev,
+-void msm_hdmi_set_mode(struct hdmi *hdmi, bool power_on)
++void msm_hdmi_set_mode(struct hdmi *hdmi, bool power_on, bool is_hdmi)
  {
- 	struct drm_encoder *encoder = NULL;
- 	struct msm_display_info info;
--	int rc;
- 	int i;
+ 	u32 ctrl = 0;
+ 	unsigned long flags;
+@@ -26,7 +26,7 @@ void msm_hdmi_set_mode(struct hdmi *hdmi, bool power_on)
+ 	spin_lock_irqsave(&hdmi->reg_lock, flags);
+ 	if (power_on) {
+ 		ctrl |= HDMI_CTRL_ENABLE;
+-		if (!hdmi->connector->display_info.is_hdmi) {
++		if (!is_hdmi) {
+ 			ctrl |= HDMI_CTRL_HDMI;
+ 			hdmi_write(hdmi, REG_HDMI_CTRL, ctrl);
+ 			ctrl &= ~HDMI_CTRL_HDMI;
+@@ -162,6 +162,7 @@ static int msm_hdmi_init(struct hdmi *hdmi)
+ int msm_hdmi_modeset_init(struct hdmi *hdmi,
+ 		struct drm_device *dev, struct drm_encoder *encoder)
+ {
++	struct drm_connector *connector = NULL;
+ 	int ret;
  
- 	for (i = 0; i < ARRAY_SIZE(priv->kms->dp); i++) {
-@@ -672,11 +661,7 @@ static int _dpu_kms_initialize_displayport(struct drm_device *dev,
- 			return PTR_ERR(encoder);
+ 	hdmi->dev = dev;
+@@ -182,11 +183,11 @@ int msm_hdmi_modeset_init(struct hdmi *hdmi,
  		}
- 
--		rc = msm_dp_modeset_init(priv->kms->dp[i], dev, encoder);
--		if (rc) {
--			DPU_ERROR("modeset_init failed for DP, rc = %d\n", rc);
--			return rc;
--		}
-+		priv->kms->dp_encoder[i] = encoder;
  	}
  
+-	hdmi->connector = drm_bridge_connector_init(hdmi->dev, encoder);
+-	if (IS_ERR(hdmi->connector)) {
+-		ret = PTR_ERR(hdmi->connector);
++	connector = drm_bridge_connector_init(hdmi->dev, encoder);
++	if (IS_ERR(connector)) {
++		ret = PTR_ERR(connector);
+ 		DRM_DEV_ERROR(dev->dev, "failed to create HDMI connector: %d\n", ret);
+-		hdmi->connector = NULL;
++		connector = NULL;
+ 		goto fail;
+ 	}
+ 
+@@ -202,10 +203,8 @@ int msm_hdmi_modeset_init(struct hdmi *hdmi,
  	return 0;
-@@ -688,7 +673,6 @@ static int _dpu_kms_initialize_hdmi(struct drm_device *dev,
- {
- 	struct drm_encoder *encoder = NULL;
- 	struct msm_display_info info;
--	int rc;
  
- 	if (!priv->kms->hdmi)
- 		return 0;
-@@ -704,11 +688,7 @@ static int _dpu_kms_initialize_hdmi(struct drm_device *dev,
- 		return PTR_ERR(encoder);
- 	}
- 
--	rc = msm_hdmi_modeset_init(priv->kms->hdmi, dev, encoder);
--	if (rc) {
--		DPU_ERROR("modeset_init failed for DP, rc = %d\n", rc);
--		return rc;
+ fail:
+-	if (hdmi->connector) {
+-		hdmi->connector->funcs->destroy(hdmi->connector);
+-		hdmi->connector = NULL;
 -	}
-+	priv->kms->hdmi_encoder = encoder;
++	if (connector)
++		connector->funcs->destroy(connector);
  
- 	return 0;
+ 	return ret;
  }
-diff --git a/drivers/gpu/drm/msm/disp/mdp4/mdp4_kms.c b/drivers/gpu/drm/msm/disp/mdp4/mdp4_kms.c
-index 0df0ca6252b9..e0608cca3126 100644
---- a/drivers/gpu/drm/msm/disp/mdp4/mdp4_kms.c
-+++ b/drivers/gpu/drm/msm/disp/mdp4/mdp4_kms.c
-@@ -258,14 +258,8 @@ static int mdp4_modeset_init_intf(struct mdp4_kms *mdp4_kms,
- 		/* DTV can be hooked to DMA_E: */
- 		encoder->possible_crtcs = 1 << 1;
+diff --git a/drivers/gpu/drm/msm/hdmi/hdmi.h b/drivers/gpu/drm/msm/hdmi/hdmi.h
+index 13eabd6dbec1..e0a93b36518d 100644
+--- a/drivers/gpu/drm/msm/hdmi/hdmi.h
++++ b/drivers/gpu/drm/msm/hdmi/hdmi.h
+@@ -59,7 +59,6 @@ struct hdmi {
+ 	struct device *phy_dev;
  
--		if (priv->kms->hdmi) {
--			/* Construct bridge/connector for HDMI: */
--			ret = msm_hdmi_modeset_init(priv->kms->hdmi, dev, encoder);
--			if (ret) {
--				DRM_DEV_ERROR(dev->dev, "failed to initialize HDMI: %d\n", ret);
--				return ret;
--			}
--		}
-+		if (priv->kms->hdmi)
-+			priv->kms->hdmi_encoder = encoder;
+ 	struct i2c_adapter *i2c;
+-	struct drm_connector *connector;
+ 	struct drm_bridge *bridge;
  
- 		break;
- 	case DRM_MODE_ENCODER_DSI:
-@@ -286,12 +280,7 @@ static int mdp4_modeset_init_intf(struct mdp4_kms *mdp4_kms,
- 		/* TODO: Add DMA_S later? */
- 		encoder->possible_crtcs = 1 << DMA_P;
+ 	struct drm_bridge *next_bridge;
+@@ -100,7 +99,7 @@ struct hdmi_bridge {
+ };
+ #define to_hdmi_bridge(x) container_of(x, struct hdmi_bridge, base)
  
--		ret = msm_dsi_modeset_init(priv->kms->dsi[dsi_id], dev, encoder);
--		if (ret) {
--			DRM_DEV_ERROR(dev->dev, "failed to initialize DSI: %d\n",
--				ret);
--			return ret;
--		}
-+		priv->kms->dsi_encoder[dsi_id] = encoder;
+-void msm_hdmi_set_mode(struct hdmi *hdmi, bool power_on);
++void msm_hdmi_set_mode(struct hdmi *hdmi, bool power_on, bool is_hdmi);
  
- 		break;
- 	default:
-diff --git a/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.c b/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.c
-index 0bd3b387959f..71412837d0d1 100644
---- a/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.c
-+++ b/drivers/gpu/drm/msm/disp/mdp5/mdp5_kms.c
-@@ -329,7 +329,7 @@ static int modeset_init_intf(struct mdp5_kms *mdp5_kms,
- 			break;
- 		}
- 
--		ret = msm_hdmi_modeset_init(priv->kms->hdmi, dev, encoder);
-+		priv->kms->hdmi_encoder = encoder;
- 		break;
- 	case INTF_DSI:
- 	{
-@@ -359,10 +359,9 @@ static int modeset_init_intf(struct mdp5_kms *mdp5_kms,
- 			break;
- 		}
- 
--		ret = msm_dsi_modeset_init(priv->kms->dsi[dsi_id], dev, encoder);
--		if (!ret)
--			mdp5_encoder_set_intf_mode(encoder,
--						   msm_dsi_is_cmd_mode(priv->kms->dsi[dsi_id]));
-+		priv->kms->dsi_encoder[dsi_id] = encoder;
-+		mdp5_encoder_set_intf_mode(encoder,
-+					   msm_dsi_is_cmd_mode(priv->kms->dsi[dsi_id]));
- 
- 		break;
- 	}
-diff --git a/drivers/gpu/drm/msm/msm_kms.c b/drivers/gpu/drm/msm/msm_kms.c
-index d0e7e7f0b298..99d8eed4bd6e 100644
---- a/drivers/gpu/drm/msm/msm_kms.c
-+++ b/drivers/gpu/drm/msm/msm_kms.c
-@@ -262,6 +262,57 @@ void msm_drm_kms_uninit(struct device *dev)
- 		kms->funcs->destroy(kms);
- }
- 
-+/*
-+ * Set up the bridges and connectors for the display sub-blocks, using the
-+ * encoders the backend created in ->kms_init().
-+ */
-+static int msm_kms_init_connectors(struct drm_device *ddev)
-+{
-+	struct msm_drm_private *priv = ddev->dev_private;
-+	struct msm_kms *kms = priv->kms;
-+	int i, ret;
-+
-+	/*
-+	 * The second link of a bonded DSI pair shares the first link's encoder
-+	 * and creates no connector of its own; msm_dsi_modeset_init() handles
-+	 * that internally, so it needs no special-casing here.
-+	 */
-+	for (i = 0; i < ARRAY_SIZE(kms->dsi); i++) {
-+		if (!kms->dsi[i])
-+			continue;
-+
-+		ret = msm_dsi_modeset_init(kms->dsi[i], ddev, kms->dsi_encoder[i]);
-+		if (ret) {
-+			DRM_DEV_ERROR(ddev->dev,
-+				      "modeset_init failed for dsi[%d]: %d\n", i, ret);
-+			return ret;
-+		}
-+	}
-+
-+	for (i = 0; i < ARRAY_SIZE(kms->dp); i++) {
-+		if (!kms->dp[i])
-+			continue;
-+
-+		ret = msm_dp_modeset_init(kms->dp[i], ddev, kms->dp_encoder[i]);
-+		if (ret) {
-+			DRM_DEV_ERROR(ddev->dev,
-+				      "modeset_init failed for dp[%d]: %d\n", i, ret);
-+			return ret;
-+		}
-+	}
-+
-+	if (kms->hdmi) {
-+		ret = msm_hdmi_modeset_init(kms->hdmi, ddev, kms->hdmi_encoder);
-+		if (ret) {
-+			DRM_DEV_ERROR(ddev->dev,
-+				      "modeset_init failed for HDMI: %d\n", ret);
-+			return ret;
-+		}
-+	}
-+
-+	return 0;
-+}
-+
- int msm_drm_kms_init(struct device *dev, const struct drm_driver *drv)
+ static inline void hdmi_write(struct hdmi *hdmi, u32 reg, u32 data)
  {
- 	struct msm_drm_private *priv = msm_drm_get_priv(dev);
-@@ -294,6 +345,10 @@ int msm_drm_kms_init(struct device *dev, const struct drm_driver *drv)
- 		goto err_destroy_snapshot;
+@@ -218,7 +217,7 @@ static inline int msm_hdmi_pll_8998_init(struct platform_device *pdev)
+ struct hdmi_codec_daifmt;
+ struct hdmi_codec_params;
+ 
+-int msm_hdmi_audio_update(struct hdmi *hdmi);
++int msm_hdmi_audio_update(struct hdmi *hdmi, struct drm_connector *connector);
+ int msm_hdmi_bridge_audio_prepare(struct drm_bridge *bridge,
+ 				  struct drm_connector *connector,
+ 				  struct hdmi_codec_daifmt *daifmt,
+diff --git a/drivers/gpu/drm/msm/hdmi/hdmi_audio.c b/drivers/gpu/drm/msm/hdmi/hdmi_audio.c
+index 249c167ab04d..973b91c2ac4d 100644
+--- a/drivers/gpu/drm/msm/hdmi/hdmi_audio.c
++++ b/drivers/gpu/drm/msm/hdmi/hdmi_audio.c
+@@ -13,13 +13,13 @@
+ 
+ #include "hdmi.h"
+ 
+-int msm_hdmi_audio_update(struct hdmi *hdmi)
++int msm_hdmi_audio_update(struct hdmi *hdmi, struct drm_connector *connector)
+ {
+ 	struct hdmi_audio *audio = &hdmi->audio;
+ 	bool enabled = audio->enabled;
+ 	u32 acr_pkt_ctrl, vbi_pkt_ctrl, aud_pkt_ctrl, audio_config;
+ 
+-	if (!hdmi->connector->display_info.is_hdmi)
++	if (!connector->display_info.is_hdmi)
+ 		return -EINVAL;
+ 
+ 	DBG("audio: enabled=%d, channels=%d, rate=%d",
+@@ -159,7 +159,7 @@ int msm_hdmi_bridge_audio_prepare(struct drm_bridge *bridge,
+ 	hdmi->audio.channels = params->cea.channels;
+ 	hdmi->audio.enabled = true;
+ 
+-	return msm_hdmi_audio_update(hdmi);
++	return msm_hdmi_audio_update(hdmi, connector);
+ }
+ 
+ void msm_hdmi_bridge_audio_shutdown(struct drm_bridge *bridge,
+@@ -174,5 +174,5 @@ void msm_hdmi_bridge_audio_shutdown(struct drm_bridge *bridge,
+ 	hdmi->audio.channels = 2;
+ 	hdmi->audio.enabled = false;
+ 
+-	msm_hdmi_audio_update(hdmi);
++	msm_hdmi_audio_update(hdmi, connector);
+ }
+diff --git a/drivers/gpu/drm/msm/hdmi/hdmi_bridge.c b/drivers/gpu/drm/msm/hdmi/hdmi_bridge.c
+index 49587927e8a5..25367bf8702c 100644
+--- a/drivers/gpu/drm/msm/hdmi/hdmi_bridge.c
++++ b/drivers/gpu/drm/msm/hdmi/hdmi_bridge.c
+@@ -308,13 +308,13 @@ static void msm_hdmi_bridge_atomic_pre_enable(struct drm_bridge *bridge,
  	}
  
-+	ret = msm_kms_init_connectors(ddev);
-+	if (ret)
-+		goto err_destroy_event_threads;
+ 	if (connector->display_info.is_hdmi)
+-		msm_hdmi_audio_update(hdmi);
++		msm_hdmi_audio_update(hdmi, connector);
+ 
+ 	drm_atomic_helper_connector_hdmi_update_infoframes(connector, state);
+ 
+ 	msm_hdmi_phy_powerup(phy, hdmi->pixclock);
+ 
+-	msm_hdmi_set_mode(hdmi, true);
++	msm_hdmi_set_mode(hdmi, true, connector->display_info.is_hdmi);
+ 
+ 	if (hdmi->hdcp_ctrl)
+ 		msm_hdmi_hdcp_on(hdmi->hdcp_ctrl);
+@@ -326,6 +326,9 @@ static void msm_hdmi_bridge_atomic_post_disable(struct drm_bridge *bridge,
+ 	struct hdmi_bridge *hdmi_bridge = to_hdmi_bridge(bridge);
+ 	struct hdmi *hdmi = hdmi_bridge->hdmi;
+ 	struct hdmi_phy *phy = hdmi->phy;
++	struct drm_connector *connector;
 +
- 	drm_helper_move_panel_connectors_to_head(ddev);
++	connector = drm_atomic_get_old_connector_for_encoder(state, bridge->encoder);
  
- 	drm_for_each_crtc(crtc, ddev) {
-diff --git a/drivers/gpu/drm/msm/msm_kms.h b/drivers/gpu/drm/msm/msm_kms.h
-index b5e1cd38cd8a..24a3333868f1 100644
---- a/drivers/gpu/drm/msm/msm_kms.h
-+++ b/drivers/gpu/drm/msm/msm_kms.h
-@@ -138,10 +138,13 @@ struct msm_kms {
- 	struct drm_device *dev;
+ 	if (hdmi->hdcp_ctrl)
+ 		msm_hdmi_hdcp_off(hdmi->hdcp_ctrl);
+@@ -334,14 +337,14 @@ static void msm_hdmi_bridge_atomic_post_disable(struct drm_bridge *bridge,
  
- 	struct hdmi *hdmi;
-+	struct drm_encoder *hdmi_encoder;
+ 	/* Keep the HDMI enabled if the HPD is enabled */
+ 	mutex_lock(&hdmi->state_mutex);
+-	msm_hdmi_set_mode(hdmi, hdmi->hpd_enabled);
++	msm_hdmi_set_mode(hdmi, hdmi->hpd_enabled, connector->display_info.is_hdmi);
  
- 	struct msm_dsi *dsi[MSM_DSI_CONTROLLER_COUNT];
-+	struct drm_encoder *dsi_encoder[MSM_DSI_CONTROLLER_COUNT];
+ 	msm_hdmi_phy_powerdown(phy);
  
- 	struct msm_dp *dp[MSM_DP_CONTROLLER_COUNT];
-+	struct drm_encoder *dp_encoder[MSM_DP_CONTROLLER_COUNT];
+ 	if (hdmi->power_on) {
+ 		hdmi->power_on = false;
+-		if (hdmi->connector->display_info.is_hdmi)
+-			msm_hdmi_audio_update(hdmi);
++		if (connector->display_info.is_hdmi)
++			msm_hdmi_audio_update(hdmi, connector);
+ 		power_off(bridge);
+ 		msm_hdmi_phy_resource_disable(phy);
+ 	}
+@@ -478,7 +481,7 @@ msm_hdmi_hotplug_work(struct work_struct *work)
+ 		container_of(work, struct hdmi_bridge, hpd_work);
+ 	struct drm_bridge *bridge = &hdmi_bridge->base;
  
- 	/* irq number to be passed on to msm_irq_install */
- 	int irq;
+-	drm_bridge_hpd_notify(bridge, drm_bridge_detect(bridge, hdmi_bridge->hdmi->connector));
++	drm_bridge_hpd_notify(bridge, msm_hdmi_bridge_detect(bridge, NULL));
+ }
+ 
+ /* initialize bridge */
+diff --git a/drivers/gpu/drm/msm/hdmi/hdmi_hpd.c b/drivers/gpu/drm/msm/hdmi/hdmi_hpd.c
+index c68a36f0b197..ddbb51af2805 100644
+--- a/drivers/gpu/drm/msm/hdmi/hdmi_hpd.c
++++ b/drivers/gpu/drm/msm/hdmi/hdmi_hpd.c
+@@ -78,9 +78,9 @@ void msm_hdmi_hpd_enable(struct drm_bridge *bridge,
+ 		return;
+ 
+ 	mutex_lock(&hdmi->state_mutex);
+-	msm_hdmi_set_mode(hdmi, false);
++	msm_hdmi_set_mode(hdmi, false, connector->display_info.is_hdmi);
+ 	msm_hdmi_phy_reset(hdmi);
+-	msm_hdmi_set_mode(hdmi, true);
++	msm_hdmi_set_mode(hdmi, true, connector->display_info.is_hdmi);
+ 
+ 	hdmi->hpd_enabled = true;
+ 	mutex_unlock(&hdmi->state_mutex);
+@@ -117,7 +117,7 @@ void msm_hdmi_hpd_disable(struct drm_bridge *bridge,
+ 
+ 	mutex_lock(&hdmi->state_mutex);
+ 	hdmi->hpd_enabled = false;
+-	msm_hdmi_set_mode(hdmi, hdmi->power_on);
++	msm_hdmi_set_mode(hdmi, hdmi->power_on, connector->display_info.is_hdmi);
+ 	mutex_unlock(&hdmi->state_mutex);
+ 
+ 	pm_runtime_put(dev);
 
 -- 
 2.47.3
