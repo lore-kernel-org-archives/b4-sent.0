@@ -1,148 +1,133 @@
-From: kkosan <kkosan@kkosan.com>
-Date: Wed, 30 Dec 2026 01:07:39 +0800
-Subject: [PATCH] kunit: tool: Escape invalid XML characters in JUnit
- reports
+From: Andrew Bradford <andrew.bradford@konsulko.com>
+Date: Tue, 29 Dec 2026 12:18:30 -0500
+Subject: [PATCH scarthgap] documentation: catch remaining git:// poky refs
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261230-kunit-junit-xml-chars-v1-1-47d08469cb02@kkosan.com>
-X-B4-Tracking: v=1; b=H4sIANroM2sC/yWMSwqDQBBEryK9ToNOMEiuErKYTxvbxEnoHkUQ7
- 54Z3RS84lVtoCRMCvdqA6GFlb8xQ3OpwA82vgg5ZAZTm1tjrjW+58gJxyPX6YPZEkUbQtd570J
- LLeTtT6jn9fh9PE/W2Y3kUzkrhrNK6MRGP5RqsppIYN//LK/Y7JIAAAA=
-X-Change-ID: 20261230-kunit-junit-xml-chars-add88ccbd5e5
-To: David Gow <david@davidgow.net>, 
- Brendan Higgins <brendan.higgins@linux.dev>
-Cc: Rae Moar <raemoar63@gmail.com>, Shuah Khan <skhan@linuxfoundation.org>, 
- =?utf-8?q?Thomas_Wei=C3=9Fschuh?= <thomas.weissschuh@linutronix.de>, 
- kunit-dev@googlegroups.com, linux-kselftest@vger.kernel.org, 
- kkosan <kkosan@kkosan.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798564060; l=4987;
- i=kkosan@kkosan.com; s=kunit20261230005401; h=from:subject:message-id;
- bh=gTqgdb9zjSHu3BFa1HP/smIN0+D1j8YXDJ/LtKva8UA=;
- b=NxbCwEZpTD3fm1k+KDcFLhDFd1g6sL0pljjXTMLpxmq/pXMtfvwawzBaQu/oDsKyH2CKdAYp4
- rfSqoK0tyAPDvJdRZ0HiL1vdMdje/s/ZtLx1wu3fcW0l2wQWItreYHC
-X-Developer-Key: i=kkosan@kkosan.com; a=ed25519;
- pk=2R9NbdSxLWBEqO4UdiC3ZT7/NE8+esoS2nl4ra98Mhg=
-X-Endpoint-Received: by B4 Relay for kkosan@kkosan.com/kunit20261230005401 with auth_id=2046
+Message-Id: <20261229-b4-scarthgap-git-https-v1-1-7eb1b74a6c79@konsulko.com>
+X-B4-Tracking: v=1; b=H4sIAGXrM2sC/z3MQQqEMAxA0atI1gamcRg6XkVc1BrbbLQ0RQTx7
+ hYXLv/i/ROUs7BC35yQeReVba1h2gZ8dGtglLk20Id+huiP0xfVu1xicAmDFIylJEVvFuqsnS1
+ RBxWnzIscz3iAF8B4XTdYI/h8cwAAAA==
+X-Change-ID: 20261229-b4-scarthgap-git-https-c1f2388d8223
+To: docs@lists.yoctoproject.org
+Cc: Andrew Bradford <andrew.bradford@konsulko.com>
+X-Mailer: b4 0.14.2
+X-Developer-Signature: v=1; a=openpgp-sha256; l=4841;
+ i=andrew.bradford@konsulko.com; h=from:subject:message-id;
+ bh=J2U3ZgRRl03WUNFwoVxd+6fU0+tmNyroG9aAirutZKg=;
+ b=owEBbQKS/ZANAwAKAfhPCOXsneukAcsmYgBrM+t4SFU+4RULmUWbMOJYlSdBacXN9/fjYiPSi
+ Jv/gGt3EeyJAjMEAAEKAB0WIQTOQR2Ydu9jaP7t+VH4Twjl7J3rpAUCazPreAAKCRD4Twjl7J3r
+ pCDlD/9ROedidBx0WQ1fHO2Ao1vVvXiWUEkz1e/4g7wk2gOAgKTQ/Xi8vABwsYJPh7XqlfHNAp/
+ IqV8L1BxanxGZaN1Y8xyRxlsDi4nSYMQSSXhZe0a4TZ6KcLmd8k709iIyjAQ/vkKvQMTgyyonZh
+ PKdg+S2iJtUMzjSCK9KA7DZ+Ma0cPkwJDFABHEW2hm/2U8Az7g+Gfwf5K3lHecW2436ljgJ9hxv
+ CZIxYUjONr1SLHCsJACANX4RvXlX52tO0Z1H9LXF0034+30aosZzmr/d4yeNMpyM/EDhf4ANV2/
+ twhK3FAJfcrQcw3bA5vz06zO9Y7Vqeh2fOqet7zLElgvA0RXKghgfV36G2ajokOVaGou9VBvQHo
+ n+GRMSrph61g/WJ0wATDkByWNXsibvgsxnYXWxpwc2GfEG3UFPr504PRg2noQerKYcDiFWTLu0K
+ WLo2/hng1Ei6kmsLNFy1Gq3aqcCr7X0PiMl+hPhfHi8G2JmcTnBUJPm0sVI/HfwMg6l2M7D9a0o
+ CxHOcooSDevoALKpBHkgLrRSaaVByGa1mk754rSQy1CFlk/R83nKPdTeywMzCpEaYk8a3+FM3ge
+ SeaZ3A2huv2agXHdNDMrFD8nysR8KdEGUT37nbdQ0mQzz/E+ZcR/5b7Zzrx7gp+0ujzAKdY8Sgp
+ pl6b6uUXSZVGo4A==
+X-Developer-Key: i=andrew.bradford@konsulko.com; a=openpgp;
+ fpr=CE411D9876EF6368FEEDF951F84F08E5EC9DEBA4
+X-Endpoint-Received: by B4 Relay for andrew.bradford@konsulko.com/default with auth_id=2045
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A passing test can produce an unreadable JUnit report. For example,
-the khugepaged selftest prints "OK" in green. When kunit.py parses
-TAP containing that output, ElementTree writes the ESC characters
-verbatim into <system-out>. xmllint then rejects the entire report
-with "PCDATA invalid Char value 27".
+c41b8dae58522bad38a2c65df6cadfbe40a29d4e 'documentation: use "https"
+protocol for git.yoctoproject.org' previously changed many of the
+references to using git://git.yoctoproject.org but missed a small number
+of them.  Fix those remaining instances, which are all regarding poky,
+hence may not have been fixed in newer docs branches or backport commits
+due to poky deprecation.
 
-Render characters forbidden by XML 1.0 as literal \uXXXX sequences
-when building the JUnit tree. This keeps the character values visible
-in diagnostics and leaves the parsed test data unchanged. Apply the
-same conversion to names and skip reasons, which also come from TAP.
-
-Add a regression test that parses the generated XML and checks that
-tabs and XML metacharacters survive the round trip.
-
-OpenAI Codex identified the issue, wrote the fix, test and commit
-message, and ran the KUnit tool tests and xmllint.
-
-Fixes: e9e05c72752f ("kunit: tool: Add (primitive) support for outputting JUnit XML")
-Signed-off-by: kkosan <kkosan@kkosan.com>
+Signed-off-by: Andrew Bradford <andrew.bradford@konsulko.com>
 ---
- tools/testing/kunit/kunit_junit.py     | 20 +++++++++++++++-----
- tools/testing/kunit/kunit_tool_test.py | 21 +++++++++++++++++++++
- 2 files changed, 36 insertions(+), 5 deletions(-)
+ documentation/README                         | 2 +-
+ documentation/brief-yoctoprojectqs/index.rst | 2 +-
+ documentation/dev-manual/licenses.rst        | 2 +-
+ documentation/dev-manual/start.rst           | 2 +-
+ documentation/ref-manual/terms.rst           | 4 ++--
+ 5 files changed, 6 insertions(+), 6 deletions(-)
 
-diff --git a/tools/testing/kunit/kunit_junit.py b/tools/testing/kunit/kunit_junit.py
-index fac8da1e9..8ff1b16b0 100644
---- a/tools/testing/kunit/kunit_junit.py
-+++ b/tools/testing/kunit/kunit_junit.py
-@@ -4,15 +4,23 @@
- #
- # Copyright (C) 2026, Google LLC and David Gow.
+diff --git a/documentation/README b/documentation/README
+index 93351151440de417847c39388bbb46e4309c6d85..38aadea753c31ff484343adfbe7fad3cbbd5e90f 100644
+--- a/documentation/README
++++ b/documentation/README
+@@ -27,7 +27,7 @@ these instances.
+                              Changes and patches are first pushed to the
+                              yocto-docs Git repository.  Later, they make it
+                              into the poky Git repository found at
+-                             git://git.yoctoproject.org/poky.
++                             https://git.yoctoproject.org/poky.
  
-+import re
- import xml.etree.ElementTree as ET
- from kunit_parser import Test, TestStatus
- from typing import Optional
+ Manual Organization
+ ===================
+diff --git a/documentation/brief-yoctoprojectqs/index.rst b/documentation/brief-yoctoprojectqs/index.rst
+index 901bf8bcfd43d7971eb02bd1e5ea86dc2a6f96b2..1a3a8951e20032ddd63f4d1bc1314eeeeff45bb7 100644
+--- a/documentation/brief-yoctoprojectqs/index.rst
++++ b/documentation/brief-yoctoprojectqs/index.rst
+@@ -92,7 +92,7 @@ commands to clone the Poky repository.
  
-+def _xml_text(text: str) -> str:
-+	# ElementTree escapes markup but passes through characters forbidden
-+	# by XML 1.0 (https://www.w3.org/TR/xml/#charsets).
-+	return re.sub(r'[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]',
-+		      lambda m: f'\\u{ord(m[0]):04x}', text)
-+
- # Get a string representing a tes suite (including subtests) in JUnit XML
- def get_test_suite(test: Test, parent: Optional[ET.Element], name_prefix: str = '') -> ET.Element:
--	classname = f'{name_prefix}.{test.name}' if name_prefix else test.name
-+	name = _xml_text(test.name)
-+	classname = f'{name_prefix}.{name}' if name_prefix else name
- 	suite_attrs = {
--		'name': test.name,
-+		'name': name,
- 		'tests': str(test.counts.total()),
- 		'failures': str(test.counts.failed),
- 		'skipped': str(test.counts.skipped),
-@@ -29,18 +37,20 @@ def get_test_suite(test: Test, parent: Optional[ET.Element], name_prefix: str =
- 			get_test_suite(subtest, test_suite_element, classname)
- 			continue
- 		test_case_element = ET.SubElement(test_suite_element, 'testcase', {
--			'name': subtest.name,
-+			'name': _xml_text(subtest.name),
- 			'classname': classname,
- 		})
- 		if subtest.status == TestStatus.FAILURE:
- 			ET.SubElement(test_case_element, 'failure', {}).text = 'Test Failed'
- 		elif subtest.status == TestStatus.SKIPPED:
--			ET.SubElement(test_case_element, 'skipped', {}).text = subtest.skip_reason
-+			reason = _xml_text(subtest.skip_reason)
-+			ET.SubElement(test_case_element, 'skipped', {}).text = reason
- 		elif subtest.status == TestStatus.TEST_CRASHED:
- 			ET.SubElement(test_case_element, 'error', {}).text = 'Test Crashed'
+ .. code-block:: shell
  
- 		if subtest.log:
--			ET.SubElement(test_case_element, 'system-out', {}).text = "\n".join(subtest.log)
-+			log = _xml_text("\n".join(subtest.log))
-+			ET.SubElement(test_case_element, 'system-out', {}).text = log
+-   $ git clone git://git.yoctoproject.org/poky
++   $ git clone https://git.yoctoproject.org/poky
+    Cloning into 'poky'...
+    remote: Counting
+    objects: 432160, done. remote: Compressing objects: 100%
+diff --git a/documentation/dev-manual/licenses.rst b/documentation/dev-manual/licenses.rst
+index bffff3675f3217a3f6d369cff6f07a14a678504f..2b36a9a3ddf83d2ca851df421211b454d8e6289a 100644
+--- a/documentation/dev-manual/licenses.rst
++++ b/documentation/dev-manual/licenses.rst
+@@ -470,7 +470,7 @@ example:
+ .. code-block:: shell
  
- 	return test_suite_element
+    # We built using the dunfell branch of the poky repo
+-   $ git clone -b dunfell git://git.yoctoproject.org/poky
++   $ git clone -b dunfell https://git.yoctoproject.org/poky
+    $ cd poky
+    # We built using the release_branch for our layers
+    $ git clone -b release_branch git://git.mycompany.com/meta-my-bsp-layer
+diff --git a/documentation/dev-manual/start.rst b/documentation/dev-manual/start.rst
+index d54f95c10621556aa5f63b09df5407ec29154927..167c2be36d60c5b79fd672077fe45f994dbaf588 100644
+--- a/documentation/dev-manual/start.rst
++++ b/documentation/dev-manual/start.rst
+@@ -594,7 +594,7 @@ Follow these steps to create a local version of the upstream
+    ``poky`` repository and uses the default name "poky" for your local
+    repository::
  
-diff --git a/tools/testing/kunit/kunit_tool_test.py b/tools/testing/kunit/kunit_tool_test.py
-index 11b8f6dc8..3d90bee82 100755
---- a/tools/testing/kunit/kunit_tool_test.py
-+++ b/tools/testing/kunit/kunit_tool_test.py
-@@ -721,6 +721,27 @@ class KUnitJUnitTest(unittest.TestCase):
- 		result = self._junit_string('test_kernel_panic_interrupt.log')
- 		self.assertTrue("<error>" in result);
+-      $ git clone git://git.yoctoproject.org/poky
++      $ git clone https://git.yoctoproject.org/poky
+       Cloning into 'poky'...
+       remote: Counting objects: 432160, done.
+       remote: Compressing objects: 100% (102056/102056), done.
+diff --git a/documentation/ref-manual/terms.rst b/documentation/ref-manual/terms.rst
+index 9f610614159ade1333cb3c6b51d7d4e49e4c7eb8..7775771f36d2c900a224640089f781a7d5b3440a 100644
+--- a/documentation/ref-manual/terms.rst
++++ b/documentation/ref-manual/terms.rst
+@@ -417,7 +417,7 @@ universal, the list includes them just in case:
+    :term:`Source Directory`
+      This term refers to the directory structure
+      created as a result of creating a local copy of the ``poky`` Git
+-     repository ``git://git.yoctoproject.org/poky`` or expanding a
++     repository ``https://git.yoctoproject.org/poky`` or expanding a
+      released ``poky`` tarball.
  
-+	def test_invalid_xml_chars_junit(self):
-+		output = [
-+			'KTAP version 1',
-+			'1..1',
-+			'    # Subtest: suite\x07',
-+			'    1..1',
-+			'    # \x1b[32mOK\x1b[0m\t<&>',
-+			'    ok 1 - case\x01 # SKIP reason\x02',
-+			'ok 1 - suite\x07 # SKIP',
-+		]
-+		test = kunit_parser.parse_run_tests(output, stdout)
-+		root = ET.fromstring(kunit_junit.get_junit_result(test))
-+		suite = root.find('testsuite')
-+		self.assertEqual(suite.get('name'), r'suite\u0007')
-+		case = suite.find('testcase')
-+		self.assertEqual(case.get('classname'), r'main.suite\u0007')
-+		self.assertEqual(case.get('name'), r'case\u0001')
-+		self.assertEqual(case.findtext('skipped'), r'reason\u0002')
-+		self.assertEqual(case.findtext('system-out'),
-+				 '    # \\u001b[32mOK\\u001b[0m\t<&>')
-+
- 	def test_no_tests_junit(self):
- 		result = self._junit_string('test_is_test_passed-no_tests_run_with_header.log')
- 		self.assertTrue("tests=\"0\"" in result)
+      .. note::
+@@ -458,7 +458,7 @@ universal, the list includes them just in case:
+ 
+      It is important to understand the differences between the Source
+      Directory created by unpacking a released tarball as compared to
+-     cloning ``git://git.yoctoproject.org/poky``. When you unpack a
++     cloning ``https://git.yoctoproject.org/poky``. When you unpack a
+      tarball, you have an exact copy of the files based on the time of
+      release --- a fixed release point. Any changes you make to your local
+      files in the Source Directory are on top of the release and will
 
 ---
-base-commit: ec4bfec84a86f7dc056c3d44d7bf27e394e2c2d7
-change-id: 20261230-kunit-junit-xml-chars-add88ccbd5e5
+base-commit: 27ff9612266e4329d8d378de9f3be1a635557406
+change-id: 20261229-b4-scarthgap-git-https-c1f2388d8223
 
 Best regards,
---  
-kkosan <kkosan@kkosan.com>
+-- 
+Andrew Bradford <andrew.bradford@konsulko.com>
 
