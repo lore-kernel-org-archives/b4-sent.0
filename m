@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Tue, 29 Dec 2026 18:17:50 +0200
-Subject: [PATCH RFC v2 54/55] arm64: dts: qcom: msm8916: Describe PM8916
- with a single node
+Date: Tue, 29 Dec 2026 18:17:51 +0200
+Subject: [PATCH RFC v2 55/55] arm64: dts: qcom: apq8016-sbc: Switch to the
+ new PM8916 bindings
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-b4-spmi-pmic-flat-v2-54-93df25316059@oss.qualcomm.com>
+Message-Id: <20261229-b4-spmi-pmic-flat-v2-55-93df25316059@oss.qualcomm.com>
 References: <20261229-b4-spmi-pmic-flat-v2-0-93df25316059@oss.qualcomm.com>
 In-Reply-To: <20261229-b4-spmi-pmic-flat-v2-0-93df25316059@oss.qualcomm.com>
 To: Stephen Boyd <sboyd@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
@@ -43,162 +43,158 @@ Cc: linux-kernel@vger.kernel.org, devicetree@vger.kernel.org,
  linux-watchdog@vger.kernel.org, linux-usb@vger.kernel.org, 
  linux-sound@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=3158;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=4049;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=eZB2btFYP078V4z7mAz3mAyNafzOw9e3+VH1thVGF9E=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrM916V7fTdk4CFtpNtxIErrqs8ECUQygaFs8G1
- NVDHm70lu+JATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazPdegAKCRCLPIo+Aiko
- 1U+nB/9c4Bog+DnwcaXo0QScYKtE8RnwbY3jZ+4aQQyKuEbVtkNsm76oVioVop/ssdErsiehKpR
- WUUP7WkXJynSsB4n+Z6V6T8ztYCTYFXp5O9Yb8JJcLw6VW3O4zk4y8D0DDKOzV8o/mQgOt7PJn/
- W6C3lED3B52Fr0GmQnCKqFHABdI/fEpUymA7d7G/9HarbP6bbM3oW96yXTRer8DxJLKum3snP2x
- yhW71bnEfog1/igIeENPp6GxQq2xPTarVxKGp0aJhywZFhobMpP9BstM4TjamikT1mF8poyDSbX
- GfSPOAmxYbeybYkO4LXctXyzRPJ24Eaka/tk0wa31SPOvHo3
+ bh=vMlkqflWxWg4HOYzeuyUQn2SwIzjnJkJ4Rjdi/yQ3XU=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrM918gJ40TZO+7D6mpA52f7HZv/T+FFQAfPpOD
+ +Dy0j2qu6mJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazPdfAAKCRCLPIo+Aiko
+ 1bmEB/0asK0G/OuIFShALsvyK3eWzVc1OxmAppz3srFG+GxYbRHi/xJR/w6pUlgo4IADwN2nLSL
+ yCGXGfno+GXrfUI2/WiHqQE+JwfOdt5GvW/+2cf4W1Ic1f5Z/7OR0nVJqZibdcaSlxPhVTCmuWl
+ mJLfKddpi22qVZtn0tQ8DgujmbfkbiJBOdfOZAP1d67dFy5TAu9piPmjtiVcf2pC83qkQHWcpid
+ a03lnKOFcyo0C5ExN4LlZv1wk9GBcGFTBXV6BGanJtyWj4xv5upQbDd0gXBzLuocUheUqBfQRX2
+ DadfPHMARdCUHpSCdPKon01gAn5p+sBT22fcPs1sLcU7RKOt
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The devices using PM8916 have to use pm8916.dtsi, which describes the
-PMIC with two device nodes and a subnode for each function, repeating the
-register offsets and interrupts, which are fixed by the PMIC type.
+DB410c uses the deprecated PM8916 bindings, which describe the PMIC with
+two device nodes and a subnode for each function.
 
-Add the PMIC described using the new bindings together with the regulators
-common to most of the MSM8916 devices. The audio codec and the reset key
-are disabled by default, as they depend on the board.
+Use the PM8916 described with a single node. The GPIOs and the MPPs are
+now lines of the PMIC node, the MPPs following the four GPIOs, so the
+LEDs on MPP2 and MPP3 become lines 6 and 7. The MPP pin states move to
+the pinctrl subnode, and the PMIC node holds the default state of
+MPP4 instead of the former MPP controller.
 
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- arch/arm64/boot/dts/qcom/msm8916-pm8916.dtsi | 122 +++++++++++++++++++++++++++
- 1 file changed, 122 insertions(+)
+ arch/arm64/boot/dts/qcom/apq8016-sbc.dts | 49 ++++++++++++++++----------------
+ 1 file changed, 24 insertions(+), 25 deletions(-)
 
-diff --git a/arch/arm64/boot/dts/qcom/msm8916-pm8916.dtsi b/arch/arm64/boot/dts/qcom/msm8916-pm8916.dtsi
-new file mode 100644
-index 000000000000..aab16b13c5ad
---- /dev/null
-+++ b/arch/arm64/boot/dts/qcom/msm8916-pm8916.dtsi
-@@ -0,0 +1,122 @@
-+// SPDX-License-Identifier: GPL-2.0-only
+diff --git a/arch/arm64/boot/dts/qcom/apq8016-sbc.dts b/arch/arm64/boot/dts/qcom/apq8016-sbc.dts
+index d3520696168f..d39c7a8dadc7 100644
+--- a/arch/arm64/boot/dts/qcom/apq8016-sbc.dts
++++ b/arch/arm64/boot/dts/qcom/apq8016-sbc.dts
+@@ -5,7 +5,7 @@
+ 
+ /dts-v1/;
+ 
+-#include "msm8916-pm8916-legacy.dtsi"
++#include "msm8916-pm8916.dtsi"
+ #include <dt-bindings/gpio/gpio.h>
+ #include <dt-bindings/input/input.h>
+ #include <dt-bindings/leds/common.h>
+@@ -46,7 +46,7 @@ ramoops@bff00000 {
+ 
+ 	usb2513 {
+ 		compatible = "smsc,usb3503";
+-		reset-gpios = <&pm8916_gpios 3 GPIO_ACTIVE_LOW>;
++		reset-gpios = <&pm8916 3 GPIO_ACTIVE_LOW>;
+ 		initial-mode = <1>;
+ 	};
+ 
+@@ -112,7 +112,7 @@ led-3 {
+ 			label = "apq8016-sbc:green:user3";
+ 			function = LED_FUNCTION_DISK_ACTIVITY;
+ 			color = <LED_COLOR_ID_GREEN>;
+-			gpios = <&pm8916_gpios 1 GPIO_ACTIVE_HIGH>;
++			gpios = <&pm8916 1 GPIO_ACTIVE_HIGH>;
+ 			linux,default-trigger = "mmc1";
+ 			default-state = "off";
+ 		};
+@@ -120,7 +120,7 @@ led-3 {
+ 		led-4 {
+ 			label = "apq8016-sbc:green:user4";
+ 			color = <LED_COLOR_ID_GREEN>;
+-			gpios = <&pm8916_gpios 2 GPIO_ACTIVE_HIGH>;
++			gpios = <&pm8916 2 GPIO_ACTIVE_HIGH>;
+ 			linux,default-trigger = "none";
+ 			panic-indicator;
+ 			default-state = "off";
+@@ -130,7 +130,7 @@ led-5 {
+ 			label = "apq8016-sbc:yellow:wlan";
+ 			function = LED_FUNCTION_WLAN;
+ 			color = <LED_COLOR_ID_YELLOW>;
+-			gpios = <&pm8916_mpps 2 GPIO_ACTIVE_HIGH>;
++			gpios = <&pm8916 6 GPIO_ACTIVE_HIGH>;
+ 			linux,default-trigger = "phy0tx";
+ 			default-state = "off";
+ 		};
+@@ -139,7 +139,7 @@ led-6 {
+ 			label = "apq8016-sbc:blue:bt";
+ 			function = LED_FUNCTION_BLUETOOTH;
+ 			color = <LED_COLOR_ID_BLUE>;
+-			gpios = <&pm8916_mpps 3 GPIO_ACTIVE_HIGH>;
++			gpios = <&pm8916 7 GPIO_ACTIVE_HIGH>;
+ 			linux,default-trigger = "bluetooth-power";
+ 			default-state = "off";
+ 		};
+@@ -280,6 +280,22 @@ &mpss_mem {
+ 	reg = <0x0 0x86800000 0x0 0x2b00000>;
+ };
+ 
++&pm8916 {
++	gpio-line-names =
++		"USR_LED_3_CTRL",
++		"USR_LED_4_CTRL",
++		"USB_HUB_RESET_N_PM",
++		"USB_SW_SEL_PM",
++		/* MPPs: */
++		"VDD_PX_BIAS",
++		"WLAN_LED_CTRL",
++		"BT_LED_CTRL",
++		"GPIO-F"; /* LS_EXP_GPIO_F, LSEC pin 28 */
 +
-+#include <dt-bindings/iio/qcom,spmi-vadc.h>
-+#include <dt-bindings/input/linux-event-codes.h>
-+#include <dt-bindings/spmi/spmi.h>
-+
-+#include "msm8916.dtsi"
-+#include "msm8916-pm8916-regulators.dtsi"
-+
-+/ {
-+	thermal-zones {
-+		pm8916-thermal {
-+			polling-delay-passive = <100>;
-+
-+			thermal-sensors = <&pm8916>;
-+
-+			trips {
-+				trip0 {
-+					temperature = <105000>;
-+					hysteresis = <0>;
-+					type = "passive";
-+				};
-+
-+				trip1 {
-+					temperature = <125000>;
-+					hysteresis = <0>;
-+					type = "hot";
-+				};
-+
-+				trip2 {
-+					temperature = <145000>;
-+					hysteresis = <0>;
-+					type = "critical";
-+				};
-+			};
-+		};
-+	};
++	pinctrl-names = "default";
++	pinctrl-0 = <&ls_exp_gpio_f>;
 +};
 +
-+&spmi_bus {
-+	pm8916: pmic@0 {
-+		compatible = "qcom,pm8916", "qcom,spmi-pmic";
-+		reg = <0x0 SPMI_USID>, <0x1 SPMI_USID>;
-+
-+		gpio-controller;
-+		#gpio-cells = <2>;
-+		gpio-ranges = <&pm8916 0 0 8>;
-+
-+		interrupt-controller;
-+		#interrupt-cells = <2>;
-+
-+		#thermal-sensor-cells = <0>;
-+		io-channels = <&pm8916_vadc VADC_DIE_TEMP>;
-+		io-channel-names = "thermal";
-+
-+		mode-bootloader = <0x2>;
-+		mode-recovery = <0x1>;
-+
-+		pm8916_vadc: adc {
-+			#address-cells = <1>;
-+			#size-cells = <0>;
-+			#io-channel-cells = <1>;
-+
-+			channel@0 {
-+				reg = <VADC_USBIN>;
-+				qcom,pre-scaling = <1 10>;
-+			};
-+
-+			channel@7 {
-+				reg = <VADC_VSYS>;
-+				qcom,pre-scaling = <1 3>;
-+			};
-+
-+			channel@8 {
-+				reg = <VADC_DIE_TEMP>;
-+			};
-+
-+			channel@9 {
-+				reg = <VADC_REF_625MV>;
-+			};
-+
-+			channel@a {
-+				reg = <VADC_REF_1250MV>;
-+			};
-+
-+			channel@e {
-+				reg = <VADC_GND_REF>;
-+			};
-+
-+			channel@f {
-+				reg = <VADC_VDD_VADC>;
-+			};
-+		};
-+
-+		pm8916_codec: audio-codec {
-+			vdd-cdc-io-supply = <&pm8916_l5>;
-+			vdd-cdc-tx-rx-cx-supply = <&pm8916_l5>;
-+			vdd-micbias-supply = <&pm8916_l13>;
-+			#sound-dai-cells = <1>;
-+			status = "disabled";
-+		};
-+
-+		pm8916_pinctrl: pinctrl {
-+		};
-+
-+		pwrkey {
-+			debounce = <15625>;
-+			bias-pull-up;
-+			linux,code = <KEY_POWER>;
-+		};
-+
-+		pm8916_resin: resin {
-+			debounce = <15625>;
-+			bias-pull-up;
-+			status = "disabled";
-+		};
-+
-+		watchdog {
-+			timeout-sec = <60>;
-+		};
-+	};
-+};
+ &pm8916_codec {
+ 	status = "okay";
+ 	qcom,mbhc-vthreshold-low = <75 150 237 450 500>;
+@@ -680,13 +696,7 @@ msm_key_volp_n_default: msm-key-volp-n-default-state {
+ 	};
+ };
+ 
+-&pm8916_gpios {
+-	gpio-line-names =
+-		"USR_LED_3_CTRL",
+-		"USR_LED_4_CTRL",
+-		"USB_HUB_RESET_N_PM",
+-		"USB_SW_SEL_PM";
+-
++&pm8916_pinctrl {
+ 	usb_hub_reset_pm: usb-hub-reset-pm-state {
+ 		pins = "gpio3";
+ 		function = PMIC_GPIO_FUNC_NORMAL;
+@@ -726,17 +736,6 @@ pm8916_gpios_leds: pm8916-gpios-leds-state {
+ 
+ 		output-low;
+ 	};
+-};
+-
+-&pm8916_mpps {
+-	gpio-line-names =
+-		"VDD_PX_BIAS",
+-		"WLAN_LED_CTRL",
+-		"BT_LED_CTRL",
+-		"GPIO-F"; /* LS_EXP_GPIO_F, LSEC pin 28 */
+-
+-	pinctrl-names = "default";
+-	pinctrl-0 = <&ls_exp_gpio_f>;
+ 
+ 	ls_exp_gpio_f: pm8916-mpp4-state {
+ 		pins = "mpp4";
+@@ -746,7 +745,7 @@ ls_exp_gpio_f: pm8916-mpp4-state {
+ 		power-source = <PM8916_MPP_L5>;	/* 1.8V */
+ 	};
+ 
+-	pm8916_mpps_leds: pm8916-mpps-state {
++	pm8916_mpps_leds: pm8916-mpps-leds-state {
+ 		pins = "mpp2", "mpp3";
+ 		function = "digital";
+ 
 
 -- 
 2.47.3
