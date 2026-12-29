@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Tue, 29 Dec 2026 18:17:24 +0200
-Subject: [PATCH RFC v2 28/55] power: reset: qcom-pon: Support devices
+Date: Tue, 29 Dec 2026 18:17:25 +0200
+Subject: [PATCH RFC v2 29/55] Input: pm8941-pwrkey - support devices
  created by the PMIC driver
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-b4-spmi-pmic-flat-v2-28-93df25316059@oss.qualcomm.com>
+Message-Id: <20261229-b4-spmi-pmic-flat-v2-29-93df25316059@oss.qualcomm.com>
 References: <20261229-b4-spmi-pmic-flat-v2-0-93df25316059@oss.qualcomm.com>
 In-Reply-To: <20261229-b4-spmi-pmic-flat-v2-0-93df25316059@oss.qualcomm.com>
 To: Stephen Boyd <sboyd@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
@@ -43,16 +43,16 @@ Cc: linux-kernel@vger.kernel.org, devicetree@vger.kernel.org,
  linux-watchdog@vger.kernel.org, linux-usb@vger.kernel.org, 
  linux-sound@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2568;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=3579;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=s2Pr5WvPswMisHE9ER9WTB9DwhmFfCQD7/AyNCypCwE=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrM91GTr6duO1vvnRg5QKvCM+sKy/s//6Rq0vAp
- 9pm5eu4bJKJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazPdRgAKCRCLPIo+Aiko
- 1dZmB/9FY3NKjdVctQgSHMX0vA04kUXmnDeR/4xT+yZZrDcq8yMo6KAXjECbLVwlzE4NwEejFSL
- qOh438Xdt3KigZe0o7ZFrA2XAefQzZ7V6AwvCUvIXg8D1iEjBpU7rCY9xKdeNqh7ZHJ0kx4M55G
- 77rCDRtuSnFHOFnCwFb2vh0CMRbATKFyfaiJPL3yitDBK9rjpfxHNp/3ascThNm+nE1CIQAJqZb
- 3JL3u9av7AHeIODdbNp6DnJKHTmKakXaDGnRsObTtG4D3xsoopByKNjcL80g0A3wRnR72ucty/g
- 7XFa1IYFnye5yFrb6IZvQLVOu3tl3Yic12dR6cjWfT/ST2Im
+ bh=BMQg94Rj/5zqi/SOii9U7qqRhOYZg07+NuPMW5cTlaA=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrM91I5PcAZy/DR687+5wKYd8ku37Giyo503hz8
+ e+6fDBfOiKJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazPdSAAKCRCLPIo+Aiko
+ 1VGHCACiG0Rl+gVOA/qU5+80ikzyhnbWH/G0hvXt4eux7mN7RG+wJbqpaAgCSBhrHXapivz6wkV
+ Uj2jhotjO107cIVoO/pfI61UJrA72uJb7B+yGME6hvrh9DFynm3sWMZs2ns30yn8Ve0OVLRiyFk
+ fLqYqJi8nZKovT1Yia07COenTmEy30FFQ4cvjpI0b5bptR/1XAh4FnCefcCdTMVPyOuaIAA7ySS
+ J5j1j8BCg1ZCHXILfs1Cwzs2P5xXxJ4Xyh8gBEWAxdtwfmq3OmBRrqyoGWlwuIKJg7RwH6Ezdqx
+ cqx+KhCnyYfgchfbarWOHRCanq+ZTopdpHUO0af/K4/1tL9f
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
@@ -63,73 +63,97 @@ base and the match data. This prevents it from being used if the
 function is instantiated by the PMIC driver, as such a function has no
 reg or compatible properties.
 
-Use the helpers which support both cases and add a platform device ID
-table, so that the driver can be matched and loaded for such devices.
-
-The device node might be shared with the PMIC, so don't try to populate
-its children in this case. The PMIC driver creates power key devices.
+Get the base addresses from the platform device resources if there are
+any, use the helper which gets the match data in both cases and add a
+platform device ID table, so that the driver can be matched and loaded
+for such devices.
 
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/power/reset/qcom-pon.c | 16 ++++++++++++++--
- 1 file changed, 14 insertions(+), 2 deletions(-)
+ drivers/input/misc/pm8941-pwrkey.c | 47 ++++++++++++++++++++++++++++----------
+ 1 file changed, 35 insertions(+), 12 deletions(-)
 
-diff --git a/drivers/power/reset/qcom-pon.c b/drivers/power/reset/qcom-pon.c
-index 112d1bcefedf..600d08a9f6b5 100644
---- a/drivers/power/reset/qcom-pon.c
-+++ b/drivers/power/reset/qcom-pon.c
-@@ -12,6 +12,7 @@
- #include <linux/reboot-mode.h>
- #include <linux/regmap.h>
- #include <linux/spmi.h>
-+#include <soc/qcom/qcom-spmi-pmic.h>
+diff --git a/drivers/input/misc/pm8941-pwrkey.c b/drivers/input/misc/pm8941-pwrkey.c
+index 034db0ccc9b3..cb9ed63b19d0 100644
+--- a/drivers/input/misc/pm8941-pwrkey.c
++++ b/drivers/input/misc/pm8941-pwrkey.c
+@@ -252,6 +252,7 @@ static int pm8941_pwrkey_probe(struct platform_device *pdev)
+ 	bool pull_up, wakeup;
+ 	struct device *parent;
+ 	struct device_node *regmap_node;
++	struct resource *res;
+ 	const __be32 *addr;
+ 	u32 req_delay, mask, delay_shift;
+ 	int error;
+@@ -271,7 +272,7 @@ static int pm8941_pwrkey_probe(struct platform_device *pdev)
+ 		return -ENOMEM;
  
- #define PON_SOFT_RB_SPARE		0x8f
+ 	pwrkey->dev = &pdev->dev;
+-	pwrkey->data = of_device_get_match_data(&pdev->dev);
++	pwrkey->data = platform_get_match_data(pdev);
  
-@@ -73,7 +74,7 @@ static int qcom_pon_probe(struct platform_device *pdev)
- 	if (IS_ERR(sub_sdev))
- 		return PTR_ERR(sub_sdev);
+ 	parent = pdev->dev.parent;
+ 	regmap_node = pdev->dev.of_node;
+@@ -290,18 +291,30 @@ static int pm8941_pwrkey_probe(struct platform_device *pdev)
+ 		}
+ 	}
  
--	error = device_property_read_u32(dev, "reg", &qcom_pon_regmap_config.reg_base);
-+	error = qcom_pmic_get_base(pdev, 0, &qcom_pon_regmap_config.reg_base);
- 	if (error)
- 		return error;
- 
-@@ -81,7 +82,7 @@ static int qcom_pon_probe(struct platform_device *pdev)
- 	if (IS_ERR(pon->regmap))
- 		return PTR_ERR(pon->regmap);
- 
--	reason_shift = (long)of_device_get_match_data(&pdev->dev);
-+	reason_shift = (long)platform_get_match_data(pdev);
- 
- 	if (reason_shift != NO_REASON_SHIFT) {
- 		pon->reboot_mode.dev = &pdev->dev;
-@@ -96,6 +97,9 @@ static int qcom_pon_probe(struct platform_device *pdev)
- 
- 	platform_set_drvdata(pdev, pon);
- 
-+	if (dev_of_node_reused(dev))
-+		return 0;
+-	addr = of_get_address(regmap_node, 0, NULL, NULL);
+-	if (!addr) {
+-		dev_err(&pdev->dev, "reg property missing\n");
+-		return -EINVAL;
+-	}
+-	pwrkey->baseaddr = be32_to_cpup(addr);
++	res = platform_get_resource(pdev, IORESOURCE_REG, 0);
++	if (res) {
++		pwrkey->baseaddr = res->start;
 +
- 	return devm_of_platform_populate(&pdev->dev);
- }
++		if (pwrkey->data->has_pon_pbs) {
++			/* PON_PBS base address is optional */
++			res = platform_get_resource(pdev, IORESOURCE_REG, 1);
++			if (res)
++				pwrkey->pon_pbs_baseaddr = res->start;
++		}
++	} else {
++		addr = of_get_address(regmap_node, 0, NULL, NULL);
++		if (!addr) {
++			dev_err(&pdev->dev, "reg property missing\n");
++			return -EINVAL;
++		}
++		pwrkey->baseaddr = be32_to_cpup(addr);
  
-@@ -109,7 +113,15 @@ static const struct of_device_id qcom_pon_id_table[] = {
+-	if (pwrkey->data->has_pon_pbs) {
+-		/* PON_PBS base address is optional */
+-		addr = of_get_address(regmap_node, 1, NULL, NULL);
+-		if (addr)
+-			pwrkey->pon_pbs_baseaddr = be32_to_cpup(addr);
++		if (pwrkey->data->has_pon_pbs) {
++			/* PON_PBS base address is optional */
++			addr = of_get_address(regmap_node, 1, NULL, NULL);
++			if (addr)
++				pwrkey->pon_pbs_baseaddr = be32_to_cpup(addr);
++		}
+ 	}
+ 
+ 	pwrkey->irq = platform_get_irq(pdev, 0);
+@@ -474,7 +487,17 @@ static const struct of_device_id pm8941_pwr_key_id_table[] = {
  };
- MODULE_DEVICE_TABLE(of, qcom_pon_id_table);
+ MODULE_DEVICE_TABLE(of, pm8941_pwr_key_id_table);
  
-+static const struct platform_device_id qcom_pon_platform_id_table[] = {
-+	{ .name = "pm8916-pon", .driver_data = GEN1_REASON_SHIFT },
-+	{ .name = "pm8998-pon", .driver_data = GEN2_REASON_SHIFT },
++static const struct platform_device_id pm8941_pwrkey_platform_id_table[] = {
++	{ .name = "pm8941-pwrkey", .driver_data = (kernel_ulong_t)&pwrkey_data },
++	{ .name = "pm8941-resin", .driver_data = (kernel_ulong_t)&resin_data },
++	{ .name = "pmk8350-pwrkey", .driver_data = (kernel_ulong_t)&pon_gen3_pwrkey_data },
++	{ .name = "pmk8350-resin", .driver_data = (kernel_ulong_t)&pon_gen3_resin_data },
 +	{ }
 +};
-+MODULE_DEVICE_TABLE(platform, qcom_pon_platform_id_table);
++MODULE_DEVICE_TABLE(platform, pm8941_pwrkey_platform_id_table);
 +
- static struct platform_driver qcom_pon_driver = {
-+	.id_table = qcom_pon_platform_id_table,
- 	.probe = qcom_pon_probe,
+ static struct platform_driver pm8941_pwrkey_driver = {
++	.id_table = pm8941_pwrkey_platform_id_table,
+ 	.probe = pm8941_pwrkey_probe,
+ 	.remove = pm8941_pwrkey_remove,
  	.driver = {
- 		.name = "qcom-pon",
 
 -- 
 2.47.3
