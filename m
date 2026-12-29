@@ -1,80 +1,102 @@
 From: David Zhuang <i@dz.ax>
-Date: Mon, 28 Dec 2026 23:25:52 -0700
-Subject: [PATCH 1/2] io_uring/net: don't retry MSG_WAITALL receives with
- MSG_PEEK
+Date: Mon, 28 Dec 2026 23:25:53 -0700
+Subject: [PATCH 2/2] io_uring/net: fix MSG_WAITALL retry of receives with
+ MSG_TRUNC
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261228-iouring-waitall-v1-1-102f3c6ab40c@dz.ax>
+Message-Id: <20261228-iouring-waitall-v1-2-102f3c6ab40c@dz.ax>
 References: <20261228-iouring-waitall-v1-0-102f3c6ab40c@dz.ax>
 In-Reply-To: <20261228-iouring-waitall-v1-0-102f3c6ab40c@dz.ax>
 To: Jens Axboe <axboe@kernel.dk>
 Cc: io-uring@vger.kernel.org, David Zhuang <i@dz.ax>, 
  stable@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798525566; l=2213; i=i@dz.ax;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798525566; l=3043; i=i@dz.ax;
  s=20261229; h=from:subject:message-id;
- bh=zfBYyvOjjhR5ga0TPhjEXaTmj+uTmJk9MRl9e+KnpBA=;
- b=1fKpg3shy9h2KcoqE02p1A6MZmhqE/7A75whrdbWLoo+eyWM2Rn0oWZ7IKhb+0MPZ563BHq/n
- xlVJzS1dbMCCbo59WR62+7qsJnDX9VWRoJXraGuVGQpwvUcoroxwBh9
+ bh=c5lXiMTQkzOhW25LUu7Q67Ruwry8RDsifF+v+hbzYdc=;
+ b=2lfrSYWJNAVDEIR43hHBgPoJiuLdytUmDTjqPzAwwxYMgxdWFoEhapU1HpK72klIRadeV6i+R
+ ndF20u/Ts4TDsBMfMUyi0EyKLeU1KRejo8/G1AmQoneRGLVziAuB8WU
 X-Developer-Key: i=i@dz.ax; a=ed25519;
  pk=TtanTREq5cWOG+6e8sZXtulzH2BkVckrxTxQ7i9Wna4=
 X-Endpoint-Received: by B4 Relay for i@dz.ax/20261229 with auth_id=2033
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-If a MSG_WAITALL receive on a stream socket comes up short, io_recv() and
-io_recvmsg() retry it to get the rest. With MSG_PEEK the data is still
-queued, so the retry copies the same bytes again, right after the first
-copy. The request then completes with data that was never sent.
+With MSG_TRUNC, TCP and MPTCP discard the data instead of copying it and
+don't advance the iterator. If such a receive also has MSG_WAITALL set and
+comes up short, the retry uses the iterator as it is and asks for the full
+length again, not just for the missing bytes. It discards data beyond the
+requested length, and if there isn't enough of that, the request doesn't
+complete.
 
-With "AAAA" queued, "BBBB" sent 50 ms later and an 8 byte buffer:
+With 4 bytes queued, 6 more sent 50 ms later and a length of 8:
 
-  recv(2), TCP          8  AAAABBBB
-  recv(2), AF_UNIX      4  AAAA
-  IORING_OP_RECV        8  AAAAAAAA  (both)
+  recv(2)               returns 8, 2 bytes left in the socket
+  IORING_OP_RECV        doesn't complete, 0 bytes left in the socket
 
-If MSG_TRUNC is set as well, TCP copies nothing and doesn't advance the
-iterator, so the retries keep adding up. An 8 byte receive returned 520.
+Advance the iterator before the retry if the protocol didn't. This doesn't
+change receives that copy the data, as the iterator is then already where
+it should be. AF_UNIX and AF_VSOCK stream sockets do that even with
+MSG_TRUNC.
 
-Don't retry if MSG_PEEK is set. The request now returns what was queued,
-and fails its links like any other short MSG_WAITALL receive. recv(2)
-does the same on AF_UNIX, but on TCP it waits for the full length.
+IORING_OP_RECVMSG has had this problem since the retry was added.
+IORING_OP_RECV got it when it began to keep the iterator across retries.
+Before that, each retry set it up again with the remaining length.
 
-The exception is a socket with SO_PEEK_OFF set. There each peek continues
-where the last one ended, so the retry works and is kept.
+No application is known to be affected.
 
 The problem was found with the help of AI coding assistants (Claude Code
 among them), which also wrote the reproducer, this patch and the
 changelog, and tested it.
 
 Fixes: 7ba89d2af17a ("io_uring: ensure recv and recvmsg handle MSG_WAITALL correctly")
+Fixes: 4a3223f7bfda ("io_uring/net: switch io_recv() to using io_async_msghdr")
 Cc: stable@vger.kernel.org
 Signed-off-by: David Zhuang <i@dz.ax>
 ---
- io_uring/net.c | 5 +++++
- 1 file changed, 5 insertions(+)
+ io_uring/net.c | 15 +++++++++++++++
+ 1 file changed, 15 insertions(+)
 
 diff --git a/io_uring/net.c b/io_uring/net.c
-index 5753d2727..f3a72b635 100644
+index f3a72b635..0474471bf 100644
 --- a/io_uring/net.c
 +++ b/io_uring/net.c
-@@ -163,11 +163,16 @@ static bool io_net_retry(struct socket *sock, int flags)
-  * A short SOCK_SEQPACKET receive is a whole record. Retrying it would append
-  * the next record. AF_ALG is SOCK_SEQPACKET without records and relies on
-  * the retry, so leave it as it was.
-+ *
-+ * A peek leaves the data queued. Unless SO_PEEK_OFF is set and moves the next
-+ * peek forward, a retry would return the same data again.
-  */
- static bool io_net_recv_retry(struct socket *sock, int flags)
- {
- 	if (!(flags & MSG_WAITALL))
- 		return false;
-+	if ((flags & MSG_PEEK) && READ_ONCE(sock->sk->sk_peek_off) < 0)
-+		return false;
+@@ -176,6 +176,19 @@ static bool io_net_recv_retry(struct socket *sock, int flags)
  	return sock->type == SOCK_STREAM || sock->sk->sk_family == AF_ALG;
  }
  
++/*
++ * With MSG_TRUNC, protocols like TCP discard the data rather than copy it, and
++ * leave the iter where it was. Advance it for them, so that a retry asks only
++ * for the bytes that are still missing.
++ */
++static void io_net_recv_advance(struct io_async_msghdr *kmsg, size_t missing)
++{
++	size_t count = iov_iter_count(&kmsg->msg.msg_iter);
++
++	if (count > missing)
++		iov_iter_advance(&kmsg->msg.msg_iter, count - missing);
++}
++
+ static void io_netmsg_iovec_free(struct io_async_msghdr *kmsg)
+ {
+ 	if (kmsg->vec.iovec)
+@@ -1192,6 +1205,7 @@ int io_recvmsg(struct io_kiocb *req, unsigned int issue_flags)
+ 			sr->done_io += ret;
+ 			/* msg_name and msg_namelen are filled in, leave them */
+ 			kmsg->uaddr = NULL;
++			io_net_recv_advance(kmsg, min_ret - ret);
+ 			return io_net_kbuf_recyle(req, sel.buf_list, kmsg, ret);
+ 		}
+ 		if (ret == -ERESTARTSYS)
+@@ -1365,6 +1379,7 @@ int io_recv(struct io_kiocb *req, unsigned int issue_flags)
+ 			sr->len -= ret;
+ 			sr->buf += ret;
+ 			sr->done_io += ret;
++			io_net_recv_advance(kmsg, min_ret - ret);
+ 			return io_net_kbuf_recyle(req, sel.buf_list, kmsg, ret);
+ 		}
+ 		if (ret == -ERESTARTSYS)
 
 -- 
 2.47.3
