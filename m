@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Tue, 29 Dec 2026 18:16:57 +0200
-Subject: [PATCH RFC v2 01/55] pinctrl: qcom: spmi-mpp: Use the MPP
- peripherals for the interrupts
+Date: Tue, 29 Dec 2026 18:16:58 +0200
+Subject: [PATCH RFC v2 02/55] pinctrl: qcom: spmi-mpp: Use the USID of the
+ PMIC for the interrupts
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-b4-spmi-pmic-flat-v2-1-93df25316059@oss.qualcomm.com>
+Message-Id: <20261229-b4-spmi-pmic-flat-v2-2-93df25316059@oss.qualcomm.com>
 References: <20261229-b4-spmi-pmic-flat-v2-0-93df25316059@oss.qualcomm.com>
 In-Reply-To: <20261229-b4-spmi-pmic-flat-v2-0-93df25316059@oss.qualcomm.com>
 To: Stephen Boyd <sboyd@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
@@ -43,52 +43,100 @@ Cc: linux-kernel@vger.kernel.org, devicetree@vger.kernel.org,
  linux-watchdog@vger.kernel.org, linux-usb@vger.kernel.org, 
  linux-sound@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1430;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=3023;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=IImmyEoI6RhR0y3kwTQkcsMNd7Xgd5oeN4pr1+JaHDc=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrM90fCbxi58SKc5J8XAbJrswvX5fDEjI6VqPa8
- A+pbFByMFqJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazPdHwAKCRCLPIo+Aiko
- 1QIcB/0d2OX38hkoBMQGXKLhAtbxJ4plw6WlMnVSFRVtYxOXMOMISh1ZRjPNPuzLKUDf6jotT3K
- 33OjyBBMjSUmdfXc+ZibjjlYQspAnS7zqBfyH49++4pOv75+LrtS2MMD1+n1YfTX91/Vy0xseQi
- WpoqLMf1aluE3x3qRBElWQTVT88UIkcIwsk9OxNRbDYhPn+Xq5HLY1cnem6b9vOO7WTlyXkpllj
- A90Emi4Rqr/RFT8hzV5ROEIWW8/+qdUE/WJ3YrX+hk8wgx+2uLPiChdqddd4vfNuawYD1E7k2Ym
- z9geY5t5zQgFqdJgD+wFQ4cuSPIkvfqaSODsFrAnLxP2etic
+ bh=ETbyhXIkHsuZg8q8SSyqz5rFZpL73ixZwLjnj7XEvZw=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrM90gnF7ECYssWKukwUV7T05pCdcVLJqrMYc4f
+ llEK73E/geJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazPdIAAKCRCLPIo+Aiko
+ 1a74B/9bLwiFVwjssP10Qy1sK4sp9NOVOBjWmCQ0NJKv540pjZix5AHXCUx/Vp59AbYJQiK5Imr
+ ykp+267vU67Gji68aYbE4+yEcJVgklxbAyVkpPPet9c4lJL91wooTZXXavTF9arXfRjcaE+iSc/
+ oIBxEjfbfIzDpg2SQundpFFhrBy7ShNr7PTvEbbc7BDIerZBApri9JGaZOf5nDf5FDlAlr69Aie
+ /NRkgnloHpcV8502zWBZo/jWog7FGmDdTHr9KzKI2lRMkTMSkVx0pxpnJrVWoNq+Ltj3vuxoeB8
+ T9Udzg52HBJi/Ti89YXB8eHe3CayVHmyaeR2DyP8fSEu0vCB
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The interrupt of MPP n is translated to the interrupt of the SPMI
-peripheral 0xc0 + n. The MPP blocks are the peripherals starting at
-0xa0 on all SPMI PMICs, while 0xc0 is where the GPIO blocks start.
-Requesting the interrupt of an MPP therefore unmasks and receives the
-interrupt of the GPIO with the same index (or fails if the PMIC has no
-such GPIO) instead of the MPP one.
+The parent interrupts of the MPPs are described with the generic
+four-cell helper, which always uses the SPMI slave ID 0. The MPPs of
+PMICs at other slave IDs, like PM8841 (SID 4), PMI8950 and PMI8994
+(SID 2), therefore get the interrupts of the peripherals of the PMIC at
+SID 0 (or none, if there are no such peripherals).
 
-Translate the MPP interrupts to the peripherals of the MPPs. The GPIO
-driver had the same translation fixed by commit d36a97736b2c
-("pinctrl: qcom: spmi-gpio: correct parent irqspec translation"), the
-MPP driver was not updated at that time.
+Use the user ID of the parent PMIC, like the GPIO driver does since
+commit d36a97736b2c ("pinctrl: qcom: spmi-gpio: correct parent irqspec
+translation"), which fixed the same issue there.
 
 Fixes: afe6777f2ebc ("pinctrl: qcom: spmi-mpp: add support for hierarchical IRQ chip")
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/pinctrl/qcom/pinctrl-spmi-mpp.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+ drivers/pinctrl/qcom/pinctrl-spmi-mpp.c | 24 +++++++++++++++++++++++-
+ 1 file changed, 23 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/pinctrl/qcom/pinctrl-spmi-mpp.c b/drivers/pinctrl/qcom/pinctrl-spmi-mpp.c
-index 9ad07bb28eeb..1d1130d38c21 100644
+index 1d1130d38c21..e27f107839ba 100644
 --- a/drivers/pinctrl/qcom/pinctrl-spmi-mpp.c
 +++ b/drivers/pinctrl/qcom/pinctrl-spmi-mpp.c
-@@ -817,7 +817,7 @@ static int pmic_mpp_child_to_parent_hwirq(struct gpio_chip *chip,
- 					   unsigned int *parent_hwirq,
- 					   unsigned int *parent_type)
- {
--	*parent_hwirq = child_hwirq + 0xc0;
-+	*parent_hwirq = child_hwirq + 0xa0;
- 	*parent_type = child_type;
+@@ -11,6 +11,7 @@
+ #include <linux/regmap.h>
+ #include <linux/seq_file.h>
+ #include <linux/slab.h>
++#include <linux/spmi.h>
+ #include <linux/string_choices.h>
+ #include <linux/types.h>
  
+@@ -144,6 +145,7 @@ struct pmic_mpp_state {
+ 	struct regmap	*map;
+ 	struct pinctrl_dev *ctrl;
+ 	struct gpio_chip chip;
++	u8 usid;
+ };
+ 
+ static const struct pinconf_generic_params pmic_mpp_bindings[] = {
+@@ -823,6 +825,25 @@ static int pmic_mpp_child_to_parent_hwirq(struct gpio_chip *chip,
  	return 0;
+ }
+ 
++static int pmic_mpp_populate_parent_fwspec(struct gpio_chip *chip,
++					   union gpio_irq_fwspec *gfwspec,
++					   unsigned int parent_hwirq,
++					   unsigned int parent_type)
++{
++	struct pmic_mpp_state *state = gpiochip_get_data(chip);
++	struct irq_fwspec *fwspec = &gfwspec->fwspec;
++
++	fwspec->fwnode = chip->irq.parent_domain->fwnode;
++
++	fwspec->param_count = 4;
++	fwspec->param[0] = state->usid;
++	fwspec->param[1] = parent_hwirq;
++	/* param[2] must be left as 0 */
++	fwspec->param[3] = parent_type;
++
++	return 0;
++}
++
+ static void pmic_mpp_irq_mask(struct irq_data *d)
+ {
+ 	struct gpio_chip *gc = irq_data_get_irq_chip_data(d);
+@@ -881,6 +902,7 @@ static int pmic_mpp_probe(struct platform_device *pdev)
+ 
+ 	state->dev = &pdev->dev;
+ 	state->map = dev_get_regmap(dev->parent, NULL);
++	state->usid = to_spmi_device(dev->parent)->usid;
+ 
+ 	pindesc = devm_kzalloc_objs(dev, *pindesc, npins);
+ 	if (!pindesc)
+@@ -949,7 +971,7 @@ static int pmic_mpp_probe(struct platform_device *pdev)
+ 	girq->fwnode = dev_fwnode(state->dev);
+ 	girq->parent_domain = parent_domain;
+ 	girq->child_to_parent_hwirq = pmic_mpp_child_to_parent_hwirq;
+-	girq->populate_parent_alloc_arg = gpiochip_populate_parent_fwspec_fourcell;
++	girq->populate_parent_alloc_arg = pmic_mpp_populate_parent_fwspec;
+ 	girq->child_offset_to_irq = pmic_mpp_child_offset_to_irq;
+ 	girq->child_irq_domain_ops.translate = pmic_mpp_domain_translate;
+ 
 
 -- 
 2.47.3
