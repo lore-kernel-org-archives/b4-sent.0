@@ -1,88 +1,73 @@
-From: zengwenzheng <zengwenzheng@ncti-gba.cn>
-Date: Wed, 30 Dec 2026 02:09:45 +0800
-Subject: [PATCH] selftests: Honor O= when locating headers in standalone
- builds
+From: dingdang66686 <dingdang66686@gmail.com>
+Subject: [PATCH RFC 0/3] media: ov5675: Support the OV5678 RGB-IR sensor
+Date: Wed, 30 Dec 2026 02:29:29 +0800
+Message-Id: <20261230-ov5678-v1-0-91feaab34ca3@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261230-khdr-v1-1-4880c8653e4f@ncti-gba.cn>
-X-B4-Tracking: v=1; b=H4sIAGj3M2sC/yWM0QrCMBAEf6Xcs4E2rUX8FfEhl27NKUa5qyKU/
- ruJPs4ysysZVGB0bFZSvMXkkQt0u4ZiCvkCJ1Nh8q0fO9+37pYmdeDDuB9m7nkAFfWpmOXzuzm
- d/2wvviIuta0GB4NjDTmmOt2DZNq2Lw5g8gZ/AAAA
-X-Change-ID: 20261230-khdr-eb8654fb3b4e
-To: shuah@kernel.org, linux-kselftest@vger.kernel.org
-Cc: thuth@redhat.com, mic@digikod.net, arnd@arndb.de
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798567789; l=2388;
- i=zengwenzheng@ncti-gba.cn; s=nctigba01; h=from:subject:message-id;
- bh=aglqTOskVplUEZOcvWseQJLhz/1M+oaomkmJtt08Cbo=;
- b=pLWdhKrtN5zgQxTGbTQbwtAeKDEsw9w+E7QPp7rZQsMrjSMtu2JjFu/odcRc+SLUrD6ts54SH
- UEBW2SB3IN2CiVVExwFZcUnpjbHrQ2Jswt+DPi2lHfmemfwt+f+JMlh
-X-Developer-Key: i=zengwenzheng@ncti-gba.cn; a=ed25519;
- pk=mzZOBwIIcXrlIx91GE+d+0VlVsFSE6X9j6CF09cRh+8=
-X-Endpoint-Received: by B4 Relay for zengwenzheng@ncti-gba.cn/nctigba01 with auth_id=2044
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDIyNL3fwyUzNzC10DUxMTwyRTMxPDNEMloOKCotS0zAqwQdFKQW7OSrE
+ QweLSpKzU5BKQEUq1tQB4knPzbwAAAA==
+X-Change-ID: 20261229-ov5678-05441b5641f1
+To: linux-media@vger.kernel.org
+Cc: devicetree@vger.kernel.org, Sakari Ailus <sakari.ailus@linux.intel.com>, 
+ Dan Scally <dan.scally@ideasonboard.com>, Hans de Goede <hansg@kernel.org>, 
+ Mauro Carvalho Chehab <mchehab@kernel.org>, Rob Herring <robh@kernel.org>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, 
+ Quentin Schulz <quentin.schulz@theobroma-systems.com>, 
+ linux-kernel@vger.kernel.org
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798568987; l=1692;
+ i=dingdang66686@gmail.com; s=ov5678; h=from:subject:message-id;
+ bh=jF3dRUu2czDSfQW7vK7sea6eF81aav0HojZMcrQ1pqI=;
+ b=DPT9FufZ7gMIiWvb55FyFUZEwBsoW2Kkta8ACWhjdibvvrPUbUBg7Uo0SwNnDicd8keendJZ5
+ sZgzMykU2UlD9/gwEbsKyp6ZQKXBzKt1qVnUUHEQXsgOEATQfgxpKEY
+X-Developer-Key: i=dingdang66686@gmail.com; a=ed25519;
+ pk=EQpZiCg1Nea/9BNwQR6rqssB9v/HaQ7bP4C+vk4NhBQ=
+X-Endpoint-Received: by B4 Relay for dingdang66686@gmail.com/ov5678 with auth_id=2041
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Building a test collection directly skips the selftests Makefile,
-which normally exports KHDR_INCLUDES. The fallback in lib.mk always
-looks in the source tree, even when the kernel headers were built
-in a separate output directory.
+Hi,
 
-For example, after building arm64 headers with O=../build, running
-make -C tools/testing/selftests/vDSO O=../build ARCH=arm64 with an
-aarch64 cross compiler can pick up the toolchain's older headers.
-The assembler then rejects C typedefs in vgetrandom-chacha.S.
+The OV5678 shares chip ID 0x5675 with the OV5675 but needs different
+PLL settings and frame lengths. This series uses ACPI or Device Tree
+match data to select the settings and adds OVTI5678 to the Intel IPU
+bridge. Host tests confirmed unchanged OV5675 mode register sequences.
 
-Use the command-line O= or the KBUILD_OUTPUT environment variable
-to locate the headers, resolving relative paths from the kernel
-source root. Keep an explicit KHDR_INCLUDES unchanged.
+I tested the ACPI backport on a Lenovo Yoga Duet 7 (82MA) running
+7.3.9-1-cachyos. RAW10 capture reached 29.86 fps at 2592x1944 and
+58.61 fps at 1296x972. The local Intel HAL delivered 270 synchronized
+NV12/Y16 pairs across three runs. Runtime suspend worked after each run.
 
-Developed with assistance from OpenAI Codex.
+On the next branch of media-committers.git, I built the sensor driver
+for x86-64 and arm64 and the IPU bridge for x86-64. The binding passed
+dt_binding_check.
 
-Reported-by: Arnd Bergmann <arnd@arndb.de>
-Closes: https://lore.kernel.org/r/33492528-ecd8-444b-a42d-d084857a57cd@app.fastmail.com/
-Signed-off-by: zengwenzheng <zengwenzheng@ncti-gba.cn>
----
-I reproduced the assembler failure with aarch64-linux-gnu-gcc 11.4.
-vdso_test_chacha now builds with both absolute and relative O= paths
-and with KBUILD_OUTPUT. It also builds and passes on x86_64.
+The local pipeline uses SGRBG10 for RAW10 transport, but the sensor
+has a 4x4 RGB-IR mosaic. How should V4L2 describe this pattern?
 
-Two other arm64 vDSO targets, vdso_test_correctness and
-vdso_test_getrandom, fail with the same diagnostics before and after
-this change in my environment.
----
- tools/testing/selftests/lib.mk | 12 +++++++++++-
- 1 file changed, 11 insertions(+), 1 deletion(-)
+OpenAI Codex helped adapt the earlier 82MA work, add DT support,
+test the shared driver and draft this series.
 
-diff --git a/tools/testing/selftests/lib.mk b/tools/testing/selftests/lib.mk
-index 506cb26510e4..d0ab1b7e473b 100644
---- a/tools/testing/selftests/lib.mk
-+++ b/tools/testing/selftests/lib.mk
-@@ -75,7 +75,17 @@ MAKEFLAGS += --no-print-directory
- endif
- 
- ifeq ($(KHDR_INCLUDES),)
--KHDR_INCLUDES := -isystem $(top_srcdir)/usr/include
-+# Direct subdirectory builds bypass the selftests Makefile. Resolve
-+# relative output paths from the kernel source root as it does.
-+ifeq ($(origin O),command line)
-+khdr_dir := $(O)
-+else
-+khdr_dir := $(KBUILD_OUTPUT)
-+endif
-+ifeq ($(filter /%,$(khdr_dir)),)
-+khdr_dir := $(top_srcdir)/$(khdr_dir)
-+endif
-+KHDR_INCLUDES := -isystem $(abspath $(khdr_dir))/usr/include
- endif
- 
- # In order to use newer items that haven't yet been added to the user's system
+Thanks for your feedback.
 
 ---
-base-commit: ec4bfec84a86f7dc056c3d44d7bf27e394e2c2d7
-change-id: 20261230-khdr-eb8654fb3b4e
+dingdang66686 (3):
+      media: dt-bindings: ovti,ov5675: Document OV5678
+      media: i2c: ov5675: Support the OV5678 RGB-IR variant
+      media: ipu-bridge: Add the OVTI5678 sensor
+
+ .../devicetree/bindings/media/i2c/ovti,ov5675.yaml |  9 ++-
+ drivers/media/i2c/Kconfig                          |  4 +-
+ drivers/media/i2c/ov5675.c                         | 80 ++++++++++++++++++++--
+ drivers/media/pci/intel/ipu-bridge.c               |  2 +
+ 4 files changed, 84 insertions(+), 11 deletions(-)
+---
+base-commit: fe39b5f0500489dd8ee38ba4ad149ce3d081f4fa
+change-id: 20261229-ov5678-05441b5641f1
 
 Best regards,
 --  
-zengwenzheng <zengwenzheng@ncti-gba.cn>
+dingdang66686 <dingdang66686@gmail.com>
 
