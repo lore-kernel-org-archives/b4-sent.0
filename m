@@ -1,74 +1,71 @@
 From: James Sawyer <james@jamessawyer.co.uk>
-Date: Tue, 29 Dec 2026 14:43:02 +0000
-Subject: [PATCH net v2 2/2] ppp: fix use-after-free of the multilink queue
- head
+Subject: [PATCH net v2 0/3] gre: fix GRO and GSO of packets with a checksum
+Date: Tue, 29 Dec 2026 14:43:52 +0000
+Message-Id: <20261229-gre-gro-csum-v2-0-5ce71096ac65@jamessawyer.co.uk>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-ppp-mp-v2-2-1c8347fdf5d7@jamessawyer.co.uk>
-References: <20261229-ppp-mp-v2-0-1c8347fdf5d7@jamessawyer.co.uk>
-In-Reply-To: <20261229-ppp-mp-v2-0-1c8347fdf5d7@jamessawyer.co.uk>
-To: Andrew Lunn <andrew+netdev@lunn.ch>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Paul Mackerras <paulus@ozlabs.org>
-Cc: Qingfang Deng <qingfang.deng@linux.dev>, linux-ppp@vger.kernel.org, 
- netdev@vger.kernel.org, stable@vger.kernel.org, 
- Sashiko <sashiko-bot@kernel.org>, James Sawyer <james@jamessawyer.co.uk>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/22NwQ6CMBiDX4X8Z0fcIoqefA/DYYwOhoGZ/YASw
+ rs78Oqhhzbt14UYwYHpliwUMDl2vo9GHRIyje5rCFdFT+qozlKpk6gDorwwPHbCWptBAhqoKE5
+ eAdZ9dtyDegxU/EIeyxZm2EBbrXE8+DDvp5Pcy//5kxRSZCZX14vKK23Le6s7MOv3jJAan45PK
+ tZ1/QLyppddxwAAAA==
+X-Change-ID: 20261224-gre-gro-csum-fff5e1eeaeed
+To: "David S. Miller" <davem@davemloft.net>, 
+ Eric Dumazet <edumazet@kernel.org>, Jakub Kicinski <kuba@kernel.org>, 
+ Paolo Abeni <pabeni@redhat.com>, Willem de Bruijn <willemb@google.com>, 
+ Simon Horman <horms@kernel.org>, 
+ Alice Mikityanska <alice.kernel@fastmail.im>
+Cc: Alexander Duyck <alexanderduyck@fb.com>, 
+ Brad Fitzpatrick <bradfitz@tailscale.com>, netdev@vger.kernel.org, 
+ stable@vger.kernel.org, Sashiko <sashiko-bot@kernel.org>, 
+ James Sawyer <james@jamessawyer.co.uk>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798555385; l=1754;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798555435; l=1590;
  i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
- bh=9qcfWbb0HP/vsZY2n/cXNSl4ZXsNvlKt4djn32e1uB0=;
- b=HwznxflfpEMCI3KJYcWrGNawBZJBceGCXu7hZ4MoN2n0I2BfZ8dz4txzT5cN/vjkfu/bx6IfR
- HfQe1kYpVC7CZC1VqS0fHIKX9EHyv6FdnLBbRPH+7C8CXW3Bd00cA8P
+ bh=BSFkJ7417MK538Q9co9KYF2jOpRzCILr/YFvHKfOyAQ=;
+ b=qQ1XDdEHWZetADt35X/DKso4rG+0B+A5B8NZZQH/h9Qc8OX+vE/EPrrCdrHNBknvBKxoJsjyB
+ aG1v6jGdKvPDljFfCUCKduPOwez0rU66rdNqSCJyblI+m0mYGOF4puP
 X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
  pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
 X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When ppp_mp_reconstruct() finds a fragment with a sequence number before
-the expected one, it frees the fragment and continues. If that fragment
-is the first on the queue, head still points to it. head is then
-dereferenced when a later fragment completes a packet.
+Patch 2 is v1 of this series. Sashiko pointed out that it breaks forwarded
+UDP on NICs with NETIF_F_GSO_GRE_CSUM in gso_partial_features, such as ice
+and mlx5. The cause is in gre_gso_segment(), and patch 1 fixes it first.
+Patch 3 fixes a separate bug in the GRO flow check.
 
-A PPP peer can cause this with a duplicate sequence number when the
-bundle has two channels:
+Note for stable: patch 2 needs patch 1 on kernels that have commit
+5f17ae0f595a ("udp: gso: Fix handling checksum in __udp_gso_segment").
+With rx-gro-list it also needs commit ab5b219a7340 ("net: gso: fall back
+to skb_segment when fraglist cannot satisfy checksum"), for which I found
+backports to 6.1 and later only.
 
-  ppp0: ppp_mp_reconstruct bad seq 2 < 3
-  BUG: KASAN: slab-use-after-free in ppp_input+0xa18/0xec0
-  Read of size 1 at addr ffff888001b05b6c by task python3/231
+Tested in VMs on v7.4. Partial GSO was tested with a dummy device that
+advertises the features of ice, not on real hardware, and I did not check
+the inner UDP checksum that such hardware produces.
 
-ppp_mp_reconstruct() is inlined in ppp_input() here. The kernel panicked
-right after these reports in both test runs. With this patch it survives
-the same fragments and delivers the packets that follow.
-
-Move head to the new start of the queue before freeing the fragment.
-
-The fix was written and tested with AI assistance (Claude).
-
-Fixes: d52344a7ae8a ("ppp: Use SKB queue abstraction interfaces in fragment processing.")
-Cc: stable@vger.kernel.org
-Reported-by: Sashiko <sashiko-bot@kernel.org>
-Closes: https://lore.kernel.org/netdev/179844971018.179043.15342045624587635919@kernel.org/
-Signed-off-by: James Sawyer <james@jamessawyer.co.uk>
 ---
- drivers/net/ppp/ppp_generic.c | 2 ++
- 1 file changed, 2 insertions(+)
+Changes in v2:
+- Patch 1: new, so that patch 2 does not break partially segmented UDP
+  (Sashiko).
+- Patch 2: no code change; limit the stable tag to 6.1 and later.
+- Patch 3: new (Sashiko).
+- Link to v1: https://patch.msgid.link/20261224-gre-gro-csum-v1-1-5c829728dafb@jamessawyer.co.uk
 
-diff --git a/drivers/net/ppp/ppp_generic.c b/drivers/net/ppp/ppp_generic.c
-index 5264bc6f17a7..d05c03222971 100644
---- a/drivers/net/ppp/ppp_generic.c
-+++ b/drivers/net/ppp/ppp_generic.c
-@@ -2852,6 +2852,8 @@ ppp_mp_reconstruct(struct ppp *ppp)
- 			netdev_err(dev, "ppp_mp_reconstruct bad seq %u < %u\n",
- 				   PPP_MP_CB(p)->sequence, seq);
- 			__skb_unlink(p, list);
-+			if (p == head)
-+				head = skb_peek(list);
- 			kfree_skb(p);
- 			continue;
- 		}
+---
+James Sawyer (3):
+      gre: fix the checksum of partially segmented UDP packets
+      gre: set SKB_GSO_GRE_CSUM when completing GRO
+      gre: compare the key, not the checksum, in gre_gro_receive()
 
--- 
-2.98.0
+ net/ipv4/gre_offload.c | 18 +++++++++++++++---
+ 1 file changed, 15 insertions(+), 3 deletions(-)
+---
+base-commit: 4fce10a18a46651e1994b112e8fb44038d1c02b3
+change-id: 20261224-gre-gro-csum-fff5e1eeaeed
+
+Best regards,
+--  
+James Sawyer <james@jamessawyer.co.uk>
 
