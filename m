@@ -1,107 +1,105 @@
 From: Shahak Morag <smorag@akamai.com>
-Date: Tue, 29 Dec 2026 14:53:19 +0200
-Subject: [PATCH rdma-next] RDMA/siw: publish a new QP only after creation
- can no longer fail
+Date: Tue, 29 Dec 2026 14:53:45 +0200
+Subject: [PATCH] fs/ntfs3: validate dirty page entry size in log replay
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-p-04-v1-1-894d9ce281ff@akamai.com>
-X-B4-Tracking: v=1; b=H4sIAD6tM2sC/yWMzQqDMBAGX0W+cxd0/cH2VUoPMa66QlNJrAjiu
- xv1OMwwG4J4lYBXssHLokF/LkL2SGAH43ohbSODU64y5pomSguqmJ/G5mUpDSOmk5dO12vzhm+
- /hpysMz63Cv9mFDufG+z7AThEiKpzAAAA
-X-Change-ID: 20261228-p-04-6229ac355eb2
-To: Bernard Metzler <bernard.metzler@linux.dev>, 
- Jason Gunthorpe <jgg@ziepe.ca>, Leon Romanovsky <leon@kernel.org>
-Cc: linux-rdma@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Arad Cohen <arcohen@akamai.com>, Shahak Morag <smorag@akamai.com>
+Message-Id: <20261229-p-15-v1-1-50729319c3f4@akamai.com>
+X-B4-Tracking: v=1; b=H4sIAFitM2sC/yXMQQ5AMBCF4avIrDXpjBRxFbFAB2OBtIikcXfF8
+ kv+9wJ4dsIeqiSA41O8rEsEpgn0U7uMrMRGA2nKkahUm0KjtMkICzbWEkJMN8eDXN9N3fz2Rzd
+ zv79buO8HroaAIWgAAAA=
+X-Change-ID: 20261228-p-15-053217e5dd21
+To: Konstantin Komarov <almaz.alexandrovich@paragon-software.com>
+Cc: ntfs3@lists.linux.dev, linux-kernel@vger.kernel.org, 
+ Arad Cohen <arcohen@akamai.com>, stable@vger.kernel.org, 
+ Shahak Morag <smorag@akamai.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798548798; l=3182;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798548824; l=2768;
  i=smorag@akamai.com; s=20261228; h=from:subject:message-id;
- bh=iSVg2YckSfxE1Nzc5dnUNcu0UxIiVTUnyhc9CRW6qBw=;
- b=Am1c6uZW9G8+nkUvEYzIOdojkDR97WOkBCN/LL8nVXO+/pMz35YGzy+/4ORs15aeRDsNod4p+
- 4qt/F/r8UIUD/3AtcU5lYONKS6Jxrg1aG5snbamT6Dpqp7N3/wQrokH
+ bh=OxbUbtffJ7PEAfbdnWUUdK5c/p6Xgto61yDC8E4qfrE=;
+ b=UmWo7O3UEmEF25Gf1kdt6AfvunJxCDSnLk45g4vnwNqweN1RIuxE4A2qw8alys61AWl6G+A2O
+ rNFLAjOyFkjCb+wqoXb+DCKa0n0ydyttG0mQ099TIz25rPVp4jHEHrJ
 X-Developer-Key: i=smorag@akamai.com; a=ed25519;
  pk=q1prGq9QL1BKPmff6tqQEAiGPqJMbq6axbIXMryVotQ=
 X-Endpoint-Received: by B4 Relay for smorag@akamai.com/20261228 with auth_id=2027
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-siw_create_qp() still inserts the QP into sdev->qp_xa (siw_qp_add())
-before it writes the udata response. If that fails (udata->outlen too
-small, or ib_respond_udata() faulting), the error path erases the QP
-and frees its queues, and the RDMA core kfree()s it, ignoring any
-reference taken by QPN meanwhile.
+check_dp_table() accepts a dirty page table whose entry size is smaller
+than sizeof(struct DIR_PAGE_ENTRY). log_replay() then computes a wrapped
+lcns_follow and writes the entry header and page_lcns[] past the end of
+the table when a crafted image is mounted.
 
-iw_cm_connect() and iw_cm_accept() take such a reference from the user
-supplied qp_num, and siw_connect()/siw_accept() store the QP in
-cep->qp. A local user can stall the response copy (e.g. on a FUSE page),
-connect with the QPN, then let the copy fail; the siw CM work and the
-cm_id teardown then use the freed QP.
+alloc_rsttbl_from_idx() also follows the on-disk free list without
+checking for its end, so it can walk off the table.
 
-Only reserve the QPN in siw_qp_add() (xa_alloc() of a NULL entry, which
-xa_load() does not return) and store the QP once nothing can fail
-anymore. The existing xa_erase() on the error path frees the slot.
+Require the dirty page entry size to cover a DIR_PAGE_ENTRY, and stop
+alloc_rsttbl_from_idx() at the end of the free list.
 
 Found with an AI-assisted code review.
 
-Fixes: 303ae1cdfdf7 ("rdma/siw: application interface")
+Fixes: b46acd6a6a62 ("fs/ntfs3: Add NTFS journal")
+Cc: stable@vger.kernel.org
 Co-developed-by: Arad Cohen <arcohen@akamai.com>
 Signed-off-by: Arad Cohen <arcohen@akamai.com>
 Signed-off-by: Shahak Morag <smorag@akamai.com>
 ---
 Retested on linux-next 20261221 (x86_64, KASAN, QEMU/KVM): the bug
 reproduces without this patch and does not with it.
-A reproducer is available to the maintainers on request.
-Tested on a KASAN kernel in QEMU (siw on a dummy netdev) with the
-reproducer; not tested on real hardware.
 ---
- drivers/infiniband/sw/siw/siw_qp.c    | 9 +++++++--
- drivers/infiniband/sw/siw/siw_verbs.c | 7 +++++++
- 2 files changed, 14 insertions(+), 2 deletions(-)
+ fs/ntfs3/fslog.c | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+)
 
-diff --git a/drivers/infiniband/sw/siw/siw_qp.c b/drivers/infiniband/sw/siw/siw_qp.c
-index 31e7a6b4dd03..06177d0911d0 100644
---- a/drivers/infiniband/sw/siw/siw_qp.c
-+++ b/drivers/infiniband/sw/siw/siw_qp.c
-@@ -1285,10 +1285,15 @@ void siw_rq_flush(struct siw_qp *qp)
- 	}
- }
- 
-+/*
-+ * Reserve a QPN for @qp without making the QP visible to siw_qp_id2obj().
-+ * siw_create_qp() publishes it with xa_store() once creation can no
-+ * longer fail.
-+ */
- int siw_qp_add(struct siw_device *sdev, struct siw_qp *qp)
- {
--	int rv = xa_alloc(&sdev->qp_xa, &qp->base_qp.qp_num, qp, xa_limit_32b,
--			  GFP_KERNEL);
-+	int rv = xa_alloc(&sdev->qp_xa, &qp->base_qp.qp_num, NULL,
-+			  xa_limit_32b, GFP_KERNEL);
- 
- 	if (!rv) {
- 		kref_init(&qp->ref);
-diff --git a/drivers/infiniband/sw/siw/siw_verbs.c b/drivers/infiniband/sw/siw/siw_verbs.c
-index b1776dca5078..0dbc40408173 100644
---- a/drivers/infiniband/sw/siw/siw_verbs.c
-+++ b/drivers/infiniband/sw/siw/siw_verbs.c
-@@ -489,6 +489,13 @@ int siw_create_qp(struct ib_qp *ibqp, struct ib_qp_init_attr *attrs,
- 	list_add_tail(&qp->devq, &sdev->qp_list);
- 	spin_unlock_irqrestore(&sdev->lock, flags);
+diff --git a/fs/ntfs3/fslog.c b/fs/ntfs3/fslog.c
+index da5c4523dce8..8a87ba892158 100644
+--- a/fs/ntfs3/fslog.c
++++ b/fs/ntfs3/fslog.c
+@@ -916,6 +916,16 @@ static bool check_dp_table(const struct RESTART_TABLE *dptbl)
+ 	u32 rsize = le16_to_cpu(dptbl->size);
+ 	struct DIR_PAGE_ENTRY *dp = NULL;
  
 +	/*
-+	 * Publish the QP only now: once a QPN lookup (iWARP CM connect or
-+	 * accept) can take a reference, creation must not fail anymore.
-+	 * The slot was reserved by siw_qp_add(), so this cannot fail.
++	 * log_replay() creates new entries in this table and fills the
++	 * fixed DIR_PAGE_ENTRY header, deriving lcns_follow from
++	 * (rsize - sizeof(struct DIR_PAGE_ENTRY)) / sizeof(u64).  A smaller
++	 * entry size makes that wrap and the header overrun the entry,
++	 * even when no entry is allocated yet.
 +	 */
-+	xa_store(&sdev->qp_xa, qp_id(qp), qp, GFP_KERNEL);
++	if (rsize < sizeof(struct DIR_PAGE_ENTRY))
++		return false;
 +
- 	return 0;
+ 	while ((dp = enum_rstbl((struct RESTART_TABLE *)dptbl, dp))) {
+ 		if (struct_size(dp, page_lcns, le32_to_cpu(dp->lcns_follow)) >
+ 		    rsize)
+@@ -1094,6 +1104,9 @@ static inline void *alloc_rsttbl_from_idx(struct RESTART_TABLE **tbl, u32 vbo)
+ 	 * interested and the previous entry.
+ 	 */
+ 	off = le32_to_cpu(rt->first_free);
++	if (!off)
++		return NULL;
++
+ 	e = Add2Ptr(rt, off);
  
- err_out_xa:
+ 	if (off == vbo) {
+@@ -1115,6 +1128,15 @@ static inline void *alloc_rsttbl_from_idx(struct RESTART_TABLE **tbl, u32 vbo)
+ 
+ 		/* Lookup up the next entry the list. */
+ 		off = le32_to_cpu(*last_e);
++
++		/*
++		 * The on-disk table may hold free entries that are not on
++		 * the free list.  Do not walk past the end of the list or
++		 * outside of the table.
++		 */
++		if (!off || off > bytes_per_rt(rt) - esize)
++			return NULL;
++
+ 		e = Add2Ptr(rt, off);
+ 
+ 		/* If this is our match we are done. */
 
 ---
-base-commit: 3e89eb91d933d52e6d160df46d26516103537b7d
-change-id: 20261228-p-04-6229ac355eb2
+base-commit: 1d02cfd3728388f8a2faf25e251e4bb7ac664898
+change-id: 20261228-p-15-053217e5dd21
 
 Best regards,
 --  
