@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Tue, 29 Dec 2026 18:17:31 +0200
-Subject: [PATCH RFC v2 35/55] usb: typec: qcom-pmic-typec: Support devices
- created by the PMIC driver
+Date: Tue, 29 Dec 2026 18:17:32 +0200
+Subject: [PATCH RFC v2 36/55] ASoC: codecs: msm8916-wcd-analog: Support
+ devices created by the PMIC driver
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-b4-spmi-pmic-flat-v2-35-93df25316059@oss.qualcomm.com>
+Message-Id: <20261229-b4-spmi-pmic-flat-v2-36-93df25316059@oss.qualcomm.com>
 References: <20261229-b4-spmi-pmic-flat-v2-0-93df25316059@oss.qualcomm.com>
 In-Reply-To: <20261229-b4-spmi-pmic-flat-v2-0-93df25316059@oss.qualcomm.com>
 To: Stephen Boyd <sboyd@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
@@ -43,98 +43,62 @@ Cc: linux-kernel@vger.kernel.org, devicetree@vger.kernel.org,
  linux-watchdog@vger.kernel.org, linux-usb@vger.kernel.org, 
  linux-sound@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2720;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1970;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=RMXOedHKDOtwnMNlcRcxlEN3JVh4e53ae5oeYoU2w3Y=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrM91SmVzOBH6F2zh8fg7kf+eZI7+x7cEsLOaDM
- cib62Gr+yuJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazPdUgAKCRCLPIo+Aiko
- 1cG+B/4xCWTzirEQ/s5ctEtE4FeiPHAH2LCPhP3qlfyldt10CC1BYuthi5X0U5TuXIW9xSf7ZDD
- rtyYS95dJyM6OIJG2L0vREnKs3gGN7pMPDsyn7E4MU3NBXJPk1oJuYxuSq3REcTGkO36+1rRN7a
- kuccRePfDWVPPBDGdyFz+vukfoMUxWRMBW+ESuo+oHVemZn0tY3NXBMhFHpibYCgzM+5qop442o
- EwACrdAZL78yar7ZYE5+IsCc6Y3u1P5Q88ufRzY25kQPk7uyf3lVQ1oh+gf+opT02c6b1MfRexE
- xdXgdetkgb5mzx2OMBqkQdMl5++7QX8r+ZDR2gHwLfeQGP0z
+ bh=vSleoLz25TceV6GwGNdnFzduLVGKinoqgmHteQissuI=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrM91TEs39my1EirFI3w9ZkOMB+7dHymCbThP65
+ LBy4DU/ju2JATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazPdUwAKCRCLPIo+Aiko
+ 1dTjCACNdycZcYxD+JrphTeYpSon3tGdcHeC1qBfkZCBzMO/bDzKPaaqA2K2yrp9Zvu/LR3eO1i
+ 52uAsQ5qtGF3jRnWCYfAwC0ISVdjd2xkPRXQIKUdSwyttIXeXJWR8fv7Ye8KGEmS7yL7YshoU67
+ uDOQSSxUuyPImtYED4w7MVwkNLLNbqcSW5rkTgEegm5pd2hPOWNW0LPReT+/0EwnWX3NrbDDfUK
+ leoLDt5CKQvKrdrSg7lclDyXaeBtAnfm1rYv0RCks4J0lg6di9BQGB/dKrE1IW6HbSQ0I50iYik
+ dmk2tkSltaOe+UvcqERwrkRN2F5XRR9mSXqsqPIP+UP3+0ND
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The driver depends on the device node of the function for the register
-base and the match data. This prevents it from being used if the
-function is instantiated by the PMIC driver, as such a function has no
-reg or compatible properties.
+The driver gets the initial register values from the OF match data. This
+prevents it from being used if the codec is instantiated by the PMIC
+driver, as such a device has no compatible property.
 
-Use the helpers which support both cases and add a platform device ID
+Use the helper which supports both cases and add a platform device ID
 table, so that the driver can be matched and loaded for such devices.
 
-Reviewed-by: Bryan O'Donoghue <bryan.odonoghue@linaro.org>
+Acked-by: Mark Brown <broonie@kernel.org>
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/usb/typec/tcpm/qcom/qcom_pmic_typec.c | 17 +++++++++++++----
- 1 file changed, 13 insertions(+), 4 deletions(-)
+ sound/soc/codecs/msm8916-wcd-analog.c | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/usb/typec/tcpm/qcom/qcom_pmic_typec.c b/drivers/usb/typec/tcpm/qcom/qcom_pmic_typec.c
-index 58d1e6aae637..7ca2d5fecaf2 100644
---- a/drivers/usb/typec/tcpm/qcom/qcom_pmic_typec.c
-+++ b/drivers/usb/typec/tcpm/qcom/qcom_pmic_typec.c
-@@ -14,6 +14,8 @@
+diff --git a/sound/soc/codecs/msm8916-wcd-analog.c b/sound/soc/codecs/msm8916-wcd-analog.c
+index b7ce8e9447de..b771f80bea21 100644
+--- a/sound/soc/codecs/msm8916-wcd-analog.c
++++ b/sound/soc/codecs/msm8916-wcd-analog.c
+@@ -862,7 +862,7 @@ static int pm8916_wcd_analog_probe(struct snd_soc_component *component)
+ 	snd_soc_component_write(component, CDC_D_PERPH_RESET_CTL4, 0x01);
+ 	snd_soc_component_write(component, CDC_A_PERPH_RESET_CTL4, 0x01);
  
- #include <drm/bridge/aux-bridge.h>
+-	wcd_reg_init_data = of_device_get_match_data(component->dev);
++	wcd_reg_init_data = platform_get_match_data(to_platform_device(component->dev));
  
-+#include <soc/qcom/qcom-spmi-pmic.h>
-+
- #include "qcom_pmic_typec.h"
- #include "qcom_pmic_typec_pdphy.h"
- #include "qcom_pmic_typec_port.h"
-@@ -32,14 +34,13 @@ static int qcom_pmic_typec_probe(struct platform_device *pdev)
- {
- 	struct pmic_typec *tcpm;
- 	struct device *dev = &pdev->dev;
--	struct device_node *np = dev->of_node;
- 	const struct pmic_typec_resources *res;
- 	struct regmap *regmap;
- 	struct auxiliary_device *bridge_dev;
- 	u32 base;
- 	int ret;
+ 	for (reg = 0; reg < wcd_reg_init_data->seq_size; reg++)
+ 		snd_soc_component_write(component, wcd_reg_init_data->seq[reg].reg,
+@@ -1397,7 +1397,14 @@ static const struct of_device_id pm8916_wcd_analog_spmi_match_table[] = {
  
--	res = of_device_get_match_data(dev);
-+	res = platform_get_match_data(pdev);
- 	if (!res)
- 		return -ENODEV;
+ MODULE_DEVICE_TABLE(of, pm8916_wcd_analog_spmi_match_table);
  
-@@ -56,7 +57,7 @@ static int qcom_pmic_typec_probe(struct platform_device *pdev)
- 		return -ENODEV;
- 	}
- 
--	ret = of_property_read_u32_index(np, "reg", 0, &base);
-+	ret = qcom_pmic_get_base(pdev, 0, &base);
- 	if (ret)
- 		return ret;
- 
-@@ -66,7 +67,7 @@ static int qcom_pmic_typec_probe(struct platform_device *pdev)
- 		return ret;
- 
- 	if (res->pdphy_res) {
--		ret = of_property_read_u32_index(np, "reg", 1, &base);
-+		ret = qcom_pmic_get_base(pdev, 1, &base);
- 		if (ret)
- 			return ret;
- 
-@@ -151,7 +152,15 @@ static const struct of_device_id qcom_pmic_typec_table[] = {
- };
- MODULE_DEVICE_TABLE(of, qcom_pmic_typec_table);
- 
-+static const struct platform_device_id qcom_pmic_typec_id_table[] = {
-+	{ .name = "pm8150b-typec", .driver_data = (kernel_ulong_t)&pm8150b_typec_res },
-+	{ .name = "pmi632-typec", .driver_data = (kernel_ulong_t)&pmi632_typec_res },
++static const struct platform_device_id pm8916_wcd_analog_spmi_id_table[] = {
++	{ .name = "pm8916-wcd-analog-codec", .driver_data = (kernel_ulong_t)&pm8916_data },
 +	{ }
 +};
-+MODULE_DEVICE_TABLE(platform, qcom_pmic_typec_id_table);
++MODULE_DEVICE_TABLE(platform, pm8916_wcd_analog_spmi_id_table);
 +
- static struct platform_driver qcom_pmic_typec_driver = {
-+	.id_table = qcom_pmic_typec_id_table,
+ static struct platform_driver pm8916_wcd_analog_spmi_driver = {
++	.id_table = pm8916_wcd_analog_spmi_id_table,
  	.driver = {
- 		.name = "qcom,pmic-typec",
- 		.of_match_table = qcom_pmic_typec_table,
+ 		   .name = "qcom,pm8916-wcd-spmi-codec",
+ 		   .of_match_table = pm8916_wcd_analog_spmi_match_table,
 
 -- 
 2.47.3
