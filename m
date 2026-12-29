@@ -1,90 +1,108 @@
 From: Shahak Morag <smorag@akamai.com>
-Date: Tue, 29 Dec 2026 14:57:39 +0200
-Subject: [PATCH] wifi: iwlwifi: mld: check the IE sizes before building the
- sched scan probe
+Date: Tue, 29 Dec 2026 14:58:26 +0200
+Subject: [PATCH] riscv: uaccess: untag the user pointer in the unsafe
+ accessors
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-p-19-v1-1-34a1a1aad155@akamai.com>
-X-B4-Tracking: v=1; b=H4sIAEKuM2sC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
- vPSU3UzU4B8JSMDIzNDIyML3QJdQ0tds+Sk1OTEZBMzc4MUJaDSgqLUtMwKsDHRsRB+cWlSVmp
- yCUivUm0tAEHtcJxoAAAA
-X-Change-ID: 20261228-p-19-6cbecac4670d
-To: Miri Korenblit <miriam.rachel.korenblit@intel.com>, 
- Yedidya Benshimol <yedidya.ben.shimol@intel.com>, 
- Anjaneyulu <pagadala.yesu.anjaneyulu@intel.com>, 
- Avraham Stern <avraham.stern@intel.com>, 
- Daniel Gabay <daniel.gabay@intel.com>
-Cc: Emmanuel Grumbach <emmanuel.grumbach@intel.com>, 
- linux-wireless@vger.kernel.org, Arad Cohen <arcohen@akamai.com>, 
- stable@vger.kernel.org, Shahak Morag <smorag@akamai.com>
+Message-Id: <20261229-p-20-v1-1-8a6df3a67728@akamai.com>
+X-B4-Tracking: v=1; b=H4sIAHGuM2sC/yXM0QpAQBCF4VfRXNuaHYW8ilzYNRgXaAcpeXeLy
+ 6/+cy5QDsIKVXJB4ENUljnCpgn4sZ0HNtJFAyHllqg0qyE0WWYRXVG0hB3EdA3cy/nd1M1v3d3
+ Efnu3cN8PaytBRmgAAAA=
+X-Change-ID: 20261228-p-20-33100b77a20d
+To: Paul Walmsley <pjw@kernel.org>, Palmer Dabbelt <palmer@dabbelt.com>, 
+ Albert Ou <aou@eecs.berkeley.edu>, Alexandre Ghiti <alex@ghiti.fr>, 
+ Jisheng Zhang <jszhang@kernel.org>, Cyril Bur <cyrilbur@tenstorrent.com>
+Cc: Palmer Dabbelt <palmer@rivosinc.com>, linux-riscv@lists.infradead.org, 
+ Arad Cohen <arcohen@akamai.com>, stable@vger.kernel.org, 
+ Shahak Morag <smorag@akamai.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798549058; l=2311;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798549105; l=3518;
  i=smorag@akamai.com; s=20261228; h=from:subject:message-id;
- bh=f4jRbe4MGX6O1oELIUniQmmd5dPf5L6cWu2gEELu1Y0=;
- b=as0PQIQP+IuZCYxPg1eAJcsIr1N5MWtMYAPJbua04a+Oa2CARWFmQkqWxxE8I954/xTN1aNIj
- FFz4adKaLIeBVe1PRJbaUri3YuQfr+QP7D96hi099xW+yJTXt7EXrHX
+ bh=oJIFejjtlP9VKk4ljksawEkNCRZiye095av20gzEmxY=;
+ b=JXr3Z8c5W/zyE/aADmkHOZN0x++EsaVD3NiQxz0UMvI1qHjyhY4IzduhjXHike6PqILyfRp6f
+ QcflHMe181KBmRtmz1YkxCCzsoR2lEMQep8S4HK+uaC5oZRorN4cuVJ
 X-Developer-Key: i=smorag@akamai.com; a=ed25519;
  pk=q1prGq9QL1BKPmff6tqQEAiGPqJMbq6axbIXMryVotQ=
 X-Endpoint-Received: by B4 Relay for smorag@akamai.com/20261228 with auth_id=2027
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-iwl_mld_sched_scan_start() builds the probe request template with
-iwl_mld_scan_build_probe_req(), which copies the scan IEs into the
-fixed size params.preq.buf on the stack, and only afterwards checks
-with iwl_mld_scan_fits() that they fit. The IEs passed in by mac80211
-include its own elements on top of the user supplied ones, which are
-only limited to max_sched_scan_ie_len, so they can be larger than the
-template and the copy then overflows preq.buf before -ENOBUFS is
-returned.
+user_access_begin() checks the pointer with access_ok(), which looks at
+untagged_addr(ptr), but arch_unsafe_get_user(), arch_unsafe_put_user(),
+unsafe_copy_to_user() and unsafe_copy_from_user() then access the raw
+pointer. When the tagged address ABI is enabled, the checked and the
+accessed address differ, and as described in commit 405290be962b
+("riscv: futex: untag the user pointer before the atomic access"),
+supervisor accesses are not pointer-masked, so with Sv57 and PMLEN=16
+the tagged pointer can name a kernel address.
 
-Commit 4f155d262b31 ("wifi: iwlwifi: mvm: fix sched scan IE sizing")
-fixed the same ordering in the mvm op-mode, but not in mld, which
-has had it since it was added. The regular scan path in mld already
-does the check first.
+That commit fixed the futex helpers, but not these accessors, which are
+used by generic code such as strncpy_from_user() and filldir64() on
+pointers passed in by user space. Before commit 19500c6dbc5c ("riscv:
+implement user_access_begin() and families"), the generic fallbacks used
+__get_user() and __put_user(), which untag the pointer.
 
-Build the probe request only after iwl_mld_scan_fits() has passed.
-This also covers the net-detect configuration, which uses the same
-function.
+Untag the pointer in the unsafe accessors as well, like __get_user(),
+__put_user() and raw_copy_{to,from}_user() do. In the get/put helpers
+the pointer is untagged once into a local variable, so the argument is
+also evaluated only once.
 
 Found with an AI-assisted code review (Claude Code).
-Compile-tested only (x86_64); not tested on hardware driven by iwlmld.
+Compile-tested only: riscv64 defconfig with CONFIG_RISCV_ISA_SUPM=y
+and rv32_defconfig build with W=1 and no new warnings. Not run, as no
+hardware or emulator with pointer masking was available.
 
-Fixes: d1e879ec600f ("wifi: iwlwifi: add iwlmld sub-driver")
+Fixes: 19500c6dbc5c ("riscv: implement user_access_begin() and families")
 Cc: stable@vger.kernel.org
 Co-developed-by: Arad Cohen <arcohen@akamai.com>
 Signed-off-by: Arad Cohen <arcohen@akamai.com>
 Signed-off-by: Shahak Morag <smorag@akamai.com>
 ---
- drivers/net/wireless/intel/iwlwifi/mld/scan.c | 4 ++--
- 1 file changed, 2 insertions(+), 2 deletions(-)
+ arch/riscv/include/asm/uaccess.h | 16 +++++++++++-----
+ 1 file changed, 11 insertions(+), 5 deletions(-)
 
-diff --git a/drivers/net/wireless/intel/iwlwifi/mld/scan.c b/drivers/net/wireless/intel/iwlwifi/mld/scan.c
-index 929a0bacfb8a..d0dd0621529d 100644
---- a/drivers/net/wireless/intel/iwlwifi/mld/scan.c
-+++ b/drivers/net/wireless/intel/iwlwifi/mld/scan.c
-@@ -1763,8 +1763,6 @@ int iwl_mld_sched_scan_start(struct iwl_mld *mld,
- 	if (ret)
- 		return ret;
+diff --git a/arch/riscv/include/asm/uaccess.h b/arch/riscv/include/asm/uaccess.h
+index 5d4ec15584cf..1f77cabd4d04 100644
+--- a/arch/riscv/include/asm/uaccess.h
++++ b/arch/riscv/include/asm/uaccess.h
+@@ -469,22 +469,28 @@ static inline void user_access_restore(unsigned long enabled) { }
+ /*
+  * We want the unsafe accessors to always be inlined and use
+  * the error labels - thus the macro games.
++ *
++ * user_access_begin() only checks the untagged pointer, so untag it
++ * here as well, like __get_user() and __put_user() do.
+  */
+-#define arch_unsafe_put_user(x, ptr, label)				\
+-	__put_user_nocheck(x, (ptr), label)
++#define arch_unsafe_put_user(x, ptr, label)	do {			\
++	__typeof__(*(ptr)) __user *__pu_uptr = untagged_addr(ptr);	\
++	__put_user_nocheck(x, __pu_uptr, label);			\
++} while (0)
  
--	iwl_mld_scan_build_probe_req(mld, vif, ies, &params);
--
- 	ret = iwl_mld_sched_scan_handle_non_psc_channels(&params,
- 							 &non_psc_included);
- 	if (ret)
-@@ -1775,6 +1773,8 @@ int iwl_mld_sched_scan_start(struct iwl_mld *mld,
- 		goto out;
- 	}
+ #define arch_unsafe_get_user(x, ptr, label)	do {			\
++	const __typeof__(*(ptr)) __user *__gu_uptr = untagged_addr(ptr); \
+ 	__inttype(*(ptr)) __gu_val;					\
+-	__get_user_nocheck(__gu_val, (ptr), label);			\
++	__get_user_nocheck(__gu_val, __gu_uptr, label);			\
+ 	(x) = (__force __typeof__(*(ptr)))__gu_val;			\
+ } while (0)
  
-+	iwl_mld_scan_build_probe_req(mld, vif, ies, &params);
-+
- 	uid = iwl_mld_scan_build_cmd(mld, vif, &params, type,
- 				     scan_iter_data.global_low_latency);
- 	if (uid < 0) {
+ #define unsafe_copy_to_user(_dst, _src, _len, label)			\
+-	if (__asm_copy_to_user_sum_enabled(_dst, _src, _len))		\
++	if (__asm_copy_to_user_sum_enabled(untagged_addr(_dst), _src, _len)) \
+ 		goto label;
+ 
+ #define unsafe_copy_from_user(_dst, _src, _len, label)			\
+-	if (__asm_copy_from_user_sum_enabled(_dst, _src, _len))		\
++	if (__asm_copy_from_user_sum_enabled(_dst, untagged_addr(_src), _len)) \
+ 		goto label;
+ 
+ #else /* CONFIG_MMU */
 
 ---
 base-commit: a79543c10b2022bbe6bc557a4c2f945f3b959e9e
-change-id: 20261228-p-19-6cbecac4670d
+change-id: 20261228-p-20-33100b77a20d
 
 Best regards,
 --  
