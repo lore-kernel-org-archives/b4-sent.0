@@ -1,11 +1,11 @@
 From: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Date: Tue, 29 Dec 2026 18:14:32 +0200
-Subject: [PATCH v2 07/10] drm/msm/dp: use drm_display_info in mode_valid
- callbacks
+Date: Tue, 29 Dec 2026 18:14:33 +0200
+Subject: [PATCH v2 08/10] drm/msm/dp: guard subconnector setup on the
+ connector type
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-drm-msm-bridge-connectors-v2-7-24c961ad07cc@oss.qualcomm.com>
+Message-Id: <20261229-drm-msm-bridge-connectors-v2-8-24c961ad07cc@oss.qualcomm.com>
 References: <20261229-drm-msm-bridge-connectors-v2-0-24c961ad07cc@oss.qualcomm.com>
 In-Reply-To: <20261229-drm-msm-bridge-connectors-v2-0-24c961ad07cc@oss.qualcomm.com>
 To: Rob Clark <robin.clark@oss.qualcomm.com>, 
@@ -39,63 +39,58 @@ Cc: Phong LE <ple@baylibre.com>, Francesco Dolcini <francesco@dolcini.it>,
  linux-arm-kernel@lists.infradead.org, platform-driver-x86@vger.kernel.org, 
  linux-rockchip@lists.infradead.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1740;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1699;
  i=dmitry.baryshkov@oss.qualcomm.com; h=from:subject:message-id;
- bh=W0o7X7T3WBjvH1+DqwJaQGOLM72exsKZ2kWvpRt10nk=;
- b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrM9x1/pclb8FBph+bkcuky1NCtHPPrXRYF96Dp
- /mU9uefmU2JATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazPcdQAKCRCLPIo+Aiko
- 1YvEB/4h9Mlpbzaig5GXD81k8APTdiX/dKt7p5yFzejF13q5hwu2y1DqbliVnZpTJ0//cAaO+7T
- mvJsF/KWhGYEEWiBtQkUuJZKcmTcrDnLvMnyB10hxeNdkPeaJf5KxiLOamSu2DGQhwWGDHVt9Ho
- bpmt7Iht6nDrzgMlazKOlcRm6S/cIaEluJTD5W8z+rYnsr99K7Krt/TdezHD4Lvq6qYnyML5lQE
- G4rL3Zl1ryPDnzj8CTZwj3wwqoBEPvrbV69u9e+wg5Hcv0bo6GNkt6mH2aAjwRZRBfHXcKfiLls
- hJdtDq8zL4xd6HG2uksE2EL9b1MV0ctt6dqLoWoEqwFx72UR
+ bh=ydb96K5qOAKm/iocJNfv90rcoaifQzqLHthQ0F6qmfY=;
+ b=owEBbQGS/pANAwAKAYs8ij4CKSjVAcsmYgBrM9x380L2owKVD5gu3UZQ/PPH/6IfdP+NKVpdY
+ wTMI1r/EdaJATMEAAEKAB0WIQRMcISVXLJjVvC4lX+LPIo+Aiko1QUCazPcdwAKCRCLPIo+Aiko
+ 1dN/CACQhBZ6E+7QR8FCbxGVFp+ks5QDBtHVLLWOnfVZgLrGvlj57/r6V54tWTW4kFpNbXj3ni1
+ sIcx1LSzvGdRZX+i4VmhEZNuoLmiuo955j6a9YwlaCW13WC8D2WnTVrhLzcNztBoYFkB1OP6H+/
+ FocxearcNSvIgQMUZBRI0o2Eznjcw+yBbRuAR8f7+2efASoiN8GHJPR6WyLxVhUy3vZ0yr6zvKm
+ bA9VNpcN+6Nu5KS6Xlf+wXaO49Bvij689EOETMh4f0xPmYe28NVpXg1fryYTsGtlCXietl0rvmu
+ sfd3AxtfG03QE9AXvJBvhE+rlWK37DXvFycjcGZLgCfiSEP7
 X-Developer-Key: i=dmitry.baryshkov@oss.qualcomm.com; a=openpgp;
  fpr=8F88381DD5C873E4AE487DA5199BF1243632046A
 X-Endpoint-Received: by B4 Relay for dmitry.baryshkov@oss.qualcomm.com/default with auth_id=1899
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The .mode_valid bridge callback is passed the sink's drm_display_info,
-and msm_dp_bridge_mode_valid() hands it on to msm_dp_display_mode_valid().
-The latter still reaches into the stored connector for the same
-information. Use the supplied info pointer and drop the now-pointless
-!dp->connector guard.
+The DP subconnector property is only attached to DisplayPort connectors,
+but the msm DP code updates it on every non-eDP output. Besides eDP,
+the DP controller can also drive an HDMI output through a DP-to-HDMI
+bridge. Such a sink is not eDP either, so the code updates a property
+its connector doesn't have.
+
+Key the DP subconnector updates off the connector type
+(DRM_MODE_CONNECTOR_DisplayPort) instead, matching the condition under
+which the property gets attached.
 
 Signed-off-by: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 ---
- drivers/gpu/drm/msm/dp/dp_display.c | 6 +++---
- 1 file changed, 3 insertions(+), 3 deletions(-)
+ drivers/gpu/drm/msm/dp/dp_display.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
 
 diff --git a/drivers/gpu/drm/msm/dp/dp_display.c b/drivers/gpu/drm/msm/dp/dp_display.c
-index a43ed53a4f48..a24c8effb6ee 100644
+index a24c8effb6ee..d81f1f847f41 100644
 --- a/drivers/gpu/drm/msm/dp/dp_display.c
 +++ b/drivers/gpu/drm/msm/dp/dp_display.c
-@@ -793,7 +793,7 @@ enum drm_mode_status msm_dp_display_mode_valid(struct msm_dp *dp,
- 	int link_pclk_khz;
- 	bool is_yuv_420;
+@@ -299,7 +299,7 @@ static int msm_dp_display_process_hpd_high(struct msm_dp_display_private *dp)
  
--	if (!dp || !mode_pclk_khz || !dp->connector) {
-+	if (!dp || !mode_pclk_khz) {
- 		DRM_ERROR("invalid params\n");
- 		return MODE_ERROR;
- 	}
-@@ -801,7 +801,7 @@ enum drm_mode_status msm_dp_display_mode_valid(struct msm_dp *dp,
- 	msm_dp_display = container_of(dp, struct msm_dp_display_private, msm_dp_display);
- 	link_info = &msm_dp_display->panel->link_info;
+ 	msm_dp_link_process_request(dp->link);
  
--	is_yuv_420 = drm_mode_is_420_only(&dp->connector->display_info, mode);
-+	is_yuv_420 = drm_mode_is_420_only(info, mode);
- 
- 	/*
- 	 * YUV 420 is carried over DP by signalling the colorimetry through a
-@@ -818,7 +818,7 @@ enum drm_mode_status msm_dp_display_mode_valid(struct msm_dp *dp,
- 	if (mode_pclk_khz > DP_MAX_PIXEL_CLK_KHZ)
- 		return MODE_CLOCK_HIGH;
- 
--	mode_bpp = dp->connector->display_info.bpc * num_components;
-+	mode_bpp = info->bpc * num_components;
- 	if (!mode_bpp)
- 		mode_bpp = default_bpp;
- 
+-	if (!dp->msm_dp_display.is_edp)
++	if (connector->connector_type == DRM_MODE_CONNECTOR_DisplayPort)
+ 		drm_dp_set_subconnector_property(connector,
+ 						 connector_status_connected,
+ 						 dp->panel->dpcd,
+@@ -498,7 +498,7 @@ static int msm_dp_hpd_unplug_handle(struct msm_dp_display_private *dp)
+ 	 * We don't need separate work for disconnect as
+ 	 * connect/attention interrupts are disabled
+ 	 */
+-	if (!dp->msm_dp_display.is_edp)
++	if (dp->msm_dp_display.connector->connector_type == DRM_MODE_CONNECTOR_DisplayPort)
+ 		drm_dp_set_subconnector_property(dp->msm_dp_display.connector,
+ 						 connector_status_disconnected,
+ 						 dp->panel->dpcd,
 
 -- 
 2.47.3
