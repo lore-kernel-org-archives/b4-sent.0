@@ -1,10 +1,11 @@
 From: Jian Hu <jian.hu@amlogic.com>
-Date: Tue, 29 Dec 2026 19:44:30 +0800
-Subject: [PATCH 06/12] clk: renesas: rzg2l: Handle divider_get_val() errors
+Date: Tue, 29 Dec 2026 19:44:31 +0800
+Subject: [PATCH 07/12] clk: sophgo: cv18xx-ip: Handle divider_get_val()
+ errors
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-clk-divider-get-val-checks-v1-6-7a2384e5ab56@amlogic.com>
+Message-Id: <20261229-clk-divider-get-val-checks-v1-7-7a2384e5ab56@amlogic.com>
 References: <20261229-clk-divider-get-val-checks-v1-0-7a2384e5ab56@amlogic.com>
 In-Reply-To: <20261229-clk-divider-get-val-checks-v1-0-7a2384e5ab56@amlogic.com>
 To: Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
@@ -45,50 +46,81 @@ Cc: linux-clk@vger.kernel.org, linux-arm-kernel@lists.infradead.org,
  linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org, 
  freedreno@lists.freedesktop.org, Jian Hu <jian.hu@amlogic.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798544668; l=1364;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798544668; l=2304;
  i=jian.hu@amlogic.com; s=20261225; h=from:subject:message-id;
- bh=Wtz7s6MkouGD80iZIEIP97EVSKRXxm3R2fScNNxgs50=;
- b=lgytKlviWulS+ToKYG3rfgeBU7kHsjnZnTQCSSNTPBz7D9mFZptyU66lQso4Cj10oV7E+0+yp
- Li8lzccwwqoB+2jZKDik4ip6dEIxEO85yqB3uSMYd5pw9mBXHdVPtL3
+ bh=zMlGg9+z+8Fh/zH3TNO8gQ/vLGvU3QnUloDgNUpyhZY=;
+ b=dPOWT1awMS75noUWz85nMQPfyw5ChxMJwz2yMyjhJEX0l0q1mtoDpORDbdxrpu7nyRx3wjr1X
+ 4aDrIqXPaZLBFmDvDzCCba0klo0HgP9gHocBtbhw9SXBMWGjARn1OOp
 X-Developer-Key: i=jian.hu@amlogic.com; a=ed25519;
  pk=s0vLpX6fGNATP1IjsnrN0QwjwQX4WKz+dLjyhwULRvU=
 X-Endpoint-Received: by B4 Relay for jian.hu@amlogic.com/20261225 with auth_id=1994
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
 divider_get_val() returns -EINVAL when the requested rate cannot be
-represented by the divider table or flags. rzg3s_div_clk_set_rate()
-stores the result in a u32 and writes it with CPG_WEN_BIT shifted into
-the register without checking for an error, so an invalid rate programs
-a corrupted divider value instead of failing.
+represented by the divider table or flags. div_set_rate(), mux_set_rate()
+and mmux_set_rate() store the result in an unsigned long and pass it to
+div_helper_set_rate() without checking for an error, so an invalid rate
+programs a corrupted divider value instead of failing.
 
 Store the result in an int and return the error before updating the
-register.
+divider in all three functions.
 
-Fixes: 62b1feac4858 ("clk: renesas: rzg2l: Add divider clock for RZ/G3S")
+Fixes: 80fd61ec4612 ("clk: sophgo: Add clock support for CV1800 SoC")
 Signed-off-by: Jian Hu <jian.hu@amlogic.com>
 ---
- drivers/clk/renesas/rzg2l-cpg.c | 4 +++-
- 1 file changed, 3 insertions(+), 1 deletion(-)
+ drivers/clk/sophgo/clk-cv18xx-ip.c | 12 +++++++++---
+ 1 file changed, 9 insertions(+), 3 deletions(-)
 
-diff --git a/drivers/clk/renesas/rzg2l-cpg.c b/drivers/clk/renesas/rzg2l-cpg.c
-index f6293c968bcf..50837f003475 100644
---- a/drivers/clk/renesas/rzg2l-cpg.c
-+++ b/drivers/clk/renesas/rzg2l-cpg.c
-@@ -389,11 +389,13 @@ static int rzg3s_div_clk_set_rate(struct clk_hw *hw, unsigned long rate,
- 	u32 off = GET_REG_OFFSET(clk_hw_data->conf);
- 	u32 shift = GET_SHIFT(clk_hw_data->conf);
- 	unsigned long flags;
--	u32 val;
+diff --git a/drivers/clk/sophgo/clk-cv18xx-ip.c b/drivers/clk/sophgo/clk-cv18xx-ip.c
+index e936e3154003..0cc6463abad6 100644
+--- a/drivers/clk/sophgo/clk-cv18xx-ip.c
++++ b/drivers/clk/sophgo/clk-cv18xx-ip.c
+@@ -281,10 +281,12 @@ static int div_set_rate(struct clk_hw *hw, unsigned long rate,
+ 			 unsigned long parent_rate)
+ {
+ 	struct cv1800_clk_div *div = hw_to_cv1800_clk_div(hw);
+-	unsigned long val;
 +	int val;
- 	int ret;
  
- 	val = divider_get_val(rate, parent_rate, div_hw_data->dtable, div_hw_data->width,
- 			      CLK_DIVIDER_ROUND_CLOSEST);
+ 	val = divider_get_val(rate, parent_rate, NULL,
+ 			      div->div.width, div->div.flags);
 +	if (val < 0)
 +		return val;
  
- 	spin_lock_irqsave(&priv->rmw_lock, flags);
- 	writel((CPG_WEN_BIT | val) << shift, priv->base + off);
+ 	return div_helper_set_rate(&div->common, &div->div, val);
+ }
+@@ -458,10 +460,12 @@ static int mux_set_rate(struct clk_hw *hw, unsigned long rate,
+ 			unsigned long parent_rate)
+ {
+ 	struct cv1800_clk_mux *mux = hw_to_cv1800_clk_mux(hw);
+-	unsigned long val;
++	int val;
+ 
+ 	val = divider_get_val(rate, parent_rate, NULL,
+ 			      mux->div.width, mux->div.flags);
++	if (val < 0)
++		return val;
+ 
+ 	return div_helper_set_rate(&mux->common, &mux->div, val);
+ }
+@@ -715,7 +719,7 @@ static int mmux_set_rate(struct clk_hw *hw, unsigned long rate,
+ {
+ 	struct cv1800_clk_mmux *mmux = hw_to_cv1800_clk_mmux(hw);
+ 	struct cv1800_clk_regfield *div;
+-	unsigned long val;
++	int val;
+ 
+ 	if (cv1800_clk_checkbit(&mmux->common, &mmux->bypass))
+ 		return parent_rate;
+@@ -727,6 +731,8 @@ static int mmux_set_rate(struct clk_hw *hw, unsigned long rate,
+ 
+ 	val = divider_get_val(rate, parent_rate, NULL,
+ 			      div->width, div->flags);
++	if (val < 0)
++		return val;
+ 
+ 	return div_helper_set_rate(&mmux->common, div, val);
+ }
 
 -- 
 2.53.0
