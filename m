@@ -1,10 +1,10 @@
 From: Jian Hu <jian.hu@amlogic.com>
-Date: Tue, 29 Dec 2026 19:44:29 +0800
-Subject: [PATCH 05/12] clk: lpc32xx: Handle divider_get_val() errors
+Date: Tue, 29 Dec 2026 19:44:30 +0800
+Subject: [PATCH 06/12] clk: renesas: rzg2l: Handle divider_get_val() errors
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-clk-divider-get-val-checks-v1-5-7a2384e5ab56@amlogic.com>
+Message-Id: <20261229-clk-divider-get-val-checks-v1-6-7a2384e5ab56@amlogic.com>
 References: <20261229-clk-divider-get-val-checks-v1-0-7a2384e5ab56@amlogic.com>
 In-Reply-To: <20261229-clk-divider-get-val-checks-v1-0-7a2384e5ab56@amlogic.com>
 To: Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
@@ -45,54 +45,50 @@ Cc: linux-clk@vger.kernel.org, linux-arm-kernel@lists.infradead.org,
  linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org, 
  freedreno@lists.freedesktop.org, Jian Hu <jian.hu@amlogic.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798544668; l=1455;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798544668; l=1364;
  i=jian.hu@amlogic.com; s=20261225; h=from:subject:message-id;
- bh=3BYr2SmwjLJ/t7+YQXV+4uOaPergXe1COf5oA5VZ1tU=;
- b=vLbhYw13k1cwpyLmaUitHYiJkeUvo0etwurzjWFUA3k7A/Zv4RmbMCMulu1QrSTJaJLZ/XdeR
- TgVPiNYk/iIAtXSHTsco/hlq4xS0cmr70HmDiQEtiXylPCmxTLE6mwd
+ bh=Wtz7s6MkouGD80iZIEIP97EVSKRXxm3R2fScNNxgs50=;
+ b=lgytKlviWulS+ToKYG3rfgeBU7kHsjnZnTQCSSNTPBz7D9mFZptyU66lQso4Cj10oV7E+0+yp
+ Li8lzccwwqoB+2jZKDik4ip6dEIxEO85yqB3uSMYd5pw9mBXHdVPtL3
 X-Developer-Key: i=jian.hu@amlogic.com; a=ed25519;
  pk=s0vLpX6fGNATP1IjsnrN0QwjwQX4WKz+dLjyhwULRvU=
 X-Endpoint-Received: by B4 Relay for jian.hu@amlogic.com/20261225 with auth_id=1994
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
 divider_get_val() returns -EINVAL when the requested rate cannot be
-represented by the divider table or flags. clk_divider_set_rate() stores
-the result in an unsigned int and writes it shifted through
-regmap_update_bits() without checking for an error, so an invalid rate
-corrupts the divider field instead of failing.
+represented by the divider table or flags. rzg3s_div_clk_set_rate()
+stores the result in a u32 and writes it with CPG_WEN_BIT shifted into
+the register without checking for an error, so an invalid rate programs
+a corrupted divider value instead of failing.
 
 Store the result in an int and return the error before updating the
 register.
 
-Fixes: f7c82a60ba26 ("clk: lpc32xx: add common clock framework driver")
+Fixes: 62b1feac4858 ("clk: renesas: rzg2l: Add divider clock for RZ/G3S")
 Signed-off-by: Jian Hu <jian.hu@amlogic.com>
 ---
- drivers/clk/nxp/clk-lpc32xx.c | 6 ++++--
- 1 file changed, 4 insertions(+), 2 deletions(-)
+ drivers/clk/renesas/rzg2l-cpg.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/clk/nxp/clk-lpc32xx.c b/drivers/clk/nxp/clk-lpc32xx.c
-index ae2fa5341a2e..961985e27bec 100644
---- a/drivers/clk/nxp/clk-lpc32xx.c
-+++ b/drivers/clk/nxp/clk-lpc32xx.c
-@@ -983,14 +983,16 @@ static int clk_divider_set_rate(struct clk_hw *hw, unsigned long rate,
- 				unsigned long parent_rate)
- {
- 	struct lpc32xx_clk_div *divider = to_lpc32xx_div(hw);
--	unsigned int value;
-+	int value;
+diff --git a/drivers/clk/renesas/rzg2l-cpg.c b/drivers/clk/renesas/rzg2l-cpg.c
+index f6293c968bcf..50837f003475 100644
+--- a/drivers/clk/renesas/rzg2l-cpg.c
++++ b/drivers/clk/renesas/rzg2l-cpg.c
+@@ -389,11 +389,13 @@ static int rzg3s_div_clk_set_rate(struct clk_hw *hw, unsigned long rate,
+ 	u32 off = GET_REG_OFFSET(clk_hw_data->conf);
+ 	u32 shift = GET_SHIFT(clk_hw_data->conf);
+ 	unsigned long flags;
+-	u32 val;
++	int val;
+ 	int ret;
  
- 	value = divider_get_val(rate, parent_rate, divider->table,
- 				divider->width, divider->flags);
-+	if (value < 0)
-+		return value;
+ 	val = divider_get_val(rate, parent_rate, div_hw_data->dtable, div_hw_data->width,
+ 			      CLK_DIVIDER_ROUND_CLOSEST);
++	if (val < 0)
++		return val;
  
- 	return regmap_update_bits(clk_regmap, divider->reg,
- 				  div_mask(divider->width) << divider->shift,
--				  value << divider->shift);
-+				  (unsigned int)value << divider->shift);
- }
- 
- static const struct clk_ops lpc32xx_clk_divider_ops = {
+ 	spin_lock_irqsave(&priv->rmw_lock, flags);
+ 	writel((CPG_WEN_BIT | val) << shift, priv->base + off);
 
 -- 
 2.53.0
