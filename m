@@ -1,93 +1,132 @@
 From: Shahak Morag <smorag@akamai.com>
-Date: Tue, 29 Dec 2026 14:55:58 +0200
-Subject: [PATCH] drm/nouveau: check push buffer range before writing the
- return jump
+Date: Tue, 29 Dec 2026 14:56:40 +0200
+Subject: [PATCH] accel/ivpu: Check the exported object in
+ ivpu_gem_prime_handle_to_fd()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-p-16-v1-1-b2867d778b6c@akamai.com>
-X-B4-Tracking: v=1; b=H4sIAN2tM2sC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
- vPSU3UzU4B8JSMDIzNDIyML3QJdQzNdw2STVONEE1MDUwtjJaDSgqLUtMwKsDHRsRB+cWlSVmp
- yCUivUm0tAGFu9vRoAAAA
-X-Change-ID: 20261228-p-16-1c4e3a450583
-To: Lyude Paul <lyude.paul@maintainer.cc>, 
- Danilo Krummrich <dakr@kernel.org>, 
- Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
- Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
- Ben Skeggs <bskeggs@redhat.com>, Francisco Jerez <currojerez@riseup.net>
-Cc: dri-devel@lists.freedesktop.org, nouveau@lists.freedesktop.org, 
- Arad Cohen <arcohen@akamai.com>, stable@vger.kernel.org, 
- Shahak Morag <smorag@akamai.com>
+Message-Id: <20261229-p-17-v1-1-99fdb2829107@akamai.com>
+X-B4-Tracking: v=1; b=H4sIAAeuM2sC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDIyML3QJdQ3PdpOQkQ8tEU0MTc8s0JaDSgqLUtMwKsDHRsRB+cWlSVmp
+ yCUivUm0tAJWEe1xoAAAA
+X-Change-ID: 20261228-p-17-bcb19a51479f
+To: Karol Wachowski <karol.wachowski@linux.intel.com>, 
+ Andrzej Kacprowski <andrzej.kacprowski@linux.intel.com>, 
+ Dawid Osuchowski <dawid.osuchowski@linux.intel.com>, 
+ Oded Gabbay <ogabbay@kernel.org>, Sumit Semwal <sumits@kernel.org>, 
+ =?utf-8?q?Christian_K=C3=B6nig?= <christian.koenig@amd.com>, 
+ Philipp Stanner <phasta@kernel.org>
+Cc: dri-devel@lists.freedesktop.org, linux-media@vger.kernel.org, 
+ linaro-mm-sig@lists.linaro.org, Arad Cohen <arcohen@akamai.com>, 
+ stable@vger.kernel.org, Shahak Morag <smorag@akamai.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798548957; l=2377;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798549000; l=3313;
  i=smorag@akamai.com; s=20261228; h=from:subject:message-id;
- bh=jwJ2C3XXNGGZqcj95pDXn05EJmXV8/7VQgobx3PYQtk=;
- b=mhGNfkK6xO9EZXJyiQJDV34YO1HjUfBCWZEq8Rg5q5gAbqGrh8Eb5+9PT6Jr85ZEv50Aq3ctG
- Rdn1k60F2ndB154jMcaCGV1JklawSU5mau0WpjaEuy4z1LhSAECKnz4
+ bh=PPU4AWRZ61LRhR8e+SefE6iH1HRrmCnhSHGBxtKGI3M=;
+ b=T2h79UtC2ktyItendxc0WGziZyvSmA/n3x4WZ4u7KP+7AQoAHj9fvW1gidNJ0J8/uw8wxi174
+ KNAbaWSg8YiBfd67zQGaupO4pw1ESFxPar56JrAP7Fhq3JBGiUij274
 X-Developer-Key: i=smorag@akamai.com; a=ed25519;
  pk=q1prGq9QL1BKPmff6tqQEAiGPqJMbq6axbIXMryVotQ=
 X-Endpoint-Received: by B4 Relay for smorag@akamai.com/20261228 with auth_id=2027
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On chipsets below 0x25 without a GPFIFO channel,
-nouveau_gem_ioctl_pushbuf() writes the return jump into the user's push
-buffer with nouveau_bo_wr32() at (push[i].offset + push[i].length - 8) / 4.
-Offset and length are u64 values from userspace and are never checked
-against the size of the buffer object, and nouveau_bo_wr32() does no
-bounds check, so the write can land outside the kernel mapping of the
-buffer object.
+ivpu_gem_prime_handle_to_fd() looks up the handle, checks that the
+object is not imported, drops the reference and then calls
+drm_gem_prime_handle_to_fd(), which looks up the handle again. If the
+handle is closed and reused for another object in between, for example
+a userptr buffer (which is an imported object), the dma-buf of that
+object is exported after all. Importing it again creates a buffer
+without the DRM_IVPU_BO_READ_ONLY flag of the userptr buffer.
 
-Commit 2fc87d37be1b ("drm/nouveau: fix u32 overflow in pushbuf reloc
-bounds check") fixed the bounds check of the relocations in the same
-ioctl, but the push entries are not checked at all.
+Commit 7dd57d7a6350 ("accel/ivpu: Disallow re-exporting imported GEM
+objects") added the check, but it is not done on the object that is
+exported.
 
-Before emitting anything on this path, reject push entries whose
-offset + length overflows, is below 8 or is beyond the end of the
-buffer object.
+Keep the reference to the checked object, get the dma-buf with
+drm_gem_prime_handle_to_dmabuf() and only install a file descriptor for
+it if it is the dma-buf of that object, which is the case for every
+dma-buf exported through the PRIME helpers. Otherwise the handle now
+refers to another object and the export is rejected.
 
 Found with an AI-assisted code review (Claude Code).
-Compile-tested only; not tested on pre-NV25 hardware.
+Compile-tested only; not tested on NPU hardware.
 
-Fixes: a1606a9596e5 ("drm/nouveau: new gem pushbuf interface, bump to 0.0.16")
+Fixes: 7dd57d7a6350 ("accel/ivpu: Disallow re-exporting imported GEM objects")
 Cc: stable@vger.kernel.org
 Co-developed-by: Arad Cohen <arcohen@akamai.com>
 Signed-off-by: Arad Cohen <arcohen@akamai.com>
 Signed-off-by: Shahak Morag <smorag@akamai.com>
 ---
- drivers/gpu/drm/nouveau/nouveau_gem.c | 15 +++++++++++++++
- 1 file changed, 15 insertions(+)
+ drivers/accel/ivpu/ivpu_drv.c | 35 +++++++++++++++++++++++++++++++----
+ 1 file changed, 31 insertions(+), 4 deletions(-)
 
-diff --git a/drivers/gpu/drm/nouveau/nouveau_gem.c b/drivers/gpu/drm/nouveau/nouveau_gem.c
-index 51188be57221..5648da5c3c55 100644
---- a/drivers/gpu/drm/nouveau/nouveau_gem.c
-+++ b/drivers/gpu/drm/nouveau/nouveau_gem.c
-@@ -895,6 +895,21 @@ nouveau_gem_ioctl_pushbuf(struct drm_device *dev, void *data,
- 			PUSH_DATA(&chan->chan.push, 0);
- 		}
- 	} else {
-+		/* The return jump is written at the end of each push buffer. */
-+		for (i = 0; i < req->nr_push; i++) {
-+			struct nouveau_bo *nvbo = (void *)(unsigned long)
-+				bo[push[i].bo_index].user_priv;
-+			u64 end;
+diff --git a/drivers/accel/ivpu/ivpu_drv.c b/drivers/accel/ivpu/ivpu_drv.c
+index 2c761a6aa6ca..b77b19c79f96 100644
+--- a/drivers/accel/ivpu/ivpu_drv.c
++++ b/drivers/accel/ivpu/ivpu_drv.c
+@@ -3,6 +3,7 @@
+  * Copyright (C) 2020-2026 Intel Corporation
+  */
+ 
++#include <linux/dma-buf.h>
+ #include <linux/firmware.h>
+ #include <linux/module.h>
+ #include <linux/pci.h>
+@@ -617,6 +618,8 @@ static int ivpu_gem_prime_handle_to_fd(struct drm_device *dev, struct drm_file *
+ 				       u32 handle, u32 flags, int *prime_fd)
+ {
+ 	struct drm_gem_object *obj;
++	struct dma_buf *dmabuf;
++	int ret;
+ 
+ 	obj = drm_gem_object_lookup(file_priv, handle);
+ 	if (!obj)
+@@ -624,13 +627,37 @@ static int ivpu_gem_prime_handle_to_fd(struct drm_device *dev, struct drm_file *
+ 
+ 	if (drm_gem_is_imported(obj)) {
+ 		/* Do not allow re-exporting */
+-		drm_gem_object_put(obj);
+-		return -EOPNOTSUPP;
++		ret = -EOPNOTSUPP;
++		goto out_put;
+ 	}
+ 
+-	drm_gem_object_put(obj);
++	dmabuf = drm_gem_prime_handle_to_dmabuf(dev, file_priv, handle, flags);
++	if (IS_ERR(dmabuf)) {
++		ret = PTR_ERR(dmabuf);
++		goto out_put;
++	}
 +
-+			if (unlikely(check_add_overflow(push[i].offset,
-+							push[i].length, &end) ||
-+				     end < 8 || end > nvbo->bo.base.size)) {
-+				NV_PRINTK(err, cli, "push %d outside of bo\n", i);
-+				ret = -EINVAL;
-+				goto out;
-+			}
-+		}
++	/*
++	 * The handle was looked up again and may now refer to another,
++	 * possibly imported, object. Only export the object checked above.
++	 */
++	if (dmabuf->priv != obj) {
++		dma_buf_put(dmabuf);
++		ret = -EOPNOTSUPP;
++		goto out_put;
++	}
+ 
+-	return drm_gem_prime_handle_to_fd(dev, file_priv, handle, flags, prime_fd);
++	ret = dma_buf_fd(dmabuf, flags);
++	if (ret < 0) {
++		dma_buf_put(dmabuf);
++		goto out_put;
++	}
 +
- 		ret = PUSH_WAIT(&chan->chan.push, req->nr_push * (2 + NOUVEAU_DMA_SKIPS));
- 		if (ret) {
- 			NV_PRINTK(err, cli, "jmp_space: %d\n", ret);
++	*prime_fd = ret;
++	ret = 0;
++out_put:
++	drm_gem_object_put(obj);
++	return ret;
+ }
+ 
+ static const struct drm_driver driver = {
 
 ---
 base-commit: a79543c10b2022bbe6bc557a4c2f945f3b959e9e
-change-id: 20261228-p-16-1c4e3a450583
+change-id: 20261228-p-17-bcb19a51479f
 
 Best regards,
 --  
