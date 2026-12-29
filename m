@@ -1,80 +1,110 @@
-From: Yash Dodia <yashdodia.work@gmail.com>
-Date: Tue, 29 Dec 2026 16:57:23 +0530
-Subject: [PATCH] staging: most: dim2: fix DBR mask for 32-block allocations
+From: Jian Hu <jian.hu@amlogic.com>
+Subject: [PATCH 00/12] clk: Fix unchecked divider_get_val() errors
+Date: Tue, 29 Dec 2026 19:44:24 +0800
+Message-Id: <20261229-clk-divider-get-val-checks-v1-0-7a2384e5ab56@amlogic.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-staging-most-dim2-dbr-mask-v1-1-3fb549078719@gmail.com>
-X-B4-Tracking: v=1; b=H4sIABuZM2sC/yXMSwoCMQwA0KsMWRuwAUW9irjoJ6lR2pGmijDM3
- a26fJu3gHFTNjhNCzR+qelcB9xmgnj1NTNqGgba0t4RHdG6z1ozltk6Ji2EKTQs3u4Yds6ziMR
- DEBjBo7Ho+5efL3/bM9w49u8I6/oBY8KkgH4AAAA=
-X-Change-ID: 20261229-staging-most-dim2-dbr-mask-b51aefffc8bf
-To: parthiban.veerasooran@microchip.com, gregkh@linuxfoundation.org, 
- christian.gromm@microchip.com
-Cc: linux-staging@lists.linux.dev, Yash Dodia <yashdodia.work@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798543649; l=2012;
- i=yashdodia.work@gmail.com; s=20261229; h=from:subject:message-id;
- bh=v4wmVsfjhRyIexf4Wh8g5rNtGfaeyufsB5+v3Xi8FuE=;
- b=+5Mt+MYEPSljhApkpvKITIGH55O5wqutNVvEj6sjR1Iz+2Kpmdv3vH7Pqj2mFlYXZfImWf+nG
- X8wZc0tRQkuAgUU8wx1iBKopFozpDcUXqr+ZZ9/EDjRUjNDfYTFqhh7
-X-Developer-Key: i=yashdodia.work@gmail.com; a=ed25519;
- pk=vnRHepKlVkbf85YE5Ezl7sOt3v1G+La7pLheK41pop8=
-X-Endpoint-Received: by B4 Relay for yashdodia.work@gmail.com/20261229 with auth_id=2037
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x3MQQqDMBAF0KvIrB3QoWraq0gXkvwkg2JLUkJBv
+ LvB5du8gzKSItOrOSihaNbPXtG3Ddm47AGsrpqkk7EXebLdVnZa1CFxwI/LsrGNsGtmP03GPCC
+ D6TzV4Jvg9X/n8/s8L3eQ2lVsAAAA
+X-Change-ID: 20261229-clk-divider-get-val-checks-f77884e2580f
+To: Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
+ Jerome Brunet <jbrunet+clk@baylibre.com>, 
+ =?utf-8?q?Andreas_F=C3=A4rber?= <afaerber@suse.de>, 
+ Manivannan Sadhasivam <mani@kernel.org>, 
+ Biju Das <biju.das.jz@bp.renesas.com>, 
+ Zhangfei Gao <zhangfei.gao@linaro.org>, 
+ Haojian Zhuang <haojian.zhuang@linaro.org>, 
+ Jorge Ramirez-Ortiz <jorge.ramirez@oss.qualcomm.com>, 
+ Bintian Wang <bintian.wang@huawei.com>, 
+ Michael Turquette <mturquette@linaro.org>, 
+ Jacky Huang <ychuang3@nuvoton.com>, Shan-Chun Hung <schung@nuvoton.com>, 
+ Krzysztof Kozlowski <krzk@kernel.org>, Arnd Bergmann <arnd@arndb.de>, 
+ Vladimir Zapolskiy <vz@mleia.com>, 
+ Piotr Wojtaszczyk <piotr.wojtaszczyk@timesys.com>, 
+ Michael Turquette <mturquette@baylibre.com>, 
+ Geert Uytterhoeven <geert+renesas@glider.be>, 
+ Claudiu Beznea <claudiu.beznea.uj@bp.renesas.com>, 
+ Chen Wang <chen.wang@linux.dev>, Inochi Amaoto <inochiama@gmail.com>, 
+ Orson Zhai <orsonzhai@gmail.com>, 
+ Baolin Wang <baolin.wang@linux.alibaba.com>, 
+ Chunyan Zhang <zhang.lyra@gmail.com>, Chen-Yu Tsai <wens@kernel.org>, 
+ Jernej Skrabec <jernej.skrabec@gmail.com>, 
+ Samuel Holland <samuel@sholland.org>, Maxime Ripard <mripard@kernel.org>, 
+ Rob Clark <robin.clark@oss.qualcomm.com>, 
+ Dmitry Baryshkov <lumag@kernel.org>, 
+ Abhinav Kumar <abhinav.kumar@linux.dev>, 
+ Jessica Zhang <jesszhan0024@gmail.com>, Sean Paul <sean@poorly.run>, 
+ Marijn Suijten <marijn.suijten@somainline.org>, 
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
+ Archit Taneja <architt@codeaurora.org>
+Cc: linux-clk@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ linux-actions@lists.infradead.org, linux-kernel@vger.kernel.org, 
+ linux-renesas-soc@vger.kernel.org, Inochi Amaoto <inochiama@outlook.com>, 
+ sophgo@lists.linux.dev, Chen Wang <unicorn_wang@outlook.com>, 
+ Stephen Boyd <sboyd@codeaurora.org>, linux-sunxi@lists.linux.dev, 
+ linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org, 
+ freedreno@lists.freedesktop.org, Jian Hu <jian.hu@amlogic.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798544668; l=2412;
+ i=jian.hu@amlogic.com; s=20261225; h=from:subject:message-id;
+ bh=TXFVI3lDucqQCJLzygRNpFTjduk8ifh5CkFQh9Rt+5A=;
+ b=rFbpd3c7uDvaty7tXxr5vf89Khr97im1vPU4Jc5BmUm8EZRh862qM5OXkSSsUr6Fj4ze0CrRF
+ lDJzt0+SIhnBExwHk6pXxLkwtug8WNlHYxk+GKKBQYOXi8MPcGDmkLb
+X-Developer-Key: i=jian.hu@amlogic.com; a=ed25519;
+ pk=s0vLpX6fGNATP1IjsnrN0QwjwQX4WKz+dLjyhwULRvU=
+X-Endpoint-Received: by B4 Relay for jian.hu@amlogic.com/20261225 with auth_id=1994
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-alloc_dbr() and free_dbr() build the allocation mask with
-~((~(u32)0) << blocks).  DBR_BLOCK_SIZE is 256 and
-dbr_get_mask_size() accepts sizes up to 8192 bytes, so a size
-between 7937 and 8192 bytes gives blocks == 32.  Shifting a
-32-bit value by 32 is undefined behaviour.  On x86 the shift
-count is masked, the mask becomes zero, and alloc_dbr() can
-return an offset without marking any blocks as used, so the
-same DBR region can be handed out again.
+divider_get_val() returns -EINVAL when the requested rate cannot be
+represented by the divider table or flags. Several clock drivers store
+that return value in an unsigned variable and program it into the
+divider register without checking for an error. An invalid rate then
+corrupts the divider field instead of making set_rate() fail.
 
-Use GENMASK_U32(blocks - 1, 0), which gives 0xffffffff for
-32 blocks and the same mask as before for fewer blocks.
-blocks is never zero here: alloc_dbr() rejects a zero size
-and free_dbr() is called with a previously allocated size.
+Fix the remaining unchecked callers in drivers/clk and in the MSM DSI
+PHY driver by storing the divider_get_val() result in a signed
+variable, returning the error before touching the register, and casting
+the value to unsigned when shifting it into the register field.
 
-Found by reading the DBR allocator and tracing the maximum
-dbr_size accepted by dbr_get_mask_size().
+The callers are split by driver so each fix can go through the
+corresponding subsystem maintainer.
 
-Signed-off-by: Yash Dodia <yashdodia.work@gmail.com>
+Signed-off-by: Jian Hu <jian.hu@amlogic.com>
 ---
-Build tested drivers/staging/most/dim2/hal.o. No hardware test.
----
- drivers/staging/most/dim2/hal.c | 4 ++--
- 1 file changed, 2 insertions(+), 2 deletions(-)
+Jian Hu (12):
+      clk: actions: Handle divider_get_val() errors
+      clk: versaclock3: Handle divider_get_val() errors
+      clk: hisilicon: clkdivider-hi6220: Handle divider_get_val() errors
+      clk: nuvoton: ma35d1-divider: Handle divider_get_val() errors
+      clk: lpc32xx: Handle divider_get_val() errors
+      clk: renesas: rzg2l: Handle divider_get_val() errors
+      clk: sophgo: cv18xx-ip: Handle divider_get_val() errors
+      clk: sophgo: sg2042-clkgen: Handle divider_get_val() errors
+      clk: sophgo: sg2044: Handle divider_get_val() errors
+      clk: sprd: Handle divider_get_val() errors
+      clk: sunxi-ng: Handle divider_get_val() errors
+      drm/msm/dsi: Handle divider_get_val() errors
 
-diff --git a/drivers/staging/most/dim2/hal.c b/drivers/staging/most/dim2/hal.c
-index 4f137ef84..9abb1bc95 100644
---- a/drivers/staging/most/dim2/hal.c
-+++ b/drivers/staging/most/dim2/hal.c
-@@ -111,7 +111,7 @@ static int alloc_dbr(u16 size)
- 
- 	for (i = 0; i < DBR_MAP_SIZE; i++) {
- 		u32 const blocks = DIV_ROUND_UP(size, DBR_BLOCK_SIZE);
--		u32 mask = ~((~(u32)0) << blocks);
-+		u32 mask = GENMASK_U32(blocks - 1, 0);
- 
- 		do {
- 			if ((g.dbr_map[i] & mask) == 0) {
-@@ -131,7 +131,7 @@ static void free_dbr(int offs, int size)
- {
- 	int block_idx = offs / DBR_BLOCK_SIZE;
- 	u32 const blocks = DIV_ROUND_UP(size, DBR_BLOCK_SIZE);
--	u32 mask = ~((~(u32)0) << blocks);
-+	u32 mask = GENMASK_U32(blocks - 1, 0);
- 
- 	mask <<= block_idx % 32;
- 	g.dbr_map[block_idx / 32] &= ~mask;
-
+ drivers/clk/actions/owl-divider.c          |  6 ++++--
+ drivers/clk/clk-versaclock3.c              |  6 ++++--
+ drivers/clk/hisilicon/clkdivider-hi6220.c  |  4 +++-
+ drivers/clk/nuvoton/clk-ma35d1-divider.c   |  4 +++-
+ drivers/clk/nxp/clk-lpc32xx.c              |  6 ++++--
+ drivers/clk/renesas/rzg2l-cpg.c            |  4 +++-
+ drivers/clk/sophgo/clk-cv18xx-ip.c         | 12 +++++++++---
+ drivers/clk/sophgo/clk-sg2042-clkgen.c     |  7 +++++--
+ drivers/clk/sophgo/clk-sg2044.c            |  4 +++-
+ drivers/clk/sprd/div.c                     |  6 ++++--
+ drivers/clk/sunxi-ng/ccu_div.c             |  6 ++++--
+ drivers/gpu/drm/msm/dsi/phy/dsi_phy_14nm.c |  6 ++++--
+ 12 files changed, 50 insertions(+), 21 deletions(-)
 ---
-base-commit: 56a798102047d888d67c291556c659daff140593
-change-id: 20261229-staging-most-dim2-dbr-mask-b51aefffc8bf
+base-commit: 65cf6d500df204cd5bb487773b26c9221d73a247
+change-id: 20261229-clk-divider-get-val-checks-f77884e2580f
 
 Best regards,
---  
-Yash Dodia <yashdodia.work@gmail.com>
+-- 
+Jian Hu <jian.hu@amlogic.com>
 
