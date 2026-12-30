@@ -1,152 +1,237 @@
 From: Shahak Morag <smorag@akamai.com>
-Date: Wed, 30 Dec 2026 16:47:11 +0200
-Subject: [PATCH v2] media: vicodec: do not decode past the end of the
- capture buffer
+Date: Wed, 30 Dec 2026 16:47:37 +0200
+Subject: [PATCH v2] ocfs2: validate group descriptors read by the move
+ extents ioctl
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261230-p-26-v2-1-2e0ddd93b08e@akamai.com>
-X-B4-Tracking: v=1; b=H4sIAG4ZNWsC/zWNzQqDMBAGX0X23BSz+NuT71E8xGSt26KRxIYW8
- d0blbKngflmV/DkmDzckhUcBfZspwh4SUAPanqQYBMZMMVCIlZiFlgI2emsN1SmMlcQ1dlRz58
- jc29P9u/uSXrZt7sxsF+s+x5/gty9f7I+k0GKeFlZ9VjlRW26Rr3UqPiq7Qjttm0/FLIqhKsAA
+Message-Id: <20261230-p-31-v2-1-3ec8c77be9c7@akamai.com>
+X-B4-Tracking: v=1; b=H4sIAIgZNWsC/zWNyw6CMBBFf4XM2pp2ULSs/A/DopSpjAZKWiQa0
+ n+XR1ye5NxzZ4gUmCKU2QyBJo7s+wXwkIFtTf8gwc3CgBILhXgVg8iVcO7UFNoYTXSBRR0COf5
+ smXu1c3zXT7Ljul2NluPow3f7mdTq/ZN6T05KKIH1OddSWlsg3czLdIaP1ndQpZR+cWi7GKsAA
  AA=
-X-Change-ID: 20261228-p-26-1bc4fde7015a
-To: Hans Verkuil <hverkuil@kernel.org>, 
- Mauro Carvalho Chehab <mchehab@kernel.org>, 
- Dafna Hirschfeld <dafna3@gmail.com>
-Cc: Mauro Carvalho Chehab <mchehab+samsung@kernel.org>, 
- linux-media@vger.kernel.org, Arad Cohen <arcohen@akamai.com>, 
+X-Change-ID: 20261228-p-31-ff4d69aa9ee7
+To: Mark Fasheh <mark@fasheh.com>, Joel Becker <jlbec@evilplan.org>, 
+ Joseph Qi <joseph.qi@linux.alibaba.com>, Heming Zhao <heming.zhao@suse.com>, 
+ Tristan Ye <tristan.ye@oracle.com>, 
+ Andrew Morton <akpm@linux-foundation.org>
+Cc: ocfs2-devel@lists.linux.dev, Arad Cohen <arcohen@akamai.com>, 
  stable@vger.kernel.org, Shahak Morag <smorag@akamai.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798642030; l=5567;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798642056; l=7333;
  i=smorag@akamai.com; s=20261228; h=from:subject:message-id;
- bh=XkuCfHCV3qVR4Uck9QmV1clHFqNMEVgMpJSPOw0nt0U=;
- b=2foXuL2mIzHh1ySD2frSArRsnMuDibMObE4r9GSKKwXzHxifc5XFz2LdHa4ISofVwZi3hIWJa
- 1VLLbpMYIQBA5kHg6RBx41iafQeKZSz6au4N8woyKVM+aa0keOMkHQB
+ bh=RBZjFVrUsy+t/UrggrbgU/A9MxKWm8AmKU+m/gXIaN8=;
+ b=FwDouGWgTAvLesYJ5cII5r/C2f/HPr/jO5xGv/tX0/DcOJM/klMPYkvILqwqZJ4bV7tutKDnC
+ xhkCJBx+Z65CaZC4QE//vj+q1TVDFiEKH0ueU7EHvSPzBke+EpofHJQ
 X-Developer-Key: i=smorag@akamai.com; a=ed25519;
  pk=q1prGq9QL1BKPmff6tqQEAiGPqJMbq6axbIXMryVotQ=
 X-Endpoint-Received: by B4 Relay for smorag@akamai.com/20261228 with auth_id=2027
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The stateful decoder can write past the end of the CAPTURE buffer and of
-its own reference frame:
+ocfs2_find_victim_alloc_group(), used by the goal-directed
+OCFS2_IOC_MOVE_EXT path, reads each global bitmap group descriptor
+with ocfs2_read_blocks_sync(). That bypasses
+ocfs2_validate_group_descriptor() and the bitmap size check in
+ocfs2_validate_gd_parent().
 
-- vicodec_buf_queue() updates the CAPTURE format from the first stream
-  header, even when CAPTURE buffers were already allocated for a smaller
-  format. start_streaming() then uses the larger coded size.
+The descriptor's bg_bits then bounds the bitmap walk in
+ocfs2_probe_alloc_group() and the bit updates and
+ocfs2_find_max_contig_free_bits() walk in
+ocfs2_block_group_set_bits(). A crafted descriptor claiming more bits
+than fit in its block makes them read and write past the end of the
+descriptor block.
 
-- S_FMT(CAPTURE) can set a coded size that is smaller than the visible
-  size, but v4l2_fwht_decode() writes the whole visible size.
-
-- vicodec_buf_queue() also updates the format if CAPTURE is already
-  streaming and an OUTPUT buffer was queued before STREAMON(OUTPUT).
-  device_process() then decodes with the new pixel format, while the
-  stride and the reference frame still belong to the old one.
-
-Decode with the pixel format that start_streaming() used, and fail the
-job if the visible size is larger than the coded size or if the CAPTURE
-buffer is too small for the frame. Set the payload from the same format.
+Read the descriptors with ocfs2_read_group_descriptor(), which validates
+them. It uses the metadata cache of the global bitmap inode, so the
+cluster lock on that inode must be held. ocfs2_move_extent() already
+holds it. Take it in ocfs2_validate_and_adjust_move_goal() as well, and
+use the dinode that comes with the lock instead of reading it from disk
+again.
 
 Found with an AI-assisted code review. The fix and this message were
 written with AI assistance.
 
-Fixes: 3b15f68e19c2 ("media: vicodec: Add support for resolution change event.")
-Fixes: efec9c815e5d ("media: vicodec: pass on enc output format to capture side")
+Fixes: 1c06b9126130 ("Ocfs2/move_extents: find the victim alloc group, where the given #blk fits.")
 Cc: stable@vger.kernel.org
 Co-developed-by: Arad Cohen <arcohen@akamai.com>
 Signed-off-by: Arad Cohen <arcohen@akamai.com>
 Signed-off-by: Shahak Morag <smorag@akamai.com>
 ---
-Tested on linux-next 20261221 (x86_64, KASAN, QEMU/KVM). All three cases
-crash the kernel without the patch, and v1 stops only the first one. With
-v2 the first two get an error buffer, and the third is decoded in the
-format that the buffers were allocated for. Four frames in 24 raw formats
-and 3 sizes, encoded and decoded with vicodec, give the same data as
-without the patch, also after STREAMOFF, STREAMON and QBUF on OUTPUT.
-v4l2-compliance was not run.
-
-One thing changes in the third case: the pixel format from the new header
-is now used only after CAPTURE is restarted, although VIDIOC_G_FMT returns
-it at once, as before. Until then NV12 buffers keep getting NV12, where
-the old code went on in YU12, and a header with another chroma
-subsampling, number of components or pixel encoding gives error buffers.
+Tested on linux-next 20261221 (x86_64, KASAN, QEMU/KVM) with local
+mounts only, not in a cluster. The crafted image gives KASAN reports
+without the patch and is rejected with it. On a healthy 512 MB volume,
+with and without metaecc, 40 goal-directed moves, all to goals beyond
+the first cluster group, give the same result as without the patch (35
+succeed, 5 fail with ENOSPC) and fsck.ocfs2 finds no errors.
 A reproducer is available to the maintainers on request.
 
-Changes in v2:
-- also cover a coded size that is smaller than the visible size, and a
-  change of the pixel format while CAPTURE is streaming
-- drop the check of the stateless reference buffer: S_FMT is refused
-  while buffers exist, so that buffer cannot be too small
-- new subject and description
-- Link to v1: https://patch.msgid.link/20261229-p-26-v1-1-1478f28569db@akamai.com
----
- drivers/media/test-drivers/vicodec/vicodec-core.c | 25 +++++++++++++++++++----
- 1 file changed, 21 insertions(+), 4 deletions(-)
+Please do not apply v1. The goal check now also reads the group
+descriptors one by one with the global bitmap locked, as
+ocfs2_move_extent() already did. As I can only test local mounts, a look
+from someone with a cluster would help.
 
-diff --git a/drivers/media/test-drivers/vicodec/vicodec-core.c b/drivers/media/test-drivers/vicodec/vicodec-core.c
-index a6d12ab66a0f..33ceb6f6aaf3 100644
---- a/drivers/media/test-drivers/vicodec/vicodec-core.c
-+++ b/drivers/media/test-drivers/vicodec/vicodec-core.c
-@@ -252,6 +252,13 @@ static void update_state_from_header(struct vicodec_ctx *ctx)
- 	ctx->state.quantization = ntohl(p_hdr->quantization);
+Changes in v2:
+- take the cluster lock on the global bitmap for the goal check, because
+  ocfs2_read_group_descriptor() uses its metadata cache (Sashiko)
+- use the dinode that comes with the lock instead of reading it again
+- Link to v1: https://patch.msgid.link/20261229-p-31-v1-1-2b53900cc62e@akamai.com
+---
+ fs/ocfs2/move_extents.c | 77 +++++++++++++++++++++++++++----------------------
+ 1 file changed, 42 insertions(+), 35 deletions(-)
+
+diff --git a/fs/ocfs2/move_extents.c b/fs/ocfs2/move_extents.c
+index 93b45531bf7d..e7fbd87d6968 100644
+--- a/fs/ocfs2/move_extents.c
++++ b/fs/ocfs2/move_extents.c
+@@ -362,46 +362,31 @@ static int ocfs2_defrag_extent(struct ocfs2_move_extents_context *context,
  }
  
-+/* Size of a decoded frame in the format that start_streaming() set up */
-+static unsigned int vicodec_decoded_size(const struct v4l2_fwht_state *state)
-+{
-+	return state->coded_width * state->coded_height *
-+	       state->info->sizeimage_mult / state->info->sizeimage_div;
-+}
+ /*
+- * find the victim alloc group, where #blkno fits.
++ * Find the global bitmap group that #vict_blkno fits in. The caller holds the
++ * cluster lock on gb_inode, and gb_bh is the dinode it got with that lock.
+  */
+-static int ocfs2_find_victim_alloc_group(struct inode *inode,
++static int ocfs2_find_victim_alloc_group(struct inode *gb_inode,
++					 struct buffer_head *gb_bh,
+ 					 u64 vict_blkno,
+-					 int type, int slot,
+ 					 int *vict_bit,
+ 					 struct buffer_head **ret_bh)
+ {
+-	int ret, i, len, bits_per_unit = 0;
++	int ret, i, bits_per_unit;
+ 	u64 blkno;
+-	char namebuf[40];
+ 
+-	struct ocfs2_super *osb = OCFS2_SB(inode->i_sb);
+-	struct buffer_head *ac_bh = NULL, *gd_bh = NULL;
++	struct ocfs2_super *osb = OCFS2_SB(gb_inode->i_sb);
++	struct buffer_head *gd_bh = NULL;
+ 	struct ocfs2_chain_list *cl;
+ 	struct ocfs2_chain_rec *rec;
+ 	struct ocfs2_dinode *ac_dinode;
+ 	struct ocfs2_group_desc *bg;
+ 
+-	len = ocfs2_sprintf_system_inode_name(namebuf, sizeof(namebuf), type, slot);
+-	ret = ocfs2_lookup_ino_from_name(osb->sys_root_inode, namebuf, len, &blkno);
+-
+-	if (ret) {
+-		ret = -ENOENT;
+-		goto out;
+-	}
+-
+-	ret = ocfs2_read_blocks_sync(osb, blkno, 1, &ac_bh);
+-	if (ret) {
+-		mlog_errno(ret);
+-		goto out;
+-	}
+-
+-	ac_dinode = (struct ocfs2_dinode *)ac_bh->b_data;
++	ac_dinode = (struct ocfs2_dinode *)gb_bh->b_data;
+ 	cl = &(ac_dinode->id2.i_chain);
+ 	rec = &(cl->cl_recs[0]);
+ 
+-	if (type == GLOBAL_BITMAP_SYSTEM_INODE)
+-		bits_per_unit = osb->s_clustersize_bits -
+-					inode->i_sb->s_blocksize_bits;
++	bits_per_unit = osb->s_clustersize_bits -
++				gb_inode->i_sb->s_blocksize_bits;
+ 	/*
+ 	 * 'vict_blkno' was out of the valid range.
+ 	 */
+@@ -431,7 +416,13 @@ static int ocfs2_find_victim_alloc_group(struct inode *inode,
+ 				gd_bh = NULL;
+ 			}
+ 
+-			ret = ocfs2_read_blocks_sync(osb, blkno, 1, &gd_bh);
++			/*
++			 * The descriptor's bg_bits bounds the bitmap probe and
++			 * the bit updates done by the caller, so it must go
++			 * through the group descriptor validator.
++			 */
++			ret = ocfs2_read_group_descriptor(gb_inode, ac_dinode,
++							  blkno, &gd_bh);
+ 			if (ret) {
+ 				mlog_errno(ret);
+ 				goto out;
+@@ -457,8 +448,6 @@ static int ocfs2_find_victim_alloc_group(struct inode *inode,
+ 
+ 	ret = -EINVAL;
+ out:
+-	brelse(ac_bh);
+-
+ 	/*
+ 	 * caller has to release the gd_bh properly.
+ 	 */
+@@ -473,7 +462,8 @@ static int ocfs2_validate_and_adjust_move_goal(struct inode *inode,
+ {
+ 	int ret, goal_bit = 0;
+ 
+-	struct buffer_head *gd_bh = NULL;
++	struct inode *gb_inode;
++	struct buffer_head *gb_bh = NULL, *gd_bh = NULL;
+ 	struct ocfs2_group_desc *bg;
+ 	struct ocfs2_super *osb = OCFS2_SB(inode->i_sb);
+ 	int c_to_b = 1 << (osb->s_clustersize_bits -
+@@ -484,13 +474,27 @@ static int ocfs2_validate_and_adjust_move_goal(struct inode *inode,
+ 	 */
+ 	range->me_goal = ocfs2_block_to_cluster_start(inode->i_sb,
+ 						      range->me_goal);
 +
- static int device_process(struct vicodec_ctx *ctx,
- 			  struct vb2_v4l2_buffer *src_vb,
- 			  struct vb2_v4l2_buffer *dst_vb)
-@@ -315,20 +322,29 @@ static int device_process(struct vicodec_ctx *ctx,
- 			return comp_sz_or_errcode;
- 		vb2_set_plane_payload(&dst_vb->vb2_buf, 0, comp_sz_or_errcode);
- 	} else {
--		struct vicodec_q_data *q_dst;
- 		unsigned int comp_frame_size = ntohl(ctx->state.header.size);
-+		unsigned int size = vicodec_decoded_size(state);
++	gb_inode = ocfs2_get_system_file_inode(osb, GLOBAL_BITMAP_SYSTEM_INODE,
++					       OCFS2_INVALID_SLOT);
++	if (!gb_inode) {
++		mlog(ML_ERROR, "unable to get global_bitmap inode\n");
++		return -EIO;
++	}
++
++	inode_lock(gb_inode);
++
++	ret = ocfs2_inode_lock(gb_inode, &gb_bh, 0);
++	if (ret) {
++		mlog_errno(ret);
++		goto out_unlock_gb_inode;
++	}
++
+ 	/*
+ 	 * validate goal sits within global_bitmap, and return the victim
+ 	 * group desc
+ 	 */
+-	ret = ocfs2_find_victim_alloc_group(inode, range->me_goal,
+-					    GLOBAL_BITMAP_SYSTEM_INODE,
+-					    OCFS2_INVALID_SLOT,
++	ret = ocfs2_find_victim_alloc_group(gb_inode, gb_bh, range->me_goal,
+ 					    &goal_bit, &gd_bh);
+ 	if (ret)
+ 		goto out;
+@@ -521,6 +525,11 @@ static int ocfs2_validate_and_adjust_move_goal(struct inode *inode,
  
--		q_dst = get_q_data(ctx, V4L2_BUF_TYPE_VIDEO_CAPTURE);
- 		if (comp_frame_size > ctx->comp_max_size)
- 			return -EINVAL;
--		state->info = q_dst->info;
-+		/*
-+		 * The decoder writes the visible size, using the format and
-+		 * the coded size that start_streaming() stored in the state.
-+		 * S_FMT can make the coded size smaller than the visible size,
-+		 * and the CAPTURE buffers may have been allocated for a
-+		 * smaller format before a stream header changed it.
-+		 */
-+		if (state->visible_width > state->coded_width ||
-+		    state->visible_height > state->coded_height ||
-+		    vb2_plane_size(&dst_vb->vb2_buf, 0) < size)
-+			return -EINVAL;
- 		ret = v4l2_fwht_decode(state, p_src, p_dst);
- 		if (ret < 0)
- 			return ret;
- 		if (!ctx->is_stateless)
- 			copy_cap_to_ref(p_dst, ctx->state.info, &ctx->state);
+ out:
+ 	brelse(gd_bh);
++	ocfs2_inode_unlock(gb_inode, 0);
++out_unlock_gb_inode:
++	inode_unlock(gb_inode);
++	brelse(gb_bh);
++	iput(gb_inode);
  
--		vb2_set_plane_payload(&dst_vb->vb2_buf, 0, q_dst->sizeimage);
-+		vb2_set_plane_payload(&dst_vb->vb2_buf, 0, size);
- 		if (ntohl(ctx->state.header.flags) & V4L2_FWHT_FL_I_FRAME)
- 			dst_vb->flags |= V4L2_BUF_FLAG_KEYFRAME;
- 		else
-@@ -1592,6 +1608,7 @@ static int vicodec_start_streaming(struct vb2_queue *q,
- 	total_planes_size = total_frame_size(q_data);
- 	ctx->comp_max_size = total_planes_size;
+ 	return ret;
+ }
+@@ -655,9 +664,7 @@ static int ocfs2_move_extent(struct ocfs2_move_extents_context *context,
+ 	}
  
-+	state->info = info;
- 	state->visible_width = q_data->visible_width;
- 	state->visible_height = q_data->visible_height;
- 	state->coded_width = q_data->coded_width;
+ 	new_phys_blkno = ocfs2_clusters_to_blocks(inode->i_sb, *new_phys_cpos);
+-	ret = ocfs2_find_victim_alloc_group(inode, new_phys_blkno,
+-					    GLOBAL_BITMAP_SYSTEM_INODE,
+-					    OCFS2_INVALID_SLOT,
++	ret = ocfs2_find_victim_alloc_group(gb_inode, gb_bh, new_phys_blkno,
+ 					    &goal_bit, &gd_bh);
+ 	if (ret) {
+ 		mlog_errno(ret);
 
 ---
 base-commit: a79543c10b2022bbe6bc557a4c2f945f3b959e9e
-change-id: 20261228-p-26-1bc4fde7015a
+change-id: 20261228-p-31-ff4d69aa9ee7
 
 Best regards,
 --  
