@@ -1,77 +1,72 @@
 From: Sanju Sabu <sanjusabu@proton.me>
-Date: Wed, 30 Dec 2026 21:08:02 +0530
-Subject: [PATCH rtw-next] wifi: rtlwifi: btcoex: fix unreachable
- a2dp_bit_pool check
+Date: Wed, 30 Dec 2026 21:40:31 +0530
+Subject: [PATCH rtw-next] wifi: rtlwifi: btcoex: merge identical coex table
+ cases
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261230-fix-btcoexist-conditions-v1-1-40d0bc1addc5@proton.me>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQ7CMAwEv1L5jKUmRaDyFcQhSV0whwTFLkSq+
- ndMOY52Z1YQqkwCl26FSm8WLtnAHTpIj5DvhDwZg+/9yfmhx5kbRk2FGotiKnliNUcwnqMPwQ/
- uOI5g+quSfff0Fap+MFNTuP0XWeKTkv7KsG1f97pftoYAAAA=
-X-Change-ID: 20261230-fix-btcoexist-conditions-b7b2aa231499
+Message-Id: <20261230-fix-coex-table-cases-v1-1-26005fe8e2c5@proton.me>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMywrCMBBFf6XM2oE2Plr8Felimlx1RFLJRA2U/
+ rtRl4d7z1nIkBRGx2ahhJeazrFCt2nIXyVewBoqk2vdoXPbls9a2M8onGW6g70YjId+6IOXvds
+ Foao+Eurvlz1Rym+OKJnG/2LP6Qafv1Va1w8gs6m9ggAAAA==
+X-Change-ID: 20261230-fix-coex-table-cases-8787dca524da
 To: Ping-Ke Shih <pkshih@realtek.com>
 Cc: linux-wireless@vger.kernel.org, Sanju Sabu <sanjusabu@proton.me>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798645083; l=2019;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798647032; l=1698;
  i=sanjusabu@proton.me; s=20261227; h=from:subject:message-id;
- bh=3bGtn6nyk3KM+GYwPNBD3q1SCFV6MFByz8sd8uqPsAA=;
- b=kp7JnlzKrUWw92vMtNCXyYR4ghnj2tfoQi7SatsOBdGtZvybViRqMBk0Ojr/6iSa4r8eQFmEs
- 4/Lclim0kgXCtLeHijlje0SAtbyqxskxi6okswikXhXizRMRx8KqHuA
+ bh=gaW1vImGvfheul5ZrPpyz5yoV2Wh70BL8BZsljhdZ9Q=;
+ b=NaW2WSlX22LivGByyghfKu39IN1tRtmXLPusZIdzf1EwyFods4NH94gAWRcpsGDW/BpAbfJJb
+ xCoFQLarnMkAvGRvAqDHAql7S8+p+dykd2EqSwafZADqmfkfDgCqu0q
 X-Developer-Key: i=sanjusabu@proton.me; a=ed25519;
  pk=lR2xornkxiR2/9RtB4kNKtBavW2pFguT+kNRkWjADec=
 X-Endpoint-Received: by B4 Relay for sanjusabu@proton.me/20261227 with auth_id=2006
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-In halbtc8723b1ant_ps_tdma(), a2dp_bit_pool >= 35 is tested before
->= 45, so the >= 45 branch can never be taken. Test the higher
-threshold first, so that a bit pool of 45 or more sets
-wifi_duration_adjust to -15 instead of -10.
+In btc8723b2ant_coex_table_with_type(), cases 7 to 12 use the
+same coex table values. Let them share one body.
 
-Compile tested only.
+No functional change intended. Compile tested only.
 
-Fixes: 0d4ae1422622 ("rtlwifi: btcoex: 23b 1ant: adjust wifi duration for bt a2dp")
 Signed-off-by: Sanju Sabu <sanjusabu@proton.me>
 ---
- .../net/wireless/realtek/rtlwifi/btcoexist/halbtc8723b1ant.c | 12 ++++++------
- 1 file changed, 6 insertions(+), 6 deletions(-)
+ .../wireless/realtek/rtlwifi/btcoexist/halbtc8723b2ant.c  | 15 ---------------
+ 1 file changed, 15 deletions(-)
 
-diff --git a/drivers/net/wireless/realtek/rtlwifi/btcoexist/halbtc8723b1ant.c b/drivers/net/wireless/realtek/rtlwifi/btcoexist/halbtc8723b1ant.c
-index 379193b24..e012cf512 100644
---- a/drivers/net/wireless/realtek/rtlwifi/btcoexist/halbtc8723b1ant.c
-+++ b/drivers/net/wireless/realtek/rtlwifi/btcoexist/halbtc8723b1ant.c
-@@ -1056,10 +1056,10 @@ static void halbtc8723b1ant_ps_tdma(struct btc_coexist *btcoexist,
- 	if (coex_sta->scan_ap_num <= 5) {
- 		wifi_duration_adjust = 5;
- 
--		if (coex_sta->a2dp_bit_pool >= 35)
--			wifi_duration_adjust = -10;
--		else if (coex_sta->a2dp_bit_pool >= 45)
-+		if (coex_sta->a2dp_bit_pool >= 45)
- 			wifi_duration_adjust = -15;
-+		else if (coex_sta->a2dp_bit_pool >= 35)
-+			wifi_duration_adjust = -10;
- 	} else if (coex_sta->scan_ap_num >= 40) {
- 		wifi_duration_adjust = -15;
- 
-@@ -1075,10 +1075,10 @@ static void halbtc8723b1ant_ps_tdma(struct btc_coexist *btcoexist,
- 	} else {
- 		wifi_duration_adjust = 0;
- 
--		if (coex_sta->a2dp_bit_pool >= 35)
--			wifi_duration_adjust = -10;
--		else if (coex_sta->a2dp_bit_pool >= 45)
-+		if (coex_sta->a2dp_bit_pool >= 45)
- 			wifi_duration_adjust = -15;
-+		else if (coex_sta->a2dp_bit_pool >= 35)
-+			wifi_duration_adjust = -10;
- 	}
- 
- 	if ((type == 1) || (type == 2) || (type == 9) || (type == 11) ||
+diff --git a/drivers/net/wireless/realtek/rtlwifi/btcoexist/halbtc8723b2ant.c b/drivers/net/wireless/realtek/rtlwifi/btcoexist/halbtc8723b2ant.c
+index dac0568f6..ab385a109 100644
+--- a/drivers/net/wireless/realtek/rtlwifi/btcoexist/halbtc8723b2ant.c
++++ b/drivers/net/wireless/realtek/rtlwifi/btcoexist/halbtc8723b2ant.c
+@@ -942,25 +942,10 @@ static void btc8723b2ant_coex_table_with_type(struct btc_coexist *btcoexist,
+ 					0x5a5a5a5a, 0xffffff, 0x3);
+ 		break;
+ 	case 7:
+-		btc8723b2ant_coex_table(btcoexist, force_exec, 0x55dd55dd,
+-					0x5ada5ada, 0xffffff, 0x3);
+-		break;
+ 	case 8:
+-		btc8723b2ant_coex_table(btcoexist, force_exec, 0x55dd55dd,
+-					0x5ada5ada, 0xffffff, 0x3);
+-		break;
+ 	case 9:
+-		btc8723b2ant_coex_table(btcoexist, force_exec, 0x55dd55dd,
+-					0x5ada5ada, 0xffffff, 0x3);
+-		break;
+ 	case 10:
+-		btc8723b2ant_coex_table(btcoexist, force_exec, 0x55dd55dd,
+-					0x5ada5ada, 0xffffff, 0x3);
+-		break;
+ 	case 11:
+-		btc8723b2ant_coex_table(btcoexist, force_exec, 0x55dd55dd,
+-					0x5ada5ada, 0xffffff, 0x3);
+-		break;
+ 	case 12:
+ 		btc8723b2ant_coex_table(btcoexist, force_exec, 0x55dd55dd,
+ 					0x5ada5ada, 0xffffff, 0x3);
 
 ---
 base-commit: ce5f3ec3f7a011efd8c840e40d880b1cb47cda6a
-change-id: 20261230-fix-btcoexist-conditions-b7b2aa231499
+change-id: 20261230-fix-coex-table-cases-8787dca524da
 
 Best regards,
 --  
