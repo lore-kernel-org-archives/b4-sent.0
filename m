@@ -1,214 +1,137 @@
 From: Shahak Morag <smorag@akamai.com>
-Date: Wed, 30 Dec 2026 16:44:14 +0200
-Subject: [PATCH v2] riscv: uaccess: only clear the tag bits for user
- accesses
+Date: Wed, 30 Dec 2026 16:44:58 +0200
+Subject: [PATCH net v2] ppp: check privileges for PPPIOCBRIDGECHAN across
+ network namespaces
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261230-p-20-v2-1-d8b020396058@akamai.com>
-X-B4-Tracking: v=1; b=H4sIAL0YNWsC/zWNyw6CMBBFf4XM2pp2mtDqyv8wLAZaZDRQ0iLRk
- P67POLyJOeeu0DykX2Ca7FA9DMnDsMKeCqg6Wh4eMFuZUCJpUK0YhQohdZKytoYQulgVcfoW/7
- smXt1cHrXT99M23YzOk5TiN/9Z1ab909ejuSshBKWStdqKo1Be6MX9cTnJvRQ5Zx/V3AYRKsAA
- AA=
-X-Change-ID: 20261228-p-20-33100b77a20d
-To: Paul Walmsley <pjw@kernel.org>, Palmer Dabbelt <palmer@dabbelt.com>, 
- Albert Ou <aou@eecs.berkeley.edu>, Alexandre Ghiti <alex@ghiti.fr>, 
- Jisheng Zhang <jszhang@kernel.org>, Cyril Bur <cyrilbur@tenstorrent.com>, 
- Samuel Holland <samuel.holland@sifive.com>, 
- =?utf-8?q?Cl=C3=A9ment_L=C3=A9ger?= <clement.leger@linux.dev>
-Cc: Palmer Dabbelt <palmer@rivosinc.com>, linux-riscv@lists.infradead.org, 
- Arad Cohen <arcohen@akamai.com>, 
- Charlie Jenkins <thecharlesjenkins@gmail.com>, stable@vger.kernel.org, 
- Shahak Morag <smorag@akamai.com>
+Message-Id: <20261230-p-22-v2-1-176339ba109c@akamai.com>
+X-B4-Tracking: v=1; b=H4sIAOkYNWsC/y2NQQ6CMBBFr0JmbQ0dUMCV9zAspnWQ0VBIi0RDu
+ LsFXL6fl/dnCOyFA1ySGTxPEqR3EfCQgG3JPVjJPTJgimeNWKpBISrm0jQmqzLSBqI6eG7ks2V
+ u4HiEeh/D2zzZjmtg1VoJY++/29mkN/nfrfbupJVWRUFkT3lW5Jhe6UUdydH2HdTLsvwArqc0u
+ bAAAAA=
+X-Change-ID: 20261228-p-22-ee8bfb393a1b
+To: Andrew Lunn <andrew+netdev@lunn.ch>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
+ Tom Parkin <tparkin@katalix.com>, Willem de Bruijn <willemb@google.com>
+Cc: linux-ppp@vger.kernel.org, netdev@vger.kernel.org, 
+ Arad Cohen <arcohen@akamai.com>, Simon Horman <horms@kernel.org>, 
+ Jonathan Corbet <corbet@lwn.net>, Shuah Khan <skhan@linuxfoundation.org>, 
+ Randy Dunlap <rdunlap@infradead.org>, linux-doc@vger.kernel.org, 
+ stable@vger.kernel.org, Shahak Morag <smorag@akamai.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798641854; l=7639;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798641898; l=4670;
  i=smorag@akamai.com; s=20261228; h=from:subject:message-id;
- bh=5qJ4FM09wFcLlDT3KtlfSdbrqLXZNnYf5hJYKanfGLw=;
- b=ougsLH7oQeqHj5yzS/uo1lzO7zXuMjjAvosc+x+8SXjkMReFbxbP8d/ifaMyGnV42bcjKC8Pm
- TyJj+9MuZjdBUY2hwVKH33DLZtjoHXksmw/CPERzyibWUP0OFdxHl+o
+ bh=7RPKApC/nIr+4XF8AbenX8VS2B+IxnIJuUKCmYBBDmY=;
+ b=P/RRoUIh/BozQSA4Oqns3OwqmznWAU3Do68wDdTgCFcpNfLUoktJEz9ljAd6Uf3PJue2EwEtD
+ z6W7Q5WBF2lCQutw/qtWSanm1htZmG/5eILkzQ5Gf+cqjQLm3wC1a+k
 X-Developer-Key: i=smorag@akamai.com; a=ed25519;
  pk=q1prGq9QL1BKPmff6tqQEAiGPqJMbq6axbIXMryVotQ=
 X-Endpoint-Received: by B4 Relay for smorag@akamai.com/20261228 with auth_id=2027
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-With the tagged address ABI, a user access can go to another address
-than the one that was checked:
+PPPIOCBRIDGECHAN is issued on a /dev/ppp file that is already attached
+to a channel, so it never reaches the CAP_NET_ADMIN check that
+ppp_unattached_ioctl() does for the target namespace. It still looks
+up the target channel in current->nsproxy->net_ns.
 
-- user_access_begin() checks the pointer with access_ok(), which looks
-  at untagged_addr(ptr), but arch_unsafe_get_user(),
-  arch_unsafe_put_user(), unsafe_copy_to_user() and
-  unsafe_copy_from_user() then access the raw pointer. As described in
-  commit 405290be962b ("riscv: futex: untag the user pointer before the
-  atomic access"), supervisor accesses are not pointer-masked, so with
-  Sv57 and PMLEN=16 the tagged pointer can name a kernel address. These
-  accessors are used by generic code such as strncpy_from_user() and
-  put_cmsg() on pointers passed in by user space. Before commit
-  19500c6dbc5c ("riscv: implement user_access_begin() and families"),
-  the generic fallbacks used __get_user() and __put_user(), which untag
-  the pointer.
+A user with no privileges in the initial namespaces, but with access to
+/dev/ppp (only root has it by default), can attach a channel in its own
+user and network namespace, pass the file to a process in the initial
+namespace and bridge it to a host PPP channel that is not yet
+connected. It can then read and inject traffic on that session, and the
+owner can no longer connect the channel.
 
-- raw_copy_{to,from}_user(), __get_user(), __put_user() and clear_user()
-  access untagged_addr(ptr), which is sign-extended. That is right for
-  the pointer that was passed to access_ok(). But
-  perf_ustack_task_size() only compares the user stack pointer with
-  TASK_SIZE, and copy_from_user_nofault() calls __access_ok() with the
-  raw pointer. With Sv57 and PMLEN=16, the sign extension can turn an
-  address that passed such a check into a kernel address.
+Require CAP_NET_ADMIN in the namespace of the target channel if it is
+not the namespace of the channel the file is attached to. Bridging
+between two namespaces stays possible for a privileged caller, and
+nothing changes for bridging inside one namespace.
 
-Add a helper that only clears the tag bits, and use it for all of these
-accesses. For a pointer that passed access_ok() it gives the same
-address as untagged_addr(), because the sign bit is 0. The unsafe
-accessors must not use untagged_addr() either: rseq_update_user_cs()
-only compares abort_ip with TASK_SIZE before it reads the signature.
+Found with an AI-assisted code review and reproduced on an unmodified
+kernel, without error injection, with PPPoE over veth and /dev/ppp made
+accessible to uid 1000: the user read and injected frames on a host
+session, and PPPIOCCONNECT on the host channel failed with -EINVAL.
+With this patch the same reproducer gets -EPERM and the host session is
+not affected. The ppp selftests were not run; none of them uses
+PPPIOCBRIDGECHAN.
 
-In the unsafe get/put helpers the pointer is untagged into a local
-variable, so the argument is evaluated only once. This also fixes
-compat_get_bitmap() and compat_put_bitmap(), which pass umask++: without
-CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS, the pointer is incremented twice
-today, so select() from a 32-bit program uses the wrong words of its
-bitmaps.
+The fix and this message were written with AI assistance.
 
-Found with an AI-assisted code review (Claude Code) by reading the code,
-not reproduced. The fix and this message were written with AI
-assistance.
-
-Fixes: 2e1743085887 ("riscv: Add support for the tagged address ABI")
-Fixes: 19500c6dbc5c ("riscv: implement user_access_begin() and families")
-Fixes: ca1a66cdd685 ("riscv: uaccess: do not do misaligned accesses in get/put_user()")
+Fixes: 4cf476ced45d ("ppp: add PPPIOCBRIDGECHAN and PPPIOCUNBRIDGECHAN ioctls")
 Cc: stable@vger.kernel.org
 Co-developed-by: Arad Cohen <arcohen@akamai.com>
 Signed-off-by: Arad Cohen <arcohen@akamai.com>
 Signed-off-by: Shahak Morag <smorag@akamai.com>
 ---
-Please do not apply v1. It used untagged_addr() in the unsafe accessors
-as well, so rseq_update_user_cs() could have read a kernel address.
-
-Compile-tested only, not booted (riscv64 defconfig with
-CONFIG_RISCV_ISA_SUPM=y and rv32_defconfig, files that use the
-accessors). I have no system with pointer masking. A test would be very
-welcome.
-
-restore_user_shstk() also uses the raw pointer after access_ok(). That
-is not changed here.
+Tested on net at commit a522a9955927 (x86_64, KASAN, lockdep, QEMU/KVM).
+Bridging still works for root between two namespaces and inside one, and
+for an unprivileged user inside its own namespace. Not tested with pppd
+or L2TP daemons.
+A reproducer is available to the maintainers on request.
 
 Changes in v2:
-- only clear the tag bits instead of sign-extending the address
-- do the same in the other user accessors
-- describe the effect on 32-bit programs, which v1 fixed as well
+- keep bridging between namespaces working for privileged callers: v1
+  changed the lookup and broke it, v2 checks CAP_NET_ADMIN instead
+- document the new error
+- say who can reach this and how it was reproduced and tested
 - new subject and description
-- Link to v1: https://patch.msgid.link/20261229-p-20-v1-1-8a6df3a67728@akamai.com
+- Link to v1: https://patch.msgid.link/20261229-p-22-v1-1-77aac5437420@akamai.com
 ---
- arch/riscv/include/asm/uaccess.h | 40 ++++++++++++++++++++++++++++++----------
- 1 file changed, 30 insertions(+), 10 deletions(-)
+ Documentation/networking/ppp_generic.rst |  4 +++-
+ drivers/net/ppp/ppp_generic.c            | 12 +++++++++++-
+ 2 files changed, 14 insertions(+), 2 deletions(-)
 
-diff --git a/arch/riscv/include/asm/uaccess.h b/arch/riscv/include/asm/uaccess.h
-index 5d4ec15584cf..6faf0725b0d8 100644
---- a/arch/riscv/include/asm/uaccess.h
-+++ b/arch/riscv/include/asm/uaccess.h
-@@ -40,8 +40,22 @@ static inline unsigned long __untagged_addr_remote(struct mm_struct *mm, unsigne
- })
+diff --git a/Documentation/networking/ppp_generic.rst b/Documentation/networking/ppp_generic.rst
+index 66a235f7d448..8257ee9e5433 100644
+--- a/Documentation/networking/ppp_generic.rst
++++ b/Documentation/networking/ppp_generic.rst
+@@ -323,7 +323,9 @@ channel are:
+   not be part of a bridge at the same time as being part of a unit.
+   This ioctl will return an EALREADY error if the channel is already
+   part of a bridge or unit, or ENXIO if the requested channel does not
+-  exist.
++  exist.  It will return an EPERM error if the file belongs to a channel
++  in another network namespace and the caller does not have CAP_NET_ADMIN
++  in its own network namespace.
  
- #define access_ok(addr, size) likely(__access_ok(untagged_addr(addr), size))
-+
-+/*
-+ * Clear the tag bits of a user pointer for the access itself. This does not
-+ * sign-extend like untagged_addr(), which can turn a user address that was
-+ * not checked with access_ok() into a kernel address. For a pointer that
-+ * passed access_ok() the result is the same.
-+ */
-+#define __uaccess_addr(ptr) ({							\
-+	unsigned long __ua = (__force unsigned long)(ptr);			\
-+	if (riscv_has_extension_unlikely(RISCV_ISA_EXT_SUPM))			\
-+		__ua &= -1UL >> current->mm->context.pmlen;			\
-+	(__force __typeof__(ptr))__ua;						\
-+})
- #else
- #define untagged_addr(addr) (addr)
-+#define __uaccess_addr(ptr) (ptr)
- #endif
+ * PPPIOCUNBRIDGECHAN performs the inverse of PPPIOCBRIDGECHAN, unbridging
+   a channel pair.  This ioctl will return an EINVAL error if the channel
+diff --git a/drivers/net/ppp/ppp_generic.c b/drivers/net/ppp/ppp_generic.c
+index 040f7f216037..2ece7c613320 100644
+--- a/drivers/net/ppp/ppp_generic.c
++++ b/drivers/net/ppp/ppp_generic.c
+@@ -747,6 +747,7 @@ static long ppp_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
+ 		struct channel *pch, *pchb;
+ 		struct ppp_channel *chan;
+ 		struct ppp_net *pn;
++		struct net *net;
  
- /*
-@@ -245,7 +259,7 @@ __gu_failed:								\
-  */
- #define __get_user(x, ptr)					\
- ({								\
--	const __typeof__(*(ptr)) __user *__gu_ptr = untagged_addr(ptr); \
-+	const __typeof__(*(ptr)) __user *__gu_ptr = __uaccess_addr(ptr); \
- 	long __gu_err = 0;					\
- 	__typeof__(x) __gu_val;					\
- 								\
-@@ -376,7 +390,7 @@ err_label:							\
-  */
- #define __put_user(x, ptr)					\
- ({								\
--	__typeof__(*(ptr)) __user *__gu_ptr = untagged_addr(ptr); \
-+	__typeof__(*(ptr)) __user *__gu_ptr = __uaccess_addr(ptr); \
- 	__typeof__(*__gu_ptr) __val = (x);			\
- 	long __pu_err = 0;					\
- 								\
-@@ -423,13 +437,13 @@ unsigned long __must_check __asm_copy_from_user(void *to,
- static inline unsigned long
- raw_copy_from_user(void *to, const void __user *from, unsigned long n)
- {
--	return __asm_copy_from_user(to, untagged_addr(from), n);
-+	return __asm_copy_from_user(to, __uaccess_addr(from), n);
- }
+ 		pch = PF_TO_CHANNEL(pf);
  
- static inline unsigned long
- raw_copy_to_user(void __user *to, const void *from, unsigned long n)
- {
--	return __asm_copy_to_user(untagged_addr(to), from, n);
-+	return __asm_copy_to_user(__uaccess_addr(to), from, n);
- }
- 
- extern long strncpy_from_user(char *dest, const char __user *src, long count);
-@@ -444,7 +458,7 @@ unsigned long __must_check clear_user(void __user *to, unsigned long n)
- {
- 	might_fault();
- 	return access_ok(to, n) ?
--		__clear_user(untagged_addr(to), n) : n;
-+		__clear_user(__uaccess_addr(to), n) : n;
- }
- 
- #define arch_get_kernel_nofault(dst, src, type, err_label)			\
-@@ -469,22 +483,28 @@ static inline void user_access_restore(unsigned long enabled) { }
- /*
-  * We want the unsafe accessors to always be inlined and use
-  * the error labels - thus the macro games.
-+ *
-+ * user_access_begin() only checks the untagged pointer, so clear the tag
-+ * bits here as well.
-  */
--#define arch_unsafe_put_user(x, ptr, label)				\
--	__put_user_nocheck(x, (ptr), label)
-+#define arch_unsafe_put_user(x, ptr, label)	do {			\
-+	__typeof__(*(ptr)) __user *__pu_uptr = __uaccess_addr(ptr);	\
-+	__put_user_nocheck(x, __pu_uptr, label);			\
-+} while (0)
- 
- #define arch_unsafe_get_user(x, ptr, label)	do {			\
-+	const __typeof__(*(ptr)) __user *__gu_uptr = __uaccess_addr(ptr); \
- 	__inttype(*(ptr)) __gu_val;					\
--	__get_user_nocheck(__gu_val, (ptr), label);			\
-+	__get_user_nocheck(__gu_val, __gu_uptr, label);			\
- 	(x) = (__force __typeof__(*(ptr)))__gu_val;			\
- } while (0)
- 
- #define unsafe_copy_to_user(_dst, _src, _len, label)			\
--	if (__asm_copy_to_user_sum_enabled(_dst, _src, _len))		\
-+	if (__asm_copy_to_user_sum_enabled(__uaccess_addr(_dst), _src, _len)) \
- 		goto label;
- 
- #define unsafe_copy_from_user(_dst, _src, _len, label)			\
--	if (__asm_copy_from_user_sum_enabled(_dst, _src, _len))		\
-+	if (__asm_copy_from_user_sum_enabled(_dst, __uaccess_addr(_src), _len)) \
- 		goto label;
- 
- #else /* CONFIG_MMU */
+@@ -764,8 +765,17 @@ static long ppp_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
+ 		case PPPIOCBRIDGECHAN:
+ 			if (get_user(unit, p))
+ 				break;
++			net = current->nsproxy->net_ns;
++			/* The file can come from another network namespace.
++			 * Reaching a channel of the caller's namespace with
++			 * it takes privileges in that namespace.
++			 */
++			err = -EPERM;
++			if (!net_eq(net, pch->chan_net) &&
++			    !ns_capable(net->user_ns, CAP_NET_ADMIN))
++				break;
+ 			err = -ENXIO;
+-			pn = ppp_pernet(current->nsproxy->net_ns);
++			pn = ppp_pernet(net);
+ 			spin_lock_bh(&pn->all_channels_lock);
+ 			pchb = ppp_find_channel(pn, unit);
+ 			/* Hold a reference to prevent pchb being freed while
 
 ---
 base-commit: a79543c10b2022bbe6bc557a4c2f945f3b959e9e
-change-id: 20261228-p-20-33100b77a20d
+change-id: 20261228-p-22-ee8bfb393a1b
 
 Best regards,
 --  
