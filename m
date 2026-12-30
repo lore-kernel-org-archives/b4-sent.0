@@ -1,217 +1,120 @@
-From: Dmitry Bakhmatov <desmitry@gmail.com>
-Date: Wed, 30 Dec 2026 11:23:08 +0500
-Subject: [PATCH v7 3/3] drm/amd/display: Let a flip end a BTR frame early
+From: David Zhuang <i@dz.ax>
+Subject: [PATCH v2 0/2] io_uring/net: fix MSG_WAITALL receives with
+ MSG_PEEK or MSG_TRUNC
+Date: Tue, 29 Dec 2026 23:48:23 -0700
+Message-Id: <20261229-iouring-waitall-v2-0-5f6509f55e4f@dz.ax>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261230-amdgpu-vrr-flips-v7-3-6fc6881b138c@gmail.com>
-References: <20261230-amdgpu-vrr-flips-v7-0-6fc6881b138c@gmail.com>
-In-Reply-To: <20261230-amdgpu-vrr-flips-v7-0-6fc6881b138c@gmail.com>
-To: Harry Wentland <harry.wentland@amd.com>, Leo Li <sunpeng.li@amd.com>, 
- Rodrigo Siqueira <siqueira@igalia.com>, 
- Alex Deucher <alexander.deucher@amd.com>, 
- =?utf-8?q?Christian_K=C3=B6nig?= <christian.koenig@amd.com>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
- Matthew Schwartz <matthew.schwartz@linux.dev>, 
- "Mario Limonciello (AMD)" <superm1@kernel.org>
-Cc: amd-gfx@lists.freedesktop.org, dri-devel@lists.freedesktop.org, 
- Dmitry Bakhmatov <desmitry@gmail.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798611785; l=7628;
- i=desmitry@gmail.com; s=20261226; h=from:subject:message-id;
- bh=xy465c8w4TefQiWExlmGzEion0SvY2/y2meqGvXOilA=;
- b=9Hm1racEKBUVlbxyGWk1a2RsLzxrYH+Gir4p0RNc/HIg5ID9Vw6M8/mvqhFM61N12tszT7QJN
- 8H+L+SqWfVvD4mAvEpjYkLqI5mCa0/fCun+YI3rfXwvfIX1XmbxvrW3
-X-Developer-Key: i=desmitry@gmail.com; a=ed25519;
- pk=lJv59z4AIW1AfI0D9dlxK1pliw24aDiWFTmi63+OrQI=
-X-Endpoint-Received: by B4 Relay for desmitry@gmail.com/20261226 with auth_id=2000
+X-B4-Tracking: v=1; b=H4sIADipNGsC/3WNQQ7CIBQFr9L8tRigStCV9zBdUErbbxpqgGK14
+ e5CXbucZN68DbxxaDxcqw2ciehxthn4oQI9KjsYgl1m4JQLxrkkOC8O7UBeCoOaJiKp1oJepDr
+ XEvLq6UyP6168Nz/2S/swOpRMMUb0YXbv/TKy4v2vR0YoYZT3tRaqPVF96z5HtUKTUvoCUBUd1
+ 7wAAAA=
+X-Change-ID: 20261228-iouring-waitall-80cc6098a538
+To: Jens Axboe <axboe@kernel.dk>
+Cc: io-uring@vger.kernel.org, stable@vger.kernel.org, 
+ David Zhuang <i@dz.ax>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798613306; l=4511; i=i@dz.ax;
+ s=20261229; h=from:subject:message-id;
+ bh=is1fRWeXHA/KyAVxJG2pjUmDEWNBG5BFKaFCEKi1JmI=;
+ b=pbf9mo9Vpdh8lM1eE2tbg0AVB0tytwh3IpxxFrlhA2zW2c9FK2lJJLTncUVtaWGVXnvb2WP+U
+ eaaFW0bVmlEDU8/hlr5KbX5nJHQ8NBGjtjX95EfvFMlKU3b62E5ePk3
+X-Developer-Key: i=i@dz.ax; a=ed25519;
+ pk=TtanTREq5cWOG+6e8sZXtulzH2BkVckrxTxQ7i9Wna4=
+X-Endpoint-Received: by B4 Relay for i@dz.ax/20261229 with auth_id=2033
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When flips come less often than the lowest refresh rate of the display,
-BTR repeats the last frame. v_total_min and v_total_max of a repeated
-frame are both set to its length, so a new flip waits until it is over,
-although the display could take the new frame earlier. A key pressed on an
-idle desktop shows it: the latency goes up to the longest frame.
+If a MSG_WAITALL receive on a stream socket comes up short, io_uring
+retries it to get the rest. This goes wrong with two other flags:
 
-Keep v_total_min at the highest refresh rate. A repeated frame that is not
-interrupted still takes the inserted duration. On DP and eDP that one is
-rounded down to whole lines, and v_total_min up, so make sure that the
-shortest repeated frame doesn't get a v_total_max below v_total_min.
+ - MSG_PEEK: the retry peeks at the same data again and appends it. The
+   request returns bytes that were never sent. (patch 1)
+ - MSG_TRUNC on TCP, MPTCP and SMC: the retry asks for the full length
+   again. It discards too much data and may never complete. (patch 2)
 
-Export the functions that the new test calls, for KUnit tests built as
-modules.
+Example with an 8 byte IORING_OP_RECV on TCP. "AAAA" is queued, "BBBB" (for
+MSG_PEEK) or "BBBBCC" (for MSG_TRUNC) follows 50 ms later:
 
-Flips on a Radeon 880M (DCN 3.5) with a 30-120 Hz eDP panel, each at a
-random moment 40 to 100 ms after the one before, from the ioctl to the
-first line on the panel. "Before" is a version of the previous patch that
-recorded only the vblanks of flips (700 flips), "after" is both patches
-(1400 flips):
+               recv(2)            before                 after
+  MSG_PEEK     8 AAAABBBB         8 AAAAAAAA             4 AAAA
+  MSG_TRUNC    8, leaves 2 bytes  hangs, leaves 0 bytes  8, leaves 2 bytes
 
-            mean   median   90%    95%    99%    worst
-  before     3.9      0.7   12.3   15.9   22.1   33.8 ms
-  after      2.0      0.5    6.4    7.6   16.6   24.5 ms
+With patch 1 a peek can return less than recv(2) does on TCP, where
+recv(2) waits for the full length. Polling can't wait for that, because
+the socket is already readable. A short peek is what recv(2) returns on
+AF_UNIX.
 
-14 of the 1400 still took more than 9.5 ms. 6 of them came in the last
-0.6 ms of the longest frame, the others probably as close to the end of a
-repeated one.
+A short peek that would have been retried now fails an IOSQE_IO_LINK chain.
+IORING_OP_RECVMSG with control space already skips the retry, and can
+complete short with its link intact. That doesn't change.
 
-Assisted-by: Claude:claude-opus-5-6
-Signed-off-by: Dmitry Bakhmatov <desmitry@gmail.com>
+In v2 this also applies if SO_PEEK_OFF is set, which changes cases that
+returned the full length before. An inline receive could use up all its
+poll retries in a loop before it blocked in io-wq. With IOSQE_ASYNC it
+could collect the full length without that loop. Both can now return short
+and cancel linked requests, with the offset after the bytes peeked.
+
+I don't know of an application that uses either combination of flags.
+
+Changes in v2:
+ - Patch 1: don't retry peeks if SO_PEEK_OFF is set either. v1 kept the
+   retry for them. That kept the busy loop of inline receives, and it still
+   returned repeated data where the offset is set but not used: MSG_OOB on
+   TCP, kTLS and sockets on a BPF sockmap ingress path.
+   Dropping that exception also addresses the three Sashiko findings on v1:
+   the receive paths that ignore sk_peek_off, the poll retry loop on AF_UNIX
+   and the lockless read of sk_peek_off.
+ - Patch 1: keep the retry for AF_ALG, which ignores MSG_PEEK. v1 broke
+   this: a cipher whose input arrived in two parts returned only the first.
+ - Patch 2: mention SMC in the changelog, no code change.
+ - Tested kTLS, sockmap, SMC, AF_ALG and MSG_OOB as well.
+v1: https://lore.kernel.org/io-uring/20261228-iouring-waitall-v1-0-102f3c6ab40c@dz.ax/
+
+Tested on x86-64 in a KVM guest, with KASAN and PROVE_LOCKING enabled, on
+the base commit, with v1 and with v2:
+
+ - The reproducers for both problems, and tests for each of the cases above,
+   fail on the base or with v1 in 3 out of 3 runs, and pass with v2 in 3 out
+   of 3.
+ - A local test compares recvmsg(2) with IORING_OP_RECV and
+   IORING_OP_RECVMSG on TCP, MPTCP, AF_UNIX, AF_VSOCK and SMC: inline,
+   IOSQE_ASYNC, poll first, provided and registered buffers. MSG_WAITALL
+   without the two flags still collects data across sends.
+ - The recv and send tests of liburing that I ran, recv-msgall* among them,
+   give the same results with and without the series.
+ - No KASAN or other kernel warnings from the series. SMC can trigger a
+   lockdep report in smc_listen_work(). That also happens on the base,
+   without io_uring.
+
+Not tested: other architectures and older kernels.
+
+Not fixed here, both also happen without this series:
+ - A bundle receive with MSG_PEEK returns the same data twice, with or
+   without MSG_WAITALL. That is the retry in io_recv_finish(), not the one
+   changed here.
+ - MSG_OOB | MSG_WAITALL without MSG_PEEK on TCP, with a length above 1:
+   recv(2) returns the urgent byte, but the io_uring request keeps waiting.
+
+I can turn the reproducers into liburing tests if that is useful.
+
+Use of tools: AI coding assistants (Claude Code among them) were used to
+find the problems, including those in v1, to write the reproducers, both
+patches, the changelogs and this cover letter, and to build and test the
+kernels as described above.
+
 ---
- .../amd/display/amdgpu_dm/tests/amdgpu_dm_test.c   | 58 ++++++++++++++++++++++
- .../drm/amd/display/modules/freesync/freesync.c    | 18 +++++--
- 2 files changed, 72 insertions(+), 4 deletions(-)
+David Zhuang (2):
+      io_uring/net: don't retry MSG_WAITALL receives with MSG_PEEK
+      io_uring/net: fix MSG_WAITALL retry of receives with MSG_TRUNC
 
-diff --git a/drivers/gpu/drm/amd/display/amdgpu_dm/tests/amdgpu_dm_test.c b/drivers/gpu/drm/amd/display/amdgpu_dm/tests/amdgpu_dm_test.c
-index 92c83456a5..a90a8eec6f 100644
---- a/drivers/gpu/drm/amd/display/amdgpu_dm/tests/amdgpu_dm_test.c
-+++ b/drivers/gpu/drm/amd/display/amdgpu_dm/tests/amdgpu_dm_test.c
-@@ -3460,6 +3460,63 @@ static void dm_test_flip_time_btr_no_history(struct kunit *test)
- 	KUNIT_EXPECT_TRUE(test, dm_test_flip_time_btr_active(test, ctx));
- }
- 
-+/**
-+ * dm_test_btr_flip_ends_inserted_frame - Test the range of an inserted frame
-+ * @test: The KUnit test context
-+ *
-+ * A frame that BTR inserts has to end by itself after the inserted duration,
-+ * but a new flip has to be able to end it as early as at the highest refresh
-+ * rate.
-+ */
-+static void dm_test_btr_flip_ends_inserted_frame(struct kunit *test)
-+{
-+	struct mod_freesync_config config = {
-+		.state = VRR_STATE_ACTIVE_VARIABLE,
-+		.min_refresh_in_uhz = 70000000,
-+		.max_refresh_in_uhz = 144000000,
-+		.btr = true,
-+	};
-+	struct dc *dc = dm_kunit_alloc_dc_with_ctx(test);
-+	struct dc_stream_state *stream = dm_kunit_alloc_stream(test, NULL);
-+	struct dc_plane_state *plane;
-+	struct mod_freesync *mod;
-+	struct mod_vrr_params *vrr;
-+	u32 v_total_min;
-+
-+	plane = kunit_kzalloc(test, sizeof(*plane), GFP_KERNEL);
-+	KUNIT_ASSERT_NOT_NULL(test, plane);
-+	vrr = kunit_kzalloc(test, sizeof(*vrr), GFP_KERNEL);
-+	KUNIT_ASSERT_NOT_NULL(test, vrr);
-+	mod = mod_freesync_create(dc);
-+	KUNIT_ASSERT_NOT_NULL(test, mod);
-+
-+	/* 144 Hz nominal, 3352 pixels in 10 us */
-+	stream->ctx = dc->ctx;
-+	stream->timing.pix_clk_100hz = 3352000;
-+	stream->timing.h_total = 2080;
-+	stream->timing.v_total = 1119;
-+	mod_freesync_build_vrr_params(mod, stream, &config, vrr);
-+	v_total_min = vrr->adjust.v_total_min;
-+
-+	/* 100 ms after the last flip, so the frame is repeated */
-+	mod_freesync_handle_preflip(mod, plane, stream, 100000, vrr);
-+	KUNIT_EXPECT_TRUE(test, vrr->btr.btr_active);
-+	mod_freesync_handle_v_update(mod, stream, vrr);
-+	KUNIT_EXPECT_EQ(test, vrr->adjust.v_total_min, v_total_min);
-+	KUNIT_EXPECT_EQ(test, vrr->adjust.v_total_max,
-+			vrr->btr.inserted_duration_in_us * 3352 / 10 / 2080);
-+
-+	/* Frames of the shortest duration, rounded down below v_total_min */
-+	mod_freesync_handle_preflip(mod, plane, stream,
-+				    2 * vrr->min_duration_in_us, vrr);
-+	KUNIT_EXPECT_TRUE(test, vrr->btr.btr_active);
-+	mod_freesync_handle_v_update(mod, stream, vrr);
-+	KUNIT_EXPECT_EQ(test, vrr->adjust.v_total_min, v_total_min);
-+	KUNIT_EXPECT_EQ(test, vrr->adjust.v_total_max, v_total_min);
-+
-+	mod_freesync_destroy(mod);
-+}
-+
- /**
-  * dm_test_mod_power_update_streams_empty - Test an empty commit updates no streams
-  * @test: The KUnit test context
-@@ -5624,6 +5681,7 @@ static struct kunit_case amdgpu_dm_tests[] = {
- 	KUNIT_CASE(dm_test_flip_time_no_old_dc_state),
- 	KUNIT_CASE(dm_test_flip_time_btr_inherited),
- 	KUNIT_CASE(dm_test_flip_time_btr_no_history),
-+	KUNIT_CASE(dm_test_btr_flip_ends_inserted_frame),
- 	KUNIT_CASE(dm_test_mod_power_update_streams_empty),
- 	KUNIT_CASE(dm_test_mod_power_update_streams_no_modeset),
- 	KUNIT_CASE(dm_test_mod_power_update_streams_enable),
-diff --git a/drivers/gpu/drm/amd/display/modules/freesync/freesync.c b/drivers/gpu/drm/amd/display/modules/freesync/freesync.c
-index e918a186cf..d90e8e9540 100644
---- a/drivers/gpu/drm/amd/display/modules/freesync/freesync.c
-+++ b/drivers/gpu/drm/amd/display/modules/freesync/freesync.c
-@@ -24,6 +24,7 @@
-  */
- 
- #include "dm_services.h"
-+#include "dm_helpers.h"
- #include "dc.h"
- #include "mod_freesync.h"
- #include "core_types.h"
-@@ -78,6 +79,7 @@ struct mod_freesync *mod_freesync_create(struct dc *dc)
- fail_alloc_context:
- 	return NULL;
- }
-+EXPORT_IF_KUNIT(mod_freesync_create);
- 
- void mod_freesync_destroy(struct mod_freesync *mod_freesync)
- {
-@@ -88,6 +90,7 @@ void mod_freesync_destroy(struct mod_freesync *mod_freesync)
- 	core_freesync = MOD_FREESYNC_TO_CORE(mod_freesync);
- 	kfree(core_freesync);
- }
-+EXPORT_IF_KUNIT(mod_freesync_destroy);
- 
- #if 0 /* Unused currently */
- static unsigned int calc_refresh_in_uhz_from_duration(
-@@ -1147,6 +1150,7 @@ void mod_freesync_build_vrr_params(struct mod_freesync *mod_freesync,
- 
- 	in_out_vrr->adjust.allow_otg_v_count_halt = (in_config->state == VRR_STATE_ACTIVE_FIXED) ? true : false;
- }
-+EXPORT_IF_KUNIT(mod_freesync_build_vrr_params);
- 
- void mod_freesync_handle_preflip(struct mod_freesync *mod_freesync,
- 		const struct dc_plane_state *plane,
-@@ -1185,6 +1189,7 @@ void mod_freesync_handle_preflip(struct mod_freesync *mod_freesync,
- 
- 	}
- }
-+EXPORT_IF_KUNIT(mod_freesync_handle_preflip);
- 
- void mod_freesync_handle_v_update(struct mod_freesync *mod_freesync,
- 		const struct dc_stream_state *stream,
-@@ -1246,12 +1251,16 @@ void mod_freesync_handle_v_update(struct mod_freesync *mod_freesync,
- 		 */
- 		if (in_out_vrr->btr.frames_to_insert ==
- 				in_out_vrr->btr.frame_counter) {
-+			/* A new flip may end an inserted frame early */
- 			in_out_vrr->adjust.v_total_min =
--				calc_v_total_from_duration(stream,
--				in_out_vrr,
--				in_out_vrr->btr.inserted_duration_in_us);
-+				mod_freesync_calc_v_total_from_refresh(stream,
-+				in_out_vrr->max_refresh_in_uhz);
-+			/* The duration may get rounded below v_total_min */
- 			in_out_vrr->adjust.v_total_max =
--				in_out_vrr->adjust.v_total_min;
-+				max(in_out_vrr->adjust.v_total_min,
-+				    calc_v_total_from_duration(stream,
-+				    in_out_vrr,
-+				    in_out_vrr->btr.inserted_duration_in_us));
- 		}
- 
- 		if (in_out_vrr->btr.frame_counter > 0)
-@@ -1292,6 +1301,7 @@ void mod_freesync_handle_v_update(struct mod_freesync *mod_freesync,
- 		return;
- 	}
- }
-+EXPORT_IF_KUNIT(mod_freesync_handle_v_update);
- 
- unsigned long long mod_freesync_calc_nominal_field_rate(
- 			const struct dc_stream_state *stream)
+ io_uring/net.c | 27 +++++++++++++++++++++++++--
+ 1 file changed, 25 insertions(+), 2 deletions(-)
+---
+base-commit: ec4bfec84a86f7dc056c3d44d7bf27e394e2c2d7
+change-id: 20261228-iouring-waitall-80cc6098a538
 
--- 
-2.56.1
+Best regards,
+--  
+David Zhuang <i@dz.ax>
 
