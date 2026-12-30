@@ -1,134 +1,105 @@
-From: Brad Fitzpatrick <brad@danga.com>
-Date: Wed, 30 Dec 2026 16:15:02 +0000
-Subject: [PATCH v5 3/3] arm64: dts: rockchip: add NanoPi R3S-LTS board
+From: Christoph Krapp <achterin@gmail.com>
+Date: Wed, 30 Dec 2026 17:20:11 +0100
+Subject: [PATCH mt76] wifi: mt76: mt7915: keep the bitrate mask over a full
+ chip reset
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261230-bradfitz-vop2-endpoint-interface-id-v5-3-b5e00755bbb9@danga.com>
-References: <20261230-bradfitz-vop2-endpoint-interface-id-v5-0-b5e00755bbb9@danga.com>
-In-Reply-To: <20261230-bradfitz-vop2-endpoint-interface-id-v5-0-b5e00755bbb9@danga.com>
-To: devicetree@vger.kernel.org, Sandy Huang <hjc@rock-chips.com>, 
- =?utf-8?q?Heiko_St=C3=BCbner?= <heiko@sntech.de>, 
- Andy Yan <andyshrk@163.com>, Chaoyi Chen <chaoyi.chen@rock-chips.com>, 
- Damon Ding <damon.ding@rock-chips.com>, David Airlie <airlied@gmail.com>, 
- Simona Vetter <simona@ffwll.ch>, 
- Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
- Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>
-Cc: Shawn Lin <shawn.lin@rock-chips.com>, dri-devel@lists.freedesktop.org, 
- linux-rockchip@lists.infradead.org, linux-arm-kernel@lists.infradead.org, 
- Brad Fitzpatrick <brad@danga.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798647300; l=2941;
- i=brad@danga.com; s=20261011; h=from:subject:message-id;
- bh=O34nBoiM8vRsVRP8UJEHDNEnX8L2hQumdSXV+Dtf4Ag=;
- b=EjfJZtUo0LMaGwY+IYJKslI1lGbtNS/lQP40a1jDF9EIXSbitqpEs7/zO27oHLdrpZwyR7Cgv
- tIe+fYJXlunBX2gHp+FXFwjOkH6Y4sTxIfJMlRCGdBiub77ozKmEC80
-X-Developer-Key: i=brad@danga.com; a=ed25519;
- pk=RL25YdOUenVJzQaiZDrw/Aqu9ZEwUQBon30yMHGsIKY=
-X-Endpoint-Received: by B4 Relay for brad@danga.com/20261011 with auth_id=2018
+Message-Id: <20261230-mt7915-bitrate-v1-1-7ce49dbcdc5e@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQrCMBBFr1Jm7WATa0SvUlxkkqkdwSiZKELp3
+ U3q8j3e/wsoZ2GFS7dA5o+oPFMFs+sgzD7dGCVWBttbZ+yhx0c5nc0RSUr2hTGwjYaGyXk7QB2
+ 9Mk/y3Q5HqK2D69/qm+4cSvtqHXllpOxTmJtKFPdbva4/AoAF+pMAAAA=
+X-Change-ID: 20261230-mt7915-bitrate-ce2d1b4f6a24
+To: Felix Fietkau <nbd@nbd.name>, Lorenzo Bianconi <lorenzo@kernel.org>, 
+ Ryder Lee <ryder.lee@mediatek.com>
+Cc: Shayne Chen <shayne.chen@mediatek.com>, 
+ Sean Wang <sean.wang@mediatek.com>, linux-wireless@vger.kernel.org, 
+ linux-mediatek@lists.infradead.org, Christoph Krapp <achterin@gmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798647613; l=3309;
+ i=achterin@gmail.com; s=20261228; h=from:subject:message-id;
+ bh=DodpMLdejpBKSOIBstDjeYJoYdFRZUhn6sLfnXdybeM=;
+ b=WtUN/3rXsZkiWuD5TfvOO2BOIVgrAdAwpTnW9Mrc2rqptZ6y3buuHcfhi3CoG8d7346ux0NVT
+ 7Zq3PNJ0PEZBG0fykOUHyR341jLHwLlvIdOu/AhpiGkEkbr/BsPbQC9
+X-Developer-Key: i=achterin@gmail.com; a=ed25519;
+ pk=9L4CrZCPWHcNu/C6ylT1u733Wn02NIbhnh/RsIJjeW4=
+X-Endpoint-Received: by B4 Relay for achterin@gmail.com/20261228 with auth_id=2023
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The original NanoPi R3S has no HDMI port; FriendlyELEC added one on the
-LTS revision, which shares this SoC and most other hardware. Add a
-board dts for the LTS carrying the HDMI output, its connector node, and
-the i2s0_8ch DAI that the SoC dtsi wires to hdmi-sound. The shared
-rk3566-nanopi-r3s dts stays untouched, safe for the original board.
+After a full chip reset, mac80211 adds the interfaces again, but does not
+call set_bitrate_mask() again. The driver still has the mask, but
+mt7915_add_interface() overwrites it with the default. Rates set with
+"iw dev <interface> set bitrates" are lost, and nothing reports it.
 
-Verified on hardware: 4K video and HDMI audio from this wiring.
+Set the default mask only when a new interface is added. mac80211 clears
+the driver data when it removes an interface, but not when it restarts
+the hardware, so mvif->phy is only unset for a new interface.
 
-Signed-off-by: Brad Fitzpatrick <brad@danga.com>
+Fixes: 8a55712d124f ("wifi: mt76: mt7915: enable full system reset support")
+Signed-off-by: Christoph Krapp <achterin@gmail.com>
 ---
- arch/arm64/boot/dts/rockchip/Makefile              |  1 +
- .../boot/dts/rockchip/rk3566-nanopi-r3s-lts.dts    | 66 ++++++++++++++++++++++
- 2 files changed, 67 insertions(+)
+I used an LLM (Claude) to find the bug, write the fix and run the test
+below on my router. I reviewed the patch and the results.
 
-diff --git a/arch/arm64/boot/dts/rockchip/Makefile b/arch/arm64/boot/dts/rockchip/Makefile
-index 442d322a20cf7..716a95592ed32 100644
---- a/arch/arm64/boot/dts/rockchip/Makefile
-+++ b/arch/arm64/boot/dts/rockchip/Makefile
-@@ -137,6 +137,7 @@ dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-soquartz-model-a.dtb
- dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-box-demo.dtb
- dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-lckfb-tspi.dtb
- dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-lubancat-1.dtb
-+dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-nanopi-r3s-lts.dtb
- dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-nanopi-r3s.dtb
- dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-bigtreetech-cb2-manta.dtb
- dtb-$(CONFIG_ARCH_ROCKCHIP) += rk3566-bigtreetech-pi2.dtb
-diff --git a/arch/arm64/boot/dts/rockchip/rk3566-nanopi-r3s-lts.dts b/arch/arm64/boot/dts/rockchip/rk3566-nanopi-r3s-lts.dts
-new file mode 100644
-index 0000000000000..0942c2ef82604
---- /dev/null
-+++ b/arch/arm64/boot/dts/rockchip/rk3566-nanopi-r3s-lts.dts
-@@ -0,0 +1,66 @@
-+// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
-+/*
-+ * FriendlyELEC NanoPi R3S-LTS
-+ *
-+ * The LTS revision carries an HDMI output that the original
-+ * NanoPi R3S lacks, plus a speaker interface and a third
-+ * button; only the HDMI is wired here, the rest waits on
-+ * vendor confirmation of the exact pins.
-+ *
-+ * Copyright (c) 2026 Brad Fitzpatrick <brad@danga.com>
-+ */
-+
-+/dts-v1/;
-+#include "rk3566-nanopi-r3s.dts"
-+
-+/ {
-+	model = "FriendlyELEC NanoPi R3S-LTS";
-+	compatible = "friendlyarm,nanopi-r3s-lts", "rockchip,rk3566";
-+
-+	hdmi-con {
-+		compatible = "hdmi-connector";
-+		type = "a";
-+
-+		port {
-+			hdmi_con_in: endpoint {
-+				remote-endpoint = <&hdmi_out_con>;
-+			};
-+		};
-+	};
-+};
-+
-+&hdmi {
-+	avdd-0v9-supply = <&vdda0v9_image>;
-+	avdd-1v8-supply = <&vcca1v8_image>;
-+	status = "okay";
-+};
-+
-+&hdmi_in {
-+	hdmi_in_vp0: endpoint {
-+		remote-endpoint = <&vp0_out_hdmi>;
-+	};
-+};
-+
-+&hdmi_out {
-+	hdmi_out_con: endpoint {
-+		remote-endpoint = <&hdmi_con_in>;
-+	};
-+};
-+
-+
-+&hdmi_sound {
-+	status = "okay";
-+};
-+
-+
-+&i2s0_8ch {
-+	status = "okay";
-+};
-+
-+
-+&vp0 {
-+	vp0_out_hdmi: endpoint@ROCKCHIP_VOP2_EP_HDMI0 {
-+		reg = <ROCKCHIP_VOP2_EP_HDMI0>;
-+		remote-endpoint = <&hdmi_in_vp0>;
-+	};
-+};
+This is the same bug as in mt7996:
+https://patch.msgid.link/20261229-mt7996-bitrate-v1-1-2337ddb13625@gmail.com
 
--- 
-2.43.0
+Tested on a D-Link DIR-X1550 A1 (MT7621, MT7915DAN), using the mt76
+driver from this tree (238127baf887) on OpenWrt's 6.18 kernel and
+mac80211, with small changes to make it build there. The driver with the
+fix also contained the patch "wifi: mt76: mt7915: keep the throttle state
+when a band starts", which I am sending separately. Both drivers had
+changes to the thermal code for testing that patch.
+
+HE TX rate in Mbit/s to a client on 5 GHz (80 MHz), limited with
+"iw dev <interface> set bitrates he-mcs-5 1:3", read once a second. 136 is
+HE-MCS 3 with one stream, the limit. Without a limit, the rate varied:
+
+                       readings   without the fix   with the fix
+  no limit             5          817-1134          817-1134
+  limit set            5          136               136
+  client reconnected   5          136               136
+  full chip reset      25 / 24    544-613           136
+  limit removed        5          408-817           272-907
+  limit set again      5          136               136
+
+With the fix, a new interface still starts without a limit after Wi-Fi was
+stopped and started.
+---
+ drivers/net/wireless/mediatek/mt76/mt7915/main.c | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
+
+diff --git a/drivers/net/wireless/mediatek/mt76/mt7915/main.c b/drivers/net/wireless/mediatek/mt76/mt7915/main.c
+index 4bb3e86c85c7..4c00d3eabf4b 100644
+--- a/drivers/net/wireless/mediatek/mt76/mt7915/main.c
++++ b/drivers/net/wireless/mediatek/mt76/mt7915/main.c
+@@ -233,6 +233,12 @@ static int mt7915_add_interface(struct ieee80211_hw *hw,
+ 		goto out;
+ 	}
+ 	mvif->mt76.omac_idx = idx;
++
++	/* a hardware restart adds the interface again without a remove, and
++	 * mac80211 does not set the bitrate mask again
++	 */
++	if (!mvif->phy)
++		mt7915_init_bitrate_mask(vif);
+ 	mvif->phy = phy;
+ 	mvif->mt76.band_idx = phy->mt76->band_idx;
+ 	mvif->mt76.wcid = &mvif->sta.wcid;
+@@ -274,7 +280,6 @@ static int mt7915_add_interface(struct ieee80211_hw *hw,
+ 		vif->offload_flags = 0;
+ 	vif->offload_flags |= IEEE80211_OFFLOAD_ENCAP_4ADDR;
+ 
+-	mt7915_init_bitrate_mask(vif);
+ 	memset(&mvif->cap, -1, sizeof(mvif->cap));
+ 
+ 	rcu_assign_pointer(dev->mt76.wcid[idx], &mvif->sta.wcid);
+
+---
+base-commit: 238127baf88779c7d6c4656baca0882affd8276d
+change-id: 20261230-mt7915-bitrate-ce2d1b4f6a24
+
+Best regards,
+--  
+Christoph Krapp <achterin@gmail.com>
 
