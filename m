@@ -1,82 +1,71 @@
-From: zengwenzheng <zengwenzheng@ncti-gba.cn>
-Date: Wed, 30 Dec 2026 17:41:51 +0800
-Subject: [PATCH] null_blk: Reject max_sectors smaller than a page or
- logical block
+From: Daejun Park <daejun7.park@samsung.com>
+Subject: [PATCH v3 0/4] xfs: fix pNFS layouts over delalloc and in-flight
+ direct I/O
+Date: Wed, 30 Dec 2026 18:47:34 +0900
+Message-Id: <20261230-xfs-pnfs-delalloc-eof-v3-0-c04e646b0abe@samsung.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261230-nullblk-limits-v1-1-b3a1166ed910@ncti-gba.cn>
-X-B4-Tracking: v=1; b=H4sIAN7RNGsC/yWMQQ6CMBBFr0JmbRNokRivYlzMlEFGSzUdMCaEu
- 9Pi8v3891ZQTsIK12qFxF9ReccMzakCP2J8sJE+M9jado11tYlLCBReJsgks5pz13tHl3ZwLUK
- WPokH+R3B2/3PutCT/Vwq5UGobChh9GOZJpQI27YDAs0zPIkAAAA=
-X-Change-ID: 20261230-nullblk-limits-56dc3b84f34a
-To: axboe@kernel.dk, linux-block@vger.kernel.org
-Cc: linux-kernel@vger.kernel.org, 8209240404@csu.edu.cn, hch@lst.de
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798623715; l=2289;
- i=zengwenzheng@ncti-gba.cn; s=nctigba01; h=from:subject:message-id;
- bh=mxjXaTbCV53Sj/fNZosIQdj112CaslsR0xvA3J8Eybw=;
- b=BVWjOgQCzqefWfUNKzJjfDdNG3RFzr6pIndUIbAmQHjRKbFzD6NK69rzfX+v6gBVqWoaER/4j
- 6nIqrYoz9zOBcTaeEajtf6rPe10nur5j7zpc351g/bpimW0S/McZD66
-X-Developer-Key: i=zengwenzheng@ncti-gba.cn; a=ed25519;
- pk=mzZOBwIIcXrlIx91GE+d+0VlVsFSE6X9j6CF09cRh+8=
-X-Endpoint-Received: by B4 Relay for zengwenzheng@ncti-gba.cn/nctigba01 with auth_id=2044
+X-B4-Tracking: v=1; b=H4sIADbTNGsC/4XNSw6CMBCA4auYrq2hAy3iynsYF30M0ARa0mqDI
+ dzdwsa4MG4m+SeZbxYSMViM5HJYSMBko/UuR3k8EN1L1yG1JjeBAgRjIOjcRjq5PAwOchi8puh
+ bWnNVgigkaqVJvp0Ctnbe3ds9d2/jw4fX/iaxbftPTIwyyovGoKobCZxfoxzj03Un7UeymQk+D
+ gD75UB2pKiqs4ISFTffzrqub3zYviEEAQAA
+To: Carlos Maiolino <cem@kernel.org>, linux-xfs@vger.kernel.org
+Cc: "Darrick J. Wong" <djwong@kernel.org>, Dave Chinner <dgc@kernel.org>, 
+ Christoph Hellwig <hch@lst.de>, Chuck Lever <cel@kernel.org>, 
+ Jeff Layton <jlayton@kernel.org>, linux-nfs@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, pdaejun@gmail.com, stable@vger.kernel.org, 
+ Daejun Park <daejun7.park@samsung.com>
+X-Mailer: b4 0.13.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798624054; l=1708;
+ i=daejun7.park@samsung.com; s=20261006; h=from:subject:message-id;
+ bh=wvHKga455TbPGDBVtvsEu+Jrwk0zn5TA+S+islhKLpU=;
+ b=2dKIUCdPZ2Ox/q1Fp4d+nYRM1vxEWunMREdLxytnCdzBbkwIIhcY5XJ4aYemw6SYLNGuiMuey
+ Mu3XujzOmZSAYs0n5MdcCsY8fNcajX2BDZ0WV4JIzjXCWZ85VQ0rvJz
+X-Developer-Key: i=daejun7.park@samsung.com; a=ed25519;
+ pk=4yUfDqGRZTIj0Ik43z1GoMZRWCNm/rgX6uJuM9dtNIg=
+X-Endpoint-Received: by B4 Relay for daejun7.park@samsung.com/20261006 with auth_id=1122
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Powering on a null_blk device with max_sectors set to 1 via configfs
-triggers a warning in blk_validate_limits(). The old
-blk_queue_max_hw_sectors() setter raised small limits to one page.
-Since null_blk started passing queue limits to blk_mq_alloc_disk(),
-the block layer sees the user-supplied value directly.
+In-flight direct I/O and delalloc past EOF give pNFS block clients wrong
+layouts and sizes, and a page cached on the server can overwrite what a
+client appended.
 
-A limit large enough for a page can still be too small for a logical
-block. For example, on a system with 4 KiB pages, an 8 KiB block size
-and a limit of 8 sectors trigger a second warning in the same function.
+Patch 2 conflicts with patch 19 of the fs-verity series v23.
 
-Reject both cases in null_validate_conf() before allocating the disk.
-Keep returning -EINVAL on activation and leave zero to select the
-block layer default.
+Changes in v3:
+ - Split the wait from the punch, and add the LAYOUTCOMMIT fixes.
+ - Share the punch and the tag clearing with xfs_free_eofblocks().
+ - Skip the punch while the extents are not read in (Sashiko).
+ - Do not take the AG lock if there is no eofblocks tag (Sashiko).
 
-Developed with assistance from OpenAI Codex.
+Changes in v2:
+ - Wait for direct I/O after taking the iolock (Christoph).
+ - Clear the eofblocks tag only for preallocated and append-only files.
 
-Fixes: e440626b1caf ("null_blk: pass queue_limits to blk_mq_alloc_disk")
-Reported-by: Kong lingchen <8209240404@csu.edu.cn>
-Closes: https://lore.kernel.org/r/3b84ea5e.112cc.1a2b631fd07.Coremail.8209240404@csu.edu.cn/
-Signed-off-by: zengwenzheng <zengwenzheng@ncti-gba.cn>
----
-I tested ten configurations before and after the change in x86_64
-QEMU with 4 KiB pages and logical block sizes of 512 and 8192 bytes.
-The four invalid configurations still returned -EINVAL on activation,
-without the two warnings in blk_validate_limits(). The six valid
-configurations retained their queue limits, including max_sectors=0.
----
- drivers/block/null_blk/main.c | 7 +++++++
- 1 file changed, 7 insertions(+)
-
-diff --git a/drivers/block/null_blk/main.c b/drivers/block/null_blk/main.c
-index d3eef8d3bc46..5d9fd0ff6337 100644
---- a/drivers/block/null_blk/main.c
-+++ b/drivers/block/null_blk/main.c
-@@ -1888,6 +1888,13 @@ static int null_validate_conf(struct nullb_device *dev)
- 		return -EINVAL;
- 	}
- 
-+	if (dev->max_sectors &&
-+	    (dev->max_sectors < PAGE_SECTORS ||
-+	     dev->max_sectors < (dev->blocksize >> SECTOR_SHIFT))) {
-+		pr_err("max_sectors is too small\n");
-+		return -EINVAL;
-+	}
-+
- 	if (dev->home_node != NUMA_NO_NODE &&
- 	    (dev->home_node >= nr_node_ids || !node_online(dev->home_node))) {
- 		pr_err("invalid home_node value\n");
+fstests generic/013 075 091 112 127 263 over pNFS (fsx without
+copy_file_range) pass with NFSv4.1. With NFSv4.2, 075, 112 and 127 also
+fail without this series. Commit 1066b688443b ("pnfs/blocklayout: don't
+let a READ layout hide written extents") and, from the list,
+"NFSv4/pNFS: prevent i_size regression while layoutcommit is
+outstanding" fix them.
 
 ---
-base-commit: f69035c81d74357401522b7e4275fa6d7f482a85
-change-id: 20261230-nullblk-limits-56dc3b84f34a
+Daejun Park (4):
+      xfs: wait for direct I/O in the pNFS layout operations
+      xfs: split a helper out of xfs_free_eofblocks()
+      xfs: handle cached and delalloc blocks past EOF in a pNFS LAYOUTCOMMIT
+      xfs: punch delalloc blocks past EOF before mapping a pNFS layout
+
+ fs/xfs/xfs_bmap_util.c |  32 ++++++++---
+ fs/xfs/xfs_bmap_util.h |   1 +
+ fs/xfs/xfs_pnfs.c      | 142 +++++++++++++++++++++++++++++++++++++++++++++++--
+ 3 files changed, 166 insertions(+), 9 deletions(-)
+---
+base-commit: 22d6f14a698a1c2d5cc96be523c466e928016272
+change-id: 20261126-xfs-pnfs-delalloc-eof-75b3260aecbc
 
 Best regards,
---  
-zengwenzheng <zengwenzheng@ncti-gba.cn>
+-- 
+Daejun Park <daejun7.park@samsung.com>
 
