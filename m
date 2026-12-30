@@ -1,132 +1,111 @@
-From: Gleb Pesin <dormancygrace@gmail.com>
-Date: Wed, 30 Dec 2026 22:29:15 +0000
-Subject: [PATCH net 2/2] net: ethernet: mtk_eth_soc: drain reset work
- before teardown
+From: Philipp Stadler <ansysic@gmail.com>
+Date: Thu, 31 Dec 2026 00:18:52 +0100
+Subject: [PATCH] ALSA: usb-audio: Fix transfer directions in Mbox 2 setup
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261230-mtk-eth-reset-fixes-v1-2-6c2f84c7ce3a@gmail.com>
-References: <20261230-mtk-eth-reset-fixes-v1-0-6c2f84c7ce3a@gmail.com>
-In-Reply-To: <20261230-mtk-eth-reset-fixes-v1-0-6c2f84c7ce3a@gmail.com>
-To: Felix Fietkau <nbd@nbd.name>, Lorenzo Bianconi <lorenzo@kernel.org>, 
- Andrew Lunn <andrew+netdev@lunn.ch>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Matthias Brugger <matthias.bgg@gmail.com>, 
- AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
- Russell King <linux@armlinux.org.uk>, Alexei Starovoitov <ast@kernel.org>, 
- Daniel Borkmann <daniel@iogearbox.net>, 
- Jesper Dangaard Brouer <hawk@kernel.org>, 
- John Fastabend <john.fastabend@gmail.com>, 
- Stanislav Fomichev <sdf@fomichev.me>, Sean Wang <sean.wang@mediatek.com>
-Cc: Frank Wunderlich <frank-w@public-files.de>, 
- =?utf-8?q?Ar=C4=B1n=C3=A7_=C3=9CNAL?= <arinc.unal@arinc9.com>, 
- netdev@vger.kernel.org, linux-kernel@vger.kernel.org, 
- linux-arm-kernel@lists.infradead.org, linux-mediatek@lists.infradead.org, 
- John Crispin <john@phrozen.org>, Michael Lee <igvtee@gmail.com>, 
- Stefan Roese <sr@denx.de>, bpf@vger.kernel.org, 
- Piotr Kubik <piotr@kubik.pl>, Gleb Pesin <dormancygrace@gmail.com>
+Message-Id: <20261231-mbox2-setup-direction-v1-1-b5f47005a5bc@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAFuRNWsC/yWMQQqDQAwAvyI5G3CjVepXxIO7pjaFqmxUBPHvp
+ vY4MDMHKEdhhTo5IPImKtNo4NIEwrsbB0bpjYEyKh3lDr9+2gmVl3XGXiKHxQp8ZIUjDlRV/gn
+ WzpFfst/fpv2zrv5j9m8G53kB8zZ0fXkAAAA=
+X-Change-ID: 20261231-mbox2-setup-direction-50412ec277b9
+To: Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>
+Cc: linux-sound@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Philipp Stadler <ansysic@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798669755; l=3638;
- i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
- bh=8wbXDPP/h9i05fMqbcz6P1DL1q1bHlRdaOmxyVMsFQM=;
- b=zC1RC7xhD1Kg/I0vYeC8BRyi3y6nzDrrx1khEFmBUWGK7mBtDi71HRH4IeNnbkV9RoKQ6rw9f
- V8ba5RaKDu3De/n+h8AAeSBHh+Y8NY4p+Aaw8AwkXR2g5ERn5KXhfQS
-X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
- pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
-X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798672738; l=3446;
+ i=ansysic@gmail.com; s=mbox2; h=from:subject:message-id;
+ bh=l6gq+HNY2SnwqWuP5BcZ2lkt1Rn1KOHIKL0NBhZi06Y=;
+ b=V5UZsjy7cq3H7mLdnv4izWCbrmEaca1pEwoA0TgynahG/vPpG4CebLDHtXYdbDvs6plCWH8ly
+ O6u8oPppobPCM/ngXPTd7mprxXWpo+XU4GRMBin+vBMa+sO1zs/Peln
+X-Developer-Key: i=ansysic@gmail.com; a=ed25519;
+ pk=u3WJuolMbga/3MqoVb6vhOZKY9UzDtiPYsO5B4v5lyY=
+X-Endpoint-Received: by B4 Relay for ansysic@gmail.com/mbox2 with auth_id=2055
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The DMA monitor rearms itself and can queue pending_work. The TX
-watchdog can also queue pending_work. mtk_cleanup() currently frees
-the netdevs before draining either work item. A queued reset can
-then reach freed netdevs or run after the clocks are disabled.
+mbox2_setup_48_24_magic() mixes up the pipes and buffers of all four
+control messages it sends.
 
-Disable and drain the monitor first, then the reset worker, before
-unregistration in both remove and failed-probe paths. Drain outside
-RTNL because the reset worker takes that lock.
+The first one is a class request to set the sampling frequency of
+endpoint 0x85 (bRequestType 0x22, host to device), but it uses a receive
+pipe and the uninitialized temp[] buffer. The USB core follows
+bRequestType, so three bytes of kernel stack are sent to the device
+instead of the sample rate. The other three read the frequency back
+(bRequestType 0xa2, device to host), but use a send pipe and the buffer
+holding the rate to be set.
 
-For stable backports, disable_work_sync() and
-disable_delayed_work_sync() exist only since v6.10. Replacing them
-with the cancel variants is not equivalent: the TX watchdog can queue
-the reset worker again until the netdevs are unregistered.
+As the pipe doesn't match the request, this also triggers a warning when
+the device is plugged in:
 
-An AI code review agent identified the teardown race. OpenAI
-Codex (GPT-6) assisted with the fix and tests. A KUnit test with
-real workqueues held both jobs running, then checked the drain
-order and rejected new scheduling. The test used test-only work
-callbacks, not Mediatek hardware. It passed 16 iterations in
-QEMU with lockdep. Kernel selftests did not cover this path.
+  usb 1-1: BOGUS control dir, pipe 80000280 doesn't match bRequestType 22
+  WARNING: drivers/usb/core/urb.c:419 at usb_submit_urb+0x5bd/0x670
 
-On an MT7981B board with two MACs (Zbtlink ZBT-Z8102AX), with this
-patch and the preceding one on net: five resets under traffic, ten
-unbinds right after a reset and 50 unbind/bind cycles completed. The
-kernel without the patches also completed them, so the race was not
-reproduced there and the run only shows that nothing regressed. The
-same steps were clean with the larger series this patch comes from.
+The warning was also reported by an owner of the device, together with
+silent playback (see the link). Whether this patch restores playback
+is not known.
 
-Fixes: 7c78b4ad9bbd ("net: mediatek: move the pending_work struct to the device generic struct")
-Assisted-by: Claude:claude-opus-5-6
-Assisted-by: Claude:claude-fable-5-2
-Signed-off-by: Gleb Pesin <dormancygrace@gmail.com>
+Send the sample rate in the first message, read the current rates into
+temp[] in the others, and use the matching pipes. The requests seen by
+the device stay the same, except that the first one now carries 48000 Hz.
+
+Tested with an emulated device only, not with a real Mbox 2. On mainline
+(v7.4 plus merges, f69035c81d74) the device received ff ff ff with
+CONFIG_INIT_STACK_NONE=y and 00 00 00 with CONFIG_INIT_STACK_ALL_ZERO=y.
+With this patch it receives 80 bb 00 in both cases and the warning is
+gone.
+
+Link: https://bugzilla.kernel.org/show_bug.cgi?id=222453
+Fixes: cb99864d40e4 ("ALSA: usb-audio: Support for Digidesign Mbox 2 USB sound card:")
+Signed-off-by: Philipp Stadler <ansysic@gmail.com>
 ---
- drivers/net/ethernet/mediatek/mtk_eth_soc.c | 19 ++++++++++++-------
- 1 file changed, 12 insertions(+), 7 deletions(-)
+The device used for testing is emulated, so a test on a real Mbox 2 would
+be welcome. The test script is available to the maintainers on request.
+---
+ sound/usb/quirks.c | 17 +++++++++--------
+ 1 file changed, 9 insertions(+), 8 deletions(-)
 
-diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.c b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-index d6e9f1b1f23c..ae268d3fd430 100644
---- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-+++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
-@@ -4532,6 +4532,15 @@ static int mtk_free_dev(struct mtk_eth *eth)
- 	return 0;
- }
- 
-+static void mtk_stop_reset_work(struct mtk_eth *eth)
-+{
-+	/* The monitor rearms itself and the TX watchdog can still queue
-+	 * a reset. Drain both before taking RTNL, which the reset needs.
-+	 */
-+	disable_delayed_work_sync(&eth->reset.monitor_work);
-+	disable_work_sync(&eth->pending_work);
-+}
-+
- static int mtk_unreg_dev(struct mtk_eth *eth)
+diff --git a/sound/usb/quirks.c b/sound/usb/quirks.c
+index c6dbe5457..5aed67950 100644
+--- a/sound/usb/quirks.c
++++ b/sound/usb/quirks.c
+@@ -947,7 +947,7 @@ static int snd_usb_nativeinstruments_boot_quirk(struct usb_device *dev)
+ static void mbox2_setup_48_24_magic(struct usb_device *dev)
  {
- 	int i;
-@@ -4562,8 +4571,6 @@ static int mtk_cleanup(struct mtk_eth *eth)
- 	mtk_sgmii_destroy(eth);
- 	mtk_unreg_dev(eth);
- 	mtk_free_dev(eth);
--	cancel_work_sync(&eth->pending_work);
--	cancel_delayed_work_sync(&eth->reset.monitor_work);
+ 	u8 srate[3];
+-	u8 temp[12];
++	u8 temp[3];
  
- 	return 0;
+ 	/* Choose 48000Hz permanently */
+ 	srate[0] = 0x80;
+@@ -955,14 +955,15 @@ static void mbox2_setup_48_24_magic(struct usb_device *dev)
+ 	srate[2] = 0x00;
+ 
+ 	/* Send the magic! */
++	snd_usb_ctl_msg(dev, usb_sndctrlpipe(dev, 0),
++			0x01, 0x22, 0x0100, 0x0085, &srate, 0x0003);
++	/* Read back the rates, the values are not used */
+ 	snd_usb_ctl_msg(dev, usb_rcvctrlpipe(dev, 0),
+-		0x01, 0x22, 0x0100, 0x0085, &temp, 0x0003);
+-	snd_usb_ctl_msg(dev, usb_sndctrlpipe(dev, 0),
+-		0x81, 0xa2, 0x0100, 0x0085, &srate, 0x0003);
+-	snd_usb_ctl_msg(dev, usb_sndctrlpipe(dev, 0),
+-		0x81, 0xa2, 0x0100, 0x0086, &srate, 0x0003);
+-	snd_usb_ctl_msg(dev, usb_sndctrlpipe(dev, 0),
+-		0x81, 0xa2, 0x0100, 0x0003, &srate, 0x0003);
++			0x81, 0xa2, 0x0100, 0x0085, &temp, 0x0003);
++	snd_usb_ctl_msg(dev, usb_rcvctrlpipe(dev, 0),
++			0x81, 0xa2, 0x0100, 0x0086, &temp, 0x0003);
++	snd_usb_ctl_msg(dev, usb_rcvctrlpipe(dev, 0),
++			0x81, 0xa2, 0x0100, 0x0003, &temp, 0x0003);
+ 	return;
  }
-@@ -5408,13 +5415,9 @@ static int mtk_probe(struct platform_device *pdev)
- 	return 0;
  
- err_unreg_netdev:
-+	mtk_stop_reset_work(eth);
- 	mtk_unreg_dev(eth);
- err_deinit_ppe:
--	/* A netdev opened while probe was still registering can have queued
--	 * the frame-engine reset worker, which takes rtnl and drives the
--	 * hardware; cancel it before anything below is torn down.
--	 */
--	cancel_work_sync(&eth->pending_work);
- 	if (eth->dummy_dev) {
- 		netif_napi_del(&eth->tx_napi);
- 		netif_napi_del(&eth->rx_napi);
-@@ -5439,6 +5442,8 @@ static void mtk_remove(struct platform_device *pdev)
- 	struct mtk_mac *mac;
- 	int i;
- 
-+	mtk_stop_reset_work(eth);
-+
- 	/* stop all devices to make sure that dma is properly shut down */
- 	for (i = 0; i < MTK_MAX_DEVS; i++) {
- 		if (!eth->netdev[i])
 
--- 
-2.53.0
+---
+base-commit: f69035c81d74357401522b7e4275fa6d7f482a85
+change-id: 20261231-mbox2-setup-direction-50412ec277b9
+
+Best regards,
+--  
+Philipp Stadler <ansysic@gmail.com>
 
