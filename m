@@ -1,237 +1,119 @@
 From: Shahak Morag <smorag@akamai.com>
-Date: Wed, 30 Dec 2026 16:47:37 +0200
-Subject: [PATCH v2] ocfs2: validate group descriptors read by the move
- extents ioctl
+Date: Wed, 30 Dec 2026 16:48:03 +0200
+Subject: [PATCH v2] drm/radeon: fix UVD decode target min size calculation
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261230-p-31-v2-1-3ec8c77be9c7@akamai.com>
-X-B4-Tracking: v=1; b=H4sIAIgZNWsC/zWNyw6CMBBFf4XM2pp2ULSs/A/DopSpjAZKWiQa0
- n+XR1ye5NxzZ4gUmCKU2QyBJo7s+wXwkIFtTf8gwc3CgBILhXgVg8iVcO7UFNoYTXSBRR0COf5
- smXu1c3zXT7Ljul2NluPow3f7mdTq/ZN6T05KKIH1OddSWlsg3czLdIaP1ndQpZR+cWi7GKsAA
+Message-Id: <20261230-p-11-v2-1-829fa9ae5f68@akamai.com>
+X-B4-Tracking: v=1; b=H4sIAKIZNWsC/zWNQQ6CMBBFr0JmbQ0zAQRX3sOwKO0go4GSFomGc
+ HcpxOVL3n9/gcBeOMA1WcDzLEHcsAGdEjCdHh6sxG4MlFKBRKUaFaIqbNakJZlWYw6bOnpu5bN
+ n7vXB4d082UxxG41OwuT8d/+ZMXr/ZHUkZ1SoMm4rtKa8UJPf9Ev3Ws7G9VCv6/oDILEn7qsAA
  AA=
-X-Change-ID: 20261228-p-31-ff4d69aa9ee7
-To: Mark Fasheh <mark@fasheh.com>, Joel Becker <jlbec@evilplan.org>, 
- Joseph Qi <joseph.qi@linux.alibaba.com>, Heming Zhao <heming.zhao@suse.com>, 
- Tristan Ye <tristan.ye@oracle.com>, 
- Andrew Morton <akpm@linux-foundation.org>
-Cc: ocfs2-devel@lists.linux.dev, Arad Cohen <arcohen@akamai.com>, 
- stable@vger.kernel.org, Shahak Morag <smorag@akamai.com>
+X-Change-ID: 20261228-p-11-6d4b082cfa15
+To: Alex Deucher <alexander.deucher@amd.com>, 
+ =?utf-8?q?Christian_K=C3=B6nig?= <christian.koenig@amd.com>, 
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>
+Cc: amd-gfx@lists.freedesktop.org, dri-devel@lists.freedesktop.org, 
+ Arad Cohen <arcohen@akamai.com>, stable@vger.kernel.org, 
+ Shahak Morag <smorag@akamai.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798642056; l=7333;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798642083; l=3571;
  i=smorag@akamai.com; s=20261228; h=from:subject:message-id;
- bh=RBZjFVrUsy+t/UrggrbgU/A9MxKWm8AmKU+m/gXIaN8=;
- b=FwDouGWgTAvLesYJ5cII5r/C2f/HPr/jO5xGv/tX0/DcOJM/klMPYkvILqwqZJ4bV7tutKDnC
- xhkCJBx+Z65CaZC4QE//vj+q1TVDFiEKH0ueU7EHvSPzBke+EpofHJQ
+ bh=CCKi/81LkKSAjlz48IkZSutQdzJa59ehBCiwry3kVR4=;
+ b=Xdt+zZaO70u4wWM8Xo8RLCT6fycGSuX265RFbyaAH3QpBBhhFopYdsQAWg8Z04za3c4EUnGKg
+ 2DgdrdPIUwgCOFBgburrCqnNLv5Yxp7mjZpr3A1Bztd8yMlelItcyPR
 X-Developer-Key: i=smorag@akamai.com; a=ed25519;
  pk=q1prGq9QL1BKPmff6tqQEAiGPqJMbq6axbIXMryVotQ=
 X-Endpoint-Received: by B4 Relay for smorag@akamai.com/20261228 with auth_id=2027
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ocfs2_find_victim_alloc_group(), used by the goal-directed
-OCFS2_IOC_MOVE_EXT path, reads each global bitmap group descriptor
-with ocfs2_read_blocks_sync(). That bypasses
-ocfs2_validate_group_descriptor() and the bitmap size check in
-ocfs2_validate_gd_parent().
+radeon_uvd_cs_msg_decode() computes the minimum size of the decode
+target as width * height * 3 / 2, but the decoder writes the target with
+the pitch from the message, which only has to be at least the width. A
+pitch larger than the width therefore passes the check with a buffer
+that is too small for what the decoder writes. Width and height are
+also not bounded, so the size calculations can overflow 32 bits.
 
-The descriptor's bg_bits then bounds the bitmap walk in
-ocfs2_probe_alloc_group() and the bit updates and
-ocfs2_find_max_contig_free_bits() walk in
-ocfs2_block_group_set_bits(). A crafted descriptor claiming more bits
-than fit in its block makes them read and write past the end of the
-descriptor block.
+Commit b41c8cb12e20 ("drm/amdgpu: Fix UVD decode image min size
+calculation") and commit 05e1387d151f ("drm/amdgpu: Reject UVD message
+with dimensions above 4096") fixed this in amdgpu_uvd_cs_msg_decode(),
+but not in the radeon copy of the function.
 
-Read the descriptors with ocfs2_read_group_descriptor(), which validates
-them. It uses the metadata cache of the global bitmap inode, so the
-cluster lock on that inode must be held. ocfs2_move_extent() already
-holds it. Take it in ocfs2_validate_and_adjust_move_goal() as well, and
-use the dinode that comes with the lock instead of reading it from disk
-again.
+Port both fixes: reject a width or height above 4096 and a pitch above
+4096, and compute the minimum decode target size from the pitch.
 
-Found with an AI-assisted code review. The fix and this message were
-written with AI assistance.
+Also reject a width or height below 16, like amdgpu, but not for VC-1:
+for simple and main profile streams Mesa sends the size in macroblocks,
+so a 320x240 clip arrives as 20x15.
 
-Fixes: 1c06b9126130 ("Ocfs2/move_extents: find the victim alloc group, where the given #blk fits.")
+Found with an AI-assisted code review (Claude Code), not reproduced.
+The fix and this message were written with AI assistance.
+Compile-tested only; not tested on UVD hardware.
+
+Fixes: f2ba57b5eab8 ("drm/radeon: UVD bringup v8")
 Cc: stable@vger.kernel.org
 Co-developed-by: Arad Cohen <arcohen@akamai.com>
 Signed-off-by: Arad Cohen <arcohen@akamai.com>
 Signed-off-by: Shahak Morag <smorag@akamai.com>
 ---
-Tested on linux-next 20261221 (x86_64, KASAN, QEMU/KVM) with local
-mounts only, not in a cluster. The crafted image gives KASAN reports
-without the patch and is rejected with it. On a healthy 512 MB volume,
-with and without metaecc, 40 goal-directed moves, all to goals beyond
-the first cluster group, give the same result as without the patch (35
-succeed, 5 fail with ENOSPC) and fsck.ocfs2 finds no errors.
-A reproducer is available to the maintainers on request.
-
-Please do not apply v1. The goal check now also reads the group
-descriptors one by one with the global bitmap locked, as
-ocfs2_move_extent() already did. As I can only test local mounts, a look
-from someone with a cluster would help.
+The VC-1 case is from ruvd_end_frame() in Mesa (radeon_uvd.c). The
+minimum sizes for simple and main profile are still calculated from the
+macroblock counts and stay too small, as before and as in amdgpu. This
+patch does not change that.
 
 Changes in v2:
-- take the cluster lock on the global bitmap for the goal check, because
-  ocfs2_read_group_descriptor() uses its metadata cache (Sashiko)
-- use the dinode that comes with the lock instead of reading it again
-- Link to v1: https://patch.msgid.link/20261229-p-31-v1-1-2b53900cc62e@akamai.com
+- reject a width or height below 16, except for VC-1 (Sashiko)
+- keep rounding the minimum target size up to 1024 bytes (Sashiko)
+- Link to v1: https://patch.msgid.link/20261229-p-11-v1-1-4ef91dc872b5@akamai.com
 ---
- fs/ocfs2/move_extents.c | 77 +++++++++++++++++++++++++++----------------------
- 1 file changed, 42 insertions(+), 35 deletions(-)
+ drivers/gpu/drm/radeon/radeon_uvd.c | 16 ++++++++++++++--
+ 1 file changed, 14 insertions(+), 2 deletions(-)
 
-diff --git a/fs/ocfs2/move_extents.c b/fs/ocfs2/move_extents.c
-index 93b45531bf7d..e7fbd87d6968 100644
---- a/fs/ocfs2/move_extents.c
-+++ b/fs/ocfs2/move_extents.c
-@@ -362,46 +362,31 @@ static int ocfs2_defrag_extent(struct ocfs2_move_extents_context *context,
- }
+diff --git a/drivers/gpu/drm/radeon/radeon_uvd.c b/drivers/gpu/drm/radeon/radeon_uvd.c
+index ded5747a58d1..c42df559354a 100644
+--- a/drivers/gpu/drm/radeon/radeon_uvd.c
++++ b/drivers/gpu/drm/radeon/radeon_uvd.c
+@@ -365,6 +365,17 @@ static int radeon_uvd_cs_msg_decode(uint32_t *msg, unsigned buf_sizes[])
  
- /*
-- * find the victim alloc group, where #blkno fits.
-+ * Find the global bitmap group that #vict_blkno fits in. The caller holds the
-+ * cluster lock on gb_inode, and gb_bh is the dinode it got with that lock.
-  */
--static int ocfs2_find_victim_alloc_group(struct inode *inode,
-+static int ocfs2_find_victim_alloc_group(struct inode *gb_inode,
-+					 struct buffer_head *gb_bh,
- 					 u64 vict_blkno,
--					 int type, int slot,
- 					 int *vict_bit,
- 					 struct buffer_head **ret_bh)
- {
--	int ret, i, len, bits_per_unit = 0;
-+	int ret, i, bits_per_unit;
- 	u64 blkno;
--	char namebuf[40];
+ 	unsigned image_size, tmp, min_dpb_size;
  
--	struct ocfs2_super *osb = OCFS2_SB(inode->i_sb);
--	struct buffer_head *ac_bh = NULL, *gd_bh = NULL;
-+	struct ocfs2_super *osb = OCFS2_SB(gb_inode->i_sb);
-+	struct buffer_head *gd_bh = NULL;
- 	struct ocfs2_chain_list *cl;
- 	struct ocfs2_chain_rec *rec;
- 	struct ocfs2_dinode *ac_dinode;
- 	struct ocfs2_group_desc *bg;
- 
--	len = ocfs2_sprintf_system_inode_name(namebuf, sizeof(namebuf), type, slot);
--	ret = ocfs2_lookup_ino_from_name(osb->sys_root_inode, namebuf, len, &blkno);
--
--	if (ret) {
--		ret = -ENOENT;
--		goto out;
--	}
--
--	ret = ocfs2_read_blocks_sync(osb, blkno, 1, &ac_bh);
--	if (ret) {
--		mlog_errno(ret);
--		goto out;
--	}
--
--	ac_dinode = (struct ocfs2_dinode *)ac_bh->b_data;
-+	ac_dinode = (struct ocfs2_dinode *)gb_bh->b_data;
- 	cl = &(ac_dinode->id2.i_chain);
- 	rec = &(cl->cl_recs[0]);
- 
--	if (type == GLOBAL_BITMAP_SYSTEM_INODE)
--		bits_per_unit = osb->s_clustersize_bits -
--					inode->i_sb->s_blocksize_bits;
-+	bits_per_unit = osb->s_clustersize_bits -
-+				gb_inode->i_sb->s_blocksize_bits;
- 	/*
- 	 * 'vict_blkno' was out of the valid range.
- 	 */
-@@ -431,7 +416,13 @@ static int ocfs2_find_victim_alloc_group(struct inode *inode,
- 				gd_bh = NULL;
- 			}
- 
--			ret = ocfs2_read_blocks_sync(osb, blkno, 1, &gd_bh);
-+			/*
-+			 * The descriptor's bg_bits bounds the bitmap probe and
-+			 * the bit updates done by the caller, so it must go
-+			 * through the group descriptor validator.
-+			 */
-+			ret = ocfs2_read_group_descriptor(gb_inode, ac_dinode,
-+							  blkno, &gd_bh);
- 			if (ret) {
- 				mlog_errno(ret);
- 				goto out;
-@@ -457,8 +448,6 @@ static int ocfs2_find_victim_alloc_group(struct inode *inode,
- 
- 	ret = -EINVAL;
- out:
--	brelse(ac_bh);
--
- 	/*
- 	 * caller has to release the gd_bh properly.
- 	 */
-@@ -473,7 +462,8 @@ static int ocfs2_validate_and_adjust_move_goal(struct inode *inode,
- {
- 	int ret, goal_bit = 0;
- 
--	struct buffer_head *gd_bh = NULL;
-+	struct inode *gb_inode;
-+	struct buffer_head *gb_bh = NULL, *gd_bh = NULL;
- 	struct ocfs2_group_desc *bg;
- 	struct ocfs2_super *osb = OCFS2_SB(inode->i_sb);
- 	int c_to_b = 1 << (osb->s_clustersize_bits -
-@@ -484,13 +474,27 @@ static int ocfs2_validate_and_adjust_move_goal(struct inode *inode,
- 	 */
- 	range->me_goal = ocfs2_block_to_cluster_start(inode->i_sb,
- 						      range->me_goal);
++	/* VC-1 simple and main profile streams give the size in macroblocks */
++	unsigned int min_dim = stream_type == 1 ? 1 : 16;
 +
-+	gb_inode = ocfs2_get_system_file_inode(osb, GLOBAL_BITMAP_SYSTEM_INODE,
-+					       OCFS2_INVALID_SLOT);
-+	if (!gb_inode) {
-+		mlog(ML_ERROR, "unable to get global_bitmap inode\n");
-+		return -EIO;
++	/* Reject invalid dimensions */
++	if (width < min_dim || height < min_dim ||
++	    width > 4096 || height > 4096) {
++		DRM_ERROR("Invalid UVD decoding dimensions (%ux%u)!\n",
++			  width, height);
++		return -EINVAL;
 +	}
 +
-+	inode_lock(gb_inode);
-+
-+	ret = ocfs2_inode_lock(gb_inode, &gb_bh, 0);
-+	if (ret) {
-+		mlog_errno(ret);
-+		goto out_unlock_gb_inode;
-+	}
-+
- 	/*
- 	 * validate goal sits within global_bitmap, and return the victim
- 	 * group desc
- 	 */
--	ret = ocfs2_find_victim_alloc_group(inode, range->me_goal,
--					    GLOBAL_BITMAP_SYSTEM_INODE,
--					    OCFS2_INVALID_SLOT,
-+	ret = ocfs2_find_victim_alloc_group(gb_inode, gb_bh, range->me_goal,
- 					    &goal_bit, &gd_bh);
- 	if (ret)
- 		goto out;
-@@ -521,6 +525,11 @@ static int ocfs2_validate_and_adjust_move_goal(struct inode *inode,
- 
- out:
- 	brelse(gd_bh);
-+	ocfs2_inode_unlock(gb_inode, 0);
-+out_unlock_gb_inode:
-+	inode_unlock(gb_inode);
-+	brelse(gb_bh);
-+	iput(gb_inode);
- 
- 	return ret;
- }
-@@ -655,9 +664,7 @@ static int ocfs2_move_extent(struct ocfs2_move_extents_context *context,
+ 	image_size = width * height;
+ 	image_size += image_size / 2;
+ 	image_size = ALIGN(image_size, 1024);
+@@ -424,7 +435,7 @@ static int radeon_uvd_cs_msg_decode(uint32_t *msg, unsigned buf_sizes[])
+ 		return -EINVAL;
  	}
  
- 	new_phys_blkno = ocfs2_clusters_to_blocks(inode->i_sb, *new_phys_cpos);
--	ret = ocfs2_find_victim_alloc_group(inode, new_phys_blkno,
--					    GLOBAL_BITMAP_SYSTEM_INODE,
--					    OCFS2_INVALID_SLOT,
-+	ret = ocfs2_find_victim_alloc_group(gb_inode, gb_bh, new_phys_blkno,
- 					    &goal_bit, &gd_bh);
- 	if (ret) {
- 		mlog_errno(ret);
+-	if (width > pitch) {
++	if (width > pitch || pitch > 4096) {
+ 		DRM_ERROR("Invalid UVD decoding target pitch!\n");
+ 		return -EINVAL;
+ 	}
+@@ -436,7 +447,8 @@ static int radeon_uvd_cs_msg_decode(uint32_t *msg, unsigned buf_sizes[])
+ 	}
+ 
+ 	buf_sizes[0x1] = dpb_size;
+-	buf_sizes[0x2] = image_size;
++	/* the decoder writes the target with the pitch, not the width */
++	buf_sizes[0x2] = ALIGN((pitch * height) * 3 / 2, 1024);
+ 	return 0;
+ }
+ 
 
 ---
 base-commit: a79543c10b2022bbe6bc557a4c2f945f3b959e9e
-change-id: 20261228-p-31-ff4d69aa9ee7
+change-id: 20261228-p-11-6d4b082cfa15
 
 Best regards,
 --  
