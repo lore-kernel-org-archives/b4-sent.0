@@ -1,11 +1,11 @@
 From: Christopher Griffin <christophergriffin05@gmail.com>
-Date: Wed, 30 Dec 2026 12:37:52 -0600
-Subject: [PATCH net v2 3/4] net: ipa: Make room for a full
- INDICATION_REGISTER request
+Date: Wed, 30 Dec 2026 12:37:53 -0600
+Subject: [PATCH net v2 4/4] net: ipa: Send the plain size of the statistics
+ regions to the modem
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261230-ipa-four-fixes-v2-3-b62d77b7ea6a@gmail.com>
+Message-Id: <20261230-ipa-four-fixes-v2-4-b62d77b7ea6a@gmail.com>
 References: <20261230-ipa-four-fixes-v2-0-b62d77b7ea6a@gmail.com>
 In-Reply-To: <20261230-ipa-four-fixes-v2-0-b62d77b7ea6a@gmail.com>
 To: Alex Elder <elder@kernel.org>, Andrew Lunn <andrew+netdev@lunn.ch>, 
@@ -14,66 +14,58 @@ To: Alex Elder <elder@kernel.org>, Andrew Lunn <andrew+netdev@lunn.ch>,
 Cc: Manivannan Sadhasivam <mani@kernel.org>, Philipp Weber <kernel@phwe.de>, 
  Amit Bashan <bsnmyt594@gmail.com>, netdev@vger.kernel.org, 
  linux-arm-msm@vger.kernel.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org, 
  Christopher Griffin <christophergriffin05@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798655869; l=2130;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798655869; l=1589;
  i=christophergriffin05@gmail.com; s=20261024; h=from:subject:message-id;
- bh=owhXcAL8D0cM1LKxTTKtpMprRqbeTbvlDTDSGdtMCxk=;
- b=kyyumoVhMqx7crlodaJUNyiBsjg8g8yPBDdMn+8/W1Ysp0lI9y+tzcSh1M05yliKW7Ts4pTUt
- 2LQVLys2qhXD5WzRZjZAFbBmbnbxm3YNR9b3dEwtTCbRYlXkNUFscYR
+ bh=GB0k2U/NIpMM03TKkkvbFgm7E5RULXyVa7fIWnw9aW4=;
+ b=I0UN6CdAZShs9XBG3RhfJPFJlkY6rHcFm/Ed9r9Yi0g4oFZGDVpe2jm0iQAlkTE4XnO7GZOoF
+ SMUd+v2BH1HBKFDl//7miTFFYStp/XKzpQZ7i/P2MIpbzqtLsjMyXtS
 X-Developer-Key: i=christophergriffin05@gmail.com; a=ed25519;
  pk=oa9tkTNpiGoFWdGvpDHXLSobApmsh9BfrJRJrRJAvWA=
 X-Endpoint-Received: by B4 Relay for christophergriffin05@gmail.com/20261024 with auth_id=1309
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-An INDICATION_REGISTER request takes up to 20 bytes since two more
-optional fields were added to its description, up from 12. The maximum
-size of a message the QMI server receives was left at 8.
+The INIT_DRIVER request tells the modem where the quota and drop
+statistics are in IPA-local memory, as an offset and a size each. The
+offset of the shared memory within IPA-local memory belongs in the first
+only, but it is added to the size as well, so the modem is given a
+region that is too large by that offset. Nothing changes where that
+offset is zero.
 
-qmi_handle_init() makes its receive buffer at least as large as a QRTR
-control packet, which is 20 bytes, and the 7 byte QMI header has to fit
-as well. That leaves 13 bytes, enough for three of the five optional
-fields. A request with more of them is cut off, and as qmi_decode() does
-not check that a whole field header is left before it reads one, it can
-read a few bytes past the end of the buffer.
+The vendor driver sends the plain size.
 
-No modem is known to send more than three of the fields. But the server
-does not check who sent a request, so any local process can send one with
-all five through QRTR, without privileges. Philipp Weber tested this in
-QEMU, with a simulated GSI, and got this report without the patch and
-none with it [1]:
+This changes the message for IPA v4.0 and later. It was found by reading
+the code; no failure is known to come from it.
 
-  BUG: KASAN: slab-out-of-bounds in qmi_decode+0x166/0x7f0
-  Read of size 2
-
-Set the maximum to the size of the largest request, as the comment above
-it says. This only makes room for valid requests. It does not make
-qmi_decode() safe against malformed messages.
-
-Found by reading the code.
-
-Fixes: 6ec7a9c2e8be ("net: ipa: extend the INDICATION_REGISTER request")
-Cc: stable@vger.kernel.org
-Link: https://lore.kernel.org/netdev/20261229113745.322359-1-kernel@phwe.de/ [1]
+Fixes: 530f9216a953 ("soc: qcom: ipa: AP/modem communications")
 Signed-off-by: Christopher Griffin <christophergriffin05@gmail.com>
 ---
- drivers/net/ipa/ipa_qmi_msg.h | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+ drivers/net/ipa/ipa_qmi.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
 
-diff --git a/drivers/net/ipa/ipa_qmi_msg.h b/drivers/net/ipa/ipa_qmi_msg.h
-index 1924ac2df..d0fc73e3b 100644
---- a/drivers/net/ipa/ipa_qmi_msg.h
-+++ b/drivers/net/ipa/ipa_qmi_msg.h
-@@ -34,7 +34,7 @@
- #define IPA_QMI_DRIVER_INIT_COMPLETE_RSP_SZ	7	/* <- server handle */
+diff --git a/drivers/net/ipa/ipa_qmi.c b/drivers/net/ipa/ipa_qmi.c
+index d771f3a71..bf358771a 100644
+--- a/drivers/net/ipa/ipa_qmi.c
++++ b/drivers/net/ipa/ipa_qmi.c
+@@ -380,7 +380,7 @@ init_modem_driver_req(struct ipa_qmi *ipa_qmi)
+ 			req.hw_stats_quota_base_addr =
+ 				ipa->mem_offset + mem->offset;
+ 			req.hw_stats_quota_size_valid = 1;
+-			req.hw_stats_quota_size = ipa->mem_offset + mem->size;
++			req.hw_stats_quota_size = mem->size;
+ 		}
  
- /* Maximum size of messages we expect the AP to receive (max of above) */
--#define IPA_QMI_SERVER_MAX_RCV_SZ		8
-+#define IPA_QMI_SERVER_MAX_RCV_SZ		20
- #define IPA_QMI_CLIENT_MAX_RCV_SZ		25
+ 		/* If the DROP stats region is defined, include it */
+@@ -390,7 +390,7 @@ init_modem_driver_req(struct ipa_qmi *ipa_qmi)
+ 			req.hw_stats_drop_base_addr =
+ 				ipa->mem_offset + mem->offset;
+ 			req.hw_stats_drop_size_valid = 1;
+-			req.hw_stats_drop_size = ipa->mem_offset + mem->size;
++			req.hw_stats_drop_size = mem->size;
+ 		}
+ 	}
  
- /* Request message for the IPA_QMI_INDICATION_REGISTER request */
 
 -- 
 2.43.0
