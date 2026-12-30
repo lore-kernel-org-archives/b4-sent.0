@@ -1,147 +1,82 @@
-From: Shahak Morag <smorag@akamai.com>
-Date: Wed, 30 Dec 2026 11:24:13 +0200
-Subject: [PATCH] fbcon: fix growing the consoles from another console than
- the first
+From: zengwenzheng <zengwenzheng@ncti-gba.cn>
+Date: Wed, 30 Dec 2026 17:41:51 +0800
+Subject: [PATCH] null_blk: Reject max_sectors smaller than a page or
+ logical block
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261230-p-32-v1-1-64799f558a57@akamai.com>
-X-B4-Tracking: v=1; b=H4sIALzNNGsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
- vPSU3UzU4B8JSMDIzNDI2MD3QJdYyNdQ0MDEzMLi2RL8zRzJaDSgqLUtMwKsDHRsRB+cWlSVmp
- yCUivUm0tAAdGBRRoAAAA
-X-Change-ID: 20261230-p-32-1104688c97f7
-To: Helge Deller <deller@gmx.de>, Thomas Zimmermann <tzimmermann@suse.de>, 
- Simona Vetter <simona@ffwll.ch>, Arad Cohen <arcohen@akamai.com>
-Cc: dri-devel@lists.freedesktop.org, linux-fbdev@vger.kernel.org, 
- stable@vger.kernel.org, Shahak Morag <smorag@akamai.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798622652; l=5127;
- i=smorag@akamai.com; s=20261228; h=from:subject:message-id;
- bh=EW+pgaKC3OrzlQBh7al+h3L+TxWaUKFCmdcP5G1TU3w=;
- b=ds0/NRN9jVLaKRnDJJAeHv63cKq4BEh90fyZ4nwLeYCk6KLN66PRRQ0x1I0nRcX4MOn5Ftonn
- bBoDbbkUhwsA+EeEj6RLqtp3Xb4ovJj8WcQ08UpjD7xZkBXnVPtQVgq
-X-Developer-Key: i=smorag@akamai.com; a=ed25519;
- pk=q1prGq9QL1BKPmff6tqQEAiGPqJMbq6axbIXMryVotQ=
-X-Endpoint-Received: by B4 Relay for smorag@akamai.com/20261228 with auth_id=2027
+Message-Id: <20261230-nullblk-limits-v1-1-b3a1166ed910@ncti-gba.cn>
+X-B4-Tracking: v=1; b=H4sIAN7RNGsC/yWMQQ6CMBBFr0JmbRNokRivYlzMlEFGSzUdMCaEu
+ 9Pi8v3891ZQTsIK12qFxF9ReccMzakCP2J8sJE+M9jado11tYlLCBReJsgks5pz13tHl3ZwLUK
+ WPokH+R3B2/3PutCT/Vwq5UGobChh9GOZJpQI27YDAs0zPIkAAAA=
+X-Change-ID: 20261230-nullblk-limits-56dc3b84f34a
+To: axboe@kernel.dk, linux-block@vger.kernel.org
+Cc: linux-kernel@vger.kernel.org, 8209240404@csu.edu.cn, hch@lst.de
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798623715; l=2289;
+ i=zengwenzheng@ncti-gba.cn; s=nctigba01; h=from:subject:message-id;
+ bh=mxjXaTbCV53Sj/fNZosIQdj112CaslsR0xvA3J8Eybw=;
+ b=BVWjOgQCzqefWfUNKzJjfDdNG3RFzr6pIndUIbAmQHjRKbFzD6NK69rzfX+v6gBVqWoaER/4j
+ 6nIqrYoz9zOBcTaeEajtf6rPe10nur5j7zpc351g/bpimW0S/McZD66
+X-Developer-Key: i=zengwenzheng@ncti-gba.cn; a=ed25519;
+ pk=mzZOBwIIcXrlIx91GE+d+0VlVsFSE6X9j6CF09cRh+8=
+X-Endpoint-Received: by B4 Relay for zengwenzheng@ncti-gba.cn/nctigba01 with auth_id=2044
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Commit 325077081703 ("fbcon: do not grow the text grid beyond the active
-video mode") rejects a grid that does not fit in the active mode.
-VT_RESIZE and VT_RESIZEX resize all consoles and stop at the first
-error. If another console than the first one is visible, a hidden
-console comes first. Its new grid does not fit in the old mode, so the
-ioctl now fails with -EINVAL before the mode is changed.
+Powering on a null_blk device with max_sectors set to 1 via configfs
+triggers a warning in blk_validate_limits(). The old
+blk_queue_max_hw_sectors() setter raised small limits to one page.
+Since null_blk started passing queue limits to blk_mq_alloc_disk(),
+the block layer sees the user-supplied value directly.
 
-Before that commit the ioctl worked, but the hidden console remembered
-the old mode, and switching to it set the old mode again with a grid
-that was too large for it.
+A limit large enough for a page can still be too small for a logical
+block. For example, on a system with 4 KiB pages, an 8 KiB block size
+and a limit of 8 sectors trigger a second warning in the same function.
 
-Ask the driver for the new mode with FB_ACTIVATE_TEST before anything is
-changed, and reject the resize if the driver refuses the mode or if the
-grid does not fit in what the driver makes of it. Let a hidden console
-remember the new mode, which fbcon_switch() then sets when the console
-gets visible. For a hidden console also use its own rotation and not the
-one of the visible console. A visible console is still checked against
-the mode that is really set.
+Reject both cases in null_validate_conf() before allocating the disk.
+Keep returning -EINVAL on activation and leave zero to select the
+block layer default.
 
-The regression was found by the Sashiko review of that commit. This fix
-was written with AI assistance.
+Developed with assistance from OpenAI Codex.
 
-Fixes: 325077081703 ("fbcon: do not grow the text grid beyond the active video mode")
-Cc: stable@vger.kernel.org
-Co-developed-by: Arad Cohen <arcohen@akamai.com>
-Signed-off-by: Arad Cohen <arcohen@akamai.com>
-Signed-off-by: Shahak Morag <smorag@akamai.com>
+Fixes: e440626b1caf ("null_blk: pass queue_limits to blk_mq_alloc_disk")
+Reported-by: Kong lingchen <8209240404@csu.edu.cn>
+Closes: https://lore.kernel.org/r/3b84ea5e.112cc.1a2b631fd07.Coremail.8209240404@csu.edu.cn/
+Signed-off-by: zengwenzheng <zengwenzheng@ncti-gba.cn>
 ---
-Tested on linux-next 20261221 (x86_64, KASAN, QEMU/KVM) with vfb, not
-rotated and rotated by 90 degrees: VT_RESIZE from tty2 to a larger mode
-works again, tty1 and tty2 both get the new mode, a grid that is too
-large is refused, and the out-of-bounds write that the first commit
-fixes does not come back. Not tested on real hardware.
-
-Helge, this is on top of your for-next branch. If you prefer to drop
-325077081703, I can send both as one patch.
+I tested ten configurations before and after the change in x86_64
+QEMU with 4 KiB pages and logical block sizes of 512 and 8192 bytes.
+The four invalid configurations still returned -EINVAL on activation,
+without the two warnings in blk_validate_limits(). The six valid
+configurations retained their queue limits, including max_sectors=0.
 ---
- drivers/video/fbdev/core/fbcon.c | 41 +++++++++++++++++++++++++---------------
- 1 file changed, 26 insertions(+), 15 deletions(-)
+ drivers/block/null_blk/main.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
 
-diff --git a/drivers/video/fbdev/core/fbcon.c b/drivers/video/fbdev/core/fbcon.c
-index 1597394af5c8..fa4c49a680ec 100644
---- a/drivers/video/fbdev/core/fbcon.c
-+++ b/drivers/video/fbdev/core/fbcon.c
-@@ -2114,6 +2114,8 @@ static int fbcon_resize(struct vc_data *vc, unsigned int width,
- 	struct fbcon_display *p = &fb_display[vc->vc_num];
- 	struct fb_var_screeninfo var = info->var;
- 	int x_diff, y_diff, virt_w, virt_h, virt_fw, virt_fh;
-+	bool visible = con_is_visible(vc);
-+	int rotate = visible ? par->rotate : fbcon_display_rotation(info, p);
- 
- 	if (font_data_size(p->fontdata)) {
- 		unsigned int size = vc_font_size(&vc->vc_font);
-@@ -2129,10 +2131,10 @@ static int fbcon_resize(struct vc_data *vc, unsigned int width,
- 			return -EINVAL;
+diff --git a/drivers/block/null_blk/main.c b/drivers/block/null_blk/main.c
+index d3eef8d3bc46..5d9fd0ff6337 100644
+--- a/drivers/block/null_blk/main.c
++++ b/drivers/block/null_blk/main.c
+@@ -1888,6 +1888,13 @@ static int null_validate_conf(struct nullb_device *dev)
+ 		return -EINVAL;
  	}
  
--	virt_w = FBCON_SWAP(par->rotate, width, height);
--	virt_h = FBCON_SWAP(par->rotate, height, width);
--	virt_fw = FBCON_SWAP(par->rotate, vc->vc_font.width, vc->vc_font.height);
--	virt_fh = FBCON_SWAP(par->rotate, vc->vc_font.height, vc->vc_font.width);
-+	virt_w = FBCON_SWAP(rotate, width, height);
-+	virt_h = FBCON_SWAP(rotate, height, width);
-+	virt_fw = FBCON_SWAP(rotate, vc->vc_font.width, vc->vc_font.height);
-+	virt_fh = FBCON_SWAP(rotate, vc->vc_font.height, vc->vc_font.width);
- 	var.xres = virt_w * virt_fw;
- 	var.yres = virt_h * virt_fh;
- 	x_diff = info->var.xres - var.xres;
-@@ -2151,22 +2153,31 @@ static int fbcon_resize(struct vc_data *vc, unsigned int width,
- 		if (virt_w > var.xres/virt_fw || virt_h > var.yres/virt_fh)
- 			return -EINVAL;
- 
-+		/*
-+		 * The drawing helpers do not clip, so the text grid must never
-+		 * outgrow the mode it is shown in. Ask the driver for the mode
-+		 * before anything is changed; it can refuse or shrink it.
-+		 */
-+		var.activate = FB_ACTIVATE_TEST;
-+		if (fb_set_var(info, &var) ||
-+		    virt_w > var.xres / virt_fw || virt_h > var.yres / virt_fh)
-+			return -EINVAL;
++	if (dev->max_sectors &&
++	    (dev->max_sectors < PAGE_SECTORS ||
++	     dev->max_sectors < (dev->blocksize >> SECTOR_SHIFT))) {
++		pr_err("max_sectors is too small\n");
++		return -EINVAL;
++	}
 +
- 		pr_debug("resize now %ix%i\n", var.xres, var.yres);
--		if (con_is_visible(vc) && vc->vc_mode == KD_TEXT) {
-+		if (visible && vc->vc_mode == KD_TEXT) {
- 			var.activate = FB_ACTIVATE_NOW |
- 				FB_ACTIVATE_FORCE;
- 			fb_set_var(info, &var);
- 		}
--		/*
--		 * The mode is only changed for a visible text console, and
--		 * fb_set_var() may fail. Never let the text grid outgrow the
--		 * mode that is actually set: the putcs/clear/bmove helpers
--		 * (in particular the rotated ones) do not clip to it.
--		 */
--		if (virt_w > info->var.xres / virt_fw ||
--		    virt_h > info->var.yres / virt_fh)
--			return -EINVAL;
--		var_to_display(p, &info->var, info);
-+		if (visible) {
-+			if (virt_w > info->var.xres / virt_fw ||
-+			    virt_h > info->var.yres / virt_fh)
-+				return -EINVAL;
-+			var_to_display(p, &info->var, info);
-+		} else {
-+			/* fbcon_switch() sets this mode when vc gets visible */
-+			var_to_display(p, &var, info);
-+		}
- 		par->var = info->var;
- 	}
- 	updatescrollmode(p, info, vc);
+ 	if (dev->home_node != NUMA_NO_NODE &&
+ 	    (dev->home_node >= nr_node_ids || !node_online(dev->home_node))) {
+ 		pr_err("invalid home_node value\n");
 
 ---
-base-commit: 128c08f95455e47b13e11a5535530b3fd99339d2
-change-id: 20261230-p-32-1104688c97f7
+base-commit: f69035c81d74357401522b7e4275fa6d7f482a85
+change-id: 20261230-nullblk-limits-56dc3b84f34a
 
 Best regards,
 --  
-Shahak Morag <smorag@akamai.com>
+zengwenzheng <zengwenzheng@ncti-gba.cn>
 
