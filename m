@@ -1,184 +1,129 @@
 From: Shahak Morag <smorag@akamai.com>
-Date: Wed, 30 Dec 2026 16:45:27 +0200
-Subject: [PATCH rdma-next v2] RDMA/siw: Associate QP and CEP under the QP
- state lock in siw_connect
+Date: Wed, 30 Dec 2026 16:45:59 +0200
+Subject: [PATCH v2] Bluetooth: ISO: drain the accept queue of a socket in
+ every state
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261230-siw-cep-v2-1-71bd2b28c509@akamai.com>
-X-B4-Tracking: v=1; b=H4sIAAYZNWsC/z2NSQ6CQBBFr0JqbRm6JA268h6GRQ+llIYh3YgYw
- t0FNC5f/vAmiByEI5ySCQIPEqVtFqBdAq4yzY1R/MJAKWlFVGCUFzruMM/t0Ress4MmWNpd4Ku
- M29MFgq8NNjz2UH6j+LR3dv36tJYriX0b3pt1UNvkJzj+BYNChaTJZlbljn16Ng9TG9m7toZyn
- ucPphK1abwAAAA=
-X-Change-ID: 20261228-siw-cep-77b9d8e64362
-To: Bernard Metzler <bernard.metzler@linux.dev>, 
- Jason Gunthorpe <jgg@ziepe.ca>, Leon Romanovsky <leon@kernel.org>
-Cc: linux-rdma@vger.kernel.org, Arad Cohen <arcohen@akamai.com>, 
+Message-Id: <20261230-p-24-v2-1-1878fd1112e8@akamai.com>
+X-B4-Tracking: v=1; b=H4sIACYZNWsC/zWNywrCMBBFf6XM2khmKLW68j+ki2mc2FH6IKlFK
+ fl3+8DlgXPPnSFKUIlwyWYIMmnUvluADhm4hruHGL0vDGSpQKLSDIZyQ2xPWKDNmR0s6hDE62f
+ L3Kqd47t+ihvX7Wo0Gsc+fLefCVfvnzzvyQkNGo9ifV56YV9f+cUt69H1LVQppR8xmjM/qwAAA
+ A==
+X-Change-ID: 20261228-p-24-2a0716104aac
+To: Marcel Holtmann <marcel@holtmann.org>, 
+ Luiz Augusto von Dentz <luiz.dentz@gmail.com>, 
+ Iulia Tanasescu <iulia.tanasescu@nxp.com>
+Cc: Luiz Augusto von Dentz <luiz.von.dentz@intel.com>, 
+ linux-bluetooth@vger.kernel.org, Arad Cohen <arcohen@akamai.com>, 
+ Pauli Virtanen <pav@iki.fi>, stable@vger.kernel.org, 
  Shahak Morag <smorag@akamai.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798641926; l=5576;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798641959; l=4007;
  i=smorag@akamai.com; s=20261228; h=from:subject:message-id;
- bh=5GV6KwnQjDBkNJosYisaz8CGsaVAh5XIJqphBWGJwtg=;
- b=ZIP/hACRJD72kccgt92hB92Po0EYm9AqhLb1zEIM/AizS58ue/A634gMpefqoFA0n1FpJfKrO
- zUreoXKpegzDAzWxW9PrFneRDND/mm67lydubtZemxboD0cD/W9Kiey
+ bh=ETmPURIAzWGGFCcCdY4mwjdapoSz9JaJb20Lwdh8G14=;
+ b=w8FKhOLnwzeVjNLZbBBVx9Iss0AtscBVIhCUpS17xsJg4CN5mO/G9OE1+mkFlAnXIKcbZayWp
+ akI+RGEzJS0ATDuRY2oxSRqY9g6PMeiMf63CsrXJNmeFosZUsCOwYzX
 X-Developer-Key: i=smorag@akamai.com; a=ed25519;
  pk=q1prGq9QL1BKPmff6tqQEAiGPqJMbq6axbIXMryVotQ=
 X-Endpoint-Received: by B4 Relay for smorag@akamai.com/20261228 with auth_id=2027
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Arad Cohen <arcohen@akamai.com>
+A PA sync socket is moved to BT_LISTEN before the BIG sync is requested,
+and BIS children are queued on it with only a raw parent pointer. The
+socket can leave BT_LISTEN while children are still queued:
 
-siw_connect() sets qp->cep and drops it on its error path without
-qp->state_lock, racing with modify_qp() to ERROR, so the cep reference
-can be put twice.
+- If the PA sync is lost, iso_chan_del() moves it to BT_CLOSED.
 
-An unprivileged user who controls the TCP peer can hit this by resetting
-the connection while another thread moves the QP to ERROR:
+- iso_sock_accept() moves it to BT_CONNECTED when bc_num_bis reaches 0.
+  If a BIGInfo report with fewer BIS arrives after the BIG sync was
+  requested, bc_num_bis is lowered, and this happens before all children
+  are accepted.
 
-  BUG: KASAN: slab-use-after-free in siw_cep_set_inuse+0x2a4/0x310
-  Read of size 4 at addr ffff8880027c6028 by task kworker/u16:0/13
-  CPU: 3 UID: 0 PID: 13 Comm: kworker/u16:0 Not tainted 7.4.0-next-20261221 #3 PREEMPT(lazy)
-  Workqueue: siw_cm_wq siw_cm_work_handler
-  Call Trace:
-   siw_cep_set_inuse+0x2a4/0x310
-   siw_cm_work_handler+0xa3/0x2490
-   process_one_work+0x6b2/0x1120
-   worker_thread+0x4c7/0xd30
-  Freed by task 113:
-   kfree+0x1c4/0x390
-   siw_connect+0xccc/0x1730
-   iw_cm_connect+0x360/0x780
-   rdma_connect_locked+0xb92/0x1950
-   rdma_connect_ece+0xe7/0x130
-   ucma_connect+0x24a/0x310
-   ucma_write+0x199/0x2c0
+__iso_sock_close() drains the accept queue only in BT_LISTEN. In the
+other states the socket is freed while the children still point at it.
+When the BIG is lost later, iso_chan_del() on a child uses the freed
+parent:
 
-Associate and disassociate the cep under qp->state_lock, and only drop
-the reference if qp->cep still points to this cep. siw_qp_cm_drop()
-waits for the cep with qp->state_lock held, so on the error path release
-the cep before taking that lock.
+  BUG: KASAN: slab-use-after-free in iso_chan_del+0x135/0x290
 
-Also refuse to connect a QP that already has a cep. Otherwise a second
-connect replaces qp->cep, the reference of the first cep is lost, and
-destroying the QP can wait forever.
+Drain the accept queue at the start of __iso_sock_close(), in every
+state. For a socket without children this does nothing. The calls in
+iso_sock_recvmsg() stay, because a child can not be accepted once the
+socket has left BT_LISTEN. Correct the comment there.
 
-Like siw_accept(), also refuse a QP beyond the RTR state. Until now such
-a connect was started and failed only when the MPA reply arrived.
+Older stable trees need commit 296e7f3c5071 ("Bluetooth: ISO: set
+BT_LISTEN before requesting a BIG sync") first. It adds
+iso_sock_flush_accept_q().
 
-Found with an AI-assisted code review. The fix and this
-message were written with AI assistance.
+Found with an AI-assisted code review. The fix and this message were
+written with AI assistance. Both cases were reproduced with an emulated
+controller on /dev/vhci, without changes to the kernel.
 
-Fixes: 6c52fdc244b5 ("rdma/siw: connection management")
+Fixes: fbdc4bc47268 ("Bluetooth: ISO: Use defer setup to separate PA sync and BIG sync")
+Fixes: 0e6dfac5f2c4 ("Bluetooth: iso: Allow BIG re-sync")
+Fixes: ce57442a3792 ("Bluetooth: ISO: fix leaking sk after socket release")
+Cc: stable@vger.kernel.org
+Co-developed-by: Arad Cohen <arcohen@akamai.com>
 Signed-off-by: Arad Cohen <arcohen@akamai.com>
-Co-developed-by: Shahak Morag <smorag@akamai.com>
 Signed-off-by: Shahak Morag <smorag@akamai.com>
 ---
-Tested on linux-next 20261221 (x86_64, KASAN, QEMU/KVM). As uid 1000,
-without the patch KASAN reported within the first 1000 attempts in 2 of 2
-runs; with v2 there was no report in 2 runs of 40000 attempts each.
-With two connects on one QP (run as root), the unpatched kernel hit the
-same use-after-free and v1 hung in siw_destroy_qp(), both within 20
-attempts; v2 passed 2 runs of 4000 attempts each. The lock order problem
-itself was not reproduced.
+Tested on linux-next 20261221 (x86_64, KASAN, QEMU/KVM) with an emulated
+controller. v1 fixes only the first case: with the second one KASAN
+still reports the use-after-free. With v2 both are clean.
 A reproducer is available to the maintainers on request.
 
-Please take this instead of v1.
-
-siw_connect() and siw_accept() still take qp->state_lock with the cep in
-use when they set qp->cep. That is safe, because qp->cep does not point
-to this cep yet. But siw_accept() has two similar bugs that this patch
-does not fix. If sending the MPA reply fails, it drops qp->cep without
-qp->state_lock, so it can race with modify_qp() to ERROR, too. It also
-replaces qp->cep if a connect is still pending on the QP. Both were
-found by reading the code and not reproduced. I can send a separate
-patch for siw_accept().
-
 Changes in v2:
-- release the cep before taking qp->state_lock on the error path, to
-  keep the lock order of siw_qp_cm_drop() (Sashiko)
-- refuse to connect a QP that already has a cep (Sashiko)
-- describe the check of the QP state, which v1 already had
-- Link to v1: https://patch.msgid.link/20261229-siw-cep-v1-1-262b4b17ced0@akamai.com
+- drain in every state, not only in the default branch
+- describe the second case
+- correct the comment in iso_sock_recvmsg()
+- Link to v1: https://patch.msgid.link/20261229-p-24-v1-1-f1e0f48feafb@akamai.com
 ---
- drivers/infiniband/sw/siw/siw_cm.c | 39 +++++++++++++++++++++++++++++---------
- 1 file changed, 30 insertions(+), 9 deletions(-)
+ net/bluetooth/iso.c | 13 ++++++++-----
+ 1 file changed, 8 insertions(+), 5 deletions(-)
 
-diff --git a/drivers/infiniband/sw/siw/siw_cm.c b/drivers/infiniband/sw/siw/siw_cm.c
-index 0fe1d16f291c..d09079de5a5c 100644
---- a/drivers/infiniband/sw/siw/siw_cm.c
-+++ b/drivers/infiniband/sw/siw/siw_cm.c
-@@ -1483,16 +1483,23 @@ int siw_connect(struct iw_cm_id *id, struct iw_cm_conn_param *params)
- 	}
- 	siw_cep_set_inuse(cep);
+diff --git a/net/bluetooth/iso.c b/net/bluetooth/iso.c
+index b77f62c395e9..d1578cd8908e 100644
+--- a/net/bluetooth/iso.c
++++ b/net/bluetooth/iso.c
+@@ -1018,8 +1018,6 @@ static void iso_sock_cleanup_listen(struct sock *parent)
+ {
+ 	BT_DBG("parent %p", parent);
  
--	/* Associate QP with CEP */
--	siw_cep_get(cep);
--	qp->cep = cep;
+-	iso_sock_flush_accept_q(parent);
 -
- 	/* siw_qp_get(qp) already done by QP lookup */
- 	cep->qp = qp;
+ 	/* If listening socket has a hcon, properly disconnect it */
+ 	if (iso_pi(parent)->conn && iso_pi(parent)->conn->hcon) {
+ 		iso_sock_disconn(parent);
+@@ -1097,6 +1095,12 @@ static void __iso_sock_close(struct sock *sk)
+ {
+ 	BT_DBG("sk %p state %d socket %p", sk, sk->sk_state, sk->sk_socket);
  
- 	id->add_ref(id);
- 	cep->cm_id = id;
- 
-+	/* Associate QP with CEP, unless it is already used by another one */
-+	down_write(&qp->state_lock);
-+	if (qp->attrs.state > SIW_QP_STATE_RTR || qp->cep) {
-+		up_write(&qp->state_lock);
-+		rv = -EINVAL;
-+		goto error;
-+	}
-+	siw_cep_get(cep);
-+	qp->cep = cep;
-+	up_write(&qp->state_lock);
++	/* Children that were not accepted yet only have a raw pointer to this
++	 * socket, so drain them in every state: a PA sync socket can leave
++	 * BT_LISTEN while BIS children are still queued on it.
++	 */
++	iso_sock_flush_accept_q(sk);
 +
- 	/*
- 	 * 4: Allocate a sufficient number of work elements
- 	 * to allow concurrent handling of local + peer close
-@@ -1578,7 +1585,9 @@ int siw_connect(struct iw_cm_id *id, struct iw_cm_conn_param *params)
- 	siw_dbg(id->device, "failed: %d\n", rv);
- 
- 	if (cep) {
--		siw_socket_disassoc(s);
-+		/* Not yet associated if we failed before siw_cep_socket_assoc(). */
-+		if (cep->sock)
-+			siw_socket_disassoc(s);
- 		sock_release(s);
- 
- 		cep->qp = NULL;
-@@ -1586,12 +1595,24 @@ int siw_connect(struct iw_cm_id *id, struct iw_cm_conn_param *params)
- 		cep->cm_id = NULL;
- 		id->rem_ref(id);
- 
--		qp->cep = NULL;
--		siw_cep_put(cep);
--
- 		cep->state = SIW_EPSTATE_CLOSED;
- 
--		siw_cep_set_free_and_put(cep);
-+		/*
-+		 * siw_qp_cm_drop() waits for the cep with the state_lock
-+		 * held, so release the cep before taking that lock. A
-+		 * concurrent QP state change may already have dropped the
-+		 * association.
-+		 */
-+		siw_cep_set_free(cep);
-+
-+		down_write(&qp->state_lock);
-+		if (qp->cep == cep) {
-+			qp->cep = NULL;
-+			siw_cep_put(cep);
-+		}
-+		up_write(&qp->state_lock);
-+
-+		siw_cep_put(cep);
- 
- 	} else if (s) {
- 		sock_release(s);
+ 	switch (sk->sk_state) {
+ 	case BT_LISTEN:
+ 		iso_sock_cleanup_listen(sk);
+@@ -1986,9 +1990,8 @@ static int iso_sock_recvmsg(struct socket *sock, struct msghdr *msg,
+ 				if (err && sk->sk_state == BT_LISTEN) {
+ 					/* Discard any child socket that may
+ 					 * have been queued while the socket
+-					 * was in BT_LISTEN, as the cleanup of
+-					 * BT_CONNECT2 doesn't drain the
+-					 * accept queue.
++					 * was in BT_LISTEN, as it can't be
++					 * accepted in BT_CONNECT2.
+ 					 */
+ 					iso_sock_flush_accept_q(sk);
+ 					sk->sk_state = BT_CONNECT2;
 
 ---
-base-commit: 3e89eb91d933d52e6d160df46d26516103537b7d
-change-id: 20261228-siw-cep-77b9d8e64362
+base-commit: a79543c10b2022bbe6bc557a4c2f945f3b959e9e
+change-id: 20261228-p-24-2a0716104aac
 
 Best regards,
 --  
