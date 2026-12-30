@@ -1,99 +1,212 @@
-From: Lewis Lakerink <lewis@retsim.com>
-Date: Wed, 30 Dec 2026 11:53:20 +1100
-Subject: [PATCH] ASoC: mediatek: mt8196-nau8825: drop unused
- Ext_Speaker_Amp switch
+From: Weidong Wang <weidongw@illinois.edu>
+Date: Tue, 29 Dec 2026 18:55:55 -0600
+Subject: [PATCH] media: go7007: only copy audio while the PCM stream is
+ running
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261230-upstream-mt8196-nau8825-ext-spk-amp-v1-1-e807617363b8@retsim.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXNQQ7CIBBA0as0s3YSoLGlXsV0gXTU0YCEAdOk6
- d1FXb7N/xsIZSaBU7dBpjcLv2KDPnTg7y7eCHlpBqPMoE2vsCYpmVzAUKyeBoyuWmuOSGtBSU9
- 0IaHtHSk7jhP5BVopZbry+ruc57+lXh7kyzcN+/4BEQe9NIcAAAA=
-X-Change-ID: 20261230-upstream-mt8196-nau8825-ext-spk-amp-83ae08779ecd
-To: Mark Brown <broonie@kernel.org>, Liam Girdwood <lgirdwood@gmail.com>, 
- Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>, 
- Matthias Brugger <matthias.bgg@gmail.com>, 
- AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>
-Cc: Darren Ye <darren.ye@mediatek.com>, 
- Cyril Chao <Cyril.Chao@mediatek.com>, linux-sound@vger.kernel.org, 
- linux-kernel@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- linux-mediatek@lists.infradead.org, Lewis Lakerink <lewis@retsim.com>
+Message-Id: <20261229-kbug-v058-v1-1-4c3eceab6953@illinois.edu>
+X-B4-Tracking: v=1; b=H4sIAJpWNGsC/yXM0QpAMBSA4VfRubaaU4RXkQvbjjkU2kxqeXfD5
+ Vd/fwRPjslDm0VwdLLnbU0o8gz0NKyWBJtkQIlVgdiIRQUrTlnWwihjJKLWo0RI/e5o5Ot7df1
+ vH9RM+ngHcN8PG8Z0+G0AAAA=
+X-Change-ID: 20261229-kbug-v058-dbdd022ccf02
+To: Hans Verkuil <hverkuil@kernel.org>
+Cc: Mauro Carvalho Chehab <mchehab@kernel.org>, 
+ Takashi Iwai <tiwai@suse.de>, linux-media@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, stable@vger.kernel.org, 
+ Weidong Wang <weidongw@illinois.edu>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798592031; l=2753;
- i=lewis@retsim.com; s=default; h=from:subject:message-id;
- bh=snJxED3P9N2FCu98dTSPY+pwniHEaDvIpNcq6gBlEcE=;
- b=pIbJr5/Lz0y6jN5wxW48oTR5/QFPvd987uoilhm9gC0bKluBUrWycr1OdGZGK1Vqg0uLc4rIt
- 4027HDYRmyjDVGdR5pEovf3uYyO+T3Vf0gORBk5wHHDbd0dB6yAtQoC
-X-Developer-Key: i=lewis@retsim.com; a=ed25519;
- pk=CexlkDNYh7/WrDMRbcGAlwteGmxj/CqQNuMsW1iGNOs=
-X-Endpoint-Received: by B4 Relay for lewis@retsim.com/default with auth_id=2048
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798592154; l=6689;
+ i=weidongw@illinois.edu; s=20261108; h=from:subject:message-id;
+ bh=oNhnqpXhNUYziaeL9sWgEPIyN88e7z8Mk/FfSO6Wbg0=;
+ b=+1rLK4LgZJw7OvWuxru03VU8ghEi2e8eqUHrcIcjCdtwo8ZbZysXxJcrcSqwyZJZLjADhMstM
+ aDPHom4N6l/CzHuuc6dY7pQu45To+KnXclh7KRO1HuEZ0b1/Ei4RZUK
+X-Developer-Key: i=weidongw@illinois.edu; a=ed25519;
+ pk=DR2S1xPEa5sELrWPfOpvUphJQ2VHC+MDc/wJavE/ifg=
+X-Endpoint-Received: by B4 Relay for weidongw@illinois.edu/20261108 with auth_id=1449
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The card adds a DAPM pin switch for "Ext_Speaker_Amp", but nothing
-creates a widget with that name, so writing to the switch fails with
--EINVAL. This shows up at boot when alsactl restores the saved mixer
-state:
+parse_audio_stream_data() is installed by hw_params and copies every
+audio URB into the PCM buffer, whether or not the stream is running.
+w_idx is only reset on STOP, so after hw_params with a smaller buffer
+the wrap path passes a negative length to memcpy(). The completion can
+also run while hw_params, hw_free or close reallocates or frees the
+buffer, and before frame_bits is set, causing a use-after-free write
+or a division by zero.
 
-  mt8196-nau8825 mt8196-sound: ASoC: DAPM unknown pin Ext_Speaker_Amp
+Copy only while the stream is running, checked under the PCM stream
+lock, as the PCM core does not change the buffer of a running stream.
+Make close wait for a completion in progress.
 
-Drop the switch, since it can't do anything without the widget.
+Found by a formal verification tool (CN) and AI-assisted code review.
 
-Fixes: de764b0d1838 ("ASoC: mediatek: mt8196: add machine driver with nau8825")
-Signed-off-by: Lewis Lakerink <lewis@retsim.com>
+Fixes: 866b8695d67e ("Staging: add the go7007 video driver")
+Cc: stable@vger.kernel.org
+Cc: Takashi Iwai <tiwai@suse.de>
+Signed-off-by: Weidong Wang <weidongw@illinois.edu>
 ---
-I ran into this on a Lenovo Chromebook Plus 14 (google,navi-sku5,
-MT8196) running v7.4 with the cabochon/linux rauru-7.3 patches. The
-error was logged on each boot, and it went away once I dropped the
-switch as part of a larger local change to this driver. There's no
-MT8196 device tree in mainline yet, so I've only compile-tested this
-exact patch on plain v7.4.
+The fix and the changelog were drafted with AI assistance (Claude Code),
+then reviewed by the submitter.
 
-I used an AI coding assistant to find the unused switch, write the patch
-and draft the commit message and these notes (see
-Documentation/process/generated-content.rst). I've reviewed it myself.
+Testing:
+- Compile-tested on x86_64 (allmodconfig, W=1):
+  drivers/media/usb/go7007/go7007-usb.o
+  drivers/media/usb/go7007/snd-go7007.o; no new warnings.
+- checkpatch.pl --strict: no errors or warnings.
 ---
- sound/soc/mediatek/mt8196/mt8196-nau8825.c | 8 --------
- 1 file changed, 8 deletions(-)
+ drivers/media/usb/go7007/go7007-usb.c |  6 +++--
+ drivers/media/usb/go7007/snd-go7007.c | 46 ++++++++++++++++++++---------------
+ 2 files changed, 31 insertions(+), 21 deletions(-)
 
-diff --git a/sound/soc/mediatek/mt8196/mt8196-nau8825.c b/sound/soc/mediatek/mt8196/mt8196-nau8825.c
-index dae62d684f..0b43c49b3b 100644
---- a/sound/soc/mediatek/mt8196/mt8196-nau8825.c
-+++ b/sound/soc/mediatek/mt8196/mt8196-nau8825.c
-@@ -102,8 +102,6 @@ static const struct snd_kcontrol_new mt8196_nau8825_controls[] = {
- 	SOC_DAPM_PIN_SWITCH("Headset Mic"),
+diff --git a/drivers/media/usb/go7007/go7007-usb.c b/drivers/media/usb/go7007/go7007-usb.c
+index dc5b8750a110..f6548807e932 100644
+--- a/drivers/media/usb/go7007/go7007-usb.c
++++ b/drivers/media/usb/go7007/go7007-usb.c
+@@ -808,6 +808,7 @@ static void go7007_usb_read_video_pipe_complete(struct urb *urb)
+ static void go7007_usb_read_audio_pipe_complete(struct urb *urb)
+ {
+ 	struct go7007 *go = (struct go7007 *)urb->context;
++	void (*audio_deliver)(struct go7007 *go, u8 *buf, int length);
+ 	int r, status = urb->status;
+ 
+ 	if (!vb2_is_streaming(&go->vidq))
+@@ -821,8 +822,9 @@ static void go7007_usb_read_audio_pipe_complete(struct urb *urb)
+ 		dev_err(go->dev, "short read in audio pipe!\n");
+ 		return;
+ 	}
+-	if (go->audio_deliver != NULL)
+-		go->audio_deliver(go, urb->transfer_buffer, urb->actual_length);
++	audio_deliver = READ_ONCE(go->audio_deliver);
++	if (audio_deliver)
++		audio_deliver(go, urb->transfer_buffer, urb->actual_length);
+ 	r = usb_submit_urb(urb, GFP_ATOMIC);
+ 	if (r < 0)
+ 		dev_err(go->dev, "error in audio pipe: %d\n", r);
+diff --git a/drivers/media/usb/go7007/snd-go7007.c b/drivers/media/usb/go7007/snd-go7007.c
+index 01d547ad678d..5118c3886d60 100644
+--- a/drivers/media/usb/go7007/snd-go7007.c
++++ b/drivers/media/usb/go7007/snd-go7007.c
+@@ -40,7 +40,6 @@ struct go7007_snd {
+ 	int w_idx;
+ 	int hw_ptr;
+ 	int avail;
+-	int capturing;
  };
  
--#define EXT_SPK_AMP_W_NAME "Ext_Speaker_Amp"
--
- static const struct snd_soc_dapm_widget mt8196_nau8825_card_widgets[] = {
- 	/* SOF Uplink */
- 	SND_SOC_DAPM_MIXER("SOF_DMA_UL0", SND_SOC_NOPM, 0, 0, NULL, 0),
-@@ -130,10 +128,6 @@ static const struct snd_soc_dapm_route mt8196_nau8825_card_routes[] = {
- 	{"SOF_DMA_UL2", NULL, "UL2_CH2"},
- };
+ static const struct snd_pcm_hardware go7007_snd_capture_hw = {
+@@ -64,16 +63,25 @@ static const struct snd_pcm_hardware go7007_snd_capture_hw = {
+ static void parse_audio_stream_data(struct go7007 *go, u8 *buf, int length)
+ {
+ 	struct go7007_snd *gosnd = go->snd_context;
+-	struct snd_pcm_runtime *runtime = gosnd->substream->runtime;
+-	int frames = bytes_to_frames(runtime, length);
++	struct snd_pcm_substream *substream;
++	struct snd_pcm_runtime *runtime;
+ 	unsigned long flags;
++	int frames;
  
--static const struct snd_kcontrol_new mt8196_nau8825_card_controls[] = {
--	SOC_DAPM_PIN_SWITCH(EXT_SPK_AMP_W_NAME),
--};
--
- /*
-  * define mtk_spk_i2s_mck node in dts when need mclk,
-  * BE i2s need assign snd_soc_ops = mt8196_nau8825_i2s_ops
-@@ -805,8 +799,6 @@ static struct snd_soc_card mt8196_nau8825_soc_card = {
- 	.num_dapm_widgets = ARRAY_SIZE(mt8196_nau8825_card_widgets),
- 	.dapm_routes = mt8196_nau8825_card_routes,
- 	.num_dapm_routes = ARRAY_SIZE(mt8196_nau8825_card_routes),
--	.controls = mt8196_nau8825_card_controls,
--	.num_controls = ARRAY_SIZE(mt8196_nau8825_card_controls),
- };
+ 	spin_lock_irqsave(&gosnd->lock, flags);
++	substream = gosnd->substream;
++	if (!substream)
++		goto unlock;
++	snd_pcm_stream_lock(substream);
++	spin_unlock(&gosnd->lock);
++	if (!snd_pcm_running(substream))
++		goto unlock_stream;
++	runtime = substream->runtime;
++	frames = bytes_to_frames(runtime, length);
+ 	gosnd->hw_ptr += frames;
+ 	if (gosnd->hw_ptr >= runtime->buffer_size)
+ 		gosnd->hw_ptr -= runtime->buffer_size;
+ 	gosnd->avail += frames;
+-	spin_unlock_irqrestore(&gosnd->lock, flags);
+ 	if (gosnd->w_idx + length > runtime->dma_bytes) {
+ 		int cpy = runtime->dma_bytes - gosnd->w_idx;
  
- static const struct mtk_soundcard_pdata mt8196_nau8825_card = {
+@@ -84,15 +92,15 @@ static void parse_audio_stream_data(struct go7007 *go, u8 *buf, int length)
+ 	}
+ 	memcpy(runtime->dma_area + gosnd->w_idx, buf, length);
+ 	gosnd->w_idx += length;
+-	spin_lock_irqsave(&gosnd->lock, flags);
+-	if (gosnd->avail < runtime->period_size) {
+-		spin_unlock_irqrestore(&gosnd->lock, flags);
+-		return;
++	if (gosnd->avail >= runtime->period_size) {
++		gosnd->avail -= runtime->period_size;
++		snd_pcm_period_elapsed_under_stream_lock(substream);
+ 	}
+-	gosnd->avail -= runtime->period_size;
++unlock_stream:
++	snd_pcm_stream_unlock_irqrestore(substream, flags);
++	return;
++unlock:
+ 	spin_unlock_irqrestore(&gosnd->lock, flags);
+-	if (gosnd->capturing)
+-		snd_pcm_period_elapsed(gosnd->substream);
+ }
+ 
+ static int go7007_snd_hw_params(struct snd_pcm_substream *substream,
+@@ -100,7 +108,7 @@ static int go7007_snd_hw_params(struct snd_pcm_substream *substream,
+ {
+ 	struct go7007 *go = snd_pcm_substream_chip(substream);
+ 
+-	go->audio_deliver = parse_audio_stream_data;
++	WRITE_ONCE(go->audio_deliver, parse_audio_stream_data);
+ 	return 0;
+ }
+ 
+@@ -108,7 +116,7 @@ static int go7007_snd_hw_free(struct snd_pcm_substream *substream)
+ {
+ 	struct go7007 *go = snd_pcm_substream_chip(substream);
+ 
+-	go->audio_deliver = NULL;
++	WRITE_ONCE(go->audio_deliver, NULL);
+ 	return 0;
+ }
+ 
+@@ -134,8 +142,14 @@ static int go7007_snd_capture_close(struct snd_pcm_substream *substream)
+ {
+ 	struct go7007 *go = snd_pcm_substream_chip(substream);
+ 	struct go7007_snd *gosnd = go->snd_context;
++	unsigned long flags;
+ 
++	spin_lock_irqsave(&gosnd->lock, flags);
+ 	gosnd->substream = NULL;
++	spin_unlock_irqrestore(&gosnd->lock, flags);
++	/* Wait for a completion that still uses the substream */
++	snd_pcm_stream_lock_irq(substream);
++	snd_pcm_stream_unlock_irq(substream);
+ 	return 0;
+ }
+ 
+@@ -151,13 +165,8 @@ static int go7007_snd_pcm_trigger(struct snd_pcm_substream *substream, int cmd)
+ 
+ 	switch (cmd) {
+ 	case SNDRV_PCM_TRIGGER_START:
+-		/* Just set a flag to indicate we should signal ALSA when
+-		 * sound comes in */
+-		gosnd->capturing = 1;
+-		return 0;
+ 	case SNDRV_PCM_TRIGGER_STOP:
+ 		gosnd->hw_ptr = gosnd->w_idx = gosnd->avail = 0;
+-		gosnd->capturing = 0;
+ 		return 0;
+ 	default:
+ 		return -EINVAL;
+@@ -219,7 +228,6 @@ int go7007_snd_init(struct go7007 *go)
+ 		return -ENOMEM;
+ 	spin_lock_init(&gosnd->lock);
+ 	gosnd->hw_ptr = gosnd->w_idx = gosnd->avail = 0;
+-	gosnd->capturing = 0;
+ 	ret = snd_card_new(go->dev, index[dev], id[dev], THIS_MODULE, 0,
+ 			   &gosnd->card);
+ 	if (ret < 0)
 
 ---
-base-commit: 87b69755cfd30f028f8f8822a7f1ea88036f7d88
-change-id: 20261230-upstream-mt8196-nau8825-ext-spk-amp-83ae08779ecd
+base-commit: fe39b5f0500489dd8ee38ba4ad149ce3d081f4fa
+change-id: 20261229-kbug-v058-dbdd022ccf02
 
 Best regards,
 --  
-Lewis Lakerink <lewis@retsim.com>
+Weidong Wang <weidongw@illinois.edu>
 
