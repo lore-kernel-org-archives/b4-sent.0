@@ -1,76 +1,101 @@
-From: Pablo Gonzalez <pablogs@pablogs.dev>
-Date: Wed, 30 Dec 2026 19:20:41 +0100
-Subject: [PATCH] iio: imu: bmi270: export SPI device ID table for module
- autoloading
+From: Christopher Griffin <christophergriffin05@gmail.com>
+Subject: [PATCH net v2 0/4] net: ipa: Four small fixes
+Date: Wed, 30 Dec 2026 12:37:49 -0600
+Message-Id: <20261230-ipa-four-fixes-v2-0-b62d77b7ea6a@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261230-bmi270-spi-modtable-v1-1-ccce15a4af91@pablogs.dev>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/x3MWwqDMBAF0K0M99uBZJSK2Urph4mjDvgiKUUQ9
- y70LOBcKJpNCwJdyPqzYvuGQL4ipLnfJmUbEAji5OWldhxXk9ZxOYzXffj2cVFu2nr0yUmXmoi
- KcGQd7fyv7899P0T8nt1lAAAA
-X-Change-ID: 20261230-bmi270-spi-modtable-473f1c029c4b
-To: Alex Lanzano <lanzano.alex@gmail.com>, 
- Jonathan Cameron <jic23@kernel.org>, David Lechner <dlechner@baylibre.com>, 
- =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
- Andy Shevchenko <andy@kernel.org>
-Cc: linux-iio@vger.kernel.org, Jonathan Cameron <jic23@kernel.org>, 
- stable@vger.kernel.org, Pablo Gonzalez <pablogs@pablogs.dev>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798654846; l=1902;
- i=pablogs@pablogs.dev; s=20261223; h=from:subject:message-id;
- bh=d9XtMam6sdsldKNO29sZ8WgHA77ZHmG3NVr+aUm3dS0=;
- b=fmnrLwd8RQknl10yJIEFdetQyX6xwiWNRgWsZXYqTc4sajdTit1MhgkF/9Q/DS1KdiNnVHM/9
- /ERSw3cFRIMAQQyCzm+Ewmvb3zrdyUoQxxh2S+QCQC7uNVdCyOsjqvF
-X-Developer-Key: i=pablogs@pablogs.dev; a=ed25519;
- pk=o5jCUNo3TDaOu/G/S0risOpKT1Uj1yZM+Vzjj61TPVY=
-X-Endpoint-Received: by B4 Relay for pablogs@pablogs.dev/20261223 with auth_id=1971
+X-B4-Tracking: v=1; b=H4sIAH1PNWsC/3WNwQ6CMBBEf4Xs2TW0IAVP/ofhUOkCa6QlLRAN4
+ d8tePY4M29mVgjkmQJckxU8LRzY2SjkKYGm17YjZBM1yFQWQsoSedTYutljy28KqCp5Mbo0gjI
+ NsTR6OoLYuYOlCeqfGebHk5ppn9qxnsPk/Oe4XcQB/3tYBKZY5HlbVplSpMytGzS/zo0boN627
+ QuqDRjTwwAAAA==
+X-Change-ID: 20261228-ipa-four-fixes-7925da8d1e3a
+To: Alex Elder <elder@kernel.org>, Andrew Lunn <andrew+netdev@lunn.ch>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>
+Cc: Manivannan Sadhasivam <mani@kernel.org>, Philipp Weber <kernel@phwe.de>, 
+ Amit Bashan <bsnmyt594@gmail.com>, netdev@vger.kernel.org, 
+ linux-arm-msm@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org, 
+ Christopher Griffin <christophergriffin05@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798655869; l=3228;
+ i=christophergriffin05@gmail.com; s=20261024; h=from:subject:message-id;
+ bh=1v7ne+VOSbU+6/16p9dv9UMZlqOGvkW403+kS+VnYoU=;
+ b=zOHrS8DGk+jIpb82D1VZWgmn4mUJX6IKY6oRRm3oXNfm+hngRpvw7a2PSdns6llWFDbW7u79K
+ rC+VIrl92TAC+DoJelmUJHGW5+9sMFPN9Pp0M/daTm9npC9HGzWG2Pu
+X-Developer-Key: i=christophergriffin05@gmail.com; a=ed25519;
+ pk=oa9tkTNpiGoFWdGvpDHXLSobApmsh9BfrJRJrRJAvWA=
+X-Endpoint-Received: by B4 Relay for christophergriffin05@gmail.com/20261024 with auth_id=1309
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The SPI core reports devices to user space with a "spi:" modalias, even
-when they are described in devicetree: spi_uevent() emits
-MODALIAS=spi:bmi270 for a "bosch,bmi270" node. The driver only exports
-its OF match table, so the module has no "spi:" alias and is not loaded
-automatically when the device is registered.
+Four bugs found by reading the driver while adding support for another
+IPA version. Each patch stands alone.
 
-Export the SPI device ID table with MODULE_DEVICE_TABLE() so that the
-"spi:bmi260" and "spi:bmi270" aliases are generated.
+Patch 1 matters after a crash of the modem: the wrong entries of the
+filter tables are reset then, and with IPA v5.0 and v5.5 one of the
+writes lands in the next table. Patch 2 is about cleaning up after an
+error while probing. Patches 3 and 4 are about the messages exchanged
+with the modem.
 
-The issue was found with Claude, an AI assistant, which also helped to
-draft this changelog. The code change was written by hand. The new
-aliases were checked with modinfo, and modprobe -R resolves them to
-bmi270_spi. Not tested on hardware.
+Philipp Weber found that the bug of patch 3 does not need a modem: any
+local process can trigger it. Thanks for that, and for testing patches
+1, 2 and 3 in QEMU with a simulated GSI: the bugs are gone with them [1].
+Patch 4 was not covered by these tests.
 
-Fixes: 92cc50a00574 ("iio: imu: bmi270: Add spi driver for bmi270 imu")
-Cc: stable@vger.kernel.org
-Signed-off-by: Pablo Gonzalez <pablogs@pablogs.dev>
+Philipp Weber and Amit Bashan are also adding the missing length checks
+to qmi_decode() [2][3]. Both ask that patch 3 is merged first: with the
+checks alone, a request with four or five of the optional fields would be
+rejected instead of answered.
+
+This series is compile tested only by me, for arm64 with W=1, after each
+patch. The same four changes have since been in the 6.18 kernel I test on
+a router with an SDX72, together with patches that add its IPA version.
+The modem starts, passes data and comes back after a simulated crash
+there. That shows no harm done, but it does not test the bugs: I have not
+seen any of the four happen on hardware.
+
+The limits for reads in QSB_MAX_READS had a bug as well. It is fixed
+already, by commit 28180aece46c ("net: ipa: preserve DDR QSB_MAX_READS
+fields when configuring PCIe"), so it is not part of this series.
+
+A question, as I have no hardware to try it on: the limits for IPA v5.5
+in ipa_qsb_data[] look as if reads and writes were swapped. The driver
+has no limit for writes, and 12 (DDR) and 8 (PCIe) for reads. The vendor
+driver has 12 and 8 for writes, and 16 for reads, which does not fit the
+field and becomes 0, no limit. Is that on purpose?
+
+This work was written with Claude, an AI coding assistant, from the
+analysis to the text.
+
+[1] https://lore.kernel.org/netdev/20261229113745.322359-1-kernel@phwe.de/
+[2] https://lore.kernel.org/all/20261229114547.322819-1-kernel@phwe.de/
+[3] https://lore.kernel.org/all/20261221173015.381607-1-bsnmyt594@gmail.com/
+
 ---
-Commit 87359c88846f ("iio: imu: bmi270: add missing
-MODULE_DEVICE_TABLE()") exported the OF match table of this driver. That
-is not enough for module autoloading, even with devicetree, because
-spi_uevent() never emits an "of:" modalias.
----
- drivers/iio/imu/bmi270/bmi270_spi.c | 1 +
- 1 file changed, 1 insertion(+)
-
-diff --git a/drivers/iio/imu/bmi270/bmi270_spi.c b/drivers/iio/imu/bmi270/bmi270_spi.c
-index 759b56b59e54..194c41bbbe0f 100644
---- a/drivers/iio/imu/bmi270/bmi270_spi.c
-+++ b/drivers/iio/imu/bmi270/bmi270_spi.c
-@@ -69,6 +69,7 @@ static const struct spi_device_id bmi270_spi_id[] = {
- 	{ .name = "bmi270", .driver_data = (kernel_ulong_t)&bmi270_chip_info },
- 	{ }
- };
-+MODULE_DEVICE_TABLE(spi, bmi270_spi_id);
- 
- static const struct of_device_id bmi270_of_match[] = {
- 	{ .compatible = "bosch,bmi260", .data = &bmi260_chip_info },
+Changes in v2:
+- Patch 3: describe that a local process can trigger the bug, with the
+  KASAN report from Philipp Weber, and add Cc: stable.
+- No code change in any patch. Rebased on net.
+- Link to v1: https://patch.msgid.link/20261228-ipa-four-fixes-v1-0-644f89377e7d@gmail.com
 
 ---
-base-commit: d0ac0ed03397698072d7b3b146b75cef734b70f9
-change-id: 20261230-bmi270-spi-modtable-473f1c029c4b
+Christopher Griffin (4):
+      net: ipa: Reset the right slots of the filter tables
+      net: ipa: Clean up the right channels when gsi_channel_init() fails
+      net: ipa: Make room for a full INDICATION_REGISTER request
+      net: ipa: Send the plain size of the statistics regions to the modem
+
+ drivers/net/ipa/gsi.c         | 8 +++++---
+ drivers/net/ipa/ipa_qmi.c     | 4 ++--
+ drivers/net/ipa/ipa_qmi_msg.h | 2 +-
+ drivers/net/ipa/ipa_table.c   | 6 ++++--
+ 4 files changed, 12 insertions(+), 8 deletions(-)
+---
+base-commit: 750d641b34bd02d1cf4d6c57919585f72db142d2
+change-id: 20261228-ipa-four-fixes-7925da8d1e3a
 
 Best regards,
--- 
-Pablo Gonzalez <pablogs@pablogs.dev>
+--  
+Christopher Griffin <christophergriffin05@gmail.com>
 
