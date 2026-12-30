@@ -1,103 +1,154 @@
-From: David Zhuang <i@dz.ax>
-Date: Tue, 29 Dec 2026 23:48:25 -0700
-Subject: [PATCH v2 2/2] io_uring/net: fix MSG_WAITALL retry of receives
- with MSG_TRUNC
+From: exioz <l1ax@pm.me>
+Date: Wed, 30 Dec 2026 11:49:06 +0500
+Subject: [PATCH] usb: typec: ucsi: acpi: Add quirk for ASUS Zenbook S 16
+ UM5606WA
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-iouring-waitall-v2-2-5f6509f55e4f@dz.ax>
-References: <20261229-iouring-waitall-v2-0-5f6509f55e4f@dz.ax>
-In-Reply-To: <20261229-iouring-waitall-v2-0-5f6509f55e4f@dz.ax>
-To: Jens Axboe <axboe@kernel.dk>
-Cc: io-uring@vger.kernel.org, stable@vger.kernel.org, 
- David Zhuang <i@dz.ax>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798613306; l=3015; i=i@dz.ax;
- s=20261229; h=from:subject:message-id;
- bh=mi8zegEk7eEjo/OHHw0RZHpaJQz1kvTUiVdpxA3VoNI=;
- b=OVa0a10TxLfAAyq348nR3b5htlii+q87FIze7Xe4nR7vwR8G7hVWyd2R4nM3Hd9L8fYFab7Iq
- lyf6ve38PgDAgeUt8CfEmT0Uo0LA4KsF9S7eC4HslUu5zRCJMRutq7X
-X-Developer-Key: i=i@dz.ax; a=ed25519;
- pk=TtanTREq5cWOG+6e8sZXtulzH2BkVckrxTxQ7i9Wna4=
-X-Endpoint-Received: by B4 Relay for i@dz.ax/20261229 with auth_id=2033
+Message-Id: <20261230-ucsi-um5606wa-quirk-v1-1-e7c076e38e94@pm.me>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x3Myw5AMBBA0V+RWZukBq34FbHwGEzEq02RiH/XW
+ J7FvQ84tsIOyugBy6c42daAJI6gm5p1ZJQ+GEiRTihV6Dsn6JdcK301eHixMypj2BClbZEVEMr
+ d8iD3f63q9/0A4k98EmUAAAA=
+X-Change-ID: 20261230-ucsi-um5606wa-quirk-077e7223b848
+To: heikki.krogerus@linux.intel.com, gregkh@linuxfoundation.org
+Cc: linux-usb@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org, exioz <l1ax@pm.me>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798613387; l=4449;
+ i=l1ax@pm.me; s=20261230; h=from:subject:message-id;
+ bh=ABF/baZ0DtVmwY63wkZHY8AB9/kj1QorLzK8bfozx/U=;
+ b=uCkMsoV0iSlBtF1rKmM+VGEAq0iCgLjBBu9WX5AHk/pF0mG2PtzQKLFbBp7eBTCHUWO+Cxu9i
+ +XuceUp9JvYA33lXJq30OkLVcEcEWyHP/vyFZfs3cw1UpY0aYJPPZRB
+X-Developer-Key: i=l1ax@pm.me; a=ed25519;
+ pk=say+rTluW9gIBC2haHMbzbgGbmkDcJvwFCrybBsQJT0=
+X-Endpoint-Received: by B4 Relay for l1ax@pm.me/20261230 with auth_id=2053
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-With MSG_TRUNC, TCP, MPTCP and SMC discard the data instead of copying it
-and don't advance the iterator. If such a receive also has MSG_WAITALL set
-and comes up short, the retry uses the iterator as it is and asks for the
-full length again, not just for the missing bytes. It discards data beyond
-the requested length, and if there isn't enough of that, the request
-doesn't complete.
+The UCSI 1.1 PPM on the ASUS Zenbook S 16 UM5606WA (BIOS UM5606WA.321)
+has three firmware bugs that hide all USB PD power information:
 
-With 4 bytes queued, 6 more sent 50 ms later and a length of 8:
+- GET_CAPABILITY reports no optional features, so the driver never
+  issues GET_PDOS, although the PPM supports it. No PDOs are registered
+  and the port power supply reports 0 V / 0 A.
+- GET_CAPABILITY reports bcdPDVersion 0x0030 instead of 0x0300, shown
+  as PD revision 0.3 in sysfs.
+- GET_PDOS always sets the CCI data length to 16. For port Source/Sink
+  and partner Sink Capabilities, MESSAGE_IN[0] holds the byte count of
+  the PDOs, which follow from byte 1. Partner Source Capabilities start
+  at byte 0, without the count.
 
-  recv(2)               returns 8, 2 bytes left in the socket
-  IORING_OP_RECV        doesn't complete, 0 bytes left in the socket
+For example, port Sink Capabilities read as 08 2c 91 01 3e 45 41 06
+(5 V / 3 A, 20 V / 3.25 A), while the Source Capabilities of a USB-C
+monitor that supplies 60 W read as 2c 91 11 3f 2c d1 02 00 2c b1 04 00
+2c 41 06 00 (5/9/15/20 V at 3 A).
 
-Advance the iterator before the retry if the protocol didn't. This doesn't
-change receives that copy the data, as the iterator is then already where
-it should be. AF_UNIX and AF_VSOCK stream sockets do that even with
-MSG_TRUNC.
+Add a sync_control wrapper for this board that sets
+UCSI_CAP_PDO_DETAILS, fixes the PD revision, and returns GET_PDOS data
+without the count byte, with a matching CCI data length.
 
-IORING_OP_RECVMSG has had this problem since the retry was added.
-IORING_OP_RECV got it when it began to keep the iterator across retries.
-Before that, each retry set it up again with the remaining length.
-
-No application is known to be affected.
-
-The problem was found with the help of AI coding assistants (Claude Code
-among them), which also wrote the reproducer, this patch and the
-changelog, and tested it.
-
-Fixes: 7ba89d2af17a ("io_uring: ensure recv and recvmsg handle MSG_WAITALL correctly")
-Fixes: 4a3223f7bfda ("io_uring/net: switch io_recv() to using io_async_msghdr")
 Cc: stable@vger.kernel.org
-Signed-off-by: David Zhuang <i@dz.ax>
+Signed-off-by: exioz <l1ax@pm.me>
 ---
- io_uring/net.c | 15 +++++++++++++++
- 1 file changed, 15 insertions(+)
+Tested on v6.18.68 (UM5606WA, BIOS 321) with the same change;
+mainline build-tested only.
+---
+ drivers/usb/typec/ucsi/ucsi_acpi.c | 70 ++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 70 insertions(+)
 
-diff --git a/io_uring/net.c b/io_uring/net.c
-index 6bd2447b3..ecea439c1 100644
---- a/io_uring/net.c
-+++ b/io_uring/net.c
-@@ -179,6 +179,19 @@ static bool io_net_recv_retry(struct socket *sock, int flags)
- 	return sock->type == SOCK_STREAM;
- }
+diff --git a/drivers/usb/typec/ucsi/ucsi_acpi.c b/drivers/usb/typec/ucsi/ucsi_acpi.c
+index e685b65..547d2f3 100644
+--- a/drivers/usb/typec/ucsi/ucsi_acpi.c
++++ b/drivers/usb/typec/ucsi/ucsi_acpi.c
+@@ -249,6 +249,69 @@ static const struct ucsi_operations ucsi_dell_ops = {
+ 	.async_control = ucsi_acpi_async_control
+ };
  
 +/*
-+ * With MSG_TRUNC, protocols like TCP discard the data rather than copy it, and
-+ * leave the iter where it was. Advance it for them, so that a retry asks only
-+ * for the bytes that are still missing.
++ * ASUS Zenbook S 16 UM5606WA (UCSI 1.1): GET_CAPABILITY reports no optional
++ * features and PD revision 0x0030, but GET_PDOS works. CCI always reports 16
++ * bytes of data. MESSAGE_IN starts with the byte count of the PDOs that follow,
++ * except for partner Source Capabilities, which start at byte 0.
 + */
-+static void io_net_recv_advance(struct io_async_msghdr *kmsg, size_t missing)
++static int ucsi_zenbook_s16_sync_control(struct ucsi *ucsi, u64 command,
++					 u32 *cci, void *val, size_t len,
++					 void *msg_out, size_t msg_out_size)
 +{
-+	size_t count = iov_iter_count(&kmsg->msg.msg_iter);
++	struct ucsi_capability *cap = val;
++	u8 buf[16];
++	u8 *pdos = buf;
++	size_t n;
++	int ret;
 +
-+	if (count > missing)
-+		iov_iter_advance(&kmsg->msg.msg_iter, count - missing);
++	if (UCSI_COMMAND(command) != UCSI_GET_PDOS) {
++		ret = ucsi_sync_control_common(ucsi, command, cci, val, len,
++					       msg_out, msg_out_size);
++		if (!ret && val && UCSI_COMMAND(command) == UCSI_GET_CAPABILITY &&
++		    (*cci & UCSI_CCI_COMMAND_COMPLETE)) {
++			cap->features |= UCSI_CAP_PDO_DETAILS;
++			if (cap->pd_version == 0x0030)
++				cap->pd_version = 0x0300;
++		}
++		return ret;
++	}
++
++	ret = ucsi_sync_control_common(ucsi, command, cci, NULL, 0, NULL, 0);
++	if (ret || !val || (*cci & UCSI_CCI_ERROR) ||
++	    !(*cci & UCSI_CCI_COMMAND_COMPLETE))
++		return ret;
++
++	ret = ucsi_acpi_read_message_in(ucsi, buf, sizeof(buf));
++	if (ret)
++		return ret;
++
++	if ((command & UCSI_GET_PDOS_PARTNER_PDO(1)) &&
++	    (command & UCSI_GET_PDOS_SRC_PDOS)) {
++		for (n = 0; n + 4 <= len && get_unaligned_le32(buf + n); n += 4)
++			;
++	} else {
++		pdos = buf + 1;
++		n = round_down(min3((size_t)buf[0], sizeof(buf) - 1, len), 4);
++	}
++
++	memcpy(val, pdos, n);
++	memset((u8 *)val + n, 0, len - n);
++	*cci = (*cci & ~GENMASK(15, 8)) | ((u32)n << 8);
++
++	return 0;
 +}
 +
- static void io_netmsg_iovec_free(struct io_async_msghdr *kmsg)
- {
- 	if (kmsg->vec.iovec)
-@@ -1195,6 +1208,7 @@ int io_recvmsg(struct io_kiocb *req, unsigned int issue_flags)
- 			sr->done_io += ret;
- 			/* msg_name and msg_namelen are filled in, leave them */
- 			kmsg->uaddr = NULL;
-+			io_net_recv_advance(kmsg, min_ret - ret);
- 			return io_net_kbuf_recyle(req, sel.buf_list, kmsg, ret);
- 		}
- 		if (ret == -ERESTARTSYS)
-@@ -1368,6 +1382,7 @@ int io_recv(struct io_kiocb *req, unsigned int issue_flags)
- 			sr->len -= ret;
- 			sr->buf += ret;
- 			sr->done_io += ret;
-+			io_net_recv_advance(kmsg, min_ret - ret);
- 			return io_net_kbuf_recyle(req, sel.buf_list, kmsg, ret);
- 		}
- 		if (ret == -ERESTARTSYS)
++static const struct ucsi_operations ucsi_zenbook_s16_ops = {
++	.read_version = ucsi_acpi_read_version,
++	.read_cci = ucsi_acpi_read_cci,
++	.poll_cci = ucsi_acpi_poll_cci,
++	.read_message_in = ucsi_acpi_read_message_in,
++	.write_message_out = ucsi_acpi_write_message_out,
++	.sync_control = ucsi_zenbook_s16_sync_control,
++	.async_control = ucsi_acpi_async_control
++};
++
+ static const struct dmi_system_id ucsi_acpi_quirks[] = {
+ 	{
+ 		.matches = {
+@@ -264,6 +327,13 @@ static const struct dmi_system_id ucsi_acpi_quirks[] = {
+ 		},
+ 		.driver_data = (void *)&ucsi_acer_ops,
+ 	},
++	{
++		.matches = {
++			DMI_MATCH(DMI_SYS_VENDOR, "ASUSTeK COMPUTER INC."),
++			DMI_MATCH(DMI_BOARD_NAME, "UM5606WA"),
++		},
++		.driver_data = (void *)&ucsi_zenbook_s16_ops,
++	},
+ 	{
+ 		.matches = {
+ 			DMI_MATCH(DMI_SYS_VENDOR, "HP"),
 
+---
+base-commit: f69035c81d74357401522b7e4275fa6d7f482a85
+change-id: 20261230-ucsi-um5606wa-quirk-077e7223b848
+
+Best regards,
 -- 
-2.47.3
+exioz <l1ax@pm.me>
 
