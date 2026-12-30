@@ -1,15 +1,13 @@
 From: Daejun Park <daejun7.park@samsung.com>
-Subject: [PATCH v3 0/4] xfs: fix pNFS layouts over delalloc and in-flight
- direct I/O
-Date: Wed, 30 Dec 2026 18:47:34 +0900
-Message-Id: <20261230-xfs-pnfs-delalloc-eof-v3-0-c04e646b0abe@samsung.com>
+Date: Wed, 30 Dec 2026 18:47:35 +0900
+Subject: [PATCH v3 1/4] xfs: wait for direct I/O in the pNFS layout
+ operations
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIADbTNGsC/4XNSw6CMBCA4auYrq2hAy3iynsYF30M0ARa0mqDI
- dzdwsa4MG4m+SeZbxYSMViM5HJYSMBko/UuR3k8EN1L1yG1JjeBAgRjIOjcRjq5PAwOchi8puh
- bWnNVgigkaqVJvp0Ctnbe3ds9d2/jw4fX/iaxbftPTIwyyovGoKobCZxfoxzj03Un7UeymQk+D
- gD75UB2pKiqs4ISFTffzrqub3zYviEEAQAA
+Message-Id: <20261230-xfs-pnfs-delalloc-eof-v3-1-c04e646b0abe@samsung.com>
+References: <20261230-xfs-pnfs-delalloc-eof-v3-0-c04e646b0abe@samsung.com>
+In-Reply-To: <20261230-xfs-pnfs-delalloc-eof-v3-0-c04e646b0abe@samsung.com>
 To: Carlos Maiolino <cem@kernel.org>, linux-xfs@vger.kernel.org
 Cc: "Darrick J. Wong" <djwong@kernel.org>, Dave Chinner <dgc@kernel.org>, 
  Christoph Hellwig <hch@lst.de>, Chuck Lever <cel@kernel.org>, 
@@ -17,55 +15,69 @@ Cc: "Darrick J. Wong" <djwong@kernel.org>, Dave Chinner <dgc@kernel.org>,
  linux-kernel@vger.kernel.org, pdaejun@gmail.com, stable@vger.kernel.org, 
  Daejun Park <daejun7.park@samsung.com>
 X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798624054; l=1708;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798624054; l=2207;
  i=daejun7.park@samsung.com; s=20261006; h=from:subject:message-id;
- bh=wvHKga455TbPGDBVtvsEu+Jrwk0zn5TA+S+islhKLpU=;
- b=2dKIUCdPZ2Ox/q1Fp4d+nYRM1vxEWunMREdLxytnCdzBbkwIIhcY5XJ4aYemw6SYLNGuiMuey
- Mu3XujzOmZSAYs0n5MdcCsY8fNcajX2BDZ0WV4JIzjXCWZ85VQ0rvJz
+ bh=US+wmYFvvqjP5/v9yNBEPlyzH7deEdbD9EYMTey4MG4=;
+ b=b3GPMg9xREj3qVt/Qw7r/k9fnVJ1XTHWrhzZUI82YIDPu3zfZw4qNj7iuVYNi7h7CqDAZlvnp
+ U5l2inmXIxZCfBJ2Iw5Xg+FH5daNC4nNsfdpdmKGzCj/Q1ZQSmmiu9e
 X-Developer-Key: i=daejun7.park@samsung.com; a=ed25519;
  pk=4yUfDqGRZTIj0Ik43z1GoMZRWCNm/rgX6uJuM9dtNIg=
 X-Endpoint-Received: by B4 Relay for daejun7.park@samsung.com/20261006 with auth_id=1122
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-In-flight direct I/O and delalloc past EOF give pNFS block clients wrong
-layouts and sizes, and a page cached on the server can overwrite what a
-client appended.
+Async direct I/O completion converts unwritten extents and moves i_size
+without the iolock. A READ layout can then describe finished data as a
+hole, and a LAYOUTCOMMIT can move i_size back over a finished append.
 
-Patch 2 conflicts with patch 19 of the fs-verity series v23.
+Wait for direct I/O after taking the iolock, as fallocate does.
 
-Changes in v3:
- - Split the wait from the punch, and add the LAYOUTCOMMIT fixes.
- - Share the punch and the tag clearing with xfs_free_eofblocks().
- - Skip the punch while the extents are not read in (Sashiko).
- - Do not take the AG lock if there is no eofblocks tag (Sashiko).
-
-Changes in v2:
- - Wait for direct I/O after taking the iolock (Christoph).
- - Clear the eofblocks tag only for preallocated and append-only files.
-
-fstests generic/013 075 091 112 127 263 over pNFS (fsx without
-copy_file_range) pass with NFSv4.1. With NFSv4.2, 075, 112 and 127 also
-fail without this series. Commit 1066b688443b ("pnfs/blocklayout: don't
-let a READ layout hide written extents") and, from the list,
-"NFSv4/pNFS: prevent i_size regression while layoutcommit is
-outstanding" fix them.
-
+Suggested-by: Christoph Hellwig <hch@lst.de>
+Fixes: 527851124d10 ("xfs: implement pNFS export operations")
+Cc: <stable@vger.kernel.org> # 23ba20ef280c: xfs: take the invalidate lock while mapping a pNFS layout
+Cc: <stable@vger.kernel.org> # 855abf2cf8cd: xfs: test for realtime and reflink under the pNFS locks
+Cc: <stable@vger.kernel.org> # e735d7fcc69b: xfs: take the MMAPLOCK in xfs_fs_commit_blocks()
+Signed-off-by: Daejun Park <daejun7.park@samsung.com>
 ---
-Daejun Park (4):
-      xfs: wait for direct I/O in the pNFS layout operations
-      xfs: split a helper out of xfs_free_eofblocks()
-      xfs: handle cached and delalloc blocks past EOF in a pNFS LAYOUTCOMMIT
-      xfs: punch delalloc blocks past EOF before mapping a pNFS layout
+Tested with pynfs and delayed I/O. A READ LAYOUTGET during an async
+direct write returned NONE_DATA. It now waits and returns READ_DATA.
 
- fs/xfs/xfs_bmap_util.c |  32 ++++++++---
- fs/xfs/xfs_bmap_util.h |   1 +
- fs/xfs/xfs_pnfs.c      | 142 +++++++++++++++++++++++++++++++++++++++++++++++--
- 3 files changed, 166 insertions(+), 9 deletions(-)
+A client that had not answered the recall committed blocks outside its
+layout, and a readahead in flight made the LAYOUTCOMMIT wait after it
+had read i_size. Without the wait in xfs_fs_commit_blocks(), 423 of 888
+finished writes lost data past the new size. With it, none of 704 did.
+
+nfsd samples i_size before it calls ->commit_blocks, so the LAYOUTCOMMIT
+reply can still name the smaller size. I will send an nfsd patch for
+that separately.
 ---
-base-commit: 22d6f14a698a1c2d5cc96be523c466e928016272
-change-id: 20261126-xfs-pnfs-delalloc-eof-75b3260aecbc
+ fs/xfs/xfs_pnfs.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
 
-Best regards,
+diff --git a/fs/xfs/xfs_pnfs.c b/fs/xfs/xfs_pnfs.c
+index de7b8ac884..06b5a49997 100644
+--- a/fs/xfs/xfs_pnfs.c
++++ b/fs/xfs/xfs_pnfs.c
+@@ -159,6 +159,9 @@ xfs_fs_map_blocks(
+ 	 */
+ 	xfs_ilock(ip, XFS_IOLOCK_EXCL | XFS_MMAPLOCK_EXCL);
+ 
++	/* Wait on dio to ensure i_size and the extent states have settled. */
++	inode_dio_wait(inode);
++
+ 	/*
+ 	 * We can't export inodes residing on the realtime device.  The realtime
+ 	 * device doesn't have a UUID to identify it, so the client has no way
+@@ -327,6 +330,9 @@ xfs_fs_commit_blocks(
+ 	 */
+ 	xfs_ilock(ip, XFS_IOLOCK_EXCL | XFS_MMAPLOCK_EXCL);
+ 
++	/* Wait on dio to ensure i_size has settled. */
++	inode_dio_wait(inode);
++
+ 	size = i_size_read(inode);
+ 	if (new_size > size) {
+ 		update_isize = true;
+
 -- 
-Daejun Park <daejun7.park@samsung.com>
+2.43.0
 
