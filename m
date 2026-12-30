@@ -1,155 +1,81 @@
-From: Karp Arabachyan <karpacho8@gmail.com>
-Date: Wed, 30 Dec 2026 19:51:36 +0300
-Subject: [PATCH v2] iio: magnetometer: ak8975: Fix the scale of the AK09918
+From: Zeng Wenzheng <zengwenzheng@ncti-gba.cn>
+Date: Thu, 31 Dec 2026 01:49:01 +0800
+Subject: [PATCH net] net: bridge: use RTM_NEWLINK for VLAN membership
+ notifications
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
-Content-Transfer-Encoding: 8bit
-Message-Id: <20261230-ak8975-ak09918-asa-v2-1-739287cae196@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/32NwQ6CMBBEf4Xs2Rq2TYF68j8Mh1JWWBVqWiQaw
- r9L8e5p8pKZeQtECkwRTtkCgWaO7McN5CED19uxI8HtxiBzWaBELey9MmWK3BishI1WkEJlm0K
- rgkrYhs9AV37vp5f6x/HV3MhN6Sk1eo6TD5/dOmPq/RXMKFBoqWRrtDLGuXM3WH4cnR+gXtf1C
- 0Fd3oPGAAAA
-X-Change-ID: 20261215-ak8975-ak09918-asa-e313ab6536e7
-To: Jonathan Cameron <jic23@kernel.org>, 
- David Lechner <dlechner@baylibre.com>, 
- =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
- Andy Shevchenko <andy@kernel.org>
-Cc: =?utf-8?q?Barnab=C3=A1s_Cz=C3=A9m=C3=A1n?= <barnabas.czeman@mainlining.org>, 
- linux-iio@vger.kernel.org, Danila Tikhonov <danila@mainlining.org>, 
- stable@vger.kernel.org, Karp Arabachyan <karpacho8@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798649497; l=4457;
- i=karpacho8@gmail.com; s=20261214; h=from:subject:message-id;
- bh=GlzPT3pj9XJJtf5Mfo0QhCOkt2Wi3OdULdPVfvmpPDc=;
- b=/fHc1qdtiyZeU2eDRGyollqlBaJAqjya+bWZGmpNwN/IFwfjCY/weO0kmpcPOTg3ARdQ7vrtp
- aIA7obh0RJFCost+dm8JG5UpmA3wDcERY0aHf9q/yhPXeEfoeAciQcf
-X-Developer-Key: i=karpacho8@gmail.com; a=ed25519;
- pk=isAeDsLzAggQuxLMx36bYb1MGG32Hqe0nigmU/noZRY=
-X-Endpoint-Received: by B4 Relay for karpacho8@gmail.com/20261214 with auth_id=1881
+Content-Transfer-Encoding: 7bit
+Message-Id: <20261231-bridge-vlan-notify-v1-1-f6ec739fe2cd@ncti-gba.cn>
+X-B4-Tracking: v=1; b=H4sIAAxENWsC/yWMQQrCMBBFr1JmbaBJQMWriItJMrEjOpUkFqX07
+ k50+R7/vxUqFaYKp2GFQgtXnkXB7gaIE8qVDCdlcKPbW+etCYWT2uWOYmRunD8m2YMPGTEd/Qh
+ 6fBbK/P5FzyDU4PKX9RVuFFvP9VnASppDiVNXD2SBbfsCNkmReZIAAAA=
+X-Change-ID: 20261231-bridge-vlan-notify-d173bfaad830
+To: idosch@nvidia.com, razor@blackwall.org, netdev@vger.kernel.org
+Cc: horms@kernel.org, teel4res@gmail.com, pabeni@redhat.com, 
+ kuba@kernel.org, davem@davemloft.net, edumazet@kernel.org, 
+ bridge@lists.linux.dev, willemb@google.com
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798652943; l=2119;
+ i=zengwenzheng@ncti-gba.cn; s=nctigba01; h=from:subject:message-id;
+ bh=rb0+zZ3A2Ex5CYqXM3xU9I9VyyzMt8Q8tQU9jM+Z2sw=;
+ b=hmUXw7duUF4DMGXLPal65j1sBgHwDqMu+I/AkVfLy9vwoK2m0lDHgR4C+YbySBzj+QFCzzpbc
+ 8JC34AW8zq5BPp49qcavOPxYf6IZO21uw805E7Ylrh7hkc72xRHxYe6
+X-Developer-Key: i=zengwenzheng@ncti-gba.cn; a=ed25519;
+ pk=mzZOBwIIcXrlIx91GE+d+0VlVsFSE6X9j6CF09cRh+8=
+X-Endpoint-Received: by B4 Relay for zengwenzheng@ncti-gba.cn/nctigba01 with auth_id=2044
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The AK09918 is handled like the AK09912, so at probe the driver writes
-the AK09912's fuse ROM access mode (0x1f) to CNTL2 and reads the
-sensitivity adjustment values (ASA) from registers 0x60-0x62. The
-AK09918 datasheet lists neither that mode nor those registers: the
-chip has no fuse ROM, and its sensitivity is fixed at 0.15 uT/LSB. On
-a Samsung Galaxy A13 those registers read 0xff, so the reported scale
-is (255 + 128) / 256 = 1.5 times the true one.
+Cheng Yongkang reported that adding a VLAN with RTM_NEWVLAN sends
+RTM_SETLINK to RTNLGRP_LINK listeners. Removing it with RTM_DELVLAN
+sends RTM_DELLINK even though the port is still present. Both events
+also lack IFLA_PROTINFO because br_fill_ifinfo() only includes it
+for RTM_NEWLINK on a port.
 
-Mark the AK09918 as having no fuse ROM, skip the fuse ROM access for
-it and use an ASA of 128, which means no adjustment. Setting power-down
-mode, so far a part of reading the fuse ROM, stays for all the chips.
+br_vlan_rtm_process_one() maps the VLAN command to a link operation
+for br_process_vlan_info() and reuses it as the notification type.
+Keep the mapping for the operation, but notify listeners with
+RTM_NEWLINK, as br_setlink() and br_dellink() already do.
 
-Fixes: 89cf93bfb3be ("iio: magnetometer: ak8975: Add AK09118 support")
-Cc: stable@vger.kernel.org
-Signed-off-by: Karp Arabachyan <karpacho8@gmail.com>
+The report described a multi-agent workflow and QEMU testing.
+To reproduce, attach a dummy port to a bridge, listen on RTMGRP_LINK
+and add and remove VLAN 123 on the port using the VLAN API.
+On x86_64 and arm64 QEMU guests, both operations now emit one
+RTM_NEWLINK with IFLA_PROTINFO. Repeating the add emits no event.
+The legacy link API still behaves the same. The test used a standalone
+rtnetlink client, without kernel instrumentation or error injection.
+Kernel selftests were not run.
+
+Developed with assistance from OpenAI Codex.
+
+Fixes: f26b296585dc ("net: bridge: vlan: add new rtm message support")
+Reported-by: Cheng Yongkang <teel4res@gmail.com>
+Closes: https://lore.kernel.org/r/20261022091618.3651826-1-teel4res@gmail.com/
+Signed-off-by: Zeng Wenzheng <zengwenzheng@ncti-gba.cn>
 ---
-Datasheet: https://www.akm.com/content/dam/documents/products/electronic-compass/ak09918c/ak09918c-en-datasheet.pdf
-(register map in 11.2, CNTL2 modes in 11.3.8)
-
-The AK09916 may be in the same position, but I have neither the chip
-nor its datasheet, so this patch leaves it alone.
-
-Tested on the phone with v7.3, using an earlier version of this patch
-that writes the same registers in the same order.
-
-The fix comes from my port of Linux to this phone, written together with
-Claude (an AI coding assistant by Anthropic). Claude wrote the upstream
-version and the commit message. I reviewed the code and moved the
-power-down write in v2, as Claude suggested.
+net: bridge: use RTM_NEWLINK for VLAN membership notifications
 ---
-Changes in v2:
-- Set power-down mode at probe for the AK09918 too (Sashiko, Jonathan)
-- Link to v1: https://patch.msgid.link/20261215-ak8975-ak09918-asa-v1-1-5232d95399cc@gmail.com
+ net/bridge/br_vlan.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
-To: Jonathan Cameron <jic23@kernel.org>
-To: David Lechner <dlechner@baylibre.com>
-To: Nuno Sá <nuno.sa@analog.com>
-To: Andy Shevchenko <andy@kernel.org>
-Cc: linux-iio@vger.kernel.org
----
- drivers/iio/magnetometer/ak8975.c | 33 +++++++++++++++++++++++++++++----
- 1 file changed, 29 insertions(+), 4 deletions(-)
-
-diff --git a/drivers/iio/magnetometer/ak8975.c b/drivers/iio/magnetometer/ak8975.c
-index 5e32a61ae..78d21f309 100644
---- a/drivers/iio/magnetometer/ak8975.c
-+++ b/drivers/iio/magnetometer/ak8975.c
-@@ -23,6 +23,7 @@
- #include <linux/pm_runtime.h>
- #include <linux/property.h>
- #include <linux/regulator/consumer.h>
-+#include <linux/string.h>
- #include <linux/time.h>
- #include <linux/types.h>
- #include <linux/wait.h>
-@@ -245,6 +246,7 @@ struct ak_def {
- 	u8 ctrl_masks[MASK_END];
- 	u8 ctrl_modes[MODE_END];
- 	u8 data_regs[3];
-+	bool no_fuse_rom;
- };
+diff --git a/net/bridge/br_vlan.c b/net/bridge/br_vlan.c
+index f88b8c0d4da0..ecc8854d7baa 100644
+--- a/net/bridge/br_vlan.c
++++ b/net/bridge/br_vlan.c
+@@ -2295,7 +2295,7 @@ static int br_vlan_rtm_process_one(struct net_device *dev,
  
- static const struct ak_def ak_def_array[] = {
-@@ -400,6 +402,8 @@ static const struct ak_def ak_def_array[] = {
- 			AK09912_REG_HXL,
- 			AK09912_REG_HYL,
- 			AK09912_REG_HZL},
-+		/* Sensitivity is fixed at 0.15 uT/LSB, there is no ASA */
-+		.no_fuse_rom = true,
- 	}
- };
+ 		/* notify first if anything changed */
+ 		if (changed)
+-			br_ifinfo_notify(cmdmap, br, p);
++			br_ifinfo_notify(RTM_NEWLINK, br, p);
  
-@@ -602,10 +606,9 @@ static int ak8975_setup_irq(struct ak8975_data *data)
- }
- 
- /*
-- * Perform some start-of-day setup, including reading the asa calibration
-- * values and caching them.
-+ * Read the sensitivity adjustment values from the fuse ROM.
-  */
--static int ak8975_setup(struct ak8975_data *data)
-+static int ak8975_read_asa(struct ak8975_data *data)
- {
- 	struct i2c_client *client = data->client;
- 	struct device *dev = &client->dev;
-@@ -626,7 +629,29 @@ static int ak8975_setup(struct ak8975_data *data)
- 	if (ret != sizeof(data->asa))
- 		return dev_err_probe(dev, -EIO, "Error reading asa data\n");
- 
--	/* After reading fuse ROM data set power-down mode */
-+	return 0;
-+}
-+
-+/*
-+ * Perform some start-of-day setup, including reading the asa calibration
-+ * values and caching them.
-+ */
-+static int ak8975_setup(struct ak8975_data *data)
-+{
-+	struct i2c_client *client = data->client;
-+	struct device *dev = &client->dev;
-+	int ret;
-+
-+	if (data->def->no_fuse_rom) {
-+		/* ASA = 128 means no adjustment in raw_to_gauss() */
-+		memset(data->asa, 128, sizeof(data->asa));
-+	} else {
-+		ret = ak8975_read_asa(data);
-+		if (ret)
-+			return ret;
-+	}
-+
-+	/* Leave the chip in power-down mode until the first reading */
- 	ret = ak8975_set_mode(data, POWER_DOWN);
- 	if (ret < 0)
- 		return dev_err_probe(dev, ret, "Error in setting power-down mode\n");
+ 		if (err)
+ 			return err;
 
 ---
-base-commit: 18bc3012f24ca15c0650f707cbaf55e49d3d64f8
-change-id: 20261215-ak8975-ak09918-asa-e313ab6536e7
+base-commit: 6fd6541e74a6a6b6e5d5683230fd2df8d6eefaff
+change-id: 20261231-bridge-vlan-notify-d173bfaad830
 
 Best regards,
 --  
-Karp Arabachyan <karpacho8@gmail.com>
+Zeng Wenzheng <zengwenzheng@ncti-gba.cn>
 
