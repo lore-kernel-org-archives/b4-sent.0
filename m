@@ -1,137 +1,184 @@
 From: Shahak Morag <smorag@akamai.com>
-Date: Wed, 30 Dec 2026 16:44:58 +0200
-Subject: [PATCH net v2] ppp: check privileges for PPPIOCBRIDGECHAN across
- network namespaces
+Date: Wed, 30 Dec 2026 16:45:27 +0200
+Subject: [PATCH rdma-next v2] RDMA/siw: Associate QP and CEP under the QP
+ state lock in siw_connect
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261230-p-22-v2-1-176339ba109c@akamai.com>
-X-B4-Tracking: v=1; b=H4sIAOkYNWsC/y2NQQ6CMBBFr0JmbQ0dUMCV9zAspnWQ0VBIi0RDu
- LsFXL6fl/dnCOyFA1ySGTxPEqR3EfCQgG3JPVjJPTJgimeNWKpBISrm0jQmqzLSBqI6eG7ks2V
- u4HiEeh/D2zzZjmtg1VoJY++/29mkN/nfrfbupJVWRUFkT3lW5Jhe6UUdydH2HdTLsvwArqc0u
- bAAAAA=
-X-Change-ID: 20261228-p-22-ee8bfb393a1b
-To: Andrew Lunn <andrew+netdev@lunn.ch>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Tom Parkin <tparkin@katalix.com>, Willem de Bruijn <willemb@google.com>
-Cc: linux-ppp@vger.kernel.org, netdev@vger.kernel.org, 
- Arad Cohen <arcohen@akamai.com>, Simon Horman <horms@kernel.org>, 
- Jonathan Corbet <corbet@lwn.net>, Shuah Khan <skhan@linuxfoundation.org>, 
- Randy Dunlap <rdunlap@infradead.org>, linux-doc@vger.kernel.org, 
- stable@vger.kernel.org, Shahak Morag <smorag@akamai.com>
+Message-Id: <20261230-siw-cep-v2-1-71bd2b28c509@akamai.com>
+X-B4-Tracking: v=1; b=H4sIAAYZNWsC/z2NSQ6CQBBFr0JqbRm6JA268h6GRQ+llIYh3YgYw
+ t0FNC5f/vAmiByEI5ySCQIPEqVtFqBdAq4yzY1R/MJAKWlFVGCUFzruMM/t0Ress4MmWNpd4Ku
+ M29MFgq8NNjz2UH6j+LR3dv36tJYriX0b3pt1UNvkJzj+BYNChaTJZlbljn16Ng9TG9m7toZyn
+ ucPphK1abwAAAA=
+X-Change-ID: 20261228-siw-cep-77b9d8e64362
+To: Bernard Metzler <bernard.metzler@linux.dev>, 
+ Jason Gunthorpe <jgg@ziepe.ca>, Leon Romanovsky <leon@kernel.org>
+Cc: linux-rdma@vger.kernel.org, Arad Cohen <arcohen@akamai.com>, 
+ Shahak Morag <smorag@akamai.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798641898; l=4670;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798641926; l=5576;
  i=smorag@akamai.com; s=20261228; h=from:subject:message-id;
- bh=7RPKApC/nIr+4XF8AbenX8VS2B+IxnIJuUKCmYBBDmY=;
- b=P/RRoUIh/BozQSA4Oqns3OwqmznWAU3Do68wDdTgCFcpNfLUoktJEz9ljAd6Uf3PJue2EwEtD
- z6W7Q5WBF2lCQutw/qtWSanm1htZmG/5eILkzQ5Gf+cqjQLm3wC1a+k
+ bh=5GV6KwnQjDBkNJosYisaz8CGsaVAh5XIJqphBWGJwtg=;
+ b=ZIP/hACRJD72kccgt92hB92Po0EYm9AqhLb1zEIM/AizS58ue/A634gMpefqoFA0n1FpJfKrO
+ zUreoXKpegzDAzWxW9PrFneRDND/mm67lydubtZemxboD0cD/W9Kiey
 X-Developer-Key: i=smorag@akamai.com; a=ed25519;
  pk=q1prGq9QL1BKPmff6tqQEAiGPqJMbq6axbIXMryVotQ=
 X-Endpoint-Received: by B4 Relay for smorag@akamai.com/20261228 with auth_id=2027
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-PPPIOCBRIDGECHAN is issued on a /dev/ppp file that is already attached
-to a channel, so it never reaches the CAP_NET_ADMIN check that
-ppp_unattached_ioctl() does for the target namespace. It still looks
-up the target channel in current->nsproxy->net_ns.
+From: Arad Cohen <arcohen@akamai.com>
 
-A user with no privileges in the initial namespaces, but with access to
-/dev/ppp (only root has it by default), can attach a channel in its own
-user and network namespace, pass the file to a process in the initial
-namespace and bridge it to a host PPP channel that is not yet
-connected. It can then read and inject traffic on that session, and the
-owner can no longer connect the channel.
+siw_connect() sets qp->cep and drops it on its error path without
+qp->state_lock, racing with modify_qp() to ERROR, so the cep reference
+can be put twice.
 
-Require CAP_NET_ADMIN in the namespace of the target channel if it is
-not the namespace of the channel the file is attached to. Bridging
-between two namespaces stays possible for a privileged caller, and
-nothing changes for bridging inside one namespace.
+An unprivileged user who controls the TCP peer can hit this by resetting
+the connection while another thread moves the QP to ERROR:
 
-Found with an AI-assisted code review and reproduced on an unmodified
-kernel, without error injection, with PPPoE over veth and /dev/ppp made
-accessible to uid 1000: the user read and injected frames on a host
-session, and PPPIOCCONNECT on the host channel failed with -EINVAL.
-With this patch the same reproducer gets -EPERM and the host session is
-not affected. The ppp selftests were not run; none of them uses
-PPPIOCBRIDGECHAN.
+  BUG: KASAN: slab-use-after-free in siw_cep_set_inuse+0x2a4/0x310
+  Read of size 4 at addr ffff8880027c6028 by task kworker/u16:0/13
+  CPU: 3 UID: 0 PID: 13 Comm: kworker/u16:0 Not tainted 7.4.0-next-20261221 #3 PREEMPT(lazy)
+  Workqueue: siw_cm_wq siw_cm_work_handler
+  Call Trace:
+   siw_cep_set_inuse+0x2a4/0x310
+   siw_cm_work_handler+0xa3/0x2490
+   process_one_work+0x6b2/0x1120
+   worker_thread+0x4c7/0xd30
+  Freed by task 113:
+   kfree+0x1c4/0x390
+   siw_connect+0xccc/0x1730
+   iw_cm_connect+0x360/0x780
+   rdma_connect_locked+0xb92/0x1950
+   rdma_connect_ece+0xe7/0x130
+   ucma_connect+0x24a/0x310
+   ucma_write+0x199/0x2c0
 
-The fix and this message were written with AI assistance.
+Associate and disassociate the cep under qp->state_lock, and only drop
+the reference if qp->cep still points to this cep. siw_qp_cm_drop()
+waits for the cep with qp->state_lock held, so on the error path release
+the cep before taking that lock.
 
-Fixes: 4cf476ced45d ("ppp: add PPPIOCBRIDGECHAN and PPPIOCUNBRIDGECHAN ioctls")
-Cc: stable@vger.kernel.org
-Co-developed-by: Arad Cohen <arcohen@akamai.com>
+Also refuse to connect a QP that already has a cep. Otherwise a second
+connect replaces qp->cep, the reference of the first cep is lost, and
+destroying the QP can wait forever.
+
+Like siw_accept(), also refuse a QP beyond the RTR state. Until now such
+a connect was started and failed only when the MPA reply arrived.
+
+Found with an AI-assisted code review. The fix and this
+message were written with AI assistance.
+
+Fixes: 6c52fdc244b5 ("rdma/siw: connection management")
 Signed-off-by: Arad Cohen <arcohen@akamai.com>
+Co-developed-by: Shahak Morag <smorag@akamai.com>
 Signed-off-by: Shahak Morag <smorag@akamai.com>
 ---
-Tested on net at commit a522a9955927 (x86_64, KASAN, lockdep, QEMU/KVM).
-Bridging still works for root between two namespaces and inside one, and
-for an unprivileged user inside its own namespace. Not tested with pppd
-or L2TP daemons.
+Tested on linux-next 20261221 (x86_64, KASAN, QEMU/KVM). As uid 1000,
+without the patch KASAN reported within the first 1000 attempts in 2 of 2
+runs; with v2 there was no report in 2 runs of 40000 attempts each.
+With two connects on one QP (run as root), the unpatched kernel hit the
+same use-after-free and v1 hung in siw_destroy_qp(), both within 20
+attempts; v2 passed 2 runs of 4000 attempts each. The lock order problem
+itself was not reproduced.
 A reproducer is available to the maintainers on request.
 
+Please take this instead of v1.
+
+siw_connect() and siw_accept() still take qp->state_lock with the cep in
+use when they set qp->cep. That is safe, because qp->cep does not point
+to this cep yet. But siw_accept() has two similar bugs that this patch
+does not fix. If sending the MPA reply fails, it drops qp->cep without
+qp->state_lock, so it can race with modify_qp() to ERROR, too. It also
+replaces qp->cep if a connect is still pending on the QP. Both were
+found by reading the code and not reproduced. I can send a separate
+patch for siw_accept().
+
 Changes in v2:
-- keep bridging between namespaces working for privileged callers: v1
-  changed the lookup and broke it, v2 checks CAP_NET_ADMIN instead
-- document the new error
-- say who can reach this and how it was reproduced and tested
-- new subject and description
-- Link to v1: https://patch.msgid.link/20261229-p-22-v1-1-77aac5437420@akamai.com
+- release the cep before taking qp->state_lock on the error path, to
+  keep the lock order of siw_qp_cm_drop() (Sashiko)
+- refuse to connect a QP that already has a cep (Sashiko)
+- describe the check of the QP state, which v1 already had
+- Link to v1: https://patch.msgid.link/20261229-siw-cep-v1-1-262b4b17ced0@akamai.com
 ---
- Documentation/networking/ppp_generic.rst |  4 +++-
- drivers/net/ppp/ppp_generic.c            | 12 +++++++++++-
- 2 files changed, 14 insertions(+), 2 deletions(-)
+ drivers/infiniband/sw/siw/siw_cm.c | 39 +++++++++++++++++++++++++++++---------
+ 1 file changed, 30 insertions(+), 9 deletions(-)
 
-diff --git a/Documentation/networking/ppp_generic.rst b/Documentation/networking/ppp_generic.rst
-index 66a235f7d448..8257ee9e5433 100644
---- a/Documentation/networking/ppp_generic.rst
-+++ b/Documentation/networking/ppp_generic.rst
-@@ -323,7 +323,9 @@ channel are:
-   not be part of a bridge at the same time as being part of a unit.
-   This ioctl will return an EALREADY error if the channel is already
-   part of a bridge or unit, or ENXIO if the requested channel does not
--  exist.
-+  exist.  It will return an EPERM error if the file belongs to a channel
-+  in another network namespace and the caller does not have CAP_NET_ADMIN
-+  in its own network namespace.
+diff --git a/drivers/infiniband/sw/siw/siw_cm.c b/drivers/infiniband/sw/siw/siw_cm.c
+index 0fe1d16f291c..d09079de5a5c 100644
+--- a/drivers/infiniband/sw/siw/siw_cm.c
++++ b/drivers/infiniband/sw/siw/siw_cm.c
+@@ -1483,16 +1483,23 @@ int siw_connect(struct iw_cm_id *id, struct iw_cm_conn_param *params)
+ 	}
+ 	siw_cep_set_inuse(cep);
  
- * PPPIOCUNBRIDGECHAN performs the inverse of PPPIOCBRIDGECHAN, unbridging
-   a channel pair.  This ioctl will return an EINVAL error if the channel
-diff --git a/drivers/net/ppp/ppp_generic.c b/drivers/net/ppp/ppp_generic.c
-index 040f7f216037..2ece7c613320 100644
---- a/drivers/net/ppp/ppp_generic.c
-+++ b/drivers/net/ppp/ppp_generic.c
-@@ -747,6 +747,7 @@ static long ppp_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
- 		struct channel *pch, *pchb;
- 		struct ppp_channel *chan;
- 		struct ppp_net *pn;
-+		struct net *net;
+-	/* Associate QP with CEP */
+-	siw_cep_get(cep);
+-	qp->cep = cep;
+-
+ 	/* siw_qp_get(qp) already done by QP lookup */
+ 	cep->qp = qp;
  
- 		pch = PF_TO_CHANNEL(pf);
+ 	id->add_ref(id);
+ 	cep->cm_id = id;
  
-@@ -764,8 +765,17 @@ static long ppp_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
- 		case PPPIOCBRIDGECHAN:
- 			if (get_user(unit, p))
- 				break;
-+			net = current->nsproxy->net_ns;
-+			/* The file can come from another network namespace.
-+			 * Reaching a channel of the caller's namespace with
-+			 * it takes privileges in that namespace.
-+			 */
-+			err = -EPERM;
-+			if (!net_eq(net, pch->chan_net) &&
-+			    !ns_capable(net->user_ns, CAP_NET_ADMIN))
-+				break;
- 			err = -ENXIO;
--			pn = ppp_pernet(current->nsproxy->net_ns);
-+			pn = ppp_pernet(net);
- 			spin_lock_bh(&pn->all_channels_lock);
- 			pchb = ppp_find_channel(pn, unit);
- 			/* Hold a reference to prevent pchb being freed while
++	/* Associate QP with CEP, unless it is already used by another one */
++	down_write(&qp->state_lock);
++	if (qp->attrs.state > SIW_QP_STATE_RTR || qp->cep) {
++		up_write(&qp->state_lock);
++		rv = -EINVAL;
++		goto error;
++	}
++	siw_cep_get(cep);
++	qp->cep = cep;
++	up_write(&qp->state_lock);
++
+ 	/*
+ 	 * 4: Allocate a sufficient number of work elements
+ 	 * to allow concurrent handling of local + peer close
+@@ -1578,7 +1585,9 @@ int siw_connect(struct iw_cm_id *id, struct iw_cm_conn_param *params)
+ 	siw_dbg(id->device, "failed: %d\n", rv);
+ 
+ 	if (cep) {
+-		siw_socket_disassoc(s);
++		/* Not yet associated if we failed before siw_cep_socket_assoc(). */
++		if (cep->sock)
++			siw_socket_disassoc(s);
+ 		sock_release(s);
+ 
+ 		cep->qp = NULL;
+@@ -1586,12 +1595,24 @@ int siw_connect(struct iw_cm_id *id, struct iw_cm_conn_param *params)
+ 		cep->cm_id = NULL;
+ 		id->rem_ref(id);
+ 
+-		qp->cep = NULL;
+-		siw_cep_put(cep);
+-
+ 		cep->state = SIW_EPSTATE_CLOSED;
+ 
+-		siw_cep_set_free_and_put(cep);
++		/*
++		 * siw_qp_cm_drop() waits for the cep with the state_lock
++		 * held, so release the cep before taking that lock. A
++		 * concurrent QP state change may already have dropped the
++		 * association.
++		 */
++		siw_cep_set_free(cep);
++
++		down_write(&qp->state_lock);
++		if (qp->cep == cep) {
++			qp->cep = NULL;
++			siw_cep_put(cep);
++		}
++		up_write(&qp->state_lock);
++
++		siw_cep_put(cep);
+ 
+ 	} else if (s) {
+ 		sock_release(s);
 
 ---
-base-commit: a79543c10b2022bbe6bc557a4c2f945f3b959e9e
-change-id: 20261228-p-22-ee8bfb393a1b
+base-commit: 3e89eb91d933d52e6d160df46d26516103537b7d
+change-id: 20261228-siw-cep-77b9d8e64362
 
 Best regards,
 --  
