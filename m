@@ -1,131 +1,89 @@
-From: Christoph Krapp <achterin@gmail.com>
-Date: Wed, 30 Dec 2026 23:02:14 +0100
-Subject: [PATCH mt76] wifi: mt76: mt7915: free the firmware log buffer on
- unload
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH net 0/2] net: ethernet: mtk_eth_soc: fix clock and reset
+ work teardown
+Date: Wed, 30 Dec 2026 22:29:13 +0000
+Message-Id: <20261230-mtk-eth-reset-fixes-v1-0-6c2f84c7ce3a@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261230-mt7915-fwlog-leak-v1-1-6bd2a1e50ed4@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMyw6CMBBFf4XM2ol0jGD9FeNiWqZQxWJafCSEf
- 7fF5Tk59y6QJHpJcK4WiPL2yU8hg9pVYAcOvaDvMgPV1Cg61PiYW62O6D7j1OMofEfXmpNmcqR
- JQ949ozj/3T4vkPMGrn+bXuYmdi53pTOcBE3kYIeigun2W72uP+4RDG+WAAAA
-X-Change-ID: 20261230-mt7915-fwlog-leak-f7b89a2f2929
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWN2wrCMBBEf6Xss4tNC6X4K+JDsk7tekklG0Uo/
+ XcTfZzLmVnJkBRGh2alhLeaLrEIt2tIZh8vYD0XTV3bDa7rW37kGyPPnGDIPOkHxoOEMYy9F+e
+ ECvlM+AUFPFJEptPftFe4QnLdq7XgDRySjzJXa5kmFfX3fSG4ftG2fQEBK1bEoAAAAA==
+X-Change-ID: 20261230-mtk-eth-reset-fixes-6cb8b83ac11c
 To: Felix Fietkau <nbd@nbd.name>, Lorenzo Bianconi <lorenzo@kernel.org>, 
- Ryder Lee <ryder.lee@mediatek.com>
-Cc: Shayne Chen <shayne.chen@mediatek.com>, 
- Sean Wang <sean.wang@mediatek.com>, linux-wireless@vger.kernel.org, 
- linux-mediatek@lists.infradead.org, Christoph Krapp <achterin@gmail.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798668134; l=4453;
- i=achterin@gmail.com; s=20261228; h=from:subject:message-id;
- bh=SGKAyyxOn3+gtrgVJEa/TdQeDkmw7m8fRN3TEMDQJdA=;
- b=961MsreQUbR2JjJA5G5qVXrLi60p1nUlElyZ71yX7iM45ANYlnwHeH8wf2h5/AcEupjYRU0Tk
- yETVHQEHcXGCxAJuopAaUDI85IStB/3sYbHR2AVpxmxt85EPYFY50+f
-X-Developer-Key: i=achterin@gmail.com; a=ed25519;
- pk=9L4CrZCPWHcNu/C6ylT1u733Wn02NIbhnh/RsIJjeW4=
-X-Endpoint-Received: by B4 Relay for achterin@gmail.com/20261228 with auth_id=2023
+ Andrew Lunn <andrew+netdev@lunn.ch>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
+ Matthias Brugger <matthias.bgg@gmail.com>, 
+ AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
+ Russell King <linux@armlinux.org.uk>, Alexei Starovoitov <ast@kernel.org>, 
+ Daniel Borkmann <daniel@iogearbox.net>, 
+ Jesper Dangaard Brouer <hawk@kernel.org>, 
+ John Fastabend <john.fastabend@gmail.com>, 
+ Stanislav Fomichev <sdf@fomichev.me>, Sean Wang <sean.wang@mediatek.com>
+Cc: Frank Wunderlich <frank-w@public-files.de>, 
+ =?utf-8?q?Ar=C4=B1n=C3=A7_=C3=9CNAL?= <arinc.unal@arinc9.com>, 
+ netdev@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ linux-arm-kernel@lists.infradead.org, linux-mediatek@lists.infradead.org, 
+ John Crispin <john@phrozen.org>, Michael Lee <igvtee@gmail.com>, 
+ Stefan Roese <sr@denx.de>, bpf@vger.kernel.org, 
+ Piotr Kubik <piotr@kubik.pl>, Gleb Pesin <dormancygrace@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798669755; l=2222;
+ i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
+ bh=A5DdqvA0n/hqvIb5i+e2biUYhxowTwEQEyCRg35N/F0=;
+ b=aH48rqSNt51Uu3jUJxP/lTifn/7g6qkVXoWxjB3mgSAlfHi0T7mOiZplr2o/tWMSNp1TFgM8U
+ usCQS7jTWpeBr3AXlDfcC2fYEhuaNN5OjjRFoy9FjZ9KoaBH+XX7lJ7
+X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
+ pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
+X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Writing to fw_debug_bin in debugfs opens a relay channel for the firmware
-log, but nothing closes it. If the log was used, every unload of the driver
-leaks its buffer of about 750 KiB.
+These two fixes were patches 3 and 4 of "net: ethernet: mtk_eth_soc:
+balance resources and teardown" v3. Jakub asked to send them on their
+own if they do not depend on the first two patches of that series.
+They do not: both apply to net without the rest and build there for
+arm64 and MIPS with W=1.
 
-Close the channel after the hw is unregistered and rx is stopped. Before
-that, another write to fw_debug_bin could open a new channel, and the
-firmware could still send log messages.
+Patch 1 disables the clocks again when the MT7628 reset fails in
+mtk_hw_init(). Patch 2 drains the DMA monitor and the reset worker
+before the netdevs are freed, in remove and in the failed-probe path.
 
-At this point, fwlog_data is already removed together with the debugfs
-directory of the hw. Do not remove it again in remove_buf_file_cb(). The
-callback itself has to stay, because relay_open() fails without it.
+The code is unchanged from v3. The AI review of v3 raised nothing on
+these two patches. Patch 2 has a longer commit message: a note for
+stable about disable_work_sync(), and what was run on hardware.
 
-Fixes: 988845c9361a ("mt76: mt7915: add support for passing chip/firmware debug data to user space")
-Signed-off-by: Christoph Krapp <achterin@gmail.com>
----
-I used an LLM (Claude) to find the leak, write the fix and run the test
-below on my router. I reviewed the patch and the results.
+Testing: on a Zbtlink ZBT-Z8102AX (MT7981B, two MACs), with only
+these two patches on net, five resets under traffic, ten unbinds
+right after a reset and 50 unbind/bind cycles completed. The kernel
+without the patches also completed them, so the race of patch 2 was
+not reproduced and the run only shows that nothing regressed. Both
+kernels still print the unbind warnings that the rest of the series
+fixes. The same steps were clean with the full series. On a ZBT
+WE826-T2 (MT7620A) unbind right after a TX timeout passed with the
+full series. Patch 1 only affects MT7628 and was only build-tested.
 
-Tested on a D-Link DIR-X1550 A1 (MT7621, MT7915DAN), using the mt76
-driver from this tree (238127baf887) on OpenWrt's 6.18 kernel and
-mac80211, with small changes to make it build there.
+The remaining six patches of that series depend on patch 2 and will
+follow as v4 once these are applied.
 
-I loaded and unloaded the driver three times and then counted the relay
-buffers that were left in /proc/vmallocinfo:
+Claude assisted with splitting these patches out of the larger series,
+the commit message of patch 2 and the build tests. OpenAI Codex (GPT-6)
+assisted with the original patches, as their commit messages say.
 
-                          without the fix    with the fix
-  log not used            0                  0
-  log used                3                  0
-
-With the fix, I also unloaded the driver three times while the firmware
-was sending log messages and fwlog_data was being read. The buffer was
-freed when the reader closed the file, without kernel warnings.
-
-mt7996 has the same code. I left it unchanged because I have not tested it.
----
- drivers/net/wireless/mediatek/mt76/mt7915/debugfs.c | 12 ++++++++++--
- drivers/net/wireless/mediatek/mt76/mt7915/init.c    |  1 +
- drivers/net/wireless/mediatek/mt76/mt7915/mt7915.h  |  1 +
- 3 files changed, 12 insertions(+), 2 deletions(-)
-
-diff --git a/drivers/net/wireless/mediatek/mt76/mt7915/debugfs.c b/drivers/net/wireless/mediatek/mt76/mt7915/debugfs.c
-index 05207f63f94c..5b8b74efecd2 100644
---- a/drivers/net/wireless/mediatek/mt76/mt7915/debugfs.c
-+++ b/drivers/net/wireless/mediatek/mt76/mt7915/debugfs.c
-@@ -567,8 +567,9 @@ create_buf_file_cb(const char *filename, struct dentry *parent, umode_t mode,
- static int
- remove_buf_file_cb(struct dentry *f)
- {
--	debugfs_remove(f);
--
-+	/* relay requires this callback, but the file is already removed
-+	 * together with the debugfs directory of the hw
-+	 */
- 	return 0;
- }
- 
-@@ -1310,6 +1311,13 @@ mt7915_debugfs_write_fwlog(struct mt7915_dev *dev, const void *hdr, int hdrlen,
- 	spin_unlock_irqrestore(&lock, flags);
- }
- 
-+/* call after the hw is unregistered and rx is stopped */
-+void mt7915_debugfs_close_fwlog(struct mt7915_dev *dev)
-+{
-+	relay_close(dev->relay_fwlog);
-+	dev->relay_fwlog = NULL;
-+}
-+
- void mt7915_debugfs_rx_fw_monitor(struct mt7915_dev *dev, const void *data, int len)
- {
- 	struct {
-diff --git a/drivers/net/wireless/mediatek/mt76/mt7915/init.c b/drivers/net/wireless/mediatek/mt76/mt7915/init.c
-index 4b3bf2648d3d..19e8c8515848 100644
---- a/drivers/net/wireless/mediatek/mt76/mt7915/init.c
-+++ b/drivers/net/wireless/mediatek/mt76/mt7915/init.c
-@@ -1375,6 +1375,7 @@ void mt7915_unregister_device(struct mt7915_dev *dev)
- 	mt7915_unregister_thermal(&dev->phy);
- 	mt76_unregister_device(&dev->mt76);
- 	mt7915_stop_hardware(dev);
-+	mt7915_debugfs_close_fwlog(dev);
- 
- 	mt76_free_device(&dev->mt76);
- }
-diff --git a/drivers/net/wireless/mediatek/mt76/mt7915/mt7915.h b/drivers/net/wireless/mediatek/mt76/mt7915/mt7915.h
-index e8d4c8ba4692..15750846ad9a 100644
---- a/drivers/net/wireless/mediatek/mt76/mt7915/mt7915.h
-+++ b/drivers/net/wireless/mediatek/mt76/mt7915/mt7915.h
-@@ -640,6 +640,7 @@ int mt7915_mcu_muru_debug_set(struct mt7915_dev *dev, bool enable);
- int mt7915_mcu_muru_debug_get(struct mt7915_phy *phy);
- int mt7915_mcu_wed_enable_rx_stats(struct mt7915_dev *dev);
- int mt7915_init_debugfs(struct mt7915_phy *phy);
-+void mt7915_debugfs_close_fwlog(struct mt7915_dev *dev);
- void mt7915_debugfs_rx_fw_monitor(struct mt7915_dev *dev, const void *data, int len);
- bool mt7915_debugfs_rx_log(struct mt7915_dev *dev, const void *data, int len);
- #ifdef CONFIG_MAC80211_DEBUGFS
+Link to v3: https://lore.kernel.org/r/20261223-mtk-eth-resource-fixes-v3-0-1d01af3e6104@gmail.com
 
 ---
-base-commit: 238127baf88779c7d6c4656baca0882affd8276d
-change-id: 20261230-mt7915-fwlog-leak-f7b89a2f2929
+Gleb Pesin (2):
+      net: ethernet: mtk_eth_soc: disable clocks on MT7628 reset failure
+      net: ethernet: mtk_eth_soc: drain reset work before teardown
+
+ drivers/net/ethernet/mediatek/mtk_eth_soc.c | 25 +++++++++++++++++--------
+ 1 file changed, 17 insertions(+), 8 deletions(-)
+---
+base-commit: a522a9955927556602df5ed2d8be68cd72531f16
+change-id: 20261230-mtk-eth-reset-fixes-6cb8b83ac11c
 
 Best regards,
 --  
-Christoph Krapp <achterin@gmail.com>
+Gleb Pesin <dormancygrace@gmail.com>
 
