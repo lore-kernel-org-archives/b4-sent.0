@@ -1,95 +1,112 @@
-From: Henrique Carvalho <haraujo-de-carvalho@tuxcare.com>
-Date: Wed, 30 Dec 2026 13:57:40 +0100
-Subject: [PATCH] NFSv4: remove callback ident when nfs_get_client() loses a
- race
+From: zengwenzheng <zengwenzheng@ncti-gba.cn>
+Date: Wed, 30 Dec 2026 22:03:48 +0800
+Subject: [PATCH] tty: pty: Send flow control characters while output is
+ stopped
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261230-b4-nfs-cb-ident-v1-1-8da39dae768e@tuxcare.com>
-X-B4-Tracking: v=1; b=H4sIAMT/NGsC/x2MywqAIBAAf0X23EKuPbBfiQ5Wa+3FQiOC8N+Tj
- sMw80LiKJxgUC9EviXJEQroSsGyu7AxyloYqKZOk6lxbjD4hMtcBIcLXU+erHbGcgulOiN7ef7
- jOOX8ASeWn9phAAAA
-X-Change-ID: 20261230-b4-nfs-cb-ident-a72f291a39e5
-To: Trond Myklebust <trondmy@kernel.org>, Anna Schumaker <anna@kernel.org>
-Cc: Benjamin Coddington <bcodding@hammerspace.com>, 
- linux-nfs@vger.kernel.org, stable@vger.kernel.org, 
- Henrique Carvalho <haraujo-de-carvalho@tuxcare.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798635465; l=2485;
- i=haraujo-de-carvalho@tuxcare.com; s=20261230; h=from:subject:message-id;
- bh=FOsIeARUp+N22KgzKZCW4kb7oC/ULm49lVD36e8yBxQ=;
- b=/GtxuNV/qSLAJZwuxzKFHA3GB38hEHzylhsJpEzFIV4HujMtocAIJdSRelX723zXPJXvjeB1m
- eP7iym7FC0fDxuVEsiipDWrCMJ6YfR0qdToxLU/DgF1YVuKPDwxEcSy
-X-Developer-Key: i=haraujo-de-carvalho@tuxcare.com; a=ed25519;
- pk=SCoN19f3P5jbeXhD7SbYFh0LcvsOFO6WM+xJsy/6O5Q=
-X-Endpoint-Received: by B4 Relay for haraujo-de-carvalho@tuxcare.com/20261230 with auth_id=2054
+Message-Id: <20261230-pty-xchar-v1-1-4204734223e0@ncti-gba.cn>
+X-B4-Tracking: v=1; b=H4sIAEMPNWsC/yWM0Q6CMAxFf4X02SasIKK/QnzYZpWaOEmLBkP4d
+ zd9PPeenBWMVdjgVK2g/BaTZ8rgdhXE0acbo1wyA9XUOWpqnOYPLvlSbPc9ddS3rjkcIfuT8lW
+ WX2s4/9le4c5xLoFiBG+MQX2KY5keXhJs2xdgxibUhAAAAA==
+X-Change-ID: 20261230-pty-xchar-458262841379
+To: gregkh@linuxfoundation.org, jirislaby@kernel.org
+Cc: linux-serial@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ teel4res@gmail.com
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798639429; l=3044;
+ i=zengwenzheng@ncti-gba.cn; s=nctigba01; h=from:subject:message-id;
+ bh=oNhu3knLlcmwka/JUdI9HgvYhc3p14DmGNlM9mGESeI=;
+ b=b+xj953Lkbpnv92k8x7UuqeRlhXKq25rE0kHajql4BDRQL3Do7Tc4lmj2UAN7N2iXXiQQZDvd
+ TUdWvdP4odaDSA7NOldOYf73E7u6z1glY5XLxY+WgMT1bMdkWRyWuls
+X-Developer-Key: i=zengwenzheng@ncti-gba.cn; a=ed25519;
+ pk=mzZOBwIIcXrlIx91GE+d+0VlVsFSE6X9j6CF09cRh+8=
+X-Endpoint-Received: by B4 Relay for zengwenzheng@ncti-gba.cn/nctigba01 with auth_id=2044
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-nfs_get_client() drops nfs_client_lock while it allocates a new client.
-If another mount of the same server adds its client in the meantime, the
-new one is not needed and is freed with ->free_client(). The same is done
-if nfs_match_client() returns an error at that point.
+After tcflow(fd, TCOOFF), TCIOFF and TCION succeed on a PTY but the
+peer never receives the STOP or START character, even after TCOON.
 
-For NFSv4.0, nfs4_alloc_client() has already stored the new client in
-cb_ident_idr. This path never removes the entry, so the idr keeps a
-pointer to freed memory. A later callback with that ident makes
-nfs4_find_client_ident() take a reference on it:
+Without a send_xchar callback, tty_send_xchar() tries to restart
+output before calling pty_write(). TCOOFF prevents start_tty() from
+restarting output, so pty_write() returns zero and the character is
+lost.
 
-  BUG: KASAN: slab-use-after-free in nfs4_find_client_ident+0x7f/0xe0
-  Write of size 4 at addr ffff888005598000 by task NFSv4 callback/84
-  Call Trace:
-   nfs4_find_client_ident+0x7f/0xe0
-   nfs4_callback_compound+0x2f0/0x1430
-   nfs_callback_dispatch+0x85/0xf0
-   svc_process_common+0x104b/0x1950
-   svc_process+0x5ff/0xb80
-   svc_recv+0x18e6/0x2530
-   nfs4_callback_svc+0xbb/0x140
+Implement send_xchar for both ends of UNIX98 and legacy PTYs. Push
+the character directly into the peer's flip buffer without changing
+the flow control state or allowing ordinary writes to proceed.
 
-A similar fix, commit d05c2007b3d8 ("NFSv4: remove callback IDR entry on
-client allocation failure"), fixed the error path of
-nfs4_alloc_client(), but not this one.
+Developed with assistance from OpenAI Codex.
 
-Drop the new client with nfs_put_client() instead. The new client was
-never added to nfs_client_list, so initialise cl_share_link for the
-list_del() in nfs_put_client().
-
-Fixes: f4eecd5da342 ("NFS implement v4.0 callback_ident")
-Cc: stable@vger.kernel.org
-Assisted-by: Claude:claude-opus-5-6
-Signed-off-by: Henrique Carvalho <haraujo-de-carvalho@tuxcare.com>
+Reported-by: Cheng Yongkang <teel4res@gmail.com>
+Link: https://lore.kernel.org/r/20261115163638.226086-1-teel4res@gmail.com/
+Signed-off-by: zengwenzheng <zengwenzheng@ncti-gba.cn>
 ---
- fs/nfs/client.c | 4 ++--
- 1 file changed, 2 insertions(+), 2 deletions(-)
+I tested both ends of UNIX98 and legacy PTYs in x86_64 QEMU.
+With output stopped, the peer received neither character before
+the change and both characters afterwards. Ordinary nonblocking
+writes still returned EAGAIN until TCOON.
 
-diff --git a/fs/nfs/client.c b/fs/nfs/client.c
-index 400539cdb0ec..fa30bbf1449b 100644
---- a/fs/nfs/client.c
-+++ b/fs/nfs/client.c
-@@ -173,6 +173,7 @@ struct nfs_client *nfs_alloc_client(const struct nfs_client_initdata *cl_init)
- 			goto error_cleanup;
- 	}
+This addresses the PTY part of the report only.
+---
+ drivers/tty/pty.c | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/drivers/tty/pty.c b/drivers/tty/pty.c
+index cece2efa5868..a230883b51f7 100644
+--- a/drivers/tty/pty.c
++++ b/drivers/tty/pty.c
+@@ -116,6 +116,12 @@ static ssize_t pty_write(struct tty_struct *tty, const u8 *buf, size_t c)
+ 	return tty_insert_flip_string_and_push_buffer(to->port, buf, c);
+ }
  
-+	INIT_LIST_HEAD(&clp->cl_share_link);
- 	INIT_LIST_HEAD(&clp->cl_superblocks);
- 	clp->cl_rpcclient = ERR_PTR(-EINVAL);
- 
-@@ -454,8 +455,7 @@ struct nfs_client *nfs_get_client(const struct nfs_client_initdata *cl_init)
- 		clp = nfs_match_client(cl_init);
- 		if (clp) {
- 			spin_unlock(&nn->nfs_client_lock);
--			if (new)
--				new->rpc_ops->free_client(new);
-+			nfs_put_client(new);
- 			if (IS_ERR(clp))
- 				return clp;
- 			return nfs_found_client(cl_init, clp);
++static void pty_send_xchar(struct tty_struct *tty, u8 ch)
++{
++	/* Flow control characters must pass even when output is stopped. */
++	tty_insert_flip_string_and_push_buffer(tty->link->port, &ch, 1);
++}
++
+ /**
+  *	pty_write_room	-	write space
+  *	@tty: tty we are writing from
+@@ -493,6 +499,7 @@ static const struct tty_operations master_pty_ops_bsd = {
+ 	.open = pty_open,
+ 	.close = pty_close,
+ 	.write = pty_write,
++	.send_xchar = pty_send_xchar,
+ 	.write_room = pty_write_room,
+ 	.flush_buffer = pty_flush_buffer,
+ 	.unthrottle = pty_unthrottle,
+@@ -508,6 +515,7 @@ static const struct tty_operations slave_pty_ops_bsd = {
+ 	.open = pty_open,
+ 	.close = pty_close,
+ 	.write = pty_write,
++	.send_xchar = pty_send_xchar,
+ 	.write_room = pty_write_room,
+ 	.flush_buffer = pty_flush_buffer,
+ 	.unthrottle = pty_unthrottle,
+@@ -723,6 +731,7 @@ static const struct tty_operations ptm_unix98_ops = {
+ 	.open = pty_open,
+ 	.close = pty_close,
+ 	.write = pty_write,
++	.send_xchar = pty_send_xchar,
+ 	.write_room = pty_write_room,
+ 	.flush_buffer = pty_flush_buffer,
+ 	.unthrottle = pty_unthrottle,
+@@ -740,6 +749,7 @@ static const struct tty_operations pty_unix98_ops = {
+ 	.open = pty_open,
+ 	.close = pty_close,
+ 	.write = pty_write,
++	.send_xchar = pty_send_xchar,
+ 	.write_room = pty_write_room,
+ 	.flush_buffer = pty_flush_buffer,
+ 	.unthrottle = pty_unthrottle,
 
 ---
-base-commit: 19ccdec18fd37b0d8444f1eccf231f2e344450a2
-change-id: 20261230-b4-nfs-cb-ident-a72f291a39e5
+base-commit: f69035c81d74357401522b7e4275fa6d7f482a85
+change-id: 20261230-pty-xchar-458262841379
 
 Best regards,
--- 
-Henrique Carvalho <haraujo-de-carvalho@tuxcare.com>
+--  
+zengwenzheng <zengwenzheng@ncti-gba.cn>
 
