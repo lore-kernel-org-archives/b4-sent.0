@@ -1,11 +1,11 @@
 From: Jian Hu <jian.hu@amlogic.com>
-Date: Wed, 30 Dec 2026 20:15:50 +0800
-Subject: [PATCH RFT v5 11/16] clk: meson: g12a: Model the PLL pre-divider
+Date: Wed, 30 Dec 2026 20:15:51 +0800
+Subject: [PATCH RFT v5 12/16] clk: meson: meson8: Model the PLL pre-divider
  as a divider clock
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261230-meson_refactor_n-v5-11-d2400c9284d9@amlogic.com>
+Message-Id: <20261230-meson_refactor_n-v5-12-d2400c9284d9@amlogic.com>
 References: <20261230-meson_refactor_n-v5-0-d2400c9284d9@amlogic.com>
 In-Reply-To: <20261230-meson_refactor_n-v5-0-d2400c9284d9@amlogic.com>
 To: Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
@@ -24,11 +24,11 @@ Cc: Carlo Caione <ccaione@baylibre.com>, linux-clk@vger.kernel.org,
  linux-arm-kernel@lists.infradead.org, devicetree@vger.kernel.org, 
  Jian Hu <jian.hu@amlogic.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798632963; l=16912;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798632963; l=11195;
  i=jian.hu@amlogic.com; s=20260415; h=from:subject:message-id;
- bh=H1SHJZfgNN7pqUuM8wn4UDhRFGFe7+a3ktoNcS/kxVA=;
- b=z+VyA7bXGhB3lPXn87xLYPzkf6qQ4OdZ4L4AlPSvYhmCYDezQ/tvTjwSrHF4349PPwlB5kqCR
- ulz5HQkU5LRD98rKUwS8ZcOboqJZIXv0UtX4b+/Ovr/wHACAUzPxMbd
+ bh=2/5Tc/+CL5mVuhWsKpeES59unfl/9xV4BcLr1tACJ6s=;
+ b=WmDioGDvo2F9AFT4L4ZHkmyVv8e4MnI0SWdAdRdy6iqvhStBs1yxshwx0ywzLX88wn2blkC0L
+ UThocKQNOzRDGgRgEab10k0RRJDagr2nATAX7cHiN2svHGg6yzdHCY1
 X-Developer-Key: i=jian.hu@amlogic.com; a=ed25519;
  pk=zHUE+rNtH9z+Sb8au1/elWknjFQmy5QDVkBoxleuOIA=
 X-Endpoint-Received: by B4 Relay for jian.hu@amlogic.com/20260415 with auth_id=735
@@ -39,23 +39,85 @@ although it is a plain divider between the input clock and the DCO.
 
 Model it as a regular divider clock and make it the parent of the DCO.
 
+Change the gp pll table n to 1, so the pre-divider is not applied twice.
+
 Signed-off-by: Jian Hu <jian.hu@amlogic.com>
 ---
- drivers/clk/meson/g12a.c | 254 ++++++++++++++++++++++++++++++++++++-----------
- 1 file changed, 196 insertions(+), 58 deletions(-)
+ drivers/clk/meson/meson8-ddr.c |  27 ++++++--
+ drivers/clk/meson/meson8b.c    | 149 +++++++++++++++++++++++++++++++----------
+ 2 files changed, 133 insertions(+), 43 deletions(-)
 
-diff --git a/drivers/clk/meson/g12a.c b/drivers/clk/meson/g12a.c
-index beed610e4a82..1bc27aff7140 100644
---- a/drivers/clk/meson/g12a.c
-+++ b/drivers/clk/meson/g12a.c
-@@ -137,6 +137,23 @@
- #define HHI_SYS1_PLL_CNTL5		0x394
- #define HHI_SYS1_PLL_CNTL6		0x398
+diff --git a/drivers/clk/meson/meson8-ddr.c b/drivers/clk/meson/meson8-ddr.c
+index 0f93774f7371..6fb0efd86088 100644
+--- a/drivers/clk/meson/meson8-ddr.c
++++ b/drivers/clk/meson/meson8-ddr.c
+@@ -23,6 +23,23 @@
+ #define DDR_CLK_CNTL			0x18
+ #define DDR_CLK_STS			0x1c
  
-+static struct clk_regmap g12a_fixed_prediv = {
++static struct clk_regmap meson8_ddr_prediv = {
 +	.data = &(struct clk_regmap_div_data){
-+		.offset = HHI_FIX_PLL_CNTL0,
-+		.shift	= 10,
++		.offset = AM_DDR_PLL_CNTL,
++		.shift	= 9,
++		.width	= 5,
++		.flags	= CLK_DIVIDER_ONE_BASED | CLK_DIVIDER_INVALID_ZERO,
++	},
++	.hw.init = &(struct clk_init_data){
++		.name = "ddr_prediv",
++		.ops = &clk_regmap_divider_ro_ops,
++		.parent_data = &(const struct clk_parent_data) {
++			.fw_name = "xtal",
++		},
++		.num_parents = 1,
++	},
++};
++
+ static struct clk_regmap meson8_ddr_pll_dco = {
+ 	.data = &(struct meson_clk_pll_data){
+ 		.en = {
+@@ -35,11 +52,6 @@ static struct clk_regmap meson8_ddr_pll_dco = {
+ 			.shift   = 0,
+ 			.width   = 9,
+ 		},
+-		.n = {
+-			.reg_off = AM_DDR_PLL_CNTL,
+-			.shift   = 9,
+-			.width   = 5,
+-		},
+ 		.l = {
+ 			.reg_off = AM_DDR_PLL_CNTL,
+ 			.shift   = 31,
+@@ -54,8 +66,8 @@ static struct clk_regmap meson8_ddr_pll_dco = {
+ 	.hw.init = &(struct clk_init_data){
+ 		.name = "ddr_pll_dco",
+ 		.ops = &meson_clk_pll_ro_ops,
+-		.parent_data = &(const struct clk_parent_data) {
+-			.fw_name = "xtal",
++		.parent_hws = (const struct clk_hw *[]) {
++			&meson8_ddr_prediv.hw
+ 		},
+ 		.num_parents = 1,
+ 	},
+@@ -79,6 +91,7 @@ static struct clk_regmap meson8_ddr_pll = {
+ };
+ 
+ static struct clk_hw *meson8_ddr_hw_clks[] = {
++	[DDR_CLKID_DDR_PREDIV]		= &meson8_ddr_prediv.hw,
+ 	[DDR_CLKID_DDR_PLL_DCO]		= &meson8_ddr_pll_dco.hw,
+ 	[DDR_CLKID_DDR_PLL]		= &meson8_ddr_pll.hw,
+ };
+diff --git a/drivers/clk/meson/meson8b.c b/drivers/clk/meson/meson8b.c
+index bc029c6ab622..974941f7f467 100644
+--- a/drivers/clk/meson/meson8b.c
++++ b/drivers/clk/meson/meson8b.c
+@@ -119,6 +119,25 @@ static const struct pll_params_table sys_pll_params_table[] = {
+ 	{ /* sentinel */ },
+ };
+ 
++static struct clk_regmap meson8b_fixed_prediv = {
++	.data = &(struct clk_regmap_div_data){
++		.offset = HHI_MPLL_CNTL,
++		.shift	= 9,
 +		.width	= 5,
 +		.flags	= CLK_DIVIDER_ONE_BASED | CLK_DIVIDER_INVALID_ZERO,
 +	},
@@ -64,53 +126,117 @@ index beed610e4a82..1bc27aff7140 100644
 +		.ops = &clk_regmap_divider_ro_ops,
 +		.parent_data = &(const struct clk_parent_data) {
 +			.fw_name = "xtal",
++			.name = "xtal",
++			.index = -1,
 +		},
 +		.num_parents = 1,
 +	},
 +};
 +
- static struct clk_regmap g12a_fixed_pll_dco = {
+ static struct clk_regmap meson8b_fixed_pll_dco = {
  	.data = &(struct meson_clk_pll_data){
  		.en = {
-@@ -149,11 +166,6 @@ static struct clk_regmap g12a_fixed_pll_dco = {
+@@ -131,11 +150,6 @@ static struct clk_regmap meson8b_fixed_pll_dco = {
  			.shift   = 0,
- 			.width   = 8,
+ 			.width   = 9,
  		},
 -		.n = {
--			.reg_off = HHI_FIX_PLL_CNTL0,
--			.shift   = 10,
+-			.reg_off = HHI_MPLL_CNTL,
+-			.shift   = 9,
 -			.width   = 5,
 -		},
  		.frac = {
- 			.reg_off = HHI_FIX_PLL_CNTL1,
+ 			.reg_off = HHI_MPLL_CNTL2,
  			.shift   = 0,
-@@ -173,8 +185,8 @@ static struct clk_regmap g12a_fixed_pll_dco = {
+@@ -155,10 +169,8 @@ static struct clk_regmap meson8b_fixed_pll_dco = {
  	.hw.init = &(struct clk_init_data){
  		.name = "fixed_pll_dco",
  		.ops = &meson_clk_pll_ro_ops,
 -		.parent_data = &(const struct clk_parent_data) {
 -			.fw_name = "xtal",
+-			.name = "xtal",
+-			.index = -1,
 +		.parent_hws = (const struct clk_hw *[]) {
-+			&g12a_fixed_prediv.hw
++			&meson8b_fixed_prediv.hw
  		},
  		.num_parents = 1,
  	},
-@@ -201,6 +213,30 @@ static struct clk_regmap g12a_fixed_pll = {
+@@ -185,17 +197,42 @@ static struct clk_regmap meson8b_fixed_pll = {
  	},
  };
  
 +/* Force the pre-divider at 1 to minimize PLL jitter */
-+static const struct clk_div_table g12a_pll_prediv_div_table[] = {
++static const struct clk_div_table meson8b_pll_prediv_div_table[] = {
 +	{ .val = 1, .div = 1 },
 +	{ /* sentinel */ }
 +};
 +
-+static struct clk_regmap g12a_sys_prediv = {
++static struct clk_regmap meson8b_hdmi_prediv = {
 +	.data = &(struct clk_regmap_div_data){
-+		.offset = HHI_SYS_PLL_CNTL0,
++		.offset = HHI_VID_PLL_CNTL,
 +		.shift	= 10,
 +		.width	= 5,
-+		.table	= g12a_pll_prediv_div_table,
++		.table	= meson8b_pll_prediv_div_table,
++		.flags	= CLK_DIVIDER_INVALID_ZERO,
++	},
++	.hw.init = &(struct clk_init_data){
++		.name = "hdmi_prediv",
++		.ops = &clk_regmap_divider_ops,
++		.parent_data = &(const struct clk_parent_data) {
++			.fw_name = "xtal",
++			.index = -1,
++		},
++		.num_parents = 1,
++	},
++};
++
+ static struct clk_fixed_factor hdmi_pll_dco_in = {
+ 	.mult = 2,
+ 	.div = 1,
+ 	.hw.init = &(struct clk_init_data){
+ 		.name = "hdmi_pll_dco_in",
+ 		.ops = &clk_fixed_factor_ops,
+-		.parent_data = &(const struct clk_parent_data) {
+-			.fw_name = "xtal",
+-			.index = -1,
++		.parent_hws = (const struct clk_hw *[]) {
++			&meson8b_hdmi_prediv.hw
+ 		},
+ 		.num_parents = 1,
++		.flags = CLK_SET_RATE_PARENT,
+ 	},
+ };
+ 
+@@ -247,11 +284,6 @@ static struct clk_regmap meson8b_hdmi_pll_dco = {
+ 			.shift   = 0,
+ 			.width   = 9,
+ 		},
+-		.n = {
+-			.reg_off = HHI_VID_PLL_CNTL,
+-			.shift   = 10,
+-			.width   = 5,
+-		},
+ 		.frac = {
+ 			.reg_off = HHI_VID_PLL_CNTL2,
+ 			.shift   = 0,
+@@ -279,6 +311,7 @@ static struct clk_regmap meson8b_hdmi_pll_dco = {
+ 			&hdmi_pll_dco_in.hw
+ 		},
+ 		.num_parents = 1,
++		.flags = CLK_SET_RATE_PARENT,
+ 	},
+ };
+ 
+@@ -318,6 +351,26 @@ static struct clk_regmap meson8b_hdmi_pll_hdmi_out = {
+ 	},
+ };
+ 
++static struct clk_regmap meson8b_sys_prediv = {
++	.data = &(struct clk_regmap_div_data){
++		.offset = HHI_SYS_PLL_CNTL,
++		.shift	= 9,
++		.width	= 5,
++		.table	= meson8b_pll_prediv_div_table,
 +		.flags	= CLK_DIVIDER_INVALID_ZERO,
 +	},
 +	.hw.init = &(struct clk_init_data){
@@ -118,454 +244,158 @@ index beed610e4a82..1bc27aff7140 100644
 +		.ops = &clk_regmap_divider_ops,
 +		.parent_data = &(const struct clk_parent_data) {
 +			.fw_name = "xtal",
++			.name = "xtal",
++			.index = -1,
 +		},
 +		.num_parents = 1,
 +	},
 +};
 +
- static const struct pll_mult_range g12a_sys_pll_mult_range = {
- 	.min = 128,
- 	.max = 250,
-@@ -218,11 +254,6 @@ static struct clk_regmap g12a_sys_pll_dco = {
+ static struct clk_regmap meson8b_sys_pll_dco = {
+ 	.data = &(struct meson_clk_pll_data){
+ 		.en = {
+@@ -330,11 +383,6 @@ static struct clk_regmap meson8b_sys_pll_dco = {
  			.shift   = 0,
- 			.width   = 8,
+ 			.width   = 9,
  		},
 -		.n = {
--			.reg_off = HHI_SYS_PLL_CNTL0,
--			.shift   = 10,
+-			.reg_off = HHI_SYS_PLL_CNTL,
+-			.shift   = 9,
 -			.width   = 5,
 -		},
  		.l = {
- 			.reg_off = HHI_SYS_PLL_CNTL0,
+ 			.reg_off = HHI_SYS_PLL_CNTL,
  			.shift   = 31,
-@@ -238,12 +269,12 @@ static struct clk_regmap g12a_sys_pll_dco = {
+@@ -350,12 +398,11 @@ static struct clk_regmap meson8b_sys_pll_dco = {
  	.hw.init = &(struct clk_init_data){
  		.name = "sys_pll_dco",
  		.ops = &meson_clk_pll_ops,
 -		.parent_data = &(const struct clk_parent_data) {
 -			.fw_name = "xtal",
+-			.name = "xtal",
+-			.index = -1,
 +		.parent_hws = (const struct clk_hw *[]) {
-+			&g12a_sys_prediv.hw
++			&meson8b_sys_prediv.hw
  		},
  		.num_parents = 1,
- 		/* This clock feeds the CPU, avoid disabling it */
--		.flags = CLK_IS_CRITICAL,
-+		.flags = CLK_SET_RATE_PARENT | CLK_IS_CRITICAL,
++		.flags = CLK_SET_RATE_PARENT,
  	},
  };
  
-@@ -265,6 +296,24 @@ static struct clk_regmap g12a_sys_pll = {
+@@ -2035,6 +2082,32 @@ static struct clk_regmap meson8b_mali = {
  	},
  };
  
-+static struct clk_regmap g12b_sys1_prediv = {
++/* The GP PLL needs pre-divider 3 to achieve the target frequency 364Mhz */
++static const struct clk_div_table meson8b_gp_prediv_div_table[] = {
++	{ .val = 3, .div = 3 },
++	{ /* sentinel */ }
++};
++
++static struct clk_regmap meson8m2_gp_prediv = {
 +	.data = &(struct clk_regmap_div_data){
-+		.offset = HHI_SYS1_PLL_CNTL0,
-+		.shift	= 10,
++		.offset = HHI_GP_PLL_CNTL,
++		.shift	= 9,
 +		.width	= 5,
-+		.table	= g12a_pll_prediv_div_table,
++		.table	= meson8b_gp_prediv_div_table,
 +		.flags	= CLK_DIVIDER_INVALID_ZERO,
 +	},
 +	.hw.init = &(struct clk_init_data){
-+		.name = "sys1_prediv",
++		.name = "gp_prediv",
 +		.ops = &clk_regmap_divider_ops,
 +		.parent_data = &(const struct clk_parent_data) {
 +			.fw_name = "xtal",
++			.name = "xtal",
++			.index = -1,
 +		},
 +		.num_parents = 1,
 +	},
 +};
 +
- static struct clk_regmap g12b_sys1_pll_dco = {
- 	.data = &(struct meson_clk_pll_data){
- 		.en = {
-@@ -277,11 +326,6 @@ static struct clk_regmap g12b_sys1_pll_dco = {
+ static const struct reg_sequence meson8m2_gp_pll_init_regs[] = {
+ 	{ .reg = HHI_GP_PLL_CNTL2,	.def = 0x59c88000 },
+ 	{ .reg = HHI_GP_PLL_CNTL3,	.def = 0xca463823 },
+@@ -2043,7 +2116,7 @@ static const struct reg_sequence meson8m2_gp_pll_init_regs[] = {
+ };
+ 
+ static const struct pll_params_table meson8m2_gp_pll_params_table[] = {
+-	PLL_PARAMS(182, 3),
++	PLL_PARAMS(182, 1),
+ 	{ /* sentinel */ },
+ };
+ 
+@@ -2059,11 +2132,6 @@ static struct clk_regmap meson8m2_gp_pll_dco = {
  			.shift   = 0,
- 			.width   = 8,
+ 			.width   = 9,
  		},
 -		.n = {
--			.reg_off = HHI_SYS1_PLL_CNTL0,
--			.shift   = 10,
+-			.reg_off = HHI_GP_PLL_CNTL,
+-			.shift   = 9,
 -			.width   = 5,
 -		},
  		.l = {
- 			.reg_off = HHI_SYS1_PLL_CNTL0,
+ 			.reg_off = HHI_GP_PLL_CNTL,
  			.shift   = 31,
-@@ -297,12 +341,12 @@ static struct clk_regmap g12b_sys1_pll_dco = {
+@@ -2081,12 +2149,11 @@ static struct clk_regmap meson8m2_gp_pll_dco = {
  	.hw.init = &(struct clk_init_data){
- 		.name = "sys1_pll_dco",
+ 		.name = "gp_pll_dco",
  		.ops = &meson_clk_pll_ops,
 -		.parent_data = &(const struct clk_parent_data) {
 -			.fw_name = "xtal",
+-			.name = "xtal",
+-			.index = -1,
 +		.parent_hws = (const struct clk_hw *[]) {
-+			&g12b_sys1_prediv.hw
- 		},
- 		.num_parents = 1,
- 		/* This clock feeds the CPU, avoid disabling it */
--		.flags = CLK_IS_CRITICAL,
-+		.flags = CLK_SET_RATE_PARENT | CLK_IS_CRITICAL,
- 	},
- };
- 
-@@ -386,6 +430,24 @@ static struct clk_fixed_factor g12b_sys1_pll_div16 = {
- 	},
- };
- 
-+static struct clk_regmap g12a_gp0_prediv = {
-+	.data = &(struct clk_regmap_div_data){
-+		.offset = HHI_GP0_PLL_CNTL0,
-+		.shift	= 10,
-+		.width	= 5,
-+		.table	= g12a_pll_prediv_div_table,
-+		.flags	= CLK_DIVIDER_INVALID_ZERO,
-+	},
-+	.hw.init = &(struct clk_init_data){
-+		.name = "gp0_prediv",
-+		.ops = &clk_regmap_divider_ops,
-+		.parent_data = &(const struct clk_parent_data) {
-+			.fw_name = "xtal",
-+		},
-+		.num_parents = 1,
-+	},
-+};
-+
- static const struct pll_mult_range g12a_gp0_pll_mult_range = {
- 	.min = 125,
- 	.max = 255,
-@@ -415,11 +477,6 @@ static struct clk_regmap g12a_gp0_pll_dco = {
- 			.shift   = 0,
- 			.width   = 8,
- 		},
--		.n = {
--			.reg_off = HHI_GP0_PLL_CNTL0,
--			.shift   = 10,
--			.width   = 5,
--		},
- 		.frac = {
- 			.reg_off = HHI_GP0_PLL_CNTL1,
- 			.shift   = 0,
-@@ -442,10 +499,11 @@ static struct clk_regmap g12a_gp0_pll_dco = {
- 	.hw.init = &(struct clk_init_data){
- 		.name = "gp0_pll_dco",
- 		.ops = &meson_clk_pll_ops,
--		.parent_data = &(const struct clk_parent_data) {
--			.fw_name = "xtal",
-+		.parent_hws = (const struct clk_hw *[]) {
-+			&g12a_gp0_prediv.hw
++			&meson8m2_gp_prediv.hw
  		},
  		.num_parents = 1,
 +		.flags = CLK_SET_RATE_PARENT,
  	},
  };
  
-@@ -468,6 +526,23 @@ static struct clk_regmap g12a_gp0_pll = {
- 	},
- };
- 
-+static struct clk_regmap sm1_gp1_prediv = {
-+	.data = &(struct clk_regmap_div_data){
-+		.offset = HHI_GP1_PLL_CNTL0,
-+		.shift	= 10,
-+		.width	= 5,
-+		.flags	= CLK_DIVIDER_ONE_BASED | CLK_DIVIDER_INVALID_ZERO,
-+	},
-+	.hw.init = &(struct clk_init_data){
-+		.name = "gp1_prediv",
-+		.ops = &clk_regmap_divider_ro_ops,
-+		.parent_data = &(const struct clk_parent_data) {
-+			.fw_name = "xtal",
-+		},
-+		.num_parents = 1,
-+	},
-+};
-+
- static struct clk_regmap sm1_gp1_pll_dco = {
- 	.data = &(struct meson_clk_pll_data){
- 		.en = {
-@@ -480,11 +555,6 @@ static struct clk_regmap sm1_gp1_pll_dco = {
- 			.shift   = 0,
- 			.width   = 8,
- 		},
--		.n = {
--			.reg_off = HHI_GP1_PLL_CNTL0,
--			.shift   = 10,
--			.width   = 5,
--		},
- 		.frac = {
- 			.reg_off = HHI_GP1_PLL_CNTL1,
- 			.shift   = 0,
-@@ -504,8 +574,8 @@ static struct clk_regmap sm1_gp1_pll_dco = {
- 	.hw.init = &(struct clk_init_data){
- 		.name = "gp1_pll_dco",
- 		.ops = &meson_clk_pll_ro_ops,
--		.parent_data = &(const struct clk_parent_data) {
--			.fw_name = "xtal",
-+		.parent_hws = (const struct clk_hw *[]) {
-+			&sm1_gp1_prediv.hw
- 		},
- 		.num_parents = 1,
- 		/* This clock feeds the DSU, avoid disabling it */
-@@ -531,6 +601,24 @@ static struct clk_regmap sm1_gp1_pll = {
- 	},
- };
- 
-+static struct clk_regmap g12a_hifi_prediv = {
-+	.data = &(struct clk_regmap_div_data){
-+		.offset = HHI_HIFI_PLL_CNTL0,
-+		.shift	= 10,
-+		.width	= 5,
-+		.table	= g12a_pll_prediv_div_table,
-+		.flags	= CLK_DIVIDER_INVALID_ZERO,
-+	},
-+	.hw.init = &(struct clk_init_data){
-+		.name = "hifi_prediv",
-+		.ops = &clk_regmap_divider_ops,
-+		.parent_data = &(const struct clk_parent_data) {
-+			.fw_name = "xtal",
-+		},
-+		.num_parents = 1,
-+	},
-+};
-+
- /*
-  * Internal hifi pll emulation configuration parameters
-  */
-@@ -555,11 +643,6 @@ static struct clk_regmap g12a_hifi_pll_dco = {
- 			.shift   = 0,
- 			.width   = 8,
- 		},
--		.n = {
--			.reg_off = HHI_HIFI_PLL_CNTL0,
--			.shift   = 10,
--			.width   = 5,
--		},
- 		.frac = {
- 			.reg_off = HHI_HIFI_PLL_CNTL1,
- 			.shift   = 0,
-@@ -583,10 +666,11 @@ static struct clk_regmap g12a_hifi_pll_dco = {
- 	.hw.init = &(struct clk_init_data){
- 		.name = "hifi_pll_dco",
- 		.ops = &meson_clk_pll_ops,
--		.parent_data = &(const struct clk_parent_data) {
--			.fw_name = "xtal",
-+		.parent_hws = (const struct clk_hw *[]) {
-+			&g12a_hifi_prediv.hw
- 		},
- 		.num_parents = 1,
-+		.flags = CLK_SET_RATE_PARENT,
- 	},
- };
- 
-@@ -609,6 +693,32 @@ static struct clk_regmap g12a_hifi_pll = {
- 	},
- };
- 
-+static struct clk_regmap g12a_pcie_prediv = {
-+	.data = &(struct clk_regmap_div_data){
-+		.offset = HHI_PCIE_PLL_CNTL0,
-+		.shift	= 10,
-+		.width	= 5,
-+		.table	= g12a_pll_prediv_div_table,
-+		.flags	= CLK_DIVIDER_INVALID_ZERO,
-+	},
-+	.hw.init = &(struct clk_init_data){
-+		.name = "pcie_prediv",
-+		.ops = &clk_regmap_divider_ops,
-+		.parent_data = &(const struct clk_parent_data) {
-+			.fw_name = "xtal",
-+		},
-+		.num_parents = 1,
-+		/*
-+		 * The PCIe prediv register reads zero on power-on.
-+		 * CLK_DIVIDER_INVALID_ZERO makes the first rate return 0 Hz,
-+		 * which gets cached by CCF. The PCIe PLL enable callback
-+		 * later writes a valid non-zero divider value. Use
-+		 * CLK_GET_RATE_NOCACHE to avoid stale cached rate.
-+		 */
-+		.flags = CLK_GET_RATE_NOCACHE,
-+	},
-+};
-+
- /*
-  * The Meson G12A PCIE PLL is fined tuned to deliver a very precise
-  * 100MHz reference clock for the PCIe Analog PHY, and thus requires
-@@ -647,11 +757,6 @@ static struct clk_regmap g12a_pcie_pll_dco = {
- 			.shift   = 0,
- 			.width   = 8,
- 		},
--		.n = {
--			.reg_off = HHI_PCIE_PLL_CNTL0,
--			.shift   = 10,
--			.width   = 5,
--		},
- 		.frac = {
- 			.reg_off = HHI_PCIE_PLL_CNTL1,
- 			.shift   = 0,
-@@ -674,8 +779,8 @@ static struct clk_regmap g12a_pcie_pll_dco = {
- 	.hw.init = &(struct clk_init_data){
- 		.name = "pcie_pll_dco",
- 		.ops = &meson_clk_pcie_pll_ops,
--		.parent_data = &(const struct clk_parent_data) {
--			.fw_name = "xtal",
-+		.parent_hws = (const struct clk_hw *[]) {
-+			&g12a_pcie_prediv.hw
- 		},
- 		.num_parents = 1,
- 	},
-@@ -729,6 +834,24 @@ static struct clk_fixed_factor g12a_pcie_pll = {
- 	},
- };
- 
-+static struct clk_regmap g12a_hdmi_prediv = {
-+	.data = &(struct clk_regmap_div_data){
-+		.offset = HHI_HDMI_PLL_CNTL0,
-+		.shift	= 10,
-+		.width	= 5,
-+		.flags	= CLK_DIVIDER_ONE_BASED | CLK_DIVIDER_INVALID_ZERO,
-+	},
-+	.hw.init = &(struct clk_init_data){
-+		.name = "hdmi_prediv",
-+		.ops = &clk_regmap_divider_ro_ops,
-+		.parent_data = &(const struct clk_parent_data) {
-+			.fw_name = "xtal",
-+		},
-+		.num_parents = 1,
-+		.flags = CLK_GET_RATE_NOCACHE,
-+	},
-+};
-+
- static struct clk_regmap g12a_hdmi_pll_dco = {
- 	.data = &(struct meson_clk_pll_data){
- 		.en = {
-@@ -741,11 +864,6 @@ static struct clk_regmap g12a_hdmi_pll_dco = {
- 			.shift   = 0,
- 			.width   = 8,
- 		},
--		.n = {
--			.reg_off = HHI_HDMI_PLL_CNTL0,
--			.shift   = 10,
--			.width   = 5,
--		},
- 		.frac = {
- 			.reg_off = HHI_HDMI_PLL_CNTL1,
- 			.shift   = 0,
-@@ -765,8 +883,8 @@ static struct clk_regmap g12a_hdmi_pll_dco = {
- 	.hw.init = &(struct clk_init_data){
- 		.name = "hdmi_pll_dco",
- 		.ops = &meson_clk_pll_ro_ops,
--		.parent_data = &(const struct clk_parent_data) {
--			.fw_name = "xtal",
-+		.parent_hws = (const struct clk_hw *[]) {
-+			&g12a_hdmi_prediv.hw
- 		},
- 		.num_parents = 1,
- 		/*
-@@ -4594,9 +4712,13 @@ static struct clk_hw *g12a_hw_clks[] = {
- 	[CLKID_VCLK2_VENCLMMC]		= &g12a_vclk2_venclmmc.hw,
- 	[CLKID_VCLK2_VENCL]		= &g12a_vclk2_vencl.hw,
- 	[CLKID_VCLK2_OTHER1]		= &g12a_vclk2_other1.hw,
-+	[CLKID_FIXED_PREDIV]		= &g12a_fixed_prediv.hw,
- 	[CLKID_FIXED_PLL_DCO]		= &g12a_fixed_pll_dco.hw,
-+	[CLKID_SYS_PREDIV]		= &g12a_sys_prediv.hw,
- 	[CLKID_SYS_PLL_DCO]		= &g12a_sys_pll_dco.hw,
-+	[CLKID_GP0_PREDIV]		= &g12a_gp0_prediv.hw,
- 	[CLKID_GP0_PLL_DCO]		= &g12a_gp0_pll_dco.hw,
-+	[CLKID_HIFI_PREDIV]		= &g12a_hifi_prediv.hw,
- 	[CLKID_HIFI_PLL_DCO]		= &g12a_hifi_pll_dco.hw,
- 	[CLKID_DMA]			= &g12a_dma.hw,
- 	[CLKID_EFUSE]			= &g12a_efuse.hw,
-@@ -4619,6 +4741,7 @@ static struct clk_hw *g12a_hw_clks[] = {
- 	[CLKID_VAPB_1]			= &g12a_vapb_1.hw,
- 	[CLKID_VAPB_SEL]		= &g12a_vapb_sel.hw,
- 	[CLKID_VAPB]			= &g12a_vapb.hw,
-+	[CLKID_HDMI_PREDIV]		= &g12a_hdmi_prediv.hw,
- 	[CLKID_HDMI_PLL_DCO]		= &g12a_hdmi_pll_dco.hw,
- 	[CLKID_HDMI_PLL_OD]		= &g12a_hdmi_pll_od.hw,
- 	[CLKID_HDMI_PLL_OD2]		= &g12a_hdmi_pll_od2.hw,
-@@ -4694,6 +4817,7 @@ static struct clk_hw *g12a_hw_clks[] = {
- 	[CLKID_CPU_CLK_AXI]		= &g12a_cpu_clk_axi.hw,
- 	[CLKID_CPU_CLK_TRACE_DIV]	= &g12a_cpu_clk_trace_div.hw,
- 	[CLKID_CPU_CLK_TRACE]		= &g12a_cpu_clk_trace.hw,
-+	[CLKID_PCIE_PREDIV]		= &g12a_pcie_prediv.hw,
- 	[CLKID_PCIE_PLL_DCO]		= &g12a_pcie_pll_dco.hw,
- 	[CLKID_PCIE_PLL_DCO_DIV2]	= &g12a_pcie_pll_dco_div2.hw,
- 	[CLKID_PCIE_PLL_OD]		= &g12a_pcie_pll_od.hw,
-@@ -4821,9 +4945,13 @@ static struct clk_hw *g12b_hw_clks[] = {
- 	[CLKID_VCLK2_VENCLMMC]		= &g12a_vclk2_venclmmc.hw,
- 	[CLKID_VCLK2_VENCL]		= &g12a_vclk2_vencl.hw,
- 	[CLKID_VCLK2_OTHER1]		= &g12a_vclk2_other1.hw,
-+	[CLKID_FIXED_PREDIV]		= &g12a_fixed_prediv.hw,
- 	[CLKID_FIXED_PLL_DCO]		= &g12a_fixed_pll_dco.hw,
-+	[CLKID_SYS_PREDIV]		= &g12a_sys_prediv.hw,
- 	[CLKID_SYS_PLL_DCO]		= &g12a_sys_pll_dco.hw,
-+	[CLKID_GP0_PREDIV]		= &g12a_gp0_prediv.hw,
- 	[CLKID_GP0_PLL_DCO]		= &g12a_gp0_pll_dco.hw,
-+	[CLKID_HIFI_PREDIV]		= &g12a_hifi_prediv.hw,
- 	[CLKID_HIFI_PLL_DCO]		= &g12a_hifi_pll_dco.hw,
- 	[CLKID_DMA]			= &g12a_dma.hw,
- 	[CLKID_EFUSE]			= &g12a_efuse.hw,
-@@ -4846,6 +4974,7 @@ static struct clk_hw *g12b_hw_clks[] = {
- 	[CLKID_VAPB_1]			= &g12a_vapb_1.hw,
- 	[CLKID_VAPB_SEL]		= &g12a_vapb_sel.hw,
- 	[CLKID_VAPB]			= &g12a_vapb.hw,
-+	[CLKID_HDMI_PREDIV]		= &g12a_hdmi_prediv.hw,
- 	[CLKID_HDMI_PLL_DCO]		= &g12a_hdmi_pll_dco.hw,
- 	[CLKID_HDMI_PLL_OD]		= &g12a_hdmi_pll_od.hw,
- 	[CLKID_HDMI_PLL_OD2]		= &g12a_hdmi_pll_od2.hw,
-@@ -4921,6 +5050,7 @@ static struct clk_hw *g12b_hw_clks[] = {
- 	[CLKID_CPU_CLK_AXI]		= &g12a_cpu_clk_axi.hw,
- 	[CLKID_CPU_CLK_TRACE_DIV]	= &g12a_cpu_clk_trace_div.hw,
- 	[CLKID_CPU_CLK_TRACE]		= &g12a_cpu_clk_trace.hw,
-+	[CLKID_PCIE_PREDIV]		= &g12a_pcie_prediv.hw,
- 	[CLKID_PCIE_PLL_DCO]		= &g12a_pcie_pll_dco.hw,
- 	[CLKID_PCIE_PLL_DCO_DIV2]	= &g12a_pcie_pll_dco_div2.hw,
- 	[CLKID_PCIE_PLL_OD]		= &g12a_pcie_pll_od.hw,
-@@ -4936,6 +5066,7 @@ static struct clk_hw *g12b_hw_clks[] = {
- 	[CLKID_VDEC_HEVCF]		= &g12a_vdec_hevcf.hw,
- 	[CLKID_TS_DIV]			= &g12a_ts_div.hw,
- 	[CLKID_TS]			= &g12a_ts.hw,
-+	[CLKID_SYS1_PREDIV]		= &g12b_sys1_prediv.hw,
- 	[CLKID_SYS1_PLL_DCO]		= &g12b_sys1_pll_dco.hw,
- 	[CLKID_SYS1_PLL]		= &g12b_sys1_pll.hw,
- 	[CLKID_SYS1_PLL_DIV16_EN]	= &g12b_sys1_pll_div16_en.hw,
-@@ -5089,9 +5220,13 @@ static struct clk_hw *sm1_hw_clks[] = {
- 	[CLKID_VCLK2_VENCLMMC]		= &g12a_vclk2_venclmmc.hw,
- 	[CLKID_VCLK2_VENCL]		= &g12a_vclk2_vencl.hw,
- 	[CLKID_VCLK2_OTHER1]		= &g12a_vclk2_other1.hw,
-+	[CLKID_FIXED_PREDIV]		= &g12a_fixed_prediv.hw,
- 	[CLKID_FIXED_PLL_DCO]		= &g12a_fixed_pll_dco.hw,
-+	[CLKID_SYS_PREDIV]		= &g12a_sys_prediv.hw,
- 	[CLKID_SYS_PLL_DCO]		= &g12a_sys_pll_dco.hw,
-+	[CLKID_GP0_PREDIV]		= &g12a_gp0_prediv.hw,
- 	[CLKID_GP0_PLL_DCO]		= &g12a_gp0_pll_dco.hw,
-+	[CLKID_HIFI_PREDIV]		= &g12a_hifi_prediv.hw,
- 	[CLKID_HIFI_PLL_DCO]		= &g12a_hifi_pll_dco.hw,
- 	[CLKID_DMA]			= &g12a_dma.hw,
- 	[CLKID_EFUSE]			= &g12a_efuse.hw,
-@@ -5114,6 +5249,7 @@ static struct clk_hw *sm1_hw_clks[] = {
- 	[CLKID_VAPB_1]			= &g12a_vapb_1.hw,
- 	[CLKID_VAPB_SEL]		= &g12a_vapb_sel.hw,
- 	[CLKID_VAPB]			= &g12a_vapb.hw,
-+	[CLKID_HDMI_PREDIV]		= &g12a_hdmi_prediv.hw,
- 	[CLKID_HDMI_PLL_DCO]		= &g12a_hdmi_pll_dco.hw,
- 	[CLKID_HDMI_PLL_OD]		= &g12a_hdmi_pll_od.hw,
- 	[CLKID_HDMI_PLL_OD2]		= &g12a_hdmi_pll_od2.hw,
-@@ -5189,6 +5325,7 @@ static struct clk_hw *sm1_hw_clks[] = {
- 	[CLKID_CPU_CLK_AXI]		= &g12a_cpu_clk_axi.hw,
- 	[CLKID_CPU_CLK_TRACE_DIV]	= &g12a_cpu_clk_trace_div.hw,
- 	[CLKID_CPU_CLK_TRACE]		= &g12a_cpu_clk_trace.hw,
-+	[CLKID_PCIE_PREDIV]		= &g12a_pcie_prediv.hw,
- 	[CLKID_PCIE_PLL_DCO]		= &g12a_pcie_pll_dco.hw,
- 	[CLKID_PCIE_PLL_DCO_DIV2]	= &g12a_pcie_pll_dco_div2.hw,
- 	[CLKID_PCIE_PLL_OD]		= &g12a_pcie_pll_od.hw,
-@@ -5205,6 +5342,7 @@ static struct clk_hw *sm1_hw_clks[] = {
- 	[CLKID_TS_DIV]			= &g12a_ts_div.hw,
- 	[CLKID_TS]			= &g12a_ts.hw,
- 	[CLKID_GP1_PLL_DCO]		= &sm1_gp1_pll_dco.hw,
-+	[CLKID_GP1_PREDIV]		= &sm1_gp1_prediv.hw,
- 	[CLKID_GP1_PLL]			= &sm1_gp1_pll.hw,
- 	[CLKID_DSU_CLK_DYN0_SEL]	= &sm1_dsu_clk_dyn0_sel.hw,
- 	[CLKID_DSU_CLK_DYN0_DIV]	= &sm1_dsu_clk_dyn0_div.hw,
+@@ -2920,8 +2987,11 @@ static struct clk_hw *meson8_hw_clks[] = {
+ 	[CLKID_NAND_SEL]	    = &meson8b_nand_clk_sel.hw,
+ 	[CLKID_NAND_DIV]	    = &meson8b_nand_clk_div.hw,
+ 	[CLKID_NAND_CLK]	    = &meson8b_nand_clk.hw,
++	[CLKID_PLL_FIXED_PREDIV]    = &meson8b_fixed_prediv.hw,
+ 	[CLKID_PLL_FIXED_DCO]	    = &meson8b_fixed_pll_dco.hw,
++	[CLKID_HDMI_PREDIV]	    = &meson8b_hdmi_prediv.hw,
+ 	[CLKID_HDMI_PLL_DCO]	    = &meson8b_hdmi_pll_dco.hw,
++	[CLKID_PLL_SYS_PREDIV]	    = &meson8b_sys_prediv.hw,
+ 	[CLKID_PLL_SYS_DCO]	    = &meson8b_sys_pll_dco.hw,
+ 	[CLKID_CPU_CLK_DIV2]	    = &meson8b_cpu_clk_div2.hw,
+ 	[CLKID_CPU_CLK_DIV3]	    = &meson8b_cpu_clk_div3.hw,
+@@ -3124,8 +3194,11 @@ static struct clk_hw *meson8b_hw_clks[] = {
+ 	[CLKID_NAND_SEL]	    = &meson8b_nand_clk_sel.hw,
+ 	[CLKID_NAND_DIV]	    = &meson8b_nand_clk_div.hw,
+ 	[CLKID_NAND_CLK]	    = &meson8b_nand_clk.hw,
++	[CLKID_PLL_FIXED_PREDIV]    = &meson8b_fixed_prediv.hw,
+ 	[CLKID_PLL_FIXED_DCO]	    = &meson8b_fixed_pll_dco.hw,
++	[CLKID_HDMI_PREDIV]	    = &meson8b_hdmi_prediv.hw,
+ 	[CLKID_HDMI_PLL_DCO]	    = &meson8b_hdmi_pll_dco.hw,
++	[CLKID_PLL_SYS_PREDIV]	    = &meson8b_sys_prediv.hw,
+ 	[CLKID_PLL_SYS_DCO]	    = &meson8b_sys_pll_dco.hw,
+ 	[CLKID_CPU_CLK_DIV2]	    = &meson8b_cpu_clk_div2.hw,
+ 	[CLKID_CPU_CLK_DIV3]	    = &meson8b_cpu_clk_div3.hw,
+@@ -3339,8 +3412,11 @@ static struct clk_hw *meson8m2_hw_clks[] = {
+ 	[CLKID_NAND_SEL]	    = &meson8b_nand_clk_sel.hw,
+ 	[CLKID_NAND_DIV]	    = &meson8b_nand_clk_div.hw,
+ 	[CLKID_NAND_CLK]	    = &meson8b_nand_clk.hw,
++	[CLKID_PLL_FIXED_PREDIV]    = &meson8b_fixed_prediv.hw,
+ 	[CLKID_PLL_FIXED_DCO]	    = &meson8b_fixed_pll_dco.hw,
++	[CLKID_HDMI_PREDIV]	    = &meson8b_hdmi_prediv.hw,
+ 	[CLKID_HDMI_PLL_DCO]	    = &meson8b_hdmi_pll_dco.hw,
++	[CLKID_PLL_SYS_PREDIV]	    = &meson8b_sys_prediv.hw,
+ 	[CLKID_PLL_SYS_DCO]	    = &meson8b_sys_pll_dco.hw,
+ 	[CLKID_CPU_CLK_DIV2]	    = &meson8b_cpu_clk_div2.hw,
+ 	[CLKID_CPU_CLK_DIV3]	    = &meson8b_cpu_clk_div3.hw,
+@@ -3410,6 +3486,7 @@ static struct clk_hw *meson8m2_hw_clks[] = {
+ 	[CLKID_MALI_1_DIV]	    = &meson8b_mali_1_div.hw,
+ 	[CLKID_MALI_1]		    = &meson8b_mali_1.hw,
+ 	[CLKID_MALI]		    = &meson8b_mali.hw,
++	[CLKID_GP_PREDIV]	    = &meson8m2_gp_prediv.hw,
+ 	[CLKID_GP_PLL_DCO]	    = &meson8m2_gp_pll_dco.hw,
+ 	[CLKID_GP_PLL]		    = &meson8m2_gp_pll.hw,
+ 	[CLKID_VPU_0_SEL]	    = &meson8m2_vpu_0_sel.hw,
 
 -- 
 2.47.1
