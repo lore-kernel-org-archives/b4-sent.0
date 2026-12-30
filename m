@@ -1,11 +1,10 @@
 From: Jian Hu <jian.hu@amlogic.com>
-Date: Wed, 30 Dec 2026 20:15:44 +0800
-Subject: [PATCH RFT v5 05/16] dt-bindings: clock: amlogic: Add PLL
- pre-divider clock IDs
+Date: Wed, 30 Dec 2026 20:15:45 +0800
+Subject: [PATCH RFT v5 06/16] clk: meson: pll: Add parent rate negotiation
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261230-meson_refactor_n-v5-5-d2400c9284d9@amlogic.com>
+Message-Id: <20261230-meson_refactor_n-v5-6-d2400c9284d9@amlogic.com>
 References: <20261230-meson_refactor_n-v5-0-d2400c9284d9@amlogic.com>
 In-Reply-To: <20261230-meson_refactor_n-v5-0-d2400c9284d9@amlogic.com>
 To: Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
@@ -24,198 +23,288 @@ Cc: Carlo Caione <ccaione@baylibre.com>, linux-clk@vger.kernel.org,
  linux-arm-kernel@lists.infradead.org, devicetree@vger.kernel.org, 
  Jian Hu <jian.hu@amlogic.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798632963; l=6694;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798632963; l=8198;
  i=jian.hu@amlogic.com; s=20260415; h=from:subject:message-id;
- bh=BbJ8Ps2hmKMhriWGfthzjpMyfYcOoB6xhDvqs1Ho5BQ=;
- b=A3gaveCx3OJyhpKp8GIEu9oiyiNgxzOHXJJWPA5J/av6y0osnKJ+Hc5rqY9mU8h6o8N0R/83G
- ALeKdWBPjw3BTC8cD/e4gu3Qsg6B4VfS0qqSxvCQ71ctco7GkQ2fb8w
+ bh=S5PmEubzHnrwJDvohvy6m2E+7LXOdkAFG5NvtjdOoZk=;
+ b=EjfPBzbO3JEq5CKAKVnd1jdgmmVjTqWuJmj48dBi7fUNQqprLQ//ExKwsEDnuXiZPHkY/4alJ
+ LWBjkxb5LyeC0q2Wc4k2bcQPse1S5ubdGenKTiq2DDGZpL0z24d/lvR
 X-Developer-Key: i=jian.hu@amlogic.com; a=ed25519;
  pk=zHUE+rNtH9z+Sb8au1/elWknjFQmy5QDVkBoxleuOIA=
 X-Endpoint-Received: by B4 Relay for jian.hu@amlogic.com/20260415 with auth_id=735
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add clock IDs for the PLL pre-divider clocks. These IDs are
-required for the subsequent conversion of the PLL pre-divider
-into a standalone divider clock following the PLL framework refactoring.
+The PLL pre-divider is about to become a regular divider clock and the
+parent of the PLL DCO. Unlike the input clock it used to be, this parent
+can change rate, so the parent rate must be negotiated on every rate
+request: the middle of the multiplier range is tried first, then the other
+end of the range when the computed multiplier does not fit.
+
+A multiplier below the minimum is not rejected in the negotiation: rate
+negotiation is best effort, and the final rate is resolved through
+meson_clk_get_pll_range() and meson_clk_get_pll_table(). Range PLLs clamp
+a multiplier below the minimum to the lowest supported setting, as they
+already do above the maximum; table PLLs keep the existing lookup rules.
+
+Add the negotiation helpers and use them from determine_rate() for the PLLs
+which do not have an n parameter yet. PLLs which still carry n keep the
+existing path, so this change does not depend on the removal of the n
+parameter and the tree stays bisectable while the SoC drivers are converted
+one by one.
 
 Signed-off-by: Jian Hu <jian.hu@amlogic.com>
 ---
- include/dt-bindings/clock/amlogic,a1-pll-clkc.h | 2 ++
- include/dt-bindings/clock/amlogic,c3-pll-clkc.h | 3 +++
- include/dt-bindings/clock/amlogic,s4-pll-clkc.h | 4 ++++
- include/dt-bindings/clock/amlogic,s7-pll-clkc.h | 1 +
- include/dt-bindings/clock/amlogic,t7-pll-clkc.h | 6 ++++++
- include/dt-bindings/clock/axg-clkc.h            | 5 +++++
- include/dt-bindings/clock/g12a-clkc.h           | 8 ++++++++
- include/dt-bindings/clock/gxbb-clkc.h           | 4 ++++
- include/dt-bindings/clock/meson8-ddr-clkc.h     | 1 +
- include/dt-bindings/clock/meson8b-clkc.h        | 4 ++++
- 10 files changed, 38 insertions(+)
+ drivers/clk/meson/clk-pll.c | 224 ++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 224 insertions(+)
 
-diff --git a/include/dt-bindings/clock/amlogic,a1-pll-clkc.h b/include/dt-bindings/clock/amlogic,a1-pll-clkc.h
-index 0dfc5e78a2d5..b726165f31fe 100644
---- a/include/dt-bindings/clock/amlogic,a1-pll-clkc.h
-+++ b/include/dt-bindings/clock/amlogic,a1-pll-clkc.h
-@@ -22,5 +22,7 @@
- #define CLKID_FCLK_DIV7		9
- #define CLKID_HIFI_PLL		10
- #define CLKID_SYS_PLL		11
-+#define CLKID_FIXED_PREDIV	12
-+#define CLKID_HIFI_PREDIV	13
+diff --git a/drivers/clk/meson/clk-pll.c b/drivers/clk/meson/clk-pll.c
+index 29b5222983df..26dc7bb8c35c 100644
+--- a/drivers/clk/meson/clk-pll.c
++++ b/drivers/clk/meson/clk-pll.c
+@@ -31,6 +31,7 @@
+ #include <linux/err.h>
+ #include <linux/io.h>
+ #include <linux/math64.h>
++#include <linux/minmax.h>
+ #include <linux/module.h>
  
- #endif /* __A1_PLL_CLKC_H */
-diff --git a/include/dt-bindings/clock/amlogic,c3-pll-clkc.h b/include/dt-bindings/clock/amlogic,c3-pll-clkc.h
-index fcdc558715e8..771be7d53bc0 100644
---- a/include/dt-bindings/clock/amlogic,c3-pll-clkc.h
-+++ b/include/dt-bindings/clock/amlogic,c3-pll-clkc.h
-@@ -36,5 +36,8 @@
- #define CLKID_MCLK1_SEL_EN			26
- #define CLKID_MCLK1_DIV				27
- #define CLKID_MCLK1				28
-+#define CLKID_GP0_PREDIV			29
-+#define CLKID_HIFI_PREDIV			30
-+#define CLKID_MCLK_PREDIV			31
+ #include "clk-regmap.h"
+@@ -139,6 +140,226 @@ static bool meson_clk_pll_is_better(unsigned long rate,
+ 	return false;
+ }
  
- #endif  /* _DT_BINDINGS_CLOCK_AMLOGIC_C3_PLL_CLKC_H */
-diff --git a/include/dt-bindings/clock/amlogic,s4-pll-clkc.h b/include/dt-bindings/clock/amlogic,s4-pll-clkc.h
-index af9f110f8b62..e194185f5be8 100644
---- a/include/dt-bindings/clock/amlogic,s4-pll-clkc.h
-+++ b/include/dt-bindings/clock/amlogic,s4-pll-clkc.h
-@@ -39,5 +39,9 @@
- #define CLKID_MPLL2			29
- #define CLKID_MPLL3_DIV			30
- #define CLKID_MPLL3			31
-+#define CLKID_FIXED_PREDIV		32
-+#define CLKID_GP0_PREDIV		33
-+#define CLKID_HIFI_PREDIV		34
-+#define CLKID_HDMI_PREDIV		35
++static unsigned int meson_clk_pll_min_mult(struct meson_clk_pll_data *pll)
++{
++	unsigned int i, min_mult = UINT_MAX;
++
++	if (pll->range)
++		return pll->range->min;
++
++	for (i = 0; pll->table && pll->table[i].m; i++)
++		min_mult = min(min_mult, pll->table[i].m);
++
++	return min_mult == UINT_MAX ? 0 : min_mult;
++}
++
++static unsigned int meson_clk_pll_max_mult(struct meson_clk_pll_data *pll)
++{
++	unsigned int i, max_mult = 0;
++
++	if (pll->range)
++		return pll->range->max;
++
++	for (i = 0; pll->table && pll->table[i].m; i++)
++		max_mult = max(max_mult, pll->table[i].m);
++
++	return max_mult;
++}
++
++static unsigned int meson_clk_pll_rate_to_mult(unsigned long rate,
++					       unsigned long parent_rate,
++					       struct meson_clk_pll_data *pll)
++{
++	unsigned long mult = rate / parent_rate;
++
++	/*
++	 * Compute the round-closest quotient by hand: DIV_ROUND_CLOSEST_ULL()
++	 * adds divisor / 2 to the dividend and wraps for rates close to
++	 * ULONG_MAX, which the CCF hands out when a divider parent clamps an
++	 * overflowing product.
++	 */
++	if (__pll_round_closest_mult(pll) &&
++	    rate % parent_rate >= parent_rate - parent_rate / 2)
++		mult++;
++
++	return min_t(unsigned long, mult, UINT_MAX);
++}
++
++/* m_hint must be non-zero */
++static int __meson_clk_get_pll_parent_rate(struct clk_rate_request *req,
++					   unsigned int m_hint,
++					   unsigned long *parent_rate,
++					   unsigned int *m,
++					   struct meson_clk_pll_data *pll)
++{
++	unsigned long pr;
++
++	/*
++	 * Compute ceil(rate / m_hint) by hand: DIV_ROUND_UP_ULL() adds
++	 * (m_hint - 1) to the dividend and wraps to 0 for rates close to
++	 * ULONG_MAX, which a divider parent clamps to when its own product
++	 * overflows.
++	 */
++	pr = clk_hw_round_rate(req->best_parent_hw,
++			       req->rate / m_hint + !!(req->rate % m_hint));
++	if (!pr)
++		return -EINVAL;
++
++	*parent_rate = pr;
++	*m = meson_clk_pll_rate_to_mult(req->rate, pr, pll);
++
++	return 0;
++}
++
++static int meson_clk_get_pll_range(unsigned long rate,
++				   unsigned long parent_rate,
++				   unsigned int *m,
++				   struct meson_clk_pll_data *pll)
++{
++	/* Get the boundaries out the way */
++	if (rate <= pll->range->min * parent_rate) {
++		*m = pll->range->min;
++		return 0;
++	} else if (rate >= pll->range->max * parent_rate) {
++		*m = pll->range->max;
++		return 0;
++	}
++
++	*m = meson_clk_pll_rate_to_mult(rate, parent_rate, pll);
++
++	/* the pre-divider gives a multiplier too big - stop */
++	if (*m >= (1 << pll->m.width))
++		return -EINVAL;
++
++	return 0;
++}
++
++static int meson_clk_get_pll_table(unsigned long rate,
++				   unsigned long parent_rate,
++				   unsigned int *m,
++				   struct meson_clk_pll_data *pll)
++{
++	unsigned long now, best = 0;
++	unsigned int i;
++
++	for (i = 0; pll->table[i].m; i++) {
++		now = __pll_params_to_rate(parent_rate, pll->table[i].m,
++					   1, 0, pll);
++		if (meson_clk_pll_is_better(rate, best, now, pll)) {
++			best = now;
++			*m = pll->table[i].m;
++		}
++
++		if (now == rate)
++			break;
++	}
++
++	return best ? 0 : -EINVAL;
++}
++
++static int meson_clk_get_pll_mult(unsigned long rate,
++				  unsigned long parent_rate,
++				  unsigned int *m,
++				  struct meson_clk_pll_data *pll)
++{
++	if (pll->range)
++		return meson_clk_get_pll_range(rate, parent_rate, m, pll);
++	else if (pll->table)
++		return meson_clk_get_pll_table(rate, parent_rate, m, pll);
++
++	return -EINVAL;
++}
++
++/*
++ * Negotiate the parent rate of the PLL.
++ *
++ * The pre-divider is a regular clock now, so the parent rate must be
++ * negotiated. Aim for the middle of the multiplier range first, so a
++ * divider parent, which can only round down, still leaves the multiplier
++ * within [m_min, m_max]. Retry from the other end of the range when the
++ * multiplier did not fit.
++ *
++ * CCF only propagates the chosen parent rate when CLK_SET_RATE_PARENT
++ * is set, so without the flag keep the current parent rate.
++ */
++static int meson_clk_get_pll_parent_rate(struct clk_hw *hw,
++					 struct clk_rate_request *req,
++					 unsigned long *parent_rate,
++					 struct meson_clk_pll_data *pll)
++{
++	unsigned int m, m_min, m_max, mid;
++	int ret;
++
++	if (!req->best_parent_hw)
++		return -EINVAL;
++
++	m_min = meson_clk_pll_min_mult(pll);
++	m_max = meson_clk_pll_max_mult(pll);
++	if (!m_min || !m_max)
++		return -EINVAL;
++
++	if (clk_hw_get_flags(hw) & CLK_SET_RATE_PARENT) {
++		mid = DIV_ROUND_UP(m_min + m_max, 2);
++		ret = __meson_clk_get_pll_parent_rate(req, mid, parent_rate,
++						      &m, pll);
++		if (ret)
++			return ret;
++
++		if (m > m_max)
++			ret = __meson_clk_get_pll_parent_rate(req, m_min,
++							      parent_rate,
++							      &m, pll);
++		else if (m < m_min)
++			ret = __meson_clk_get_pll_parent_rate(req, m_max,
++							      parent_rate,
++							      &m, pll);
++		if (ret)
++			return ret;
++	} else {
++		if (!req->best_parent_rate)
++			return -EINVAL;
++
++		*parent_rate = req->best_parent_rate;
++	}
++
++	return 0;
++}
++
++static int meson_clk_pll_determine_rate_no_n(struct clk_hw *hw,
++					     struct clk_rate_request *req)
++{
++	struct clk_regmap *clk = to_clk_regmap(hw);
++	struct meson_clk_pll_data *pll = meson_clk_pll_data(clk);
++	unsigned int m, frac;
++	unsigned long parent_rate, round;
++	int ret;
++
++	ret = meson_clk_get_pll_parent_rate(hw, req, &parent_rate, pll);
++	if (ret)
++		return ret;
++
++	ret = meson_clk_get_pll_mult(req->rate, parent_rate, &m, pll);
++	if (ret)
++		return ret;
++
++	req->best_parent_rate = parent_rate;
++	round = __pll_params_to_rate(parent_rate, m, 1, 0, pll);
++
++	if (!MESON_PARM_APPLICABLE(&pll->frac) || req->rate == round) {
++		req->rate = round;
++		return 0;
++	}
++
++	/*
++	 * The rate provided by the setting is not an exact match, let's
++	 * try to improve the result using the fractional parameter
++	 */
++	frac = __pll_params_with_frac(req->rate, parent_rate, m, 1, pll);
++	req->rate = __pll_params_to_rate(parent_rate, m, 1, frac, pll);
++
++	return 0;
++}
++
+ static int meson_clk_get_pll_table_index(unsigned int index,
+ 					 unsigned int *m,
+ 					 unsigned int *n,
+@@ -254,6 +475,9 @@ static int meson_clk_pll_determine_rate(struct clk_hw *hw,
+ 	unsigned long round;
+ 	int ret;
  
- #endif /* _DT_BINDINGS_CLOCK_AMLOGIC_S4_PLL_CLKC_H */
-diff --git a/include/dt-bindings/clock/amlogic,s7-pll-clkc.h b/include/dt-bindings/clock/amlogic,s7-pll-clkc.h
-index 6bea314deb31..594dc94630c0 100644
---- a/include/dt-bindings/clock/amlogic,s7-pll-clkc.h
-+++ b/include/dt-bindings/clock/amlogic,s7-pll-clkc.h
-@@ -38,5 +38,6 @@
- #define CLKID_HDMI_PLL_PIX_DIV6P25		29
- #define CLKID_HDMI_PLL_PIX_DIV7P5		30
- #define CLKID_HDMI_PLL_PIX			31
-+#define CLKID_FIXED_PLL_PREDIV			32
- 
- #endif /* _DT_BINDINGS_CLOCK_AMLOGIC_S7_PLL_CLKC_H */
-diff --git a/include/dt-bindings/clock/amlogic,t7-pll-clkc.h b/include/dt-bindings/clock/amlogic,t7-pll-clkc.h
-index e2481f2f1163..69c90bc0be0a 100644
---- a/include/dt-bindings/clock/amlogic,t7-pll-clkc.h
-+++ b/include/dt-bindings/clock/amlogic,t7-pll-clkc.h
-@@ -9,20 +9,24 @@
- /* GP0 */
- #define CLKID_GP0_PLL_DCO	0
- #define CLKID_GP0_PLL		1
-+#define CLKID_GP0_PREDIV	2
- 
- /* GP1 */
- #define CLKID_GP1_PLL_DCO	0
- #define CLKID_GP1_PLL		1
-+#define CLKID_GP1_PREDIV	2
- 
- /* HIFI */
- #define CLKID_HIFI_PLL_DCO	0
- #define CLKID_HIFI_PLL		1
-+#define CLKID_HIFI_PREDIV	2
- 
- /* PCIE */
- #define CLKID_PCIE_PLL_DCO	0
- #define CLKID_PCIE_PLL_DCO_DIV2	1
- #define CLKID_PCIE_PLL_OD	2
- #define CLKID_PCIE_PLL		3
-+#define CLKID_PCIE_PREDIV	4
- 
- /* MPLL */
- #define CLKID_MPLL_PREDIV	0
-@@ -39,6 +43,7 @@
- #define CLKID_HDMI_PLL_DCO	0
- #define CLKID_HDMI_PLL_OD	1
- #define CLKID_HDMI_PLL		2
-+#define CLKID_HDMI_PREDIV	3
- 
- /* MCLK */
- #define CLKID_MCLK_PLL_DCO	0
-@@ -52,5 +57,6 @@
- #define CLKID_MCLK_1_DIV2	8
- #define CLKID_MCLK_1_PRE	9
- #define CLKID_MCLK_1		10
-+#define CLKID_MCLK_PREDIV	11
- 
- #endif /* __T7_PLL_CLKC_H */
-diff --git a/include/dt-bindings/clock/axg-clkc.h b/include/dt-bindings/clock/axg-clkc.h
-index 442162822b88..798b92919f60 100644
---- a/include/dt-bindings/clock/axg-clkc.h
-+++ b/include/dt-bindings/clock/axg-clkc.h
-@@ -144,5 +144,10 @@
- #define CLKID_VDIN_MEAS_SEL			134
- #define CLKID_VDIN_MEAS_DIV			135
- #define CLKID_VDIN_MEAS				136
-+#define CLKID_FIXED_PREDIV			137
-+#define CLKID_SYS_PREDIV			138
-+#define CLKID_GP0_PREDIV			139
-+#define CLKID_HIFI_PREDIV			140
-+#define CLKID_PCIE_PREDIV			141
- 
- #endif /* __AXG_CLKC_H */
-diff --git a/include/dt-bindings/clock/g12a-clkc.h b/include/dt-bindings/clock/g12a-clkc.h
-index fd09819da2ec..d2aa3df14149 100644
---- a/include/dt-bindings/clock/g12a-clkc.h
-+++ b/include/dt-bindings/clock/g12a-clkc.h
-@@ -287,5 +287,13 @@
- #define CLKID_MIPI_ISP_GATE			276
- #define CLKID_MIPI_ISP_CSI_PHY0			277
- #define CLKID_MIPI_ISP_CSI_PHY1			278
-+#define CLKID_FIXED_PREDIV			279
-+#define CLKID_SYS_PREDIV			280
-+#define CLKID_GP0_PREDIV			281
-+#define CLKID_HIFI_PREDIV			282
-+#define CLKID_HDMI_PREDIV			283
-+#define CLKID_PCIE_PREDIV			284
-+#define CLKID_SYS1_PREDIV			285
-+#define CLKID_GP1_PREDIV			286
- 
- #endif /* __G12A_CLKC_H */
-diff --git a/include/dt-bindings/clock/gxbb-clkc.h b/include/dt-bindings/clock/gxbb-clkc.h
-index c0ce5e9c4151..e2e1ec60285d 100644
---- a/include/dt-bindings/clock/gxbb-clkc.h
-+++ b/include/dt-bindings/clock/gxbb-clkc.h
-@@ -212,5 +212,9 @@
- #define CLKID_HDMI_DIV		204
- #define CLKID_HDMI		205
- #define CLKID_ACODEC		206
-+#define CLKID_FIXED_PREDIV	207
-+#define CLKID_HDMI_PREDIV	208
-+#define CLKID_SYS_PREDIV	209
-+#define CLKID_GP0_PREDIV	210
- 
- #endif /* __GXBB_CLKC_H */
-diff --git a/include/dt-bindings/clock/meson8-ddr-clkc.h b/include/dt-bindings/clock/meson8-ddr-clkc.h
-index a8e0fa2987ab..ce97a15c28a9 100644
---- a/include/dt-bindings/clock/meson8-ddr-clkc.h
-+++ b/include/dt-bindings/clock/meson8-ddr-clkc.h
-@@ -2,3 +2,4 @@
- 
- #define DDR_CLKID_DDR_PLL_DCO			0
- #define DDR_CLKID_DDR_PLL			1
-+#define DDR_CLKID_DDR_PREDIV			2
-diff --git a/include/dt-bindings/clock/meson8b-clkc.h b/include/dt-bindings/clock/meson8b-clkc.h
-index 385bf243c56c..c4fd127dca1e 100644
---- a/include/dt-bindings/clock/meson8b-clkc.h
-+++ b/include/dt-bindings/clock/meson8b-clkc.h
-@@ -221,5 +221,9 @@
- #define CLKID_VCLK2_EN		215
- #define CLKID_VID_PLL_LVDS_EN	216
- #define CLKID_HDMI_PLL_DCO_IN   217
-+#define CLKID_PLL_FIXED_PREDIV	218
-+#define CLKID_PLL_SYS_PREDIV	219
-+#define CLKID_HDMI_PREDIV	220
-+#define CLKID_GP_PREDIV		221
- 
- #endif /* __MESON8B_CLKC_H */
++	if (!MESON_PARM_APPLICABLE(&pll->n))
++		return meson_clk_pll_determine_rate_no_n(hw, req);
++
+ 	ret = meson_clk_get_pll_settings(req->rate, req->best_parent_rate,
+ 					 &m, &n, pll);
+ 	if (ret)
 
 -- 
 2.47.1
