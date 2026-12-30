@@ -1,65 +1,53 @@
 From: Maoyi Xie <maoyixie.tju@gmail.com>
-Date: Wed, 30 Dec 2026 16:34:56 +0800
-Subject: [PATCH v2 2/2] Input: stmpe-keypad - ignore key data outside the
- keymap
+Subject: [PATCH iwlwifi-next 0/2] wifi: iwlwifi: fw: avoid u32 overflow in
+ the RXF and TXF dump sizes
+Date: Wed, 30 Dec 2026 16:35:14 +0800
+Message-Id: <20261230-iwlwifi-fw-dump-size-overflow-v1-0-d664d52b117e@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261230-stmpe-keypad-keymap-v2-2-6ffdc4d740d6@gmail.com>
-References: <20261230-stmpe-keypad-keymap-v2-0-6ffdc4d740d6@gmail.com>
-In-Reply-To: <20261230-stmpe-keypad-keymap-v2-0-6ffdc4d740d6@gmail.com>
-To: Dmitry Torokhov <dmitry.torokhov@gmail.com>
-Cc: Alexandre Torgue <alexandre.torgue@foss.st.com>, 
- linux-arm-kernel@lists.infradead.org, Maoyi Xie <maoyixie.tju@gmail.com>, 
- Maxime Coquelin <mcoquelin.stm32@gmail.com>, 
- linux-stm32@st-md-mailman.stormreply.com, linux-input@vger.kernel.org
+X-B4-Tracking: v=1; b=H4sIAELCNGsC/32NwQ6CMBBEf4Xs2U1KNQj+ivHQlq2swUJaoETCv
+ 9tqvHqcmTczGwTyTAEuxQaeFg48uCTKQwGmU+5OyG3SIIWsSikb5NhHtow2Yjs/Rwz8IhwW8rY
+ fIqqTEXUtmmNlzpA2Rk+W18/+FX5VR+sEt28aZv0gM+WLzGsVCLVXznTZ+n+WYdj3N9KXW/PEA
+ AAA
+X-Change-ID: 20261229-iwlwifi-fw-dump-size-overflow-a4c0880936c7
+To: Miri Korenblit <miriam.rachel.korenblit@intel.com>
+Cc: Maoyi Xie <maoyixie.tju@gmail.com>, linux-wireless@vger.kernel.org
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798619694; l=1379;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798619714; l=997;
  i=maoyixie.tju@gmail.com; s=20261205; h=from:subject:message-id;
- bh=3Xwa+qfEMI7jtnnLEIfZ/hYN00yWmv+QUlllyU89GFQ=;
- b=YhPiALIfymXGNQmhdXcWxUklIeAaoYPMD4hxPmosu2k2GeprVMmqe6HJMgnO2934S38fgryH6
- V6eJs9QIq9OCY9qH0uZff1K5i7+CZmAXw43QLEPiLnTiUTgbas3Wed3
+ bh=Lsj9c/VuVKiPct11pe+o/UJJA1zvBrxCuiM+cZL71UE=;
+ b=OCvSNFIzXsNo9JOQNqwf09yannS/ah+edYKb/09O4dXjpaTNO8ajIoi6pA5RO3NcptpKRq86T
+ I/gnbm87N9LBy2mSfqSIz8p+i3jyLtHR1MOijd89R8IrBjAHAK38nlE
 X-Developer-Key: i=maoyixie.tju@gmail.com; a=ed25519;
  pk=ydzJ0f1uQvj5L6EhJ06HNQgqdJc9AbK3VpVFt+TW8R8=
 X-Endpoint-Received: by B4 Relay for maoyixie.tju@gmail.com/20261205 with auth_id=1755
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-If the keypad controller reports a key in row 12, 13 or 14, the
-interrupt handler reads past the end of keypad->keymap[]. The value
-read there can show up as a key event that did not happen. A faulty
-chip or a corrupted bus read can give such a row.
+The RXF and TXF get_size handlers of the ini dump add FIFO sizes from
+the firmware in u32 without an overflow check. A wrapped sum leaves the
+dump buffer too small.
 
-The handler skips only row 15 (no key). Rows 12 to 14 give scan codes
-96 to 119, and the keymap has 96 entries.
+Patch 1 fixes a bug found with a CodeQL-based static analysis tool that
+we are developing. I noticed the bug in patch 2 during an LLM-assisted
+review of patch 1. Each case was reproduced in a userspace harness
+under AddressSanitizer. Not tested on hardware. Compile-tested with W=1
+on iwlwifi-next.
 
-Skip key data whose scan code is outside the keymap.
+I used an LLM to help write the harnesses and these patches.
 
-Found with a CodeQL-based static analysis tool. Reproduced in a
-userspace harness under AddressSanitizer. Not tested on hardware.
-
-Fixes: 76f10845318b ("input: Add STMPE keypad driver")
-Signed-off-by: Maoyi Xie <maoyixie.tju@gmail.com>
 ---
-I used an LLM to help write the harness and this patch.
+Maoyi Xie (2):
+      wifi: iwlwifi: fw: avoid u32 overflow in the RXF dump size
+      wifi: iwlwifi: fw: avoid u32 overflow in the TXF dump size
+
+ drivers/net/wireless/intel/iwlwifi/fw/dbg.c | 17 ++++++++++++-----
+ 1 file changed, 12 insertions(+), 5 deletions(-)
 ---
- drivers/input/keyboard/stmpe-keypad.c | 3 +++
- 1 file changed, 3 insertions(+)
+base-commit: 8872f939d959cba371d634e1e153f5f75bc48a25
+change-id: 20261229-iwlwifi-fw-dump-size-overflow-a4c0880936c7
 
-diff --git a/drivers/input/keyboard/stmpe-keypad.c b/drivers/input/keyboard/stmpe-keypad.c
-index 70ef4a5813a2..617c9f6adaa3 100644
---- a/drivers/input/keyboard/stmpe-keypad.c
-+++ b/drivers/input/keyboard/stmpe-keypad.c
-@@ -184,6 +184,9 @@ static irqreturn_t stmpe_keypad_irq(int irq, void *dev)
- 			== STMPE_KPC_DATA_NOKEY_MASK)
- 			continue;
- 
-+		if (code >= STMPE_KEYPAD_KEYMAP_MAX_SIZE)
-+			continue;
-+
- 		input_event(input, EV_MSC, MSC_SCAN, code);
- 		input_report_key(input, keypad->keymap[code], !up);
- 		input_sync(input);
-
+Best regards,
 -- 
-2.34.1
+Maoyi Xie <maoyixie.tju@gmail.com>
 
