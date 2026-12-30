@@ -1,76 +1,100 @@
-From: Maoyi Xie <maoyixie.tju@gmail.com>
-Date: Wed, 30 Dec 2026 16:35:16 +0800
-Subject: [PATCH iwlwifi-next 2/2] wifi: iwlwifi: fw: avoid u32 overflow in
- the TXF dump size
+From: Anh Nguyen Hoang <anhnh.4work@gmail.com>
+Date: Wed, 30 Dec 2026 15:43:55 +0700
+Subject: [PATCH ath-current] wifi: ath12k: Add P2P NoA attribute to probe
+ responses, not data frames
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261230-iwlwifi-fw-dump-size-overflow-v1-2-d664d52b117e@gmail.com>
-References: <20261230-iwlwifi-fw-dump-size-overflow-v1-0-d664d52b117e@gmail.com>
-In-Reply-To: <20261230-iwlwifi-fw-dump-size-overflow-v1-0-d664d52b117e@gmail.com>
-To: Miri Korenblit <miriam.rachel.korenblit@intel.com>
-Cc: Maoyi Xie <maoyixie.tju@gmail.com>, linux-wireless@vger.kernel.org
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798619714; l=1808;
- i=maoyixie.tju@gmail.com; s=20261205; h=from:subject:message-id;
- bh=8iwaN9F9C2n3covEuHHSJ6ZFQPen0lJS7Ukdqtz+IRU=;
- b=jWSFKI5ZY4vp4lVypHrbSEWZtmfBehAkah+bO/KC7/Mto9etR9pPsHD2HLkuM1jrBvXdDj85E
- kDrWmS8CKZ4DzLuGYY+PDIAG89N/vWNKARtuAAlBFUVTEb18xJ1jTKm
-X-Developer-Key: i=maoyixie.tju@gmail.com; a=ed25519;
- pk=ydzJ0f1uQvj5L6EhJ06HNQgqdJc9AbK3VpVFt+TW8R8=
-X-Endpoint-Received: by B4 Relay for maoyixie.tju@gmail.com/20261205 with auth_id=1755
+Message-Id: <20261230-kbug-l1972-v1-1-61d9dc39210f@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAErENGsC/yWMQQqDMBAAvyJ77oJJsUG/UnpY46rbllg2SSmIf
+ 2/U4zDMrBBZhSN01QrKX4myhALmUoGfKUyMMhQGW9ubsdcaX32e8G1aZ3FoPDVMxK1zUIKP8ii
+ /Y3YHSjP6rMohweOUMfdP9mnfwbb9AQ6Ejb57AAAA
+X-Change-ID: 20261230-kbug-l1972-d5ca5eaae977
+To: Jeff Johnson <jjohnson@kernel.org>
+Cc: Kang Yang <quic_kangyang@quicinc.com>, Kalle Valo <kvalo@kernel.org>, 
+ linux-wireless@vger.kernel.org, ath12k@lists.infradead.org, 
+ Anh Nguyen Hoang <anhnh.4work@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798620234; l=2862;
+ i=anhnh.4work@gmail.com; s=20261210; h=from:subject:message-id;
+ bh=gxknxtCbgP234DCNIEpA7Z65KuBJSUtM23KtHtnabXg=;
+ b=HLVHMghuakdKNNg0I2gMfkI+a0Pj5CIVCLgmt9zR6GKuoZ3GZjHAFUWFc2hOvoHdWtntJa+KV
+ ZtN4cQsLfqfBCsoBKWPypnCSbibOJEe0XrWQaIjFZsUH0oEA/CIx5cL
+X-Developer-Key: i=anhnh.4work@gmail.com; a=ed25519;
+ pk=qep3A1lIz9kbrRbJzMKJBUqwrN9O7QoQUSno6aVko3g=
+X-Endpoint-Received: by B4 Relay for anhnh.4work@gmail.com/20261210 with auth_id=1820
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-iwl_dump_ini_txf_get_size() adds the TX FIFO sizes from the firmware
-to the region size in u32. Sizes that add up to 4 GiB or more wrap the
-sum. The dump buffer is then too small, and iwl_dump_ini_txf_iter()
-writes past its end. A sum that wraps to exactly 0 also restarts the
-FIFO iteration, so the loop never ends.
+ath12k_wifi7_mac_op_tx() returns after queueing a management frame, so
+the probe responses of a P2P GO never get the NoA attribute. With an
+active NoA schedule, the attribute is instead appended to Ethernet
+frames whose destination address starts with 0x50-0x53, as is_prb_rsp is
+read from the MAC address.
 
-Check each addition with check_add_overflow() and skip the region on
-overflow, as for the RXF region.
+Add the attribute in the management branch, before the frame is queued.
 
-Noticed during an LLM-assisted review. Reproduced in a userspace
-harness under AddressSanitizer. Not tested on hardware.
+Found by a static analysis tool.
 
-Signed-off-by: Maoyi Xie <maoyixie.tju@gmail.com>
+Fixes: 9411eecb60cb ("wifi: ath12k: implement handling of P2P NoA event")
+Signed-off-by: Anh Nguyen Hoang <anhnh.4work@gmail.com>
 ---
-I used an LLM to help write the harness and this patch.
----
- drivers/net/wireless/intel/iwlwifi/fw/dbg.c | 14 ++++++++++----
- 1 file changed, 10 insertions(+), 4 deletions(-)
+Tested in QEMU with simulated firmware, not ath12k hardware or firmware.
+Please confirm firmware does not already add NoA to probe responses from
+the host. As before, noa_data is not cleared on a GO restart on the same
+interface, so without a new NoA event they could carry the old schedule.
 
-diff --git a/drivers/net/wireless/intel/iwlwifi/fw/dbg.c b/drivers/net/wireless/intel/iwlwifi/fw/dbg.c
-index 3f5143e5510d..1b6e63bce548 100644
---- a/drivers/net/wireless/intel/iwlwifi/fw/dbg.c
-+++ b/drivers/net/wireless/intel/iwlwifi/fw/dbg.c
-@@ -1188,15 +1188,21 @@ static u32 iwl_dump_ini_txf_get_size(struct iwl_fw_runtime *fwrt,
- 		       sizeof(struct iwl_fw_ini_error_dump_register);
+This patch was drafted with AI assistance (Claude, claude-opus-5-6).
+
+Testing:
+- Compile-tested on x86_64 (allmodconfig, W=1):
+  drivers/net/wireless/ath/ath12k/wifi7/hw.o; no new warnings.
+- checkpatch.pl --strict: no errors or warnings.
+---
+ drivers/net/wireless/ath/ath12k/wifi7/hw.c | 11 ++++++-----
+ 1 file changed, 6 insertions(+), 5 deletions(-)
+
+diff --git a/drivers/net/wireless/ath/ath12k/wifi7/hw.c b/drivers/net/wireless/ath/ath12k/wifi7/hw.c
+index b1c17cc197df..00eac70454ea 100644
+--- a/drivers/net/wireless/ath/ath12k/wifi7/hw.c
++++ b/drivers/net/wireless/ath/ath12k/wifi7/hw.c
+@@ -986,7 +986,6 @@ static void ath12k_wifi7_mac_op_tx(struct ieee80211_hw *hw,
+ 	 * set this in the common mac op tx function.
+ 	 */
+ 	skb_cb->ar = ar;
+-	is_prb_rsp = ieee80211_is_probe_resp(hdr->frame_control);
  
- 	while (iwl_ini_txf_iter(fwrt, reg_data, size)) {
--		size += fifo_hdr;
--		if (!reg->fifos.hdr_only)
--			size += iter->fifo_size;
-+		if (check_add_overflow(size, fifo_hdr, &size))
-+			return 0;
-+		if (!reg->fifos.hdr_only &&
-+		    check_add_overflow(size, iter->fifo_size, &size))
-+			return 0;
+ 	if (info_flags & IEEE80211_TX_CTL_HW_80211_ENCAP) {
+ 		eth = (struct ethhdr *)skb->data;
+@@ -997,6 +996,12 @@ static void ath12k_wifi7_mac_op_tx(struct ieee80211_hw *hw,
+ 		if (sta && sta->mlo)
+ 			skb_cb->flags |= ATH12K_SKB_MLO_STA;
+ 
++		is_prb_rsp = ieee80211_is_probe_resp(hdr->frame_control);
++
++		/* This is case only for P2P_GO */
++		if (vif->type == NL80211_IFTYPE_AP && vif->p2p)
++			ath12k_mac_add_p2p_noa_ie(ar, vif, skb, is_prb_rsp);
++
+ 		ret = ath12k_mac_mgmt_tx(ar, skb, is_prb_rsp);
+ 		if (ret) {
+ 			ath12k_warn(ar->ab, "failed to queue management frame %d\n",
+@@ -1015,10 +1020,6 @@ static void ath12k_wifi7_mac_op_tx(struct ieee80211_hw *hw,
+ 			arsta = rcu_dereference(ahsta->link[link_id]);
  	}
  
- 	if (!size)
- 		return 0;
- 
--	return size + sizeof(struct iwl_fw_ini_error_dump);
-+	if (check_add_overflow(size, (u32)sizeof(struct iwl_fw_ini_error_dump),
-+			       &size))
-+		return 0;
-+
-+	return size;
- }
- 
- static u32 iwl_dump_ini_rxf_get_size(struct iwl_fw_runtime *fwrt,
+-	/* This is case only for P2P_GO */
+-	if (vif->type == NL80211_IFTYPE_AP && vif->p2p)
+-		ath12k_mac_add_p2p_noa_ie(ar, vif, skb, is_prb_rsp);
+-
+ 	dp_pdev = ath12k_dp_to_pdev_dp(ar->ab->dp, ar->pdev_idx);
+ 	if (!dp_pdev) {
+ 		ieee80211_free_txskb(hw, skb);
 
--- 
-2.34.1
+---
+base-commit: 08d0d57c8b4e3bb880f959d2ef94c67d4cce8a40
+change-id: 20261230-kbug-l1972-d5ca5eaae977
+
+Best regards,
+--  
+Anh Nguyen Hoang <anhnh.4work@gmail.com>
 
