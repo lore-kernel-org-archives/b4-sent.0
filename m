@@ -1,590 +1,164 @@
-From: Jian Hu <jian.hu@amlogic.com>
-Date: Wed, 30 Dec 2026 20:15:55 +0800
-Subject: [PATCH RFT v5 16/16] clk: meson: pll: Remove the dedicated n
- parameter
+From: Sirius Crimson <crimson1984@foxmail.com>
+Date: Wed, 30 Dec 2026 20:27:23 +0800
+Subject: [PATCH] drm/msm/dsi: balance the PHY interface clock across
+ runtime PM
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261230-meson_refactor_n-v5-16-d2400c9284d9@amlogic.com>
-References: <20261230-meson_refactor_n-v5-0-d2400c9284d9@amlogic.com>
-In-Reply-To: <20261230-meson_refactor_n-v5-0-d2400c9284d9@amlogic.com>
-To: Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
- Jerome Brunet <jbrunet+clk@baylibre.com>, 
- Neil Armstrong <neil.armstrong@linaro.org>, 
- Jerome Brunet <jbrunet@baylibre.com>, Kevin Hilman <khilman@baylibre.com>, 
- Martin Blumenstingl <martin.blumenstingl@googlemail.com>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, 
- Michael Turquette <mturquette@baylibre.com>, 
- James Hogan <jhogan@kernel.org>, Michael Turquette <mturquette@linaro.org>, 
- Haojian Zhuang <haojian.zhuang@gmail.com>, Andrew Lunn <andrew@lunn.ch>, 
- Arnd Bergmann <arnd@arndb.de>, Rob Herring <rob.herring@calxeda.com>
-Cc: Carlo Caione <ccaione@baylibre.com>, linux-clk@vger.kernel.org, 
- linux-kernel@vger.kernel.org, linux-amlogic@lists.infradead.org, 
- linux-arm-kernel@lists.infradead.org, devicetree@vger.kernel.org, 
- Jian Hu <jian.hu@amlogic.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798632963; l=17133;
- i=jian.hu@amlogic.com; s=20260415; h=from:subject:message-id;
- bh=TBOAHO9mlNOEHOjhwghZtK2To4iUCOVpYiB/xwRZm6s=;
- b=6f3PuYHlHqiEAmif7j9MFuU7JvK8q8UQvmZy62yuLVG2u5WFc+p0A5BGJEKwZtkSdRoYHj22l
- n8ZnXLvO4d3A9Z1DWHD9qEqM3dZxPbdo3jpfwryr70Hw7/VjyT2VLt+
-X-Developer-Key: i=jian.hu@amlogic.com; a=ed25519;
- pk=zHUE+rNtH9z+Sb8au1/elWknjFQmy5QDVkBoxleuOIA=
-X-Endpoint-Received: by B4 Relay for jian.hu@amlogic.com/20260415 with auth_id=735
+Message-Id: <20261230-drm-msm-dsi-phy-pm-v1-1-ae44dbc7e50b@foxmail.com>
+X-B4-Tracking: v=1; b=H4sIAKv4NGsC/x3MMQqAMAxA0atIZgNtRRGvIg6xjZqhWhoQRby7x
+ fEN/z+gnIUVhuqBzKeoHHuBrSvwG+0ro4RicMZ11jUGQ44YNWJQwbTdmCLafvHkybQ0E5QwZV7
+ k+qfj9L4faxn1qWQAAAA=
+X-Change-ID: 20261230-drm-msm-dsi-phy-pm-18fcaca05aba
+To: Rob Clark <robin.clark@oss.qualcomm.com>, 
+ Dmitry Baryshkov <lumag@kernel.org>, 
+ Abhinav Kumar <abhinav.kumar@linux.dev>, 
+ Jessica Zhang <jesszhan0024@gmail.com>, Sean Paul <sean@poorly.run>, 
+ Marijn Suijten <marijn.suijten@somainline.org>, 
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>
+Cc: linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org, 
+ freedreno@lists.freedesktop.org, linux-kernel@vger.kernel.org, 
+ Sirius Crimson <crimson1984@foxmail.com>
+X-Mailer: b4 0.14.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798633650; l=4375;
+ i=crimson1984@foxmail.com; s=20261230; h=from:subject:message-id;
+ bh=8jIsMShG4TQTm5CGchmgFWSxNYw7NXGD+9MIjqgsW3Q=;
+ b=IWn0qIEz4JyXjQRc8BZPYJ9azMYqfwAx40nkHyvBAdhCqOm7kNkh42RB4KZ/CnCMAfqEyuajq
+ KdcZKGuu2tYCP/Yg7j9c0atOfuVgrLx2pDqYIHx9FRGpcovzLtYod6E
+X-Developer-Key: i=crimson1984@foxmail.com; a=ed25519;
+ pk=Vh5nVWrfRy/LcI5rN1cHSVP6EOgYk0snlrCyp5JKRIo=
+X-Endpoint-Received: by B4 Relay for crimson1984@foxmail.com/20261230 with auth_id=2052
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The Meson PLL framework models the PLL pre-divider (N) using a dedicated
-field in struct meson_clk_pll_data. Since the common clock framework
-already provides a generic divider implementation, there is no need to
-keep PLL-specific support for it.
+The DSI PHY driver relies on pm_clk_suspend()/pm_clk_resume() to manage
+its "iface" clock. However, pm_clk gates the clock only with
+clk_disable() without unpreparing it, which keeps the display clock
+controller's MMCX power domain pinned even after the DSI PHY is runtime
+suspended. On Qualcomm SM8650 (tested on Xiaomi MIX Flip), this
+prevents MMCX from powering down when the displays are off.
 
-Remove the dedicated n parameter from the framework and simplify the PLL
-rate calculation accordingly.
+Manage the "iface" clock explicitly through devm_clk_get() and
+RUNTIME_PM_OPS() callbacks (wired via pm_ptr()) calling
+clk_prepare_enable() and clk_disable_unprepare(). Also hold a runtime
+PM reference around phy->cfg->ops.pll_init(phy) during probe so reading
+bootloader PLL state runs with the interface clock prepared and
+enabled.
 
-The PLL tables are arrays of struct pll_params_table entries, which only
-carry a multiplier now that the pre-divider is gone. Replace them with
-0-terminated arrays of unsigned int.
+Tested on Xiaomi MIX Flip (SM8650, dual DSC DSI panels).
 
-Signed-off-by: Jian Hu <jian.hu@amlogic.com>
+Codex was used to assist with drafting the patch and commit message
+based on SM8650 Xiaomi MIX Flip testing; the changes were reviewed and
+verified by the author.
+
+Signed-off-by: Sirius Crimson <crimson1984@foxmail.com>
 ---
- drivers/clk/meson/axg.c     |  10 +--
- drivers/clk/meson/clk-pll.c | 203 +++++---------------------------------------
- drivers/clk/meson/clk-pll.h |  14 +--
- drivers/clk/meson/g12a.c    |   7 +-
- drivers/clk/meson/meson8b.c |  58 +++----------
- 5 files changed, 38 insertions(+), 254 deletions(-)
+ drivers/gpu/drm/msm/dsi/phy/dsi_phy.c | 42 ++++++++++++++++++++++++++---------
+ drivers/gpu/drm/msm/dsi/phy/dsi_phy.h |  1 +
+ 2 files changed, 32 insertions(+), 11 deletions(-)
 
-diff --git a/drivers/clk/meson/axg.c b/drivers/clk/meson/axg.c
-index ecd3dbf09c6c..62ca15ac2898 100644
---- a/drivers/clk/meson/axg.c
-+++ b/drivers/clk/meson/axg.c
-@@ -827,13 +827,7 @@ static struct clk_regmap axg_pcie_prediv = {
- 	},
- };
- 
--static const struct pll_params_table axg_pcie_pll_params_table[] = {
--	{
--		.m = 200,
--		.n = 1,
--	},
--	{ /* sentinel */ },
--};
-+static const unsigned int axg_pcie_pll_mult_table[] = { 200, 0 };
- 
- static const struct reg_sequence axg_pcie_pll_init_regs[] = {
- 	{ .reg = HHI_PCIE_PLL_CNTL1,	.def = 0x0084a2aa },
-@@ -872,7 +866,7 @@ static struct clk_regmap axg_pcie_pll_dco = {
- 			.shift   = 29,
- 			.width   = 1,
- 		},
--		.table = axg_pcie_pll_params_table,
-+		.table = axg_pcie_pll_mult_table,
- 		.init_regs = axg_pcie_pll_init_regs,
- 		.init_count = ARRAY_SIZE(axg_pcie_pll_init_regs),
- 	},
-diff --git a/drivers/clk/meson/clk-pll.c b/drivers/clk/meson/clk-pll.c
-index 26dc7bb8c35c..6288d962b368 100644
---- a/drivers/clk/meson/clk-pll.c
-+++ b/drivers/clk/meson/clk-pll.c
-@@ -14,7 +14,7 @@
-  *        +--------------------------------+
-  *        |                                |
-  *        |             +--+               |
-- *  in >>-----[ /N ]--->|  |      +-----+  |
-+ *  in >>-------------->|  |      +-----+  |
-  *        |             |  |------| DCO |---->> out
-  *        |  +--------->|  |      +--v--+  |
-  *        |  |          +--+         |     |
-@@ -23,7 +23,7 @@
-  *        |                                |
-  *        +--------------------------------+
-  *
-- * out = in * (m + frac / frac_max) / n
-+ * out = in * (m + frac / frac_max)
+diff --git a/drivers/gpu/drm/msm/dsi/phy/dsi_phy.c b/drivers/gpu/drm/msm/dsi/phy/dsi_phy.c
+index 1fb3899b88bf2638ff4075fffa867a3d33a0fac1..3c961a98d546b13a402f76f2f8ca436c1fc7b0ca 100644
+--- a/drivers/gpu/drm/msm/dsi/phy/dsi_phy.c
++++ b/drivers/gpu/drm/msm/dsi/phy/dsi_phy.c
+@@ -3,9 +3,9 @@
+  * Copyright (c) 2015, The Linux Foundation. All rights reserved.
   */
  
++#include <linux/clk.h>
  #include <linux/clk-provider.h>
-@@ -53,8 +53,7 @@ static int __pll_round_closest_mult(struct meson_clk_pll_data *pll)
- }
+ #include <linux/platform_device.h>
+-#include <linux/pm_clock.h>
+ #include <linux/pm_runtime.h>
+ #include <dt-bindings/phy/phy.h>
  
- static unsigned long __pll_params_to_rate(unsigned long parent_rate,
--					  unsigned int m, unsigned int n,
--					  unsigned int frac,
-+					  unsigned int m, unsigned int frac,
- 					  struct meson_clk_pll_data *pll)
- {
- 	u64 rate = (u64)parent_rate * m;
-@@ -67,7 +66,7 @@ static unsigned long __pll_params_to_rate(unsigned long parent_rate,
- 		rate += DIV_ROUND_UP_ULL(frac_rate, frac_max);
- 	}
- 
--	return DIV_ROUND_UP_ULL(rate, n);
-+	return rate;
- }
- 
- static unsigned long meson_clk_pll_recalc_rate(struct clk_hw *hw,
-@@ -75,19 +74,7 @@ static unsigned long meson_clk_pll_recalc_rate(struct clk_hw *hw,
- {
- 	struct clk_regmap *clk = to_clk_regmap(hw);
- 	struct meson_clk_pll_data *pll = meson_clk_pll_data(clk);
--	unsigned int m, n, frac;
--
--	n = MESON_PARM_APPLICABLE(&pll->n) ?
--		meson_parm_read(clk->map, &pll->n) :
--		1;
--
--	/*
--	 * On some HW, N is set to zero on init. This value is invalid as
--	 * it would result in a division by zero. The rate can't be
--	 * calculated in this case
--	 */
--	if (n == 0)
--		return 0;
-+	unsigned int m, frac;
- 
- 	m = meson_parm_read(clk->map, &pll->m);
- 
-@@ -95,21 +82,20 @@ static unsigned long meson_clk_pll_recalc_rate(struct clk_hw *hw,
- 		meson_parm_read(clk->map, &pll->frac) :
- 		0;
- 
--	return __pll_params_to_rate(parent_rate, m, n, frac, pll);
-+	return __pll_params_to_rate(parent_rate, m, frac, pll);
- }
- 
- static unsigned int __pll_params_with_frac(unsigned long rate,
- 					   unsigned long parent_rate,
- 					   unsigned int m,
--					   unsigned int n,
- 					   struct meson_clk_pll_data *pll)
- {
- 	unsigned int frac_max = pll->frac_max ? pll->frac_max :
- 						(1 << pll->frac.width);
--	u64 val = (u64)rate * n;
-+	u64 val = (u64)rate;
- 
- 	/* Bail out if we are already over the requested rate */
--	if (rate < parent_rate * m / n)
-+	if (rate < parent_rate * m)
- 		return 0;
- 
- 	if (pll->flags & CLK_MESON_PLL_ROUND_CLOSEST)
-@@ -147,8 +133,8 @@ static unsigned int meson_clk_pll_min_mult(struct meson_clk_pll_data *pll)
- 	if (pll->range)
- 		return pll->range->min;
- 
--	for (i = 0; pll->table && pll->table[i].m; i++)
--		min_mult = min(min_mult, pll->table[i].m);
-+	for (i = 0; pll->table && pll->table[i]; i++)
-+		min_mult = min(min_mult, pll->table[i]);
- 
- 	return min_mult == UINT_MAX ? 0 : min_mult;
- }
-@@ -160,8 +146,8 @@ static unsigned int meson_clk_pll_max_mult(struct meson_clk_pll_data *pll)
- 	if (pll->range)
- 		return pll->range->max;
- 
--	for (i = 0; pll->table && pll->table[i].m; i++)
--		max_mult = max(max_mult, pll->table[i].m);
-+	for (i = 0; pll->table && pll->table[i]; i++)
-+		max_mult = max(max_mult, pll->table[i]);
- 
- 	return max_mult;
- }
-@@ -242,12 +228,11 @@ static int meson_clk_get_pll_table(unsigned long rate,
- 	unsigned long now, best = 0;
- 	unsigned int i;
- 
--	for (i = 0; pll->table[i].m; i++) {
--		now = __pll_params_to_rate(parent_rate, pll->table[i].m,
--					   1, 0, pll);
-+	for (i = 0; pll->table[i]; i++) {
-+		now = __pll_params_to_rate(parent_rate, pll->table[i], 0, pll);
- 		if (meson_clk_pll_is_better(rate, best, now, pll)) {
- 			best = now;
--			*m = pll->table[i].m;
-+			*m = pll->table[i];
- 		}
- 
- 		if (now == rate)
-@@ -325,8 +310,8 @@ static int meson_clk_get_pll_parent_rate(struct clk_hw *hw,
- 	return 0;
- }
- 
--static int meson_clk_pll_determine_rate_no_n(struct clk_hw *hw,
--					     struct clk_rate_request *req)
-+static int meson_clk_pll_determine_rate(struct clk_hw *hw,
-+					struct clk_rate_request *req)
- {
- 	struct clk_regmap *clk = to_clk_regmap(hw);
- 	struct meson_clk_pll_data *pll = meson_clk_pll_data(clk);
-@@ -343,147 +328,7 @@ static int meson_clk_pll_determine_rate_no_n(struct clk_hw *hw,
- 		return ret;
- 
- 	req->best_parent_rate = parent_rate;
--	round = __pll_params_to_rate(parent_rate, m, 1, 0, pll);
--
--	if (!MESON_PARM_APPLICABLE(&pll->frac) || req->rate == round) {
--		req->rate = round;
--		return 0;
--	}
--
--	/*
--	 * The rate provided by the setting is not an exact match, let's
--	 * try to improve the result using the fractional parameter
--	 */
--	frac = __pll_params_with_frac(req->rate, parent_rate, m, 1, pll);
--	req->rate = __pll_params_to_rate(parent_rate, m, 1, frac, pll);
--
--	return 0;
--}
--
--static int meson_clk_get_pll_table_index(unsigned int index,
--					 unsigned int *m,
--					 unsigned int *n,
--					 struct meson_clk_pll_data *pll)
--{
--	if (!pll->table[index].n)
--		return -EINVAL;
--
--	*m = pll->table[index].m;
--	*n = pll->table[index].n;
--
--	return 0;
--}
--
--static unsigned int meson_clk_get_pll_range_m(unsigned long rate,
--					      unsigned long parent_rate,
--					      unsigned int n,
--					      struct meson_clk_pll_data *pll)
--{
--	u64 val = (u64)rate * n;
--
--	if (__pll_round_closest_mult(pll))
--		return DIV_ROUND_CLOSEST_ULL(val, parent_rate);
--
--	return div_u64(val,  parent_rate);
--}
--
--static int meson_clk_get_pll_range_index(unsigned long rate,
--					 unsigned long parent_rate,
--					 unsigned int index,
--					 unsigned int *m,
--					 unsigned int *n,
--					 struct meson_clk_pll_data *pll)
--{
--	*n = index + 1;
--
--	/* Check the predivider range */
--	if (*n >= (MESON_PARM_APPLICABLE(&pll->n) ? 1 << pll->n.width : 2))
--		return -EINVAL;
--
--	if (*n == 1) {
--		/* Get the boundaries out the way */
--		if (rate <= pll->range->min * parent_rate) {
--			*m = pll->range->min;
--			return -ENODATA;
--		} else if (rate >= pll->range->max * parent_rate) {
--			*m = pll->range->max;
--			return -ENODATA;
--		}
--	}
--
--	*m = meson_clk_get_pll_range_m(rate, parent_rate, *n, pll);
--
--	/* the pre-divider gives a multiplier too big - stop */
--	if (*m >= (1 << pll->m.width))
--		return -EINVAL;
--
--	return 0;
--}
--
--static int meson_clk_get_pll_get_index(unsigned long rate,
--				       unsigned long parent_rate,
--				       unsigned int index,
--				       unsigned int *m,
--				       unsigned int *n,
--				       struct meson_clk_pll_data *pll)
--{
--	if (pll->range)
--		return meson_clk_get_pll_range_index(rate, parent_rate,
--						     index, m, n, pll);
--	else if (pll->table)
--		return meson_clk_get_pll_table_index(index, m, n, pll);
--
--	return -EINVAL;
--}
--
--static int meson_clk_get_pll_settings(unsigned long rate,
--				      unsigned long parent_rate,
--				      unsigned int *best_m,
--				      unsigned int *best_n,
--				      struct meson_clk_pll_data *pll)
--{
--	unsigned long best = 0, now = 0;
--	unsigned int i, m, n;
--	int ret;
--
--	for (i = 0, ret = 0; !ret; i++) {
--		ret = meson_clk_get_pll_get_index(rate, parent_rate,
--						  i, &m, &n, pll);
--		if (ret == -EINVAL)
--			break;
--
--		now = __pll_params_to_rate(parent_rate, m, n, 0, pll);
--		if (meson_clk_pll_is_better(rate, best, now, pll)) {
--			best = now;
--			*best_m = m;
--			*best_n = n;
--
--			if (now == rate)
--				break;
--		}
--	}
--
--	return best ? 0 : -EINVAL;
--}
--
--static int meson_clk_pll_determine_rate(struct clk_hw *hw,
--					struct clk_rate_request *req)
--{
--	struct clk_regmap *clk = to_clk_regmap(hw);
--	struct meson_clk_pll_data *pll = meson_clk_pll_data(clk);
--	unsigned int m, n, frac;
--	unsigned long round;
--	int ret;
--
--	if (!MESON_PARM_APPLICABLE(&pll->n))
--		return meson_clk_pll_determine_rate_no_n(hw, req);
--
--	ret = meson_clk_get_pll_settings(req->rate, req->best_parent_rate,
--					 &m, &n, pll);
--	if (ret)
--		return ret;
--
--	round = __pll_params_to_rate(req->best_parent_rate, m, n, 0, pll);
-+	round = __pll_params_to_rate(parent_rate, m, 0, pll);
- 
- 	if (!MESON_PARM_APPLICABLE(&pll->frac) || req->rate == round) {
- 		req->rate = round;
-@@ -494,8 +339,8 @@ static int meson_clk_pll_determine_rate(struct clk_hw *hw,
- 	 * The rate provided by the setting is not an exact match, let's
- 	 * try to improve the result using the fractional parameter
- 	 */
--	frac = __pll_params_with_frac(req->rate, req->best_parent_rate, m, n, pll);
--	req->rate = __pll_params_to_rate(req->best_parent_rate, m, n, frac, pll);
-+	frac = __pll_params_with_frac(req->rate, parent_rate, m, pll);
-+	req->rate = __pll_params_to_rate(parent_rate, m, frac, pll);
- 
- 	return 0;
- }
-@@ -664,7 +509,7 @@ static int meson_clk_pll_set_rate(struct clk_hw *hw, unsigned long rate,
- {
- 	struct clk_regmap *clk = to_clk_regmap(hw);
- 	struct meson_clk_pll_data *pll = meson_clk_pll_data(clk);
--	unsigned int enabled, m, n, frac = 0;
-+	unsigned int enabled, m, frac = 0;
- 	unsigned long old_rate;
- 	int ret;
- 
-@@ -673,7 +518,7 @@ static int meson_clk_pll_set_rate(struct clk_hw *hw, unsigned long rate,
- 
- 	old_rate = clk_hw_get_rate(hw);
- 
--	ret = meson_clk_get_pll_settings(rate, parent_rate, &m, &n, pll);
-+	ret = meson_clk_get_pll_mult(rate, parent_rate, &m, pll);
+@@ -681,22 +681,25 @@ static int dsi_phy_driver_probe(struct platform_device *pdev)
  	if (ret)
  		return ret;
  
-@@ -681,12 +526,10 @@ static int meson_clk_pll_set_rate(struct clk_hw *hw, unsigned long rate,
- 	if (enabled)
- 		meson_clk_pll_disable(hw);
++	phy->iface_clk = devm_clk_get(dev, "iface");
++	if (IS_ERR(phy->iface_clk))
++		return dev_err_probe(dev, PTR_ERR(phy->iface_clk),
++				     "Unable to get iface clk\n");
++
+ 	platform_set_drvdata(pdev, phy);
  
--	if (MESON_PARM_APPLICABLE(&pll->n))
--		meson_parm_write(clk->map, &pll->n, n);
- 	meson_parm_write(clk->map, &pll->m, m);
+ 	ret = devm_pm_runtime_enable(dev);
+ 	if (ret)
+ 		return ret;
  
- 	if (MESON_PARM_APPLICABLE(&pll->frac)) {
--		frac = __pll_params_with_frac(rate, parent_rate, m, n, pll);
-+		frac = __pll_params_with_frac(rate, parent_rate, m, pll);
- 		meson_parm_write(clk->map, &pll->frac, frac);
- 	}
- 
-diff --git a/drivers/clk/meson/clk-pll.h b/drivers/clk/meson/clk-pll.h
-index 8384b75ae38d..1100bd795056 100644
---- a/drivers/clk/meson/clk-pll.h
-+++ b/drivers/clk/meson/clk-pll.h
-@@ -11,22 +11,11 @@
- #include <linux/regmap.h>
- #include "parm.h"
- 
--struct pll_params_table {
--	unsigned int	m;
--	unsigned int	n;
--};
+-	ret = devm_pm_clk_create(dev);
+-	if (ret)
+-		return ret;
 -
- struct pll_mult_range {
- 	unsigned int	min;
- 	unsigned int	max;
- };
- 
--#define PLL_PARAMS(_m, _n)						\
--	{								\
--		.m		= (_m),					\
--		.n		= (_n),					\
--	}
+-	ret = pm_clk_add(dev, "iface");
+-	if (ret < 0)
+-		return dev_err_probe(dev, ret, "Unable to get iface clk\n");
 -
- #define CLK_MESON_PLL_ROUND_CLOSEST	BIT(0)
- #define CLK_MESON_PLL_NOINIT_ENABLED	BIT(1)
- #define CLK_MESON_PLL_RST_ACTIVE_LOW	BIT(2)
-@@ -34,7 +23,6 @@ struct pll_mult_range {
- struct meson_clk_pll_data {
- 	struct parm en;
- 	struct parm m;
--	struct parm n;
- 	struct parm frac;
- 	struct parm l;
- 	struct parm rst;
-@@ -42,7 +30,7 @@ struct meson_clk_pll_data {
- 	struct parm l_detect;
- 	const struct reg_sequence *init_regs;
- 	unsigned int init_count;
--	const struct pll_params_table *table;
-+	const unsigned int *table;
- 	const struct pll_mult_range *range;
- 	unsigned int frac_max;
- 	u8 flags;
-diff --git a/drivers/clk/meson/g12a.c b/drivers/clk/meson/g12a.c
-index 1bc27aff7140..ae952b65f256 100644
---- a/drivers/clk/meson/g12a.c
-+++ b/drivers/clk/meson/g12a.c
-@@ -740,10 +740,7 @@ static const struct reg_sequence g12a_pcie_pll_init_regs[] = {
+ 	if (phy->cfg->ops.pll_init) {
++		/* PLL initialization also reads the bootloader's PLL state. */
++		ret = pm_runtime_resume_and_get(dev);
++		if (ret < 0)
++			return ret;
++
+ 		ret = phy->cfg->ops.pll_init(phy);
++		pm_runtime_put_sync(dev);
+ 		if (ret)
+ 			return dev_err_probe(dev, ret,
+ 					     "PLL init failed; need separate clk driver\n");
+@@ -711,8 +714,25 @@ static int dsi_phy_driver_probe(struct platform_device *pdev)
+ 	return 0;
+ }
+ 
++static int dsi_phy_runtime_suspend(struct device *dev)
++{
++	struct msm_dsi_phy *phy = dev_get_drvdata(dev);
++
++	clk_disable_unprepare(phy->iface_clk);
++
++	return 0;
++}
++
++static int dsi_phy_runtime_resume(struct device *dev)
++{
++	struct msm_dsi_phy *phy = dev_get_drvdata(dev);
++
++	/* Preparing iface pins the display clock controller's power domain. */
++	return clk_prepare_enable(phy->iface_clk);
++}
++
+ static const struct dev_pm_ops dsi_phy_pm_ops = {
+-	SET_RUNTIME_PM_OPS(pm_clk_suspend, pm_clk_resume, NULL)
++	RUNTIME_PM_OPS(dsi_phy_runtime_suspend, dsi_phy_runtime_resume, NULL)
  };
  
- /* Keep a single entry table for recalc/round_rate() ops */
--static const struct pll_params_table g12a_pcie_pll_table[] = {
--	PLL_PARAMS(150, 1),
--	{0, 0},
--};
-+static const unsigned int g12a_pcie_pll_mult_table[] = { 150, 0 };
- 
- static struct clk_regmap g12a_pcie_pll_dco = {
- 	.data = &(struct meson_clk_pll_data){
-@@ -772,7 +769,7 @@ static struct clk_regmap g12a_pcie_pll_dco = {
- 			.shift   = 29,
- 			.width   = 1,
- 		},
--		.table = g12a_pcie_pll_table,
-+		.table = g12a_pcie_pll_mult_table,
- 		.init_regs = g12a_pcie_pll_init_regs,
- 		.init_count = ARRAY_SIZE(g12a_pcie_pll_init_regs),
+ static struct platform_driver dsi_phy_platform_driver = {
+@@ -720,7 +740,7 @@ static struct platform_driver dsi_phy_platform_driver = {
+ 	.driver     = {
+ 		.name   = "msm_dsi_phy",
+ 		.of_match_table = dsi_phy_dt_match,
+-		.pm = &dsi_phy_pm_ops,
++		.pm = pm_ptr(&dsi_phy_pm_ops),
  	},
-diff --git a/drivers/clk/meson/meson8b.c b/drivers/clk/meson/meson8b.c
-index 974941f7f467..670b89479906 100644
---- a/drivers/clk/meson/meson8b.c
-+++ b/drivers/clk/meson/meson8b.c
-@@ -95,28 +95,9 @@ struct meson8b_clk_reset {
- 	struct regmap *regmap;
  };
  
--static const struct pll_params_table sys_pll_params_table[] = {
--	PLL_PARAMS(50, 1),
--	PLL_PARAMS(51, 1),
--	PLL_PARAMS(52, 1),
--	PLL_PARAMS(53, 1),
--	PLL_PARAMS(54, 1),
--	PLL_PARAMS(55, 1),
--	PLL_PARAMS(56, 1),
--	PLL_PARAMS(57, 1),
--	PLL_PARAMS(58, 1),
--	PLL_PARAMS(59, 1),
--	PLL_PARAMS(60, 1),
--	PLL_PARAMS(61, 1),
--	PLL_PARAMS(62, 1),
--	PLL_PARAMS(63, 1),
--	PLL_PARAMS(64, 1),
--	PLL_PARAMS(65, 1),
--	PLL_PARAMS(66, 1),
--	PLL_PARAMS(67, 1),
--	PLL_PARAMS(68, 1),
--	PLL_PARAMS(84, 1),
--	{ /* sentinel */ },
-+static const unsigned int sys_pll_mult_table[] = {
-+	50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60,
-+	61, 62, 63, 64, 65, 66, 67, 68, 84, 0
- };
+diff --git a/drivers/gpu/drm/msm/dsi/phy/dsi_phy.h b/drivers/gpu/drm/msm/dsi/phy/dsi_phy.h
+index f5d3e806f8fd5146601e2a46fd38992c0ff1e21b..bbe66a0ce975efbb4cd0795c8df0964d007290c1 100644
+--- a/drivers/gpu/drm/msm/dsi/phy/dsi_phy.h
++++ b/drivers/gpu/drm/msm/dsi/phy/dsi_phy.h
+@@ -117,6 +117,7 @@ struct msm_dsi_phy {
+ 	bool regulator_ldo_mode;
+ 	bool cphy_mode;
  
- static struct clk_regmap meson8b_fixed_prediv = {
-@@ -251,25 +232,9 @@ static const struct reg_sequence meson8b_hdmi_pll_init_regs[] = {
- 	{ .reg = HHI_VID2_PLL_CNTL2,	.def = 0x0430a800 },
- };
++	struct clk *iface_clk;
+ 	struct clk_hw *vco_hw;
+ 	bool pll_on;
  
--static const struct pll_params_table meson8b_hdmi_pll_params_table[] = {
--	PLL_PARAMS(40, 1),
--	PLL_PARAMS(42, 1),
--	PLL_PARAMS(44, 1),
--	PLL_PARAMS(45, 1),
--	PLL_PARAMS(49, 1),
--	PLL_PARAMS(52, 1),
--	PLL_PARAMS(54, 1),
--	PLL_PARAMS(56, 1),
--	PLL_PARAMS(59, 1),
--	PLL_PARAMS(60, 1),
--	PLL_PARAMS(61, 1),
--	PLL_PARAMS(62, 1),
--	PLL_PARAMS(64, 1),
--	PLL_PARAMS(66, 1),
--	PLL_PARAMS(68, 1),
--	PLL_PARAMS(71, 1),
--	PLL_PARAMS(82, 1),
--	{ /* sentinel */ }
-+static const unsigned int meson8b_hdmi_pll_mult_table[] = {
-+	40, 42, 44, 45, 49, 52, 54, 56, 59,
-+	60, 61, 62, 64, 66, 68, 71, 82, 0
- };
- 
- static struct clk_regmap meson8b_hdmi_pll_dco = {
-@@ -299,7 +264,7 @@ static struct clk_regmap meson8b_hdmi_pll_dco = {
- 			.shift   = 29,
- 			.width   = 1,
- 		},
--		.table = meson8b_hdmi_pll_params_table,
-+		.table = meson8b_hdmi_pll_mult_table,
- 		.init_regs = meson8b_hdmi_pll_init_regs,
- 		.init_count = ARRAY_SIZE(meson8b_hdmi_pll_init_regs),
- 	},
-@@ -393,7 +358,7 @@ static struct clk_regmap meson8b_sys_pll_dco = {
- 			.shift   = 29,
- 			.width   = 1,
- 		},
--		.table = sys_pll_params_table,
-+		.table = sys_pll_mult_table,
- 	},
- 	.hw.init = &(struct clk_init_data){
- 		.name = "sys_pll_dco",
-@@ -2115,10 +2080,7 @@ static const struct reg_sequence meson8m2_gp_pll_init_regs[] = {
- 	{ .reg = HHI_GP_PLL_CNTL5,	.def = 0x00003000 },
- };
- 
--static const struct pll_params_table meson8m2_gp_pll_params_table[] = {
--	PLL_PARAMS(182, 1),
--	{ /* sentinel */ },
--};
-+static const unsigned int meson8m2_gp_pll_mult_table[] = { 182, 0 };
- 
- static struct clk_regmap meson8m2_gp_pll_dco = {
- 	.data = &(struct meson_clk_pll_data){
-@@ -2142,7 +2104,7 @@ static struct clk_regmap meson8m2_gp_pll_dco = {
- 			.shift   = 29,
- 			.width   = 1,
- 		},
--		.table = meson8m2_gp_pll_params_table,
-+		.table = meson8m2_gp_pll_mult_table,
- 		.init_regs = meson8m2_gp_pll_init_regs,
- 		.init_count = ARRAY_SIZE(meson8m2_gp_pll_init_regs),
- 	},
 
+---
+base-commit: cdc466fd769b9f29887f5921d2db5b7205120973
+change-id: 20261230-drm-msm-dsi-phy-pm-18fcaca05aba
+
+Best regards,
 -- 
-2.47.1
+Sirius Crimson <crimson1984@foxmail.com>
 
