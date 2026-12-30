@@ -1,319 +1,214 @@
 From: Shahak Morag <smorag@akamai.com>
-Date: Wed, 30 Dec 2026 16:43:42 +0200
-Subject: [PATCH v2] fbcon: size the text grid of a hidden console for its
- own mode
+Date: Wed, 30 Dec 2026 16:44:14 +0200
+Subject: [PATCH v2] riscv: uaccess: only clear the tag bits for user
+ accesses
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261230-p-32-v2-1-b6335a476087@akamai.com>
-X-B4-Tracking: v=1; b=H4sIAJ0YNWsC/12Nyw6CMBBFf4XM2jFMobS48j8Mi1oHGQ2PtEg0h
- H8XcOfyJOeeO0PkIBzhlMwQeJIofbeCOiTgG9fdGeW2MqhUFaSyFAfMFBKleWGtL01tYFWHwLW
- 898yl+nF8XR/sx227GY3EsQ+f/WeizftLToSERW7KstbaOm3O7ulaJ0fft1Aty/IF3nR8sKsAA
+Message-Id: <20261230-p-20-v2-1-d8b020396058@akamai.com>
+X-B4-Tracking: v=1; b=H4sIAL0YNWsC/zWNyw6CMBBFf4XM2pp2mtDqyv8wLAZaZDRQ0iLRk
+ P67POLyJOeeu0DykX2Ca7FA9DMnDsMKeCqg6Wh4eMFuZUCJpUK0YhQohdZKytoYQulgVcfoW/7
+ smXt1cHrXT99M23YzOk5TiN/9Z1ab909ejuSshBKWStdqKo1Be6MX9cTnJvRQ5Zx/V3AYRKsAA
  AA=
-X-Change-ID: 20261230-p-32-1104688c97f7
-To: Helge Deller <deller@gmx.de>, Thomas Zimmermann <tzimmermann@suse.de>, 
- Simona Vetter <simona@ffwll.ch>, Arad Cohen <arcohen@akamai.com>
-Cc: dri-devel@lists.freedesktop.org, linux-fbdev@vger.kernel.org, 
- Sashiko <sashiko-bot@kernel.org>, stable@vger.kernel.org, 
+X-Change-ID: 20261228-p-20-33100b77a20d
+To: Paul Walmsley <pjw@kernel.org>, Palmer Dabbelt <palmer@dabbelt.com>, 
+ Albert Ou <aou@eecs.berkeley.edu>, Alexandre Ghiti <alex@ghiti.fr>, 
+ Jisheng Zhang <jszhang@kernel.org>, Cyril Bur <cyrilbur@tenstorrent.com>, 
+ Samuel Holland <samuel.holland@sifive.com>, 
+ =?utf-8?q?Cl=C3=A9ment_L=C3=A9ger?= <clement.leger@linux.dev>
+Cc: Palmer Dabbelt <palmer@rivosinc.com>, linux-riscv@lists.infradead.org, 
+ Arad Cohen <arcohen@akamai.com>, 
+ Charlie Jenkins <thecharlesjenkins@gmail.com>, stable@vger.kernel.org, 
  Shahak Morag <smorag@akamai.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798641821; l=12079;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798641854; l=7639;
  i=smorag@akamai.com; s=20261228; h=from:subject:message-id;
- bh=oi9zIIVAnQLZsDSI5BJUHiisREZe4WLD5SNuA9Bp4SY=;
- b=sGj3mxF12iKrn+iE+WvY/C4mKB3fZ57dzWc4b+Ri38liqRQtRDkInTDlYA3QPFhDsujGwkQ6d
- CsTVQKtqvP+BpVfYYJBaiq33iRBVgGwj4yFSl00THpARVCmExTukOZM
+ bh=5qJ4FM09wFcLlDT3KtlfSdbrqLXZNnYf5hJYKanfGLw=;
+ b=ougsLH7oQeqHj5yzS/uo1lzO7zXuMjjAvosc+x+8SXjkMReFbxbP8d/ifaMyGnV42bcjKC8Pm
+ TyJj+9MuZjdBUY2hwVKH33DLZtjoHXksmw/CPERzyibWUP0OFdxHl+o
 X-Developer-Key: i=smorag@akamai.com; a=ed25519;
  pk=q1prGq9QL1BKPmff6tqQEAiGPqJMbq6axbIXMryVotQ=
 X-Endpoint-Received: by B4 Relay for smorag@akamai.com/20261228 with auth_id=2027
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Each console remembers a video mode and a rotation in fb_display[], and
-fbcon_switch() sets them when the console becomes visible. However,
-fbcon_resize() and fbcon_do_set_font() size the text grid of a hidden
-console for the mode and the rotation of the visible one. This causes
-three problems:
+With the tagged address ABI, a user access can go to another address
+than the one that was checked:
 
-- VT_RESIZE resizes the consoles one after the other. When tty1 is
-  visible and gets a larger mode, the new grid of the hidden tty2 fits
-  in this mode and is accepted, but tty2 still remembers the old mode.
-  Switching to tty2 sets the old mode with a grid that is too large for
-  it. On a rotated console, text can then be written outside of the
-  framebuffer:
+- user_access_begin() checks the pointer with access_ok(), which looks
+  at untagged_addr(ptr), but arch_unsafe_get_user(),
+  arch_unsafe_put_user(), unsafe_copy_to_user() and
+  unsafe_copy_from_user() then access the raw pointer. As described in
+  commit 405290be962b ("riscv: futex: untag the user pointer before the
+  atomic access"), supervisor accesses are not pointer-masked, so with
+  Sv57 and PMLEN=16 the tagged pointer can name a kernel address. These
+  accessors are used by generic code such as strncpy_from_user() and
+  put_cmsg() on pointers passed in by user space. Before commit
+  19500c6dbc5c ("riscv: implement user_access_begin() and families"),
+  the generic fallbacks used __get_user() and __put_user(), which untag
+  the pointer.
 
-    BUG: unable to handle page fault for address: ffffc90020429ff0
-    #PF: supervisor write access in kernel mode
-    RIP: 0010:sys_imageblit+0x82b/0x1e00
-    Call Trace:
-     cw_putcs+0x6fe/0xae0
-     fbcon_putcs+0x339/0x410
-     do_update_region+0x21d/0x3c0
-     redraw_screen+0x58a/0x740
-     complete_change_console+0x107/0x560
+- raw_copy_{to,from}_user(), __get_user(), __put_user() and clear_user()
+  access untagged_addr(ptr), which is sign-extended. That is right for
+  the pointer that was passed to access_ok(). But
+  perf_ustack_task_size() only compares the user stack pointer with
+  TASK_SIZE, and copy_from_user_nofault() calls __access_ok() with the
+  raw pointer. With Sv57 and PMLEN=16, the sign extension can turn an
+  address that passed such a check into a kernel address.
 
-- When tty2 is visible, the hidden tty1 is resized first. The mode has
-  not been changed yet, so its larger grid does not fit and is refused
-  since commit 325077081703 ("fbcon: do not grow the text grid beyond
-  the active video mode"). VT_RESIZE then fails with -EINVAL.
+Add a helper that only clears the tag bits, and use it for all of these
+accesses. For a pointer that passed access_ok() it gives the same
+address as untagged_addr(), because the sign bit is 0. The unsafe
+accessors must not use untagged_addr() either: rseq_update_user_cs()
+only compares abort_ip with TASK_SIZE before it reads the signature.
 
-- KDFONTOP on a hidden console can also lead to a grid that is too
-  large, if the two consoles have different modes or rotations.
+In the unsafe get/put helpers the pointer is untagged into a local
+variable, so the argument is evaluated only once. This also fixes
+compat_get_bitmap() and compat_put_bitmap(), which pass umask++: without
+CONFIG_HAVE_EFFICIENT_UNALIGNED_ACCESS, the pointer is incremented twice
+today, so select() from a 32-bit program uses the wrong words of its
+bitmaps.
 
-Size the grid of a hidden console for its own mode and rotation. If the
-grid needs another mode, let the console remember that one, so that
-fbcon_switch() sets it. A hidden console in KD_GRAPHICS keeps its mode.
+Found with an AI-assisted code review (Claude Code) by reading the code,
+not reproduced. The fix and this message were written with AI
+assistance.
 
-The driver can refuse a mode or make it smaller. fbcon_switch() does not
-notice that, so shrink the grid there if it does not fit, and let the
-console remember the mode that was really set. For a visible console,
-fbcon_resize() notices it only when the smaller mode is already set, and
-returns -EINVAL with the old grid. Ask the driver first, and keep the
-current mode if the grid would not fit in the new one.
-
-set_blitting_type() does not update par->rotate for tile blitting. Do
-that as well, because fbcon_switch() now relies on it.
-
-Stable trees need commit 54307fe85fab ("fbcon: Don't change shared
-blitting state for hidden consoles") first, which adds
-fbcon_display_rotation(). Trees before v6.19 need a backport, because
-they still use struct fbcon_ops.
-
-The fix and this message were written with AI assistance.
-
-Fixes: 1da177e4c3f4 ("Linux-2.6.12-rc2")
-Fixes: 325077081703 ("fbcon: do not grow the text grid beyond the active video mode")
-Reported-by: Sashiko <sashiko-bot@kernel.org>
-Closes: https://sashiko.dev/#/patchset/20261229-p-25-v1-1-9be547153b10@akamai.com?part=1
+Fixes: 2e1743085887 ("riscv: Add support for the tagged address ABI")
+Fixes: 19500c6dbc5c ("riscv: implement user_access_begin() and families")
+Fixes: ca1a66cdd685 ("riscv: uaccess: do not do misaligned accesses in get/put_user()")
 Cc: stable@vger.kernel.org
 Co-developed-by: Arad Cohen <arcohen@akamai.com>
 Signed-off-by: Arad Cohen <arcohen@akamai.com>
 Signed-off-by: Shahak Morag <smorag@akamai.com>
 ---
-Tested on linux-next 20261221 (x86_64, KASAN, QEMU/KVM) with vfb and
-with the DRM drivers virtio-gpu and bochs, not on real hardware:
-- VT_RESIZE from tty1 and from tty2, TIOCSWINSZ and KDFONTOP on a hidden
-  console, with and without rotation
-- a modified vfb that changes the timings, makes the mode smaller,
-  refuses it in fb_check_var() or fb_set_par(), or overwrites
-  var->activate like vga16fb and six other drivers
-- a random test (switch, resize, mode, font, rotation, KD_GRAPHICS) that
-  compared the visible grid with the mode 31000 times with vfb and 5500
-  times with the DRM drivers. Without this patch it ends with a page
-  fault within seconds, with the DRM drivers as well.
-The change for tile blitting is only compiled.
+Please do not apply v1. It used untagged_addr() in the unsafe accessors
+as well, so rseq_update_user_cs() could have read a kernel address.
 
-A larger grid is still refused for a visible console in KD_GRAPHICS, so
-VT_RESIZE stops there with -EINVAL, as since 325077081703.
+Compile-tested only, not booted (riscv64 defconfig with
+CONFIG_RISCV_ISA_SUPM=y and rv32_defconfig, files that use the
+accessors). I have no system with pointer masking. A test would be very
+welcome.
 
-Some older problems are not part of this patch. They can still write
-outside of the framebuffer: changing the mode while text is selected on
-a rotated console, leaving KD_GRAPHICS after the mode or the rotation
-was changed, and KDFONTOP or a write to /dev/vcsa, which hide the cursor
-of a hidden console. I left them out of the random test. I have small
-fixes for these three and can send them separately.
-
-Helge, please take this instead of v1, which can crash. 325077081703
-should not go further without it, because alone it breaks VT_RESIZE from
-tty2. This is on top of your for-next branch. If you prefer to drop
-325077081703, I can send both as one patch.
+restore_user_shstk() also uses the raw pointer after access_ok(). That
+is not changed here.
 
 Changes in v2:
-- when a hidden console is resized, remember the entry of the mode list.
-  v1 remembered the result of the test, which may not be in the list, so
-  p->mode could become NULL and the next switch crashed (Sashiko)
-- fbcon_switch(): shrink the grid if the mode could not be set (Sashiko),
-  and remember the mode that was set, if it is in the mode list
-- compare a hidden console with its own mode, which also fixes VT_RESIZE
-  from tty1, and do the same for KDFONTOP
-- do not change the mode of a hidden console in KD_GRAPHICS
-- do not test the mode with fb_set_var(), which sets it with some
-  drivers, and keep the current mode if the driver refuses the new one
-- update par->rotate for tile blitting
+- only clear the tag bits instead of sign-extending the address
+- do the same in the other user accessors
+- describe the effect on 32-bit programs, which v1 fixed as well
 - new subject and description
-- Link to v1: https://patch.msgid.link/20261230-p-32-v1-1-64799f558a57@akamai.com
+- Link to v1: https://patch.msgid.link/20261229-p-20-v1-1-8a6df3a67728@akamai.com
 ---
- drivers/video/fbdev/core/fbcon.c | 98 +++++++++++++++++++++++++++++++++-------
- 1 file changed, 81 insertions(+), 17 deletions(-)
+ arch/riscv/include/asm/uaccess.h | 40 ++++++++++++++++++++++++++++++----------
+ 1 file changed, 30 insertions(+), 10 deletions(-)
 
-diff --git a/drivers/video/fbdev/core/fbcon.c b/drivers/video/fbdev/core/fbcon.c
-index 1597394af5c8..abb6200a123a 100644
---- a/drivers/video/fbdev/core/fbcon.c
-+++ b/drivers/video/fbdev/core/fbcon.c
-@@ -748,13 +748,12 @@ static void set_blitting_type(struct vc_data *vc, struct fb_info *info)
- 	struct fbcon_par *par = info->fbcon_par;
+diff --git a/arch/riscv/include/asm/uaccess.h b/arch/riscv/include/asm/uaccess.h
+index 5d4ec15584cf..6faf0725b0d8 100644
+--- a/arch/riscv/include/asm/uaccess.h
++++ b/arch/riscv/include/asm/uaccess.h
+@@ -40,8 +40,22 @@ static inline unsigned long __untagged_addr_remote(struct mm_struct *mm, unsigne
+ })
  
- 	par->p = &fb_display[vc->vc_num];
-+	fbcon_set_rotation(info);
- 
- 	if ((info->flags & FBINFO_MISC_TILEBLITTING))
- 		fbcon_set_tileops(vc, info);
--	else {
--		fbcon_set_rotation(info);
-+	else
- 		fbcon_set_bitops(par);
--	}
- }
- 
- static int fbcon_invalid_charcount(struct fb_info *info, unsigned charcount)
-@@ -2106,14 +2105,37 @@ static void updatescrollmode(struct fbcon_display *p,
- 	updatescrollmode_accel(p, info, vc);
- }
- 
+ #define access_ok(addr, size) likely(__access_ok(untagged_addr(addr), size))
++
 +/*
-+ * Get the resolution and the rotation that a console is displayed with. A
-+ * hidden console remembers its own, which are set by fbcon_switch().
++ * Clear the tag bits of a user pointer for the access itself. This does not
++ * sign-extend like untagged_addr(), which can turn a user address that was
++ * not checked with access_ok() into a kernel address. For a pointer that
++ * passed access_ok() the result is the same.
 + */
-+static int fbcon_get_geometry(struct vc_data *vc, struct fb_info *info,
-+			      u32 *xres, u32 *yres)
-+{
-+	struct fbcon_par *par = info->fbcon_par;
-+	struct fbcon_display *p = &fb_display[vc->vc_num];
-+
-+	*xres = info->var.xres;
-+	*yres = info->var.yres;
-+	if (con_is_visible(vc))
-+		return par->rotate;
-+
-+	if (p->mode) {
-+		*xres = p->mode->xres;
-+		*yres = p->mode->yres;
-+	}
-+	return fbcon_display_rotation(info, p);
-+}
-+
- static int fbcon_resize(struct vc_data *vc, unsigned int width,
- 			unsigned int height, bool from_user)
++#define __uaccess_addr(ptr) ({							\
++	unsigned long __ua = (__force unsigned long)(ptr);			\
++	if (riscv_has_extension_unlikely(RISCV_ISA_EXT_SUPM))			\
++		__ua &= -1UL >> current->mm->context.pmlen;			\
++	(__force __typeof__(ptr))__ua;						\
++})
+ #else
+ #define untagged_addr(addr) (addr)
++#define __uaccess_addr(ptr) (ptr)
+ #endif
+ 
+ /*
+@@ -245,7 +259,7 @@ __gu_failed:								\
+  */
+ #define __get_user(x, ptr)					\
+ ({								\
+-	const __typeof__(*(ptr)) __user *__gu_ptr = untagged_addr(ptr); \
++	const __typeof__(*(ptr)) __user *__gu_ptr = __uaccess_addr(ptr); \
+ 	long __gu_err = 0;					\
+ 	__typeof__(x) __gu_val;					\
+ 								\
+@@ -376,7 +390,7 @@ err_label:							\
+  */
+ #define __put_user(x, ptr)					\
+ ({								\
+-	__typeof__(*(ptr)) __user *__gu_ptr = untagged_addr(ptr); \
++	__typeof__(*(ptr)) __user *__gu_ptr = __uaccess_addr(ptr); \
+ 	__typeof__(*__gu_ptr) __val = (x);			\
+ 	long __pu_err = 0;					\
+ 								\
+@@ -423,13 +437,13 @@ unsigned long __must_check __asm_copy_from_user(void *to,
+ static inline unsigned long
+ raw_copy_from_user(void *to, const void __user *from, unsigned long n)
  {
- 	struct fb_info *info = fbcon_info_from_console(vc->vc_num);
- 	struct fbcon_par *par = info->fbcon_par;
- 	struct fbcon_display *p = &fb_display[vc->vc_num];
--	struct fb_var_screeninfo var = info->var;
--	int x_diff, y_diff, virt_w, virt_h, virt_fw, virt_fh;
-+	struct fb_var_screeninfo var = info->var, test;
-+	int x_diff, y_diff, virt_w, virt_h, virt_fw, virt_fh, rotate;
-+	u32 xres, yres;
+-	return __asm_copy_from_user(to, untagged_addr(from), n);
++	return __asm_copy_from_user(to, __uaccess_addr(from), n);
+ }
  
- 	if (font_data_size(p->fontdata)) {
- 		unsigned int size = vc_font_size(&vc->vc_font);
-@@ -2129,14 +2151,15 @@ static int fbcon_resize(struct vc_data *vc, unsigned int width,
- 			return -EINVAL;
- 	}
+ static inline unsigned long
+ raw_copy_to_user(void __user *to, const void *from, unsigned long n)
+ {
+-	return __asm_copy_to_user(untagged_addr(to), from, n);
++	return __asm_copy_to_user(__uaccess_addr(to), from, n);
+ }
  
--	virt_w = FBCON_SWAP(par->rotate, width, height);
--	virt_h = FBCON_SWAP(par->rotate, height, width);
--	virt_fw = FBCON_SWAP(par->rotate, vc->vc_font.width, vc->vc_font.height);
--	virt_fh = FBCON_SWAP(par->rotate, vc->vc_font.height, vc->vc_font.width);
-+	rotate = fbcon_get_geometry(vc, info, &xres, &yres);
-+	virt_w = FBCON_SWAP(rotate, width, height);
-+	virt_h = FBCON_SWAP(rotate, height, width);
-+	virt_fw = FBCON_SWAP(rotate, vc->vc_font.width, vc->vc_font.height);
-+	virt_fh = FBCON_SWAP(rotate, vc->vc_font.height, vc->vc_font.width);
- 	var.xres = virt_w * virt_fw;
- 	var.yres = virt_h * virt_fh;
--	x_diff = info->var.xres - var.xres;
--	y_diff = info->var.yres - var.yres;
-+	x_diff = xres - var.xres;
-+	y_diff = yres - var.yres;
- 	if (x_diff < 0 || x_diff > virt_fw ||
- 	    y_diff < 0 || y_diff > virt_fh) {
- 		const struct fb_videomode *mode;
-@@ -2152,13 +2175,34 @@ static int fbcon_resize(struct vc_data *vc, unsigned int width,
- 			return -EINVAL;
+ extern long strncpy_from_user(char *dest, const char __user *src, long count);
+@@ -444,7 +458,7 @@ unsigned long __must_check clear_user(void __user *to, unsigned long n)
+ {
+ 	might_fault();
+ 	return access_ok(to, n) ?
+-		__clear_user(untagged_addr(to), n) : n;
++		__clear_user(__uaccess_addr(to), n) : n;
+ }
  
- 		pr_debug("resize now %ix%i\n", var.xres, var.yres);
--		if (con_is_visible(vc) && vc->vc_mode == KD_TEXT) {
-+		if (!con_is_visible(vc)) {
-+			/* A program in KD_GRAPHICS keeps its mode. */
-+			if (vc->vc_mode == KD_TEXT) {
-+				p->mode = mode;
-+				p->xres_virtual = mode->xres;
-+				p->yres_virtual = mode->yres;
-+			}
-+			return 0;
-+		}
-+
-+		/*
-+		 * The driver can refuse the mode or make it smaller. Keep the
-+		 * current mode then, the grid may still fit in it. Do not use
-+		 * fb_set_var() to test the mode: some drivers overwrite
-+		 * var->activate, and it would set the mode.
-+		 */
-+		test = var;
-+		test.activate = FB_ACTIVATE_TEST;
-+		if (vc->vc_mode == KD_TEXT && info->fbops->fb_check_var &&
-+		    !info->fbops->fb_check_var(&test, info) &&
-+		    virt_w <= test.xres / virt_fw &&
-+		    virt_h <= test.yres / virt_fh) {
- 			var.activate = FB_ACTIVATE_NOW |
- 				FB_ACTIVATE_FORCE;
- 			fb_set_var(info, &var);
- 		}
- 		/*
--		 * The mode is only changed for a visible text console, and
-+		 * The mode is only changed for a text console, and
- 		 * fb_set_var() may fail. Never let the text grid outgrow the
- 		 * mode that is actually set: the putcs/clear/bmove helpers
- 		 * (in particular the rotated ones) do not clip to it.
-@@ -2179,6 +2223,7 @@ static bool fbcon_switch(struct vc_data *vc)
- 	struct fbcon_par *par;
- 	struct fbcon_display *p = &fb_display[vc->vc_num];
- 	struct fb_var_screeninfo var;
-+	unsigned int cols, rows;
- 	int i, ret, prev_console;
+ #define arch_get_kernel_nofault(dst, src, type, err_label)			\
+@@ -469,22 +483,28 @@ static inline void user_access_restore(unsigned long enabled) { }
+ /*
+  * We want the unsafe accessors to always be inlined and use
+  * the error labels - thus the macro games.
++ *
++ * user_access_begin() only checks the untagged pointer, so clear the tag
++ * bits here as well.
+  */
+-#define arch_unsafe_put_user(x, ptr, label)				\
+-	__put_user_nocheck(x, (ptr), label)
++#define arch_unsafe_put_user(x, ptr, label)	do {			\
++	__typeof__(*(ptr)) __user *__pu_uptr = __uaccess_addr(ptr);	\
++	__put_user_nocheck(x, __pu_uptr, label);			\
++} while (0)
  
- 	info = fbcon_info_from_console(vc->vc_num);
-@@ -2221,7 +2266,10 @@ static bool fbcon_switch(struct vc_data *vc)
- 	 */
- 	info->var.activate = var.activate;
- 	var.vmode |= info->var.vmode & ~FB_VMODE_MASK;
--	fb_set_var(info, &var);
-+	/* Remember what the driver made of the mode. */
-+	if (!fb_set_var(info, &var) &&
-+	    fb_match_mode(&info->var, &info->modelist))
-+		var_to_display(p, &info->var, info);
- 	par->var = info->var;
+ #define arch_unsafe_get_user(x, ptr, label)	do {			\
++	const __typeof__(*(ptr)) __user *__gu_uptr = __uaccess_addr(ptr); \
+ 	__inttype(*(ptr)) __gu_val;					\
+-	__get_user_nocheck(__gu_val, (ptr), label);			\
++	__get_user_nocheck(__gu_val, __gu_uptr, label);			\
+ 	(x) = (__force __typeof__(*(ptr)))__gu_val;			\
+ } while (0)
  
- 	if (old_info != NULL && (old_info != info ||
-@@ -2252,6 +2300,20 @@ static bool fbcon_switch(struct vc_data *vc)
- 		set_blitting_type(vc, info);
- 	}
+ #define unsafe_copy_to_user(_dst, _src, _len, label)			\
+-	if (__asm_copy_to_user_sum_enabled(_dst, _src, _len))		\
++	if (__asm_copy_to_user_sum_enabled(__uaccess_addr(_dst), _src, _len)) \
+ 		goto label;
  
-+	/*
-+	 * The mode that the text grid was made for may not be set, for example
-+	 * because the driver refused it. The drawing helpers do not clip, so
-+	 * shrink the grid then.
-+	 */
-+	cols = FBCON_SWAP(par->rotate, info->var.xres, info->var.yres);
-+	rows = FBCON_SWAP(par->rotate, info->var.yres, info->var.xres);
-+	cols /= vc->vc_font.width;
-+	rows /= vc->vc_font.height;
-+	if (vc->vc_cols > cols || vc->vc_rows > rows) {
-+		p->yscroll = 0;
-+		vc_resize(vc, min(vc->vc_cols, cols), min(vc->vc_rows, rows));
-+	}
-+
- 	vc->vc_can_do_color = (fb_get_color_depth(&info->var, &info->fix)!=1);
- 	vc->vc_complement_mask = vc->vc_can_do_color ? 0x7700 : 0x0800;
+ #define unsafe_copy_from_user(_dst, _src, _len, label)			\
+-	if (__asm_copy_from_user_sum_enabled(_dst, _src, _len))		\
++	if (__asm_copy_from_user_sum_enabled(_dst, __uaccess_addr(_src), _len)) \
+ 		goto label;
  
-@@ -2511,10 +2573,12 @@ static int fbcon_do_set_font(struct vc_data *vc, int w, int h, int charcount,
- 	}
- 
- 	if (resize) {
--		int cols, rows;
-+		int cols, rows, rotate;
-+		u32 xres, yres;
- 
--		cols = FBCON_SWAP(par->rotate, info->var.xres, info->var.yres);
--		rows = FBCON_SWAP(par->rotate, info->var.yres, info->var.xres);
-+		rotate = fbcon_get_geometry(vc, info, &xres, &yres);
-+		cols = FBCON_SWAP(rotate, xres, yres);
-+		rows = FBCON_SWAP(rotate, yres, xres);
- 		cols /= w;
- 		rows /= h;
- 		ret = vc_resize(vc, cols, rows);
+ #else /* CONFIG_MMU */
 
 ---
-base-commit: 128c08f95455e47b13e11a5535530b3fd99339d2
-change-id: 20261230-p-32-1104688c97f7
+base-commit: a79543c10b2022bbe6bc557a4c2f945f3b959e9e
+change-id: 20261228-p-20-33100b77a20d
 
 Best regards,
 --  
