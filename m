@@ -1,72 +1,63 @@
-From: Christopher Griffin <christophergriffin05@gmail.com>
-Date: Wed, 30 Dec 2026 12:37:53 -0600
-Subject: [PATCH net v2 4/4] net: ipa: Send the plain size of the statistics
- regions to the modem
+From: Anatoliy Oleinikov <admin@wizle.tech>
+Subject: [PATCH v3 0/2] i2c: i2c-gpio: Support buses with shared SDA
+Date: Wed, 30 Dec 2026 18:43:34 +0000
+Message-Id: <20261230-i2c-gpio-shared-sda-v3-0-daf6f996f2c5@wizle.tech>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261230-ipa-four-fixes-v2-4-b62d77b7ea6a@gmail.com>
-References: <20261230-ipa-four-fixes-v2-0-b62d77b7ea6a@gmail.com>
-In-Reply-To: <20261230-ipa-four-fixes-v2-0-b62d77b7ea6a@gmail.com>
-To: Alex Elder <elder@kernel.org>, Andrew Lunn <andrew+netdev@lunn.ch>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>
-Cc: Manivannan Sadhasivam <mani@kernel.org>, Philipp Weber <kernel@phwe.de>, 
- Amit Bashan <bsnmyt594@gmail.com>, netdev@vger.kernel.org, 
- linux-arm-msm@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Christopher Griffin <christophergriffin05@gmail.com>
+X-B4-Tracking: v=1; b=H4sIANZQNWsC/42Ouw7CMAxFf6XKjIGEQgsT/4EYnMRtjSBFSSmPq
+ v9OUiYWxGLp+HF8BxHIMwWxywbhqefArYuwmmXCNOhqAraRhVqqjYwFWBmor9xCaNCThWARsNJ
+ WFgq3pshFvLx6qvgxWQ/HD4ebPpHpkiptaAwE2qMzTWq1nmt2iwuyS9OGQ9f65xSql8ny+38vQ
+ UKpcyltvi2tzPd3fp1p3lHUpwC9+kOiYAmF3mCFuEat8EsyjuMb1WVeqywBAAA=
+X-Change-ID: 20261202-i2c-gpio-shared-sda-afbd172a9c74
+To: Wolfram Sang <wsa+renesas@sang-engineering.com>, 
+ Andi Shyti <andi.shyti@kernel.org>, 
+ Markus Stockhausen <markus.stockhausen@gmx.de>, 
+ Bartosz Golaszewski <bartosz.golaszewski@oss.qualcomm.com>, 
+ Linus Walleij <linusw@kernel.org>, Bartosz Golaszewski <brgl@kernel.org>
+Cc: linux-i2c@vger.kernel.org, linux-gpio@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, Anatoliy Oleinikov <admin@wizle.tech>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798655869; l=1589;
- i=christophergriffin05@gmail.com; s=20261024; h=from:subject:message-id;
- bh=GB0k2U/NIpMM03TKkkvbFgm7E5RULXyVa7fIWnw9aW4=;
- b=I0UN6CdAZShs9XBG3RhfJPFJlkY6rHcFm/Ed9r9Yi0g4oFZGDVpe2jm0iQAlkTE4XnO7GZOoF
- SMUd+v2BH1HBKFDl//7miTFFYStp/XKzpQZ7i/P2MIpbzqtLsjMyXtS
-X-Developer-Key: i=christophergriffin05@gmail.com; a=ed25519;
- pk=oa9tkTNpiGoFWdGvpDHXLSobApmsh9BfrJRJrRJAvWA=
-X-Endpoint-Received: by B4 Relay for christophergriffin05@gmail.com/20261024 with auth_id=1309
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798658032; l=1395;
+ i=admin@wizle.tech; s=20261202; h=from:subject:message-id;
+ bh=PGkNfLgApsxEC8eQZ/bMSwSjw5ENfqMrUSyQpqzxuQw=;
+ b=PN3U4KZuxbx3TLQ8zwt+5KzYlNnch5oASwOtF4ocjn5xGZSja+IopIYQA1iBm5QOTMY9bGpNQ
+ so8JCjh4EGHCSIynA6RQNta6nalVsbBIBLmOTfmJJegXaLnmf3QOthY
+X-Developer-Key: i=admin@wizle.tech; a=ed25519;
+ pk=hbyYTn3b70/Mc+SQK74Eisxf7NdLpEDQYKQqi8345mA=
+X-Endpoint-Received: by B4 Relay for admin@wizle.tech/20261202 with auth_id=1720
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The INIT_DRIVER request tells the modem where the quota and drop
-statistics are in IPA-local memory, as an offset and a size each. The
-offset of the shared memory within IPA-local memory belongs in the first
-only, but it is added to the size as well, so the modem is given a
-region that is too large by that offset. Nothing changes where that
-offset is zero.
+Some Realtek based switches share the data line instead of the clock
+line among the I2C buses of their SFP cages: the Acorid GLS7700-24F8G-4X
+has an SCL per cage and an SDA per four cages. The second patch extends
+the shared SCL support of i2c-gpio to SDA. The first one fixes a race in
+the release of a shared SCL that the second would make more likely.
 
-The vendor driver sends the plain size.
+Changes in v3:
+- Friendly resend with no code changes since v2.
+- Collect Bartosz Golaszewski's Reviewed-by on both patches.
+- Rebased and re-verified on current kernel tree.
+- Link to v2: https://patch.msgid.link/20261202-i2c-gpio-shared-sda-v2-0-7b6afaa5ab2a@wizle.tech
 
-This changes the message for IPA v4.0 and later. It was found by reading
-the code; no failure is known to come from it.
+Changes in v2:
+- New patch 1: Release a shared SCL before it can be requested again,
+  found by the Sashiko review of v1.
+- Patch 2: release a shared line the same way.
+- Link to v1: https://patch.msgid.link/20261202-i2c-gpio-shared-sda-v1-1-8b411d498d14@wizle.tech
 
-Fixes: 530f9216a953 ("soc: qcom: ipa: AP/modem communications")
-Signed-off-by: Christopher Griffin <christophergriffin05@gmail.com>
 ---
- drivers/net/ipa/ipa_qmi.c | 4 ++--
- 1 file changed, 2 insertions(+), 2 deletions(-)
+Anatoliy Oleinikov (2):
+      i2c: i2c-gpio: Release a shared SCL before it can be requested again
+      i2c: i2c-gpio: Enhance driver for buses with shared SDA
 
-diff --git a/drivers/net/ipa/ipa_qmi.c b/drivers/net/ipa/ipa_qmi.c
-index d771f3a71..bf358771a 100644
---- a/drivers/net/ipa/ipa_qmi.c
-+++ b/drivers/net/ipa/ipa_qmi.c
-@@ -380,7 +380,7 @@ init_modem_driver_req(struct ipa_qmi *ipa_qmi)
- 			req.hw_stats_quota_base_addr =
- 				ipa->mem_offset + mem->offset;
- 			req.hw_stats_quota_size_valid = 1;
--			req.hw_stats_quota_size = ipa->mem_offset + mem->size;
-+			req.hw_stats_quota_size = mem->size;
- 		}
- 
- 		/* If the DROP stats region is defined, include it */
-@@ -390,7 +390,7 @@ init_modem_driver_req(struct ipa_qmi *ipa_qmi)
- 			req.hw_stats_drop_base_addr =
- 				ipa->mem_offset + mem->offset;
- 			req.hw_stats_drop_size_valid = 1;
--			req.hw_stats_drop_size = ipa->mem_offset + mem->size;
-+			req.hw_stats_drop_size = mem->size;
- 		}
- 	}
- 
+ drivers/i2c/busses/i2c-gpio.c | 190 +++++++++++++++++++++++++-----------------
+ 1 file changed, 113 insertions(+), 77 deletions(-)
+---
+base-commit: 52ea7895c537e60cb3b6e15831ab729d3f9fac2e
+change-id: 20261202-i2c-gpio-shared-sda-afbd172a9c74
 
--- 
-2.43.0
+Best regards,
+--  
+Anatoliy Oleinikov <admin@wizle.tech>
 
