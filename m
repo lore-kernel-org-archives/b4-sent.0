@@ -1,212 +1,105 @@
-From: Weidong Wang <weidongw@illinois.edu>
-Date: Tue, 29 Dec 2026 18:55:55 -0600
-Subject: [PATCH] media: go7007: only copy audio while the PCM stream is
- running
+From: Miao Tianzhong <3514767322@qq.com>
+Subject: [PATCH v5 0/3] iio: adc: add NXP PCF8591 driver
+Date: Wed, 30 Dec 2026 10:38:33 +0800
+Message-Id: <20261230-iio-pcf8591-v1-v5-0-e28a37bc427b@qq.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-kbug-v058-v1-1-4c3eceab6953@illinois.edu>
-X-B4-Tracking: v=1; b=H4sIAJpWNGsC/yXM0QpAMBSA4VfRubaaU4RXkQvbjjkU2kxqeXfD5
- Vd/fwRPjslDm0VwdLLnbU0o8gz0NKyWBJtkQIlVgdiIRQUrTlnWwihjJKLWo0RI/e5o5Ot7df1
- vH9RM+ngHcN8PG8Z0+G0AAAA=
-X-Change-ID: 20261229-kbug-v058-dbdd022ccf02
-To: Hans Verkuil <hverkuil@kernel.org>
-Cc: Mauro Carvalho Chehab <mchehab@kernel.org>, 
- Takashi Iwai <tiwai@suse.de>, linux-media@vger.kernel.org, 
- linux-kernel@vger.kernel.org, stable@vger.kernel.org, 
- Weidong Wang <weidongw@illinois.edu>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798592154; l=6689;
- i=weidongw@illinois.edu; s=20261108; h=from:subject:message-id;
- bh=oNhnqpXhNUYziaeL9sWgEPIyN88e7z8Mk/FfSO6Wbg0=;
- b=+1rLK4LgZJw7OvWuxru03VU8ghEi2e8eqUHrcIcjCdtwo8ZbZysXxJcrcSqwyZJZLjADhMstM
- aDPHom4N6l/CzHuuc6dY7pQu45To+KnXclh7KRO1HuEZ0b1/Ei4RZUK
-X-Developer-Key: i=weidongw@illinois.edu; a=ed25519;
- pk=DR2S1xPEa5sELrWPfOpvUphJQ2VHC+MDc/wJavE/ifg=
-X-Endpoint-Received: by B4 Relay for weidongw@illinois.edu/20261108 with auth_id=1449
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/33NQQrCMBAF0KtI1kYykzRtXHkPcZGMo0bQaqNFk
+ d7dtIJURGE2H/778xCJm8hJzCcP0XAbU6yPORTTiaCdP25ZxnXOAhVaQAAZYy1PtKkKB7IFCQE
+ rZ6hEX7DI6NTwJt6GweXqldM17Jku/Urf2MV0qZv78LGFvvdzPJ+SDuyaSs0WnFqczzOqD6Jfb
+ vG/xWwrpY3FEk0o/YfVY4tfVmfLHgjYWmVM+LBmZFF9WZNtERhIea2A3Nt2XfcEfzmhf28BAAA
+ =
+X-Change-ID: 20261211-iio-pcf8591-v1-1b2894c72a5e
+To: Jonathan Cameron <jic23@kernel.org>
+Cc: linux-iio@vger.kernel.org, devicetree@vger.kernel.org, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor.dooley@microchip.com>, 
+ Guenter Roeck <linux@roeck-us.net>, Aurelien Jarno <aurelien@aurel32.net>, 
+ Maxwell Doose <maxwell@maxwelld.cc>, Joshua Crofts <crofts@kernel.org>, 
+ Krzysztof Kozlowski <krzysztof.kozlowski@oss.qualcomm.com>, 
+ Miao Tianzhong <3514767322@qq.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798598317; l=3443;
+ i=3514767322@qq.com; s=default; h=from:subject:message-id;
+ bh=WnxaLCdGQZPvkHKNsc0TRi4Aiag/BSFND+kmLNGJdMg=;
+ b=UqH9aVyE7eRf/ZnT0V4UavN8oq3QAZWIN3Xvome4DD1DEVJwsjQn2jiI2+Tl8zD+SLtApIRfy
+ dbCVxY697ZVBEvEFSlAsIp3KzKgv/3NlB2iNvm7P8451rygChDQKC4g
+X-Developer-Key: i=3514767322@qq.com; a=ed25519;
+ pk=VaXiL+9MRiErF9XrJB+1t1IDrfFIVne11twJP7ImNgY=
+X-Endpoint-Received: by B4 Relay for 3514767322@qq.com/default with auth_id=1791
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-parse_audio_stream_data() is installed by hw_params and copies every
-audio URB into the PCM buffer, whether or not the stream is running.
-w_idx is only reset on STOP, so after hw_params with a smaller buffer
-the wrap path passes a negative length to memcpy(). The completion can
-also run while hw_params, hw_free or close reallocates or frees the
-buffer, and before frame_bits is set, causing a use-after-free write
-or a division by zero.
+The NXP PCF8591 is an 8-bit A/D and D/A converter with four analog inputs
+(single-ended or differential), one analog output, VDD and VREF supplies,
+and an optional external clock input. It is currently supported by the
+hwmon driver; since it is primarily an A/D converter with a single D/A
+output, this series adds an IIO driver and devicetree binding and marks
+the hwmon driver as deprecated.
 
-Copy only while the stream is running, checked under the PCM stream
-lock, as the PCM core does not change the buffer of a running stream.
-Make close wait for a completion in progress.
+The chip is still used on embedded boards for simple analog sensors
+(thermistors, light sensors, potentiometers); its DAC output is useful
+for setpoints and control signals.
 
-Found by a formal verification tool (CN) and AI-assisted code review.
+Patch 1 adds the binding, patch 2 the driver, and patch 3 deprecates the
+hwmon driver and makes it depend on PCF8591_ADC = n.
 
-Fixes: 866b8695d67e ("Staging: add the go7007 video driver")
-Cc: stable@vger.kernel.org
-Cc: Takashi Iwai <tiwai@suse.de>
-Signed-off-by: Weidong Wang <weidongw@illinois.edu>
----
-The fix and the changelog were drafted with AI assistance (Claude Code),
-then reviewed by the submitter.
+I tested the driver on an Orange Pi Zero 2 (Allwinner H616) with a
+PCF8591 on i2c3, including sysfs reads, DAC writes and a basic loopback
+check. Thanks to Aurelien Jarno for confirming the direction.
 
-Testing:
-- Compile-tested on x86_64 (allmodconfig, W=1):
-  drivers/media/usb/go7007/go7007-usb.o
-  drivers/media/usb/go7007/snd-go7007.o; no new warnings.
-- checkpatch.pl --strict: no errors or warnings.
----
- drivers/media/usb/go7007/go7007-usb.c |  6 +++--
- drivers/media/usb/go7007/snd-go7007.c | 46 ++++++++++++++++++++---------------
- 2 files changed, 31 insertions(+), 21 deletions(-)
+Changes in v5:
+- Enable vdd-supply before the optional external clock input, so the clock
+  is not driven into an unpowered chip and devres disables the clock
+  before the supply.
+- Replace the verbose control byte comment with a define for the AINC bit.
+- Link to v4: https://patch.msgid.link/20261220-iio-pcf8591-v1-v4-0-5be1c0a301c9@qq.com
 
-diff --git a/drivers/media/usb/go7007/go7007-usb.c b/drivers/media/usb/go7007/go7007-usb.c
-index dc5b8750a110..f6548807e932 100644
---- a/drivers/media/usb/go7007/go7007-usb.c
-+++ b/drivers/media/usb/go7007/go7007-usb.c
-@@ -808,6 +808,7 @@ static void go7007_usb_read_video_pipe_complete(struct urb *urb)
- static void go7007_usb_read_audio_pipe_complete(struct urb *urb)
- {
- 	struct go7007 *go = (struct go7007 *)urb->context;
-+	void (*audio_deliver)(struct go7007 *go, u8 *buf, int length);
- 	int r, status = urb->status;
- 
- 	if (!vb2_is_streaming(&go->vidq))
-@@ -821,8 +822,9 @@ static void go7007_usb_read_audio_pipe_complete(struct urb *urb)
- 		dev_err(go->dev, "short read in audio pipe!\n");
- 		return;
- 	}
--	if (go->audio_deliver != NULL)
--		go->audio_deliver(go, urb->transfer_buffer, urb->actual_length);
-+	audio_deliver = READ_ONCE(go->audio_deliver);
-+	if (audio_deliver)
-+		audio_deliver(go, urb->transfer_buffer, urb->actual_length);
- 	r = usb_submit_urb(urb, GFP_ATOMIC);
- 	if (r < 0)
- 		dev_err(go->dev, "error in audio pipe: %d\n", r);
-diff --git a/drivers/media/usb/go7007/snd-go7007.c b/drivers/media/usb/go7007/snd-go7007.c
-index 01d547ad678d..5118c3886d60 100644
---- a/drivers/media/usb/go7007/snd-go7007.c
-+++ b/drivers/media/usb/go7007/snd-go7007.c
-@@ -40,7 +40,6 @@ struct go7007_snd {
- 	int w_idx;
- 	int hw_ptr;
- 	int avail;
--	int capturing;
- };
- 
- static const struct snd_pcm_hardware go7007_snd_capture_hw = {
-@@ -64,16 +63,25 @@ static const struct snd_pcm_hardware go7007_snd_capture_hw = {
- static void parse_audio_stream_data(struct go7007 *go, u8 *buf, int length)
- {
- 	struct go7007_snd *gosnd = go->snd_context;
--	struct snd_pcm_runtime *runtime = gosnd->substream->runtime;
--	int frames = bytes_to_frames(runtime, length);
-+	struct snd_pcm_substream *substream;
-+	struct snd_pcm_runtime *runtime;
- 	unsigned long flags;
-+	int frames;
- 
- 	spin_lock_irqsave(&gosnd->lock, flags);
-+	substream = gosnd->substream;
-+	if (!substream)
-+		goto unlock;
-+	snd_pcm_stream_lock(substream);
-+	spin_unlock(&gosnd->lock);
-+	if (!snd_pcm_running(substream))
-+		goto unlock_stream;
-+	runtime = substream->runtime;
-+	frames = bytes_to_frames(runtime, length);
- 	gosnd->hw_ptr += frames;
- 	if (gosnd->hw_ptr >= runtime->buffer_size)
- 		gosnd->hw_ptr -= runtime->buffer_size;
- 	gosnd->avail += frames;
--	spin_unlock_irqrestore(&gosnd->lock, flags);
- 	if (gosnd->w_idx + length > runtime->dma_bytes) {
- 		int cpy = runtime->dma_bytes - gosnd->w_idx;
- 
-@@ -84,15 +92,15 @@ static void parse_audio_stream_data(struct go7007 *go, u8 *buf, int length)
- 	}
- 	memcpy(runtime->dma_area + gosnd->w_idx, buf, length);
- 	gosnd->w_idx += length;
--	spin_lock_irqsave(&gosnd->lock, flags);
--	if (gosnd->avail < runtime->period_size) {
--		spin_unlock_irqrestore(&gosnd->lock, flags);
--		return;
-+	if (gosnd->avail >= runtime->period_size) {
-+		gosnd->avail -= runtime->period_size;
-+		snd_pcm_period_elapsed_under_stream_lock(substream);
- 	}
--	gosnd->avail -= runtime->period_size;
-+unlock_stream:
-+	snd_pcm_stream_unlock_irqrestore(substream, flags);
-+	return;
-+unlock:
- 	spin_unlock_irqrestore(&gosnd->lock, flags);
--	if (gosnd->capturing)
--		snd_pcm_period_elapsed(gosnd->substream);
- }
- 
- static int go7007_snd_hw_params(struct snd_pcm_substream *substream,
-@@ -100,7 +108,7 @@ static int go7007_snd_hw_params(struct snd_pcm_substream *substream,
- {
- 	struct go7007 *go = snd_pcm_substream_chip(substream);
- 
--	go->audio_deliver = parse_audio_stream_data;
-+	WRITE_ONCE(go->audio_deliver, parse_audio_stream_data);
- 	return 0;
- }
- 
-@@ -108,7 +116,7 @@ static int go7007_snd_hw_free(struct snd_pcm_substream *substream)
- {
- 	struct go7007 *go = snd_pcm_substream_chip(substream);
- 
--	go->audio_deliver = NULL;
-+	WRITE_ONCE(go->audio_deliver, NULL);
- 	return 0;
- }
- 
-@@ -134,8 +142,14 @@ static int go7007_snd_capture_close(struct snd_pcm_substream *substream)
- {
- 	struct go7007 *go = snd_pcm_substream_chip(substream);
- 	struct go7007_snd *gosnd = go->snd_context;
-+	unsigned long flags;
- 
-+	spin_lock_irqsave(&gosnd->lock, flags);
- 	gosnd->substream = NULL;
-+	spin_unlock_irqrestore(&gosnd->lock, flags);
-+	/* Wait for a completion that still uses the substream */
-+	snd_pcm_stream_lock_irq(substream);
-+	snd_pcm_stream_unlock_irq(substream);
- 	return 0;
- }
- 
-@@ -151,13 +165,8 @@ static int go7007_snd_pcm_trigger(struct snd_pcm_substream *substream, int cmd)
- 
- 	switch (cmd) {
- 	case SNDRV_PCM_TRIGGER_START:
--		/* Just set a flag to indicate we should signal ALSA when
--		 * sound comes in */
--		gosnd->capturing = 1;
--		return 0;
- 	case SNDRV_PCM_TRIGGER_STOP:
- 		gosnd->hw_ptr = gosnd->w_idx = gosnd->avail = 0;
--		gosnd->capturing = 0;
- 		return 0;
- 	default:
- 		return -EINVAL;
-@@ -219,7 +228,6 @@ int go7007_snd_init(struct go7007 *go)
- 		return -ENOMEM;
- 	spin_lock_init(&gosnd->lock);
- 	gosnd->hw_ptr = gosnd->w_idx = gosnd->avail = 0;
--	gosnd->capturing = 0;
- 	ret = snd_card_new(go->dev, index[dev], id[dev], THIS_MODULE, 0,
- 			   &gosnd->card);
- 	if (ret < 0)
+Changes in v4:
+- The hwmon driver depends on PCF8591_ADC = n, so SENSORS_PCF8591 is also
+  excluded when the IIO driver is built as a module.
+- The binding documents the one-cell channel mapping used by the driver:
+  channels 0-3 single-ended, 4-7 differential, 8 output.
+- The optional external clock input is enabled by the driver.
+- The driver requires vdd-supply and falls back to raw values when
+  vref-supply is not available (e.g. for manually instantiated devices);
+  the binding requires both supplies for devicetree.
+- Link to v3: https://patch.msgid.link/20261212-iio-pcf8591-v1-v3-0-ea1c1e66044b@qq.com
+
+Changes in v3:
+- The binding uses the #io-channel-cells property name and documents the
+  channel mapping through it.
+- Guenter's Acked-by is on the hwmon deprecation patch.
+- The header keeps only the copyright reference to the original driver.
+- Link to v2: https://patch.msgid.link/20261211-iio-pcf8591-v1-v2-0-803462724b7a@qq.com
+
+Changes in v2:
+- The binding describes the supplies, the optional clock and the channel
+  cells.
+- The hwmon deprecation patch was added with the Kconfig dependency.
+- The driver drops unneeded includes, adds a guard() scope, returns
+  -ERANGE for out-of-range DAC values, and keeps only the copyright
+  reference to the original driver.
+- Link to v1: https://patch.msgid.link/20261211-iio-pcf8591-v1-v1-0-916dc73e6190@qq.com
 
 ---
-base-commit: fe39b5f0500489dd8ee38ba4ad149ce3d081f4fa
-change-id: 20261229-kbug-v058-dbdd022ccf02
+Miao Tianzhong (3):
+      dt-bindings: iio: adc: add NXP PCF8591
+      iio: adc: add NXP PCF8591 driver
+      hwmon: (pcf8591) deprecate the driver
+
+ .../devicetree/bindings/iio/adc/nxp,pcf8591.yaml   |  63 ++++
+ Documentation/hwmon/pcf8591.rst                    |   6 +
+ drivers/hwmon/Kconfig                              |   8 +-
+ drivers/iio/adc/Kconfig                            |  10 +
+ drivers/iio/adc/Makefile                           |   1 +
+ drivers/iio/adc/pcf8591-adc.c                      | 364 +++++++++++++++++++++
+ 6 files changed, 450 insertions(+), 2 deletions(-)
+---
+base-commit: 36727e33dc6a7655d52370afb22696a0b418d70c
+change-id: 20261211-iio-pcf8591-v1-1b2894c72a5e
 
 Best regards,
 --  
-Weidong Wang <weidongw@illinois.edu>
+Miao Tianzhong <3514767322@qq.com>
 
