@@ -1,11 +1,10 @@
 From: Daejun Park <daejun7.park@samsung.com>
-Date: Wed, 30 Dec 2026 18:47:35 +0900
-Subject: [PATCH v3 1/4] xfs: wait for direct I/O in the pNFS layout
- operations
+Date: Wed, 30 Dec 2026 18:47:36 +0900
+Subject: [PATCH v3 2/4] xfs: split a helper out of xfs_free_eofblocks()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261230-xfs-pnfs-delalloc-eof-v3-1-c04e646b0abe@samsung.com>
+Message-Id: <20261230-xfs-pnfs-delalloc-eof-v3-2-c04e646b0abe@samsung.com>
 References: <20261230-xfs-pnfs-delalloc-eof-v3-0-c04e646b0abe@samsung.com>
 In-Reply-To: <20261230-xfs-pnfs-delalloc-eof-v3-0-c04e646b0abe@samsung.com>
 To: Carlos Maiolino <cem@kernel.org>, linux-xfs@vger.kernel.org
@@ -15,68 +14,106 @@ Cc: "Darrick J. Wong" <djwong@kernel.org>, Dave Chinner <dgc@kernel.org>,
  linux-kernel@vger.kernel.org, pdaejun@gmail.com, stable@vger.kernel.org, 
  Daejun Park <daejun7.park@samsung.com>
 X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798624054; l=2207;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798624054; l=3451;
  i=daejun7.park@samsung.com; s=20261006; h=from:subject:message-id;
- bh=US+wmYFvvqjP5/v9yNBEPlyzH7deEdbD9EYMTey4MG4=;
- b=b3GPMg9xREj3qVt/Qw7r/k9fnVJ1XTHWrhzZUI82YIDPu3zfZw4qNj7iuVYNi7h7CqDAZlvnp
- U5l2inmXIxZCfBJ2Iw5Xg+FH5daNC4nNsfdpdmKGzCj/Q1ZQSmmiu9e
+ bh=dxOfCInYoLSSE4K/iExYPh7OMUE6a5vOnblCbyxHQM4=;
+ b=TstPYavxeEzYAdiPznQ34catk0GDmPtaTokESH44c9fnZAmsvkBL++cwZpAMMwo60UNOwuiJE
+ M+VuApvAhywAkp2xHov7QOOU1CLCbeHNdG66+qnx3q+/faL3wNmWBV5
 X-Developer-Key: i=daejun7.park@samsung.com; a=ed25519;
  pk=4yUfDqGRZTIj0Ik43z1GoMZRWCNm/rgX6uJuM9dtNIg=
 X-Endpoint-Received: by B4 Relay for daejun7.park@samsung.com/20261006 with auth_id=1122
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Async direct I/O completion converts unwritten extents and moves i_size
-without the iolock. A READ layout can then describe finished data as a
-hole, and a LAYOUTCOMMIT can move i_size back over a finished append.
+The pNFS code has to punch delalloc blocks past EOF too. It can leave
+the allocated ones alone, as a layout can describe them, and freeing
+them takes a transaction. Move the part for preallocated and append-only
+files, which only punches delalloc, to a helper.
 
-Wait for direct I/O after taking the iolock, as fallocate does.
+The helper also skips an extent list that has not been read in, and an
+eofblocks tag that is not set.
 
-Suggested-by: Christoph Hellwig <hch@lst.de>
-Fixes: 527851124d10 ("xfs: implement pNFS export operations")
-Cc: <stable@vger.kernel.org> # 23ba20ef280c: xfs: take the invalidate lock while mapping a pNFS layout
-Cc: <stable@vger.kernel.org> # 855abf2cf8cd: xfs: test for realtime and reflink under the pNFS locks
-Cc: <stable@vger.kernel.org> # e735d7fcc69b: xfs: take the MMAPLOCK in xfs_fs_commit_blocks()
+Cc: stable@vger.kernel.org
 Signed-off-by: Daejun Park <daejun7.park@samsung.com>
 ---
-Tested with pynfs and delayed I/O. A READ LAYOUTGET during an async
-direct write returned NONE_DATA. It now waits and returns READ_DATA.
+Nothing changes for the current callers. They call
+xfs_can_free_eofblocks() first, which returns false while the extents
+have not been read in.
 
-A client that had not answered the recall committed blocks outside its
-layout, and a readahead in flight made the LAYOUTCOMMIT wait after it
-had read i_size. Without the wait in xfs_fs_commit_blocks(), 423 of 888
-finished writes lost data past the new size. With it, none of 704 did.
+Calling xfs_free_eofblocks() from the pNFS code does not fit. If the
+file is not preallocated, it also frees allocated blocks. A READ
+LAYOUTGET would then need a transaction, and a check for a read-only
+mount. A LAYOUTCOMMIT outside its layout would lose the blocks it has
+just converted.
 
-nfsd samples i_size before it calls ->commit_blocks, so the LAYOUTCOMMIT
-reply can still name the smaller size. I will send an nfsd patch for
-that separately.
+The tag stays on a file that is neither preallocated nor append-only, as
+blockgc can still have allocated blocks to free there.
 ---
- fs/xfs/xfs_pnfs.c | 6 ++++++
- 1 file changed, 6 insertions(+)
+ fs/xfs/xfs_bmap_util.c | 32 ++++++++++++++++++++++++++------
+ fs/xfs/xfs_bmap_util.h |  1 +
+ 2 files changed, 27 insertions(+), 6 deletions(-)
 
-diff --git a/fs/xfs/xfs_pnfs.c b/fs/xfs/xfs_pnfs.c
-index de7b8ac884..06b5a49997 100644
---- a/fs/xfs/xfs_pnfs.c
-+++ b/fs/xfs/xfs_pnfs.c
-@@ -159,6 +159,9 @@ xfs_fs_map_blocks(
- 	 */
- 	xfs_ilock(ip, XFS_IOLOCK_EXCL | XFS_MMAPLOCK_EXCL);
+diff --git a/fs/xfs/xfs_bmap_util.c b/fs/xfs/xfs_bmap_util.c
+index 4808bb728a..dd748859ea 100644
+--- a/fs/xfs/xfs_bmap_util.c
++++ b/fs/xfs/xfs_bmap_util.c
+@@ -567,6 +567,31 @@ xfs_can_free_eofblocks(
+ 	return found_blocks;
+ }
  
-+	/* Wait on dio to ensure i_size and the extent states have settled. */
-+	inode_dio_wait(inode);
++/*
++ * Punch the delalloc blocks past EOF, which never hold data. Preallocated and
++ * append-only files keep their other blocks past EOF, so nothing is left for
++ * blockgc in them. An extent list that has not been read in has no delalloc
++ * extents, though i_delayed_blks can still count COW fork blocks.
++ */
++void
++xfs_free_posteof_delalloc(
++	struct xfs_inode	*ip)
++{
++	if (!(inode_state_read_once(VFS_I(ip)) & I_FREEING))
++		xfs_assert_ilocked(ip, XFS_IOLOCK_EXCL);
 +
- 	/*
- 	 * We can't export inodes residing on the realtime device.  The realtime
- 	 * device doesn't have a UUID to identify it, so the client has no way
-@@ -327,6 +330,9 @@ xfs_fs_commit_blocks(
++	if (ip->i_delayed_blks && !xfs_need_iread_extents(&ip->i_df))
++		xfs_bmap_punch_delalloc_range(ip, XFS_DATA_FORK,
++				round_up(XFS_ISIZE(ip),
++					 ip->i_mount->m_sb.sb_blocksize),
++				LLONG_MAX, NULL);
++
++	/* Do not take the AG lock if there is no tag to clear. */
++	if ((ip->i_diflags & (XFS_DIFLAG_PREALLOC | XFS_DIFLAG_APPEND)) &&
++	    xfs_iflags_test(ip, XFS_IEOFBLOCKS))
++		xfs_inode_clear_eofblocks_tag(ip);
++}
++
+ /*
+  * This is called to free any blocks beyond eof. The caller must hold
+  * IOLOCK_EXCL unless we are in the inode reclaim path and have the only
+@@ -595,12 +620,7 @@ xfs_free_eofblocks(
+ 	 * place for preallocated files.
  	 */
- 	xfs_ilock(ip, XFS_IOLOCK_EXCL | XFS_MMAPLOCK_EXCL);
+ 	if (ip->i_diflags & (XFS_DIFLAG_PREALLOC | XFS_DIFLAG_APPEND)) {
+-		if (ip->i_delayed_blks) {
+-			xfs_bmap_punch_delalloc_range(ip, XFS_DATA_FORK,
+-				round_up(XFS_ISIZE(ip), mp->m_sb.sb_blocksize),
+-				LLONG_MAX, NULL);
+-		}
+-		xfs_inode_clear_eofblocks_tag(ip);
++		xfs_free_posteof_delalloc(ip);
+ 		return 0;
+ 	}
  
-+	/* Wait on dio to ensure i_size has settled. */
-+	inode_dio_wait(inode);
-+
- 	size = i_size_read(inode);
- 	if (new_size > size) {
- 		update_isize = true;
+diff --git a/fs/xfs/xfs_bmap_util.h b/fs/xfs/xfs_bmap_util.h
+index c7b48b2602..b8562acabf 100644
+--- a/fs/xfs/xfs_bmap_util.h
++++ b/fs/xfs/xfs_bmap_util.h
+@@ -71,6 +71,7 @@ int	xfs_insert_file_space(struct xfs_inode *, xfs_off_t offset,
+ 
+ /* EOF block manipulation functions */
+ bool	xfs_can_free_eofblocks(struct xfs_inode *ip);
++void	xfs_free_posteof_delalloc(struct xfs_inode *ip);
+ int	xfs_free_eofblocks(struct xfs_inode *ip);
+ 
+ int	xfs_swap_extents(struct xfs_inode *ip, struct xfs_inode *tip,
 
 -- 
 2.43.0
