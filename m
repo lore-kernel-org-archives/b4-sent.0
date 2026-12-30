@@ -1,337 +1,248 @@
-From: Anatoliy Oleinikov <admin@wizle.tech>
-Date: Tue, 29 Dec 2026 22:11:51 +0000
-Subject: [PATCH v6 2/2] watchdog: gpio: Support reset-enable GPIOs
+From: Suyuan Wang <shyckless@gmail.com>
+Date: Wed, 30 Dec 2026 07:44:03 +0000
+Subject: [PATCH wpan v4] mac802154: Fix unbalanced stop and start calls
+ during a scan
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261229-gpio-wdt-enable-gpios-v6-2-7a3db5772973@wizle.tech>
-References: <20261229-gpio-wdt-enable-gpios-v6-0-7a3db5772973@wizle.tech>
-In-Reply-To: <20261229-gpio-wdt-enable-gpios-v6-0-7a3db5772973@wizle.tech>
-To: Wim Van Sebroeck <wim@linux-watchdog.org>, 
- Guenter Roeck <linux@roeck-us.net>, Rob Herring <robh@kernel.org>, 
- Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Robert Marko <robert.marko@sartura.hr>
-Cc: linux-watchdog@vger.kernel.org, devicetree@vger.kernel.org, 
- Bartosz Golaszewski <brgl@kernel.org>, 
- Anatoliy Oleinikov <admin@wizle.tech>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798616138; l=8876;
- i=admin@wizle.tech; s=20261202; h=from:subject:message-id;
- bh=TCPsREvl5jAqrGrh7G/de6W4Up68+VhtJ9L4yPmRr1M=;
- b=qV0Z+I0XV47SoLlc67obcD0wVmeTt2e74Tbg0BJkfXBPrFp0r2K8/eSzJay6gtSb5y5TVfm4e
- PfAlimRpwAFCnrmKDGQgtp0KPwKIyoBmlIrpkW0g126ro0DM1MsrdAE
-X-Developer-Key: i=admin@wizle.tech; a=ed25519;
- pk=hbyYTn3b70/Mc+SQK74Eisxf7NdLpEDQYKQqi8345mA=
-X-Endpoint-Received: by B4 Relay for admin@wizle.tech/20261202 with auth_id=1720
+Message-Id: <20261230-wpan-v4-1-ef9a7df5baec@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAEK2NGsC/yWMyw5AMBQFf0XOWhPq7VfEgrq4FiWtVyL+XbGcy
+ WQuWDJMFqV3wdDOlmftIPY9qLHRAwnuHEMGMg1lFIhjabRIVJZ3caL6LCrg0sVQz+e3qfAWqH9
+ rt3Yitb4H3PcDTDYt324AAAA=
+X-Change-ID: 20261230-wpan-5c78d45cf739
+To: alex.aring@gmail.com, miquel.raynal@bootlin.com
+Cc: netdev@vger.kernel.org, horms@kernel.org, linux-wpan@vger.kernel.org, 
+ pabeni@redhat.com, davem@davemloft.net, kuba@kernel.org, willemb@google.com, 
+ edumazet@kernel.org, andrew+netdev@lunn.ch, linux-kernel@vger.kernel.org
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798616643; l=8260;
+ i=shyckless@gmail.com; s=default; h=from:subject:message-id;
+ bh=JVdYXFkgANsh82C50zbH4WG1vxoOpThaNhQzXUmCDUU=;
+ b=4SNP6nJxB1vlJsIWtMLyxx4X4NEwTBi8Q9vN3O+PWR66qwjGVr7aVCnX4iUS/uso+jONVEFma
+ rGPg1CpQk/VBgc3rFN1/gUv1Yp7mtzNetplQaFmuNLNoqgdgfEJxkdl
+X-Developer-Key: i=shyckless@gmail.com; a=ed25519;
+ pk=pMtccVGiWES3bV+7YBFuBclkvq2n2HBHQ5azaBrK2lY=
+X-Endpoint-Received: by B4 Relay for shyckless@gmail.com/default with auth_id=1498
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Assert the optional reset-enable-gpios once the watchdog is fed, and
-deassert them before it stops. start() asserts them after its first
-feed. A watchdog that runs from probe on, started there or taken over
-from the bootloader, keeps the state of these lines until the first ping
-of the core, as its registration may be deferred and nothing feeds it
-before. With watchdog.handle_boot_enabled=0, it is thus enabled once
-user space opens it.
+From: Suyuan Wang <stevewong@hust.edu.cn>
 
-The reboot notifier stops the watchdog without the lock of the core
-while a ping may be pending. A driver lock serialises the operations,
-and a ping after the stop neither feeds nor enables the watchdog.
+Several drivers, such as at86rf230, adf7242 and mcr20a, disable their
+interrupt in stop() and enable it in start(), so the two calls must be
+balanced. During a scan they are not:
 
-Check the errors of the GPIO calls, so that the lines are asserted only
-for a watchdog that is really fed. If start() cannot assert all of them,
-it deasserts the others and disables the watchdog again. Do not set
-WDOG_HW_RUNNING in start(), so that a failed start() does not leave it
-set.
+ - When no channel is left, mac802154_scan_worker() has already called
+   drv_stop(), and mac802154_scan_cleanup_locked() calls it again before
+   its single drv_start(). With these drivers, the interrupt stays
+   disabled after a scan that runs to its end.
 
-If the lines cannot be deasserted, the watchdog has to be fed on.
-watchdog_stop() clears WDOG_HW_RUNNING before it calls stop(), and
-clears WDOG_ACTIVE and updates its worker only if stop() returns 0. If
-stop() returned the error, the core would feed the watchdog only until
-its timeout expires, and the system would reset. So log the error, feed
-the watchdog, set WDOG_HW_RUNNING and return 0: the core then keeps
-feeding it, as it does with always-running, and the next ping asserts
-all of the lines again.
+ - The worker calls drv_stop() without the RTNL. When the scan is
+   aborted, the cleanup runs under the RTNL and also stops and starts the
+   device, and the two can mix. For example, the worker can stop the
+   device once more after the cleanup has started it, and then return
+   because the scan request is gone.
 
-If the registration fails, disable a watchdog started in probe(), as
-nothing would feed it.
+drv_start() sets local->started before it calls the driver's start(), and
+drv_stop() clears it after stopping the device. Return early from
+drv_stop() if it is not set, so that stop() is not called twice without a
+start() in between.
 
-On the TP-Link SG2218 switch (RTL8382M), the GPIO controller registers
-seconds before gpio_wdt probes, after the switch and its PHYs. A
-gpio-hog would arm the TPV706 there long before its first ping.
+The scan worker is the only caller of drv_stop() that does not hold the
+RTNL. Take it there too, but do not hold it across synchronize_net().
+Instead, check the state again after taking it back: if the scan was
+aborted, the cleanup has already restarted the device and the worker must
+leave it alone. If the device was restarted for another reason, retry
+from the beginning.
 
-Signed-off-by: Anatoliy Oleinikov <admin@wizle.tech>
+Also check that the scanning interface is running before stopping the
+device, not after.
+
+Found with a static analysis tool and checked by hand.
+
+Fixes: 57588c71177f ("mac802154: Handle passive scanning")
+Cc: stable@vger.kernel.org
+Reported-by: Kaixuan Li <kaixuan.li@ntu.edu.sg>
+Signed-off-by: Suyuan Wang <stevewong@hust.edu.cn>
 ---
- drivers/watchdog/gpio_wdt.c | 171 +++++++++++++++++++++++++++++++++++++++-----
- 1 file changed, 155 insertions(+), 16 deletions(-)
+Tested in QEMU with mac802154_hwsim, on two CPUs with KASAN and lockdep.
+For the test I changed hwsim to count enables in start() and disables in
+stop(), as a driver with an interrupt would, and added a delay where the
+worker does not hold the RTNL. I tested:
 
-diff --git a/drivers/watchdog/gpio_wdt.c b/drivers/watchdog/gpio_wdt.c
-index 4f4f9e9a7..0109d8a3b 100644
---- a/drivers/watchdog/gpio_wdt.c
-+++ b/drivers/watchdog/gpio_wdt.c
-@@ -9,6 +9,7 @@
- #include <linux/err.h>
- #include <linux/gpio/consumer.h>
- #include <linux/module.h>
-+#include <linux/mutex.h>
- #include <linux/platform_device.h>
- #include <linux/property.h>
- #include <linux/stringify.h>
-@@ -31,12 +32,54 @@ enum {
- struct gpio_wdt_priv {
- 	struct gpio_desc	*gpiod;
- 	struct gpio_desc	*reset_from_wdt;
-+	struct gpio_descs	*reset_enable;
-+	struct mutex		lock;	/* the reboot notifier stops without the core's lock */
-+	bool			running;
-+	bool			reset_enabled;
- 	bool			state;
- 	bool			always_running;
- 	unsigned int		hw_algo;
- 	struct watchdog_device	wdd;
- };
+ - complete scans, passive and active;
+ - a start() that fails during a scan, after it has enabled the
+   interrupt and without disabling it again;
+ - during that delay: an abort, an abort followed by a new scan, an
+   interface down, and a suspend/resume;
+ - 45 seconds of random aborts, new scans and interface down/up.
+
+Without the patch, the count is wrong in all of these except the failed
+start(). With the patch, it is right in all of them, and KASAN and
+lockdep report nothing. I don't have the hardware.
+
+Changes in v4:
+- New approach. v2 held the RTNL across synchronize_net(), and v3 only
+  added the check to drv_stop(), which made some aborts worse than
+  before (Sashiko, Jakub). Now all callers of drv_stop() hold the RTNL,
+  and the worker checks the state again after dropping it.
+- Drop Miquel's Reviewed-by, as the patch is different now.
+- Drop patch 2 (cleanup after a failed start). It did not undo all of
+  the hardware state, and this patch does not need it.
+
+v3: https://lore.kernel.org/linux-wpan/20261217-wpan-v3-0-dd4004475a78@gmail.com/
+v2: https://lore.kernel.org/linux-wpan/20261214-wpan-v2-0-c4688fefa57a@gmail.com/
+v1: https://lore.kernel.org/linux-wpan/20261212-ieee802154-start-v1-0-ef74692a0b69@gmail.com/
+---
+ net/mac802154/driver-ops.h |  5 ++++
+ net/mac802154/scan.c       | 69 ++++++++++++++++++++++++++++------------------
+ 2 files changed, 47 insertions(+), 27 deletions(-)
+
+diff --git a/net/mac802154/driver-ops.h b/net/mac802154/driver-ops.h
+index a7af3f0ddb3e..cbd084757166 100644
+--- a/net/mac802154/driver-ops.h
++++ b/net/mac802154/driver-ops.h
+@@ -215,6 +215,11 @@ static inline int drv_start(struct ieee802154_local *local,
+ static inline void drv_stop(struct ieee802154_local *local)
+ {
+ 	might_sleep();
++	ASSERT_RTNL();
++
++	/* The scan worker may have stopped the device already */
++	if (!local->started)
++		return;
  
-+static int gpio_wdt_set_reset_enable(struct gpio_wdt_priv *priv, bool value)
-+{
-+	struct gpio_descs *lines = priv->reset_enable;
-+	unsigned int i;
-+	int err, ret = 0;
-+
-+	if (!lines)
-+		return 0;
-+
-+	if (value) {
-+		for (i = 0; i < lines->ndescs; i++) {
-+			ret = gpiod_direction_output(lines->desc[i], 1);
-+			if (ret)
-+				goto err_deassert;
-+		}
-+		priv->reset_enabled = true;
-+		return 0;
+ 	trace_802154_drv_stop(local);
+ 	local->ops->stop(&local->hw);
+diff --git a/net/mac802154/scan.c b/net/mac802154/scan.c
+index b590cfb70dac..65b2c909a117 100644
+--- a/net/mac802154/scan.c
++++ b/net/mac802154/scan.c
+@@ -181,38 +181,55 @@ void mac802154_scan_worker(struct work_struct *work)
+ 	u8 page, channel;
+ 	int ret;
+ 
++	rtnl_lock();
++	scan_req = rtnl_dereference(local->scan_req);
++	if (!scan_req) {
++		rtnl_unlock();
++		return;
 +	}
 +
-+	/* Even if a line fails, the next ping has to assert all of them again */
-+	priv->reset_enabled = false;
++	/* Wait an arbitrary amount of time in case we cannot use the device */
++	sdata = IEEE802154_WPAN_DEV_TO_SUB_IF(scan_req->wpan_dev);
++	if (local->suspended || !ieee802154_sdata_running(sdata))
++		goto retry_later;
 +
-+	/* Drive all lines even if one fails, and report the first error */
-+	for (i = 0; i < lines->ndescs; i++) {
-+		err = gpiod_direction_output(lines->desc[i], 0);
-+		if (err && !ret)
-+			ret = err;
-+	}
+ 	/* Ensure the device receiver is turned off when changing channels
+ 	 * because there is no atomic way to change the channel and know on
+ 	 * which one a beacon might have been received.
+ 	 */
+ 	drv_stop(local);
++	rtnl_unlock();
 +
-+	return ret;
-+
-+err_deassert:
-+	while (i--)
-+		gpiod_direction_output(lines->desc[i], 0);
-+
-+	return ret;
-+}
-+
- static void gpio_wdt_disable(struct gpio_wdt_priv *priv)
- {
- 	/* Eternal ping */
-@@ -47,62 +90,138 @@ static void gpio_wdt_disable(struct gpio_wdt_priv *priv)
- 		gpiod_direction_input(priv->gpiod);
- }
+ 	synchronize_net();
+ 	mac802154_flush_queued_beacons(local);
  
--static int gpio_wdt_ping(struct watchdog_device *wdd)
-+static int gpio_wdt_feed(struct gpio_wdt_priv *priv)
- {
--	struct gpio_wdt_priv *priv = watchdog_get_drvdata(wdd);
-+	int ret;
- 
- 	switch (priv->hw_algo) {
- 	case HW_ALGO_TOGGLE:
- 		/* Toggle output pin */
-+		ret = gpiod_set_value_cansleep(priv->gpiod, !priv->state);
-+		if (ret)
-+			return ret;
- 		priv->state = !priv->state;
--		gpiod_set_value_cansleep(priv->gpiod, priv->state);
- 		break;
- 	case HW_ALGO_LEVEL:
- 		/* Pulse */
--		gpiod_set_value_cansleep(priv->gpiod, 1);
-+		ret = gpiod_set_value_cansleep(priv->gpiod, 1);
-+		if (ret)
-+			return ret;
- 		udelay(1);
--		gpiod_set_value_cansleep(priv->gpiod, 0);
--		break;
-+		return gpiod_set_value_cansleep(priv->gpiod, 0);
- 	}
- 	return 0;
- }
- 
--static int gpio_wdt_start(struct watchdog_device *wdd)
-+static int gpio_wdt_ping(struct watchdog_device *wdd)
- {
- 	struct gpio_wdt_priv *priv = watchdog_get_drvdata(wdd);
-+	int ret;
+-	rcu_read_lock();
+-	scan_req = rcu_dereference(local->scan_req);
+-	if (unlikely(!scan_req)) {
+-		rcu_read_unlock();
++	rtnl_lock();
 +
-+	guard(mutex)(&priv->lock);
-+
-+	/* The reboot notifier may have stopped the watchdog under a pending ping */
-+	if (!priv->running)
-+		return 0;
-+
-+	ret = gpio_wdt_feed(priv);
-+	if (ret)
-+		return ret;
-+
-+	/* A watchdog running since probe is enabled once the core feeds it */
-+	if (!priv->reset_enabled)
-+		return gpio_wdt_set_reset_enable(priv, true);
-+
-+	return 0;
-+}
-+
-+static int gpio_wdt_run(struct gpio_wdt_priv *priv)
-+{
-+	int ret;
- 
- 	priv->state = 0;
--	gpiod_direction_output(priv->gpiod, priv->state);
-+	ret = gpiod_direction_output(priv->gpiod, priv->state);
-+	if (ret)
-+		return ret;
- 
--	set_bit(WDOG_HW_RUNNING, &wdd->status);
-+	ret = gpio_wdt_feed(priv);
-+	if (ret) {
-+		gpio_wdt_disable(priv);
-+		return ret;
-+	}
- 
--	return gpio_wdt_ping(wdd);
-+	priv->running = true;
-+
-+	return 0;
-+}
-+
-+static int gpio_wdt_start(struct watchdog_device *wdd)
-+{
-+	struct gpio_wdt_priv *priv = watchdog_get_drvdata(wdd);
-+	int ret;
-+
-+	guard(mutex)(&priv->lock);
-+
-+	ret = gpio_wdt_run(priv);
-+	if (ret)
-+		return ret;
-+
-+	ret = gpio_wdt_set_reset_enable(priv, true);
-+	if (ret) {
-+		priv->running = false;
-+		gpio_wdt_disable(priv);
-+	}
-+
-+	return ret;
- }
- 
- /* Take over a running watchdog without changing the GPIO level */
- static int gpio_wdt_adopt(struct gpio_wdt_priv *priv)
- {
- 	int level = gpiod_get_value_cansleep(priv->gpiod);
-+	int ret;
- 
- 	if (level < 0)
- 		return level;
- 
- 	priv->state = level;
-+	ret = gpiod_direction_output(priv->gpiod, priv->state);
-+	if (ret)
-+		return ret;
-+
-+	priv->running = true;
- 	set_bit(WDOG_HW_RUNNING, &priv->wdd.status);
- 
--	return gpiod_direction_output(priv->gpiod, priv->state);
-+	return 0;
- }
- 
- static int gpio_wdt_stop(struct watchdog_device *wdd)
- {
- 	struct gpio_wdt_priv *priv = watchdog_get_drvdata(wdd);
-+	int ret;
- 
--	if (!priv->always_running) {
--		gpio_wdt_disable(priv);
--	} else {
-+	guard(mutex)(&priv->lock);
-+
-+	if (priv->always_running) {
-+		set_bit(WDOG_HW_RUNNING, &wdd->status);
-+		return 0;
-+	}
-+
-+	/*
-+	 * The core has cleared WDOG_HW_RUNNING, and after an error it would feed
-+	 * the watchdog only until the timeout. Feed it now and keep it running.
++	/* The scan may have been aborted while the rtnl was not held. In this
++	 * case the device has been restarted already.
 +	 */
-+	ret = gpio_wdt_set_reset_enable(priv, false);
-+	if (ret) {
-+		dev_err(wdd->parent, "cannot deassert the reset-enable GPIOs: %d\n", ret);
-+		gpio_wdt_feed(priv);
- 		set_bit(WDOG_HW_RUNNING, &wdd->status);
-+		return 0;
++	scan_req = rtnl_dereference(local->scan_req);
++	if (!scan_req) {
++		rtnl_unlock();
+ 		return;
  	}
  
-+	priv->running = false;
-+	gpio_wdt_disable(priv);
-+
- 	return 0;
- }
++	/* A resume, or an abort followed by a new scan, may have restarted the
++	 * device. Retry from the beginning, so that it is stopped and the
++	 * queued beacons are flushed again.
++	 */
+ 	sdata = IEEE802154_WPAN_DEV_TO_SUB_IF(scan_req->wpan_dev);
+-
+-	/* Wait an arbitrary amount of time in case we cannot use the device */
+-	if (local->suspended || !ieee802154_sdata_running(sdata)) {
+-		rcu_read_unlock();
+-		queue_delayed_work(local->mac_wq, &local->scan_work,
+-				   msecs_to_jiffies(1000));
+-		return;
+-	}
++	if (local->suspended || !ieee802154_sdata_running(sdata) ||
++	    local->started)
++		goto retry_later;
  
-@@ -171,6 +290,14 @@ static int gpio_wdt_probe(struct platform_device *pdev)
- 		priv->wdd.bootstatus = val ? WDIOF_CARDRESET : 0;
- 	}
+ 	/*
+-	 * sdata->dev is dereferenced below after rcu_read_unlock() and outside
+-	 * the rtnl, and a concurrent DEL_INTERFACE / PHY teardown can free it
+-	 * asynchronously from netdev_run_todo(). Pin it with a reference taken
+-	 * while the RCU read lock is still held, and drop it at every exit.
++	 * sdata->dev is dereferenced below after rtnl_unlock(), and a concurrent
++	 * DEL_INTERFACE / PHY teardown can free it asynchronously from
++	 * netdev_run_todo(). Pin it with a reference taken while the rtnl is
++	 * still held, and drop it at every exit.
+ 	 */
+-	netdev_hold(sdata->dev, &dev_tracker, GFP_ATOMIC);
++	netdev_hold(sdata->dev, &dev_tracker, GFP_KERNEL);
  
-+	/* A running watchdog keeps the state of these lines until it is fed */
-+	priv->reset_enable = devm_gpiod_get_array_optional(dev, "reset-enable",
-+							   priv->always_running ?
-+							   GPIOD_ASIS : GPIOD_OUT_LOW);
-+	if (IS_ERR(priv->reset_enable))
-+		return dev_err_probe(dev, PTR_ERR(priv->reset_enable),
-+				     "failed to get reset-enable-gpios\n");
-+
- 	ret = device_property_read_u32(dev, "hw_margin_ms", &hw_margin);
- 	if (ret)
- 		return ret;
-@@ -188,6 +315,10 @@ static int gpio_wdt_probe(struct platform_device *pdev)
- 			return -EINVAL;
- 	}
- 
-+	ret = devm_mutex_init(dev, &priv->lock);
-+	if (ret)
-+		return ret;
-+
- 	watchdog_set_drvdata(&priv->wdd, priv);
- 
- 	priv->wdd.info		= &gpio_wdt_ident;
-@@ -207,10 +338,18 @@ static int gpio_wdt_probe(struct platform_device *pdev)
- 		if (ret)
- 			return ret;
- 	} else if (priv->always_running) {
--		gpio_wdt_start(&priv->wdd);
-+		/* Not enabled before the core feeds it, as registration may be deferred */
-+		ret = gpio_wdt_run(priv);
+ 	wpan_phy = scan_req->wpan_phy;
+ 	scan_req_type = scan_req->type;
+@@ -223,18 +240,12 @@ void mac802154_scan_worker(struct work_struct *work)
+ 	channel = local->scan_channel;
+ 	do {
+ 		ret = mac802154_scan_find_next_chan(local, scan_req, page, &channel);
+-		if (ret) {
+-			rcu_read_unlock();
 +		if (ret)
-+			return ret;
-+		set_bit(WDOG_HW_RUNNING, &priv->wdd.status);
- 	}
+ 			goto end_scan;
+-		}
+ 	} while (!ieee802154_chan_is_valid(scan_req->wpan_phy, page, channel));
  
--	return devm_watchdog_register_device(dev, &priv->wdd);
-+	ret = devm_watchdog_register_device(dev, &priv->wdd);
-+	if (ret && priv->always_running && !adopt)
-+		gpio_wdt_disable(priv);
+-	rcu_read_unlock();
+-
+ 	/* Bypass the stack on purpose when changing the channel */
+-	rtnl_lock();
+ 	ret = drv_set_channel(local, page, channel);
+-	rtnl_unlock();
+ 	if (ret) {
+ 		dev_err(&sdata->dev->dev,
+ 			"Channel change failure during scan, aborting (%d)\n", ret);
+@@ -244,14 +255,13 @@ void mac802154_scan_worker(struct work_struct *work)
+ 	local->scan_page = page;
+ 	local->scan_channel = channel;
+ 
+-	rtnl_lock();
+ 	ret = drv_start(local, IEEE802154_FILTERING_3_SCAN, &local->addr_filt);
+-	rtnl_unlock();
+ 	if (ret) {
+ 		dev_err(&sdata->dev->dev,
+ 			"Restarting failure after channel change, aborting (%d)\n", ret);
+ 		goto end_scan;
+ 	}
++	rtnl_unlock();
+ 
+ 	if (scan_req_type == NL802154_SCAN_ACTIVE) {
+ 		ret = mac802154_transmit_beacon_req(local, sdata);
+@@ -271,10 +281,15 @@ void mac802154_scan_worker(struct work_struct *work)
+ 	return;
+ 
+ end_scan:
+-	rtnl_lock();
+ 	mac802154_scan_cleanup_locked(local, sdata, false);
+ 	rtnl_unlock();
+ 	netdev_put(sdata->dev, &dev_tracker);
++	return;
 +
-+	return ret;
++retry_later:
++	queue_delayed_work(local->mac_wq, &local->scan_work,
++			   msecs_to_jiffies(1000));
++	rtnl_unlock();
  }
  
- static const struct of_device_id gpio_wdt_dt_ids[] = {
+ int mac802154_trigger_scan_locked(struct ieee802154_sub_if_data *sdata,
 
--- 
-2.47.3
+
 
