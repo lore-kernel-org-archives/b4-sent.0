@@ -1,10 +1,11 @@
 From: Daejun Park <daejun7.park@samsung.com>
-Date: Wed, 30 Dec 2026 18:47:36 +0900
-Subject: [PATCH v3 2/4] xfs: split a helper out of xfs_free_eofblocks()
+Date: Wed, 30 Dec 2026 18:47:37 +0900
+Subject: [PATCH v3 3/4] xfs: handle cached and delalloc blocks past EOF in
+ a pNFS LAYOUTCOMMIT
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261230-xfs-pnfs-delalloc-eof-v3-2-c04e646b0abe@samsung.com>
+Message-Id: <20261230-xfs-pnfs-delalloc-eof-v3-3-c04e646b0abe@samsung.com>
 References: <20261230-xfs-pnfs-delalloc-eof-v3-0-c04e646b0abe@samsung.com>
 In-Reply-To: <20261230-xfs-pnfs-delalloc-eof-v3-0-c04e646b0abe@samsung.com>
 To: Carlos Maiolino <cem@kernel.org>, linux-xfs@vger.kernel.org
@@ -14,106 +15,238 @@ Cc: "Darrick J. Wong" <djwong@kernel.org>, Dave Chinner <dgc@kernel.org>,
  linux-kernel@vger.kernel.org, pdaejun@gmail.com, stable@vger.kernel.org, 
  Daejun Park <daejun7.park@samsung.com>
 X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798624054; l=3451;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798624054; l=7102;
  i=daejun7.park@samsung.com; s=20261006; h=from:subject:message-id;
- bh=dxOfCInYoLSSE4K/iExYPh7OMUE6a5vOnblCbyxHQM4=;
- b=TstPYavxeEzYAdiPznQ34catk0GDmPtaTokESH44c9fnZAmsvkBL++cwZpAMMwo60UNOwuiJE
- M+VuApvAhywAkp2xHov7QOOU1CLCbeHNdG66+qnx3q+/faL3wNmWBV5
+ bh=CfbRHxVrB5Heosi/ho0z8bB6bTg23ITqnmUdclwi62Y=;
+ b=6KmXAVDJjEPLdmDjT06e29IgKa91llpQeJZ4+B1aEwzIjK0KuGmUzsLZ8kqvf2la/AtH4Ea/p
+ rgY5oO4gTFMBioLumY7OF+Fj5k0ivKsgcSRqUuBBrxcGRHHmoddAmsu
 X-Developer-Key: i=daejun7.park@samsung.com; a=ed25519;
  pk=4yUfDqGRZTIj0Ik43z1GoMZRWCNm/rgX6uJuM9dtNIg=
 X-Endpoint-Received: by B4 Relay for daejun7.park@samsung.com/20261006 with auth_id=1122
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The pNFS code has to punch delalloc blocks past EOF too. It can leave
-the allocated ones alone, as a layout can describe them, and freeing
-them takes a transaction. Move the part for preallocated and append-only
-files, which only punches delalloc, to a helper.
+A client that appends to a written block does not list it in its
+LAYOUTCOMMIT. A folio cached on the server then keeps zeroes there, and
+writeback writes them over the client data. Read that data from disk
+before i_size moves.
 
-The helper also skips an extent list that has not been read in, and an
-eofblocks tag that is not set.
+A client that keeps a recalled layout can also move EOF over delalloc.
+The next LAYOUTGET there fails, and inode reclaim leaks the reservation.
+Punch it first.
 
-Cc: stable@vger.kernel.org
+Fixes: 527851124d10 ("xfs: implement pNFS export operations")
+Cc: <stable@vger.kernel.org> # e735d7fcc69b: xfs: take the MMAPLOCK in xfs_fs_commit_blocks()
 Signed-off-by: Daejun Park <daejun7.park@samsung.com>
 ---
-Nothing changes for the current callers. They call
-xfs_can_free_eofblocks() first, which returns false while the extents
-have not been read in.
+Depends on the helper from patch 2.
 
-Calling xfs_free_eofblocks() from the pNFS code does not fit. If the
-file is not preallocated, it also frees allocated blocks. A READ
-LAYOUTGET would then need a transaction, and a check for a read-only
-mount. A LAYOUTCOMMIT outside its layout would lose the blocks it has
-just converted.
+Dropping the folio instead loses the data of a direct I/O read that has
+it pinned.
 
-The tag stays on a file that is neither preallocated nor append-only, as
-blockgc can still have allocated blocks to free there.
+New with this patch:
+
+- What an in-flight direct I/O read stores behind the block with the old
+  EOF is lost if there was delalloc, as over a hole.
+
+- If a dirty folio is written back, stat() sees EOF at the end of its
+  old block until the LAYOUTCOMMIT is done, and a crash or an error can
+  leave it there.
+
+- A LAYOUTCOMMIT fails if the read from disk fails.
+
+- If the server truncates the file inside a written block, and a client
+  that kept a recalled layout then sends a LAYOUTCOMMIT past that EOF,
+  the truncated data can come back. The zeroes behind EOF can still be
+  only in the page cache at that point.
+
+Not fixed, as without this patch:
+
+- If a local store has dirtied the folio, writeback zeroes what the
+  client appends later in the block with EOF.
+
+- A direct I/O read loses its data if the folio is clean and the
+  LAYOUTCOMMIT lists it, or if a write() has dirtied another block of
+  it. The writeback here can clean the folio earlier than before.
+
+- A dirty folio in a listed range triggers the WARN_ON_ONCE().
+
+- Cached data before the old EOF stays stale if the client overwrote a
+  block that it does not list.
+
+I will send patches for the last two, and one for nfsd to check the
+range of a LAYOUTCOMMIT.
+
+Tested with pynfs and an mmap writer on the server, which also wrote the
+client's data to the disk, with 1 KiB and 4 KiB blocks. Client data in
+and behind the block with the old EOF, and a local store into a hole
+behind it, were lost before and are kept now. Without the punch, 512 KiB
+of delalloc stays inside EOF after a sync. With it none does.
 ---
- fs/xfs/xfs_bmap_util.c | 32 ++++++++++++++++++++++++++------
- fs/xfs/xfs_bmap_util.h |  1 +
- 2 files changed, 27 insertions(+), 6 deletions(-)
+ fs/xfs/xfs_pnfs.c | 129 ++++++++++++++++++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 126 insertions(+), 3 deletions(-)
 
-diff --git a/fs/xfs/xfs_bmap_util.c b/fs/xfs/xfs_bmap_util.c
-index 4808bb728a..dd748859ea 100644
---- a/fs/xfs/xfs_bmap_util.c
-+++ b/fs/xfs/xfs_bmap_util.c
-@@ -567,6 +567,31 @@ xfs_can_free_eofblocks(
- 	return found_blocks;
+diff --git a/fs/xfs/xfs_pnfs.c b/fs/xfs/xfs_pnfs.c
+index 06b5a49997..3e90dfefb1 100644
+--- a/fs/xfs/xfs_pnfs.c
++++ b/fs/xfs/xfs_pnfs.c
+@@ -11,6 +11,7 @@
+ #include "xfs_inode.h"
+ #include "xfs_trans.h"
+ #include "xfs_bmap.h"
++#include "xfs_bmap_util.h"
+ #include "xfs_iomap.h"
+ #include "xfs_pnfs.h"
+ #include <linux/exportfs_block.h>
+@@ -295,6 +296,123 @@ xfs_pnfs_validate_isize(
+ 	return 0;
  }
  
-+/*
-+ * Punch the delalloc blocks past EOF, which never hold data. Preallocated and
-+ * append-only files keep their other blocks past EOF, so nothing is left for
-+ * blockgc in them. An extent list that has not been read in has no delalloc
-+ * extents, though i_delayed_blks can still count COW fork blocks.
-+ */
-+void
-+xfs_free_posteof_delalloc(
-+	struct xfs_inode	*ip)
++/* Copy a range past EOF from disk into the locked folio with EOF. */
++static int
++xfs_pnfs_read_past_eof(
++	struct xfs_inode	*ip,
++	struct folio		*folio,
++	loff_t			pos,
++	loff_t			end)
 +{
-+	if (!(inode_state_read_once(VFS_I(ip)) & I_FREEING))
-+		xfs_assert_ilocked(ip, XFS_IOLOCK_EXCL);
++	struct xfs_buftarg	*btp = xfs_inode_buftarg(ip);
++	unsigned int		blocksize = i_blocksize(VFS_I(ip));
++	void			*buf;
++	int			error = 0;
 +
-+	if (ip->i_delayed_blks && !xfs_need_iread_extents(&ip->i_df))
-+		xfs_bmap_punch_delalloc_range(ip, XFS_DATA_FORK,
-+				round_up(XFS_ISIZE(ip),
-+					 ip->i_mount->m_sb.sb_blocksize),
-+				LLONG_MAX, NULL);
++	if (pos >= end)
++		return 0;
 +
-+	/* Do not take the AG lock if there is no tag to clear. */
-+	if ((ip->i_diflags & (XFS_DIFLAG_PREALLOC | XFS_DIFLAG_APPEND)) &&
-+	    xfs_iflags_test(ip, XFS_IEOFBLOCKS))
-+		xfs_inode_clear_eofblocks_tag(ip);
++	buf = kmalloc(blocksize, GFP_NOFS);
++	if (!buf)
++		return -ENOMEM;
++
++	while (pos < end) {
++		unsigned int		off = pos & (blocksize - 1);
++		size_t			len = min_t(loff_t, blocksize - off,
++						    end - pos);
++		struct xfs_bmbt_irec	imap;
++		int			nimaps = 1;
++		unsigned int		lock_mode;
++
++		lock_mode = xfs_ilock_data_map_shared(ip);
++		error = xfs_bmapi_read(ip, XFS_B_TO_FSBT(ip->i_mount, pos), 1,
++				&imap, &nimaps, 0);
++		xfs_iunlock(ip, lock_mode);
++		if (error)
++			break;
++
++		if (xfs_bmap_is_written_extent(&imap)) {
++			error = bdev_rw_virt(btp->bt_bdev,
++					xfs_fsb_to_db(ip, imap.br_startblock),
++					buf, blocksize, REQ_OP_READ);
++			if (error) {
++				/* Report -EIO, as a buffered read does. */
++				error = -EIO;
++				break;
++			}
++			memcpy_to_folio(folio, offset_in_folio(folio, pos),
++					buf + off, len);
++		} else {
++			folio_zero_range(folio, offset_in_folio(folio, pos),
++					len);
++		}
++		pos += len;
++	}
++
++	kfree(buf);
++	return error;
++}
++
++/*
++ * A client can write past EOF without the server's page cache noticing. Bring
++ * the folio with EOF up to date, then move i_size to new_size. The folio cannot
++ * be dropped instead, as an mmap store can have dirtied it, and a direct I/O
++ * read into a mapping of it can have it pinned.
++ *
++ * Writeback zeroes a folio past i_size, so i_size has to move before the folio
++ * is unlocked.
++ */
++static int
++xfs_pnfs_extend_isize(
++	struct xfs_inode	*ip,
++	loff_t			new_size)
++{
++	struct inode		*inode = VFS_I(ip);
++	loff_t			old_size = i_size_read(inode);
++	loff_t			eof;
++	struct folio		*folio;
++	int			error;
++
++	folio = filemap_lock_folio(inode->i_mapping, old_size >> PAGE_SHIFT);
++	if (IS_ERR(folio)) {
++		i_size_write(inode, new_size);
++		return 0;
++	}
++	folio_wait_writeback(folio);
++
++	/* Any later writeback writes all of the block with the old EOF. */
++	eof = min_t(u64, new_size, round_up((u64)old_size, i_blocksize(inode)));
++	error = xfs_pnfs_read_past_eof(ip, folio, old_size, eof);
++	if (error)
++		goto out_unlock;
++
++	/*
++	 * The client can still be writing to the blocks behind that one. If
++	 * they get inside EOF, write a dirty folio back first, while i_size
++	 * keeps writeback away from them. It also makes the next mmap store
++	 * fault, so that the store reserves the blocks inside EOF by then.
++	 * fsync() of the local writer reports a writeback error.
++	 */
++	if (new_size > eof && folio_test_dirty(folio)) {
++		i_size_write(inode, eof);
++		folio_unlock(folio);
++		filemap_write_and_wait_range(inode->i_mapping, old_size,
++				new_size - 1);
++		folio_lock(folio);
++		folio_wait_writeback(folio);
++	}
++
++	error = xfs_pnfs_read_past_eof(ip, folio, eof,
++			min(new_size, folio_next_pos(folio)));
++	if (!error)
++		i_size_write(inode, new_size);
++
++out_unlock:
++	folio_unlock(folio);
++	folio_put(folio);
++	return error;
 +}
 +
  /*
-  * This is called to free any blocks beyond eof. The caller must hold
-  * IOLOCK_EXCL unless we are in the inode reclaim path and have the only
-@@ -595,12 +620,7 @@ xfs_free_eofblocks(
- 	 * place for preallocated files.
- 	 */
- 	if (ip->i_diflags & (XFS_DIFLAG_PREALLOC | XFS_DIFLAG_APPEND)) {
--		if (ip->i_delayed_blks) {
--			xfs_bmap_punch_delalloc_range(ip, XFS_DATA_FORK,
--				round_up(XFS_ISIZE(ip), mp->m_sb.sb_blocksize),
--				LLONG_MAX, NULL);
--		}
--		xfs_inode_clear_eofblocks_tag(ip);
+  * Make sure the blocks described by maps are stable on disk.  This includes
+  * converting any unwritten extents, flushing the disk cache and updating the
+@@ -376,6 +494,13 @@ xfs_fs_commit_blocks(
+ 		error = xfs_pnfs_validate_isize(ip, size);
+ 		if (error)
+ 			goto out_drop_iolock;
++
++		/* Delalloc without dirty data must not end up inside EOF. */
 +		xfs_free_posteof_delalloc(ip);
- 		return 0;
++
++		error = xfs_pnfs_extend_isize(ip, new_size);
++		if (error)
++			goto out_drop_iolock;
  	}
  
-diff --git a/fs/xfs/xfs_bmap_util.h b/fs/xfs/xfs_bmap_util.h
-index c7b48b2602..b8562acabf 100644
---- a/fs/xfs/xfs_bmap_util.h
-+++ b/fs/xfs/xfs_bmap_util.h
-@@ -71,6 +71,7 @@ int	xfs_insert_file_space(struct xfs_inode *, xfs_off_t offset,
+ 	error = xfs_trans_alloc(mp, &M_RES(mp)->tr_ichange, 0, 0, 0, &tp);
+@@ -391,10 +516,8 @@ xfs_fs_commit_blocks(
+ 	inode_set_atime_to_ts(inode, now);
+ 	inode_set_mtime_to_ts(inode, now);
  
- /* EOF block manipulation functions */
- bool	xfs_can_free_eofblocks(struct xfs_inode *ip);
-+void	xfs_free_posteof_delalloc(struct xfs_inode *ip);
- int	xfs_free_eofblocks(struct xfs_inode *ip);
+-	if (update_isize) {
+-		i_size_write(inode, new_size);
++	if (update_isize)
+ 		ip->i_disk_size = new_size;
+-	}
  
- int	xfs_swap_extents(struct xfs_inode *ip, struct xfs_inode *tip,
+ 	error = xfs_trans_commit(tp);
+ 	if (error)
 
 -- 
 2.43.0
