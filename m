@@ -1,81 +1,76 @@
-From: Zeng Wenzheng <zengwenzheng@ncti-gba.cn>
-Date: Thu, 31 Dec 2026 01:49:01 +0800
-Subject: [PATCH net] net: bridge: use RTM_NEWLINK for VLAN membership
- notifications
+From: Pablo Gonzalez <pablogs@pablogs.dev>
+Date: Wed, 30 Dec 2026 19:20:41 +0100
+Subject: [PATCH] iio: imu: bmi270: export SPI device ID table for module
+ autoloading
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261231-bridge-vlan-notify-v1-1-f6ec739fe2cd@ncti-gba.cn>
-X-B4-Tracking: v=1; b=H4sIAAxENWsC/yWMQQrCMBBFr1JmbaBJQMWriItJMrEjOpUkFqX07
- k50+R7/vxUqFaYKp2GFQgtXnkXB7gaIE8qVDCdlcKPbW+etCYWT2uWOYmRunD8m2YMPGTEd/Qh
- 6fBbK/P5FzyDU4PKX9RVuFFvP9VnASppDiVNXD2SBbfsCNkmReZIAAAA=
-X-Change-ID: 20261231-bridge-vlan-notify-d173bfaad830
-To: idosch@nvidia.com, razor@blackwall.org, netdev@vger.kernel.org
-Cc: horms@kernel.org, teel4res@gmail.com, pabeni@redhat.com, 
- kuba@kernel.org, davem@davemloft.net, edumazet@kernel.org, 
- bridge@lists.linux.dev, willemb@google.com
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798652943; l=2119;
- i=zengwenzheng@ncti-gba.cn; s=nctigba01; h=from:subject:message-id;
- bh=rb0+zZ3A2Ex5CYqXM3xU9I9VyyzMt8Q8tQU9jM+Z2sw=;
- b=hmUXw7duUF4DMGXLPal65j1sBgHwDqMu+I/AkVfLy9vwoK2m0lDHgR4C+YbySBzj+QFCzzpbc
- 8JC34AW8zq5BPp49qcavOPxYf6IZO21uw805E7Ylrh7hkc72xRHxYe6
-X-Developer-Key: i=zengwenzheng@ncti-gba.cn; a=ed25519;
- pk=mzZOBwIIcXrlIx91GE+d+0VlVsFSE6X9j6CF09cRh+8=
-X-Endpoint-Received: by B4 Relay for zengwenzheng@ncti-gba.cn/nctigba01 with auth_id=2044
+Message-Id: <20261230-bmi270-spi-modtable-v1-1-ccce15a4af91@pablogs.dev>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/x3MWwqDMBAF0K0M99uBZJSK2Urph4mjDvgiKUUQ9
+ y70LOBcKJpNCwJdyPqzYvuGQL4ipLnfJmUbEAji5OWldhxXk9ZxOYzXffj2cVFu2nr0yUmXmoi
+ KcGQd7fyv7899P0T8nt1lAAAA
+X-Change-ID: 20261230-bmi270-spi-modtable-473f1c029c4b
+To: Alex Lanzano <lanzano.alex@gmail.com>, 
+ Jonathan Cameron <jic23@kernel.org>, David Lechner <dlechner@baylibre.com>, 
+ =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
+ Andy Shevchenko <andy@kernel.org>
+Cc: linux-iio@vger.kernel.org, Jonathan Cameron <jic23@kernel.org>, 
+ stable@vger.kernel.org, Pablo Gonzalez <pablogs@pablogs.dev>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798654846; l=1902;
+ i=pablogs@pablogs.dev; s=20261223; h=from:subject:message-id;
+ bh=d9XtMam6sdsldKNO29sZ8WgHA77ZHmG3NVr+aUm3dS0=;
+ b=fmnrLwd8RQknl10yJIEFdetQyX6xwiWNRgWsZXYqTc4sajdTit1MhgkF/9Q/DS1KdiNnVHM/9
+ /ERSw3cFRIMAQQyCzm+Ewmvb3zrdyUoQxxh2S+QCQC7uNVdCyOsjqvF
+X-Developer-Key: i=pablogs@pablogs.dev; a=ed25519;
+ pk=o5jCUNo3TDaOu/G/S0risOpKT1Uj1yZM+Vzjj61TPVY=
+X-Endpoint-Received: by B4 Relay for pablogs@pablogs.dev/20261223 with auth_id=1971
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Cheng Yongkang reported that adding a VLAN with RTM_NEWVLAN sends
-RTM_SETLINK to RTNLGRP_LINK listeners. Removing it with RTM_DELVLAN
-sends RTM_DELLINK even though the port is still present. Both events
-also lack IFLA_PROTINFO because br_fill_ifinfo() only includes it
-for RTM_NEWLINK on a port.
+The SPI core reports devices to user space with a "spi:" modalias, even
+when they are described in devicetree: spi_uevent() emits
+MODALIAS=spi:bmi270 for a "bosch,bmi270" node. The driver only exports
+its OF match table, so the module has no "spi:" alias and is not loaded
+automatically when the device is registered.
 
-br_vlan_rtm_process_one() maps the VLAN command to a link operation
-for br_process_vlan_info() and reuses it as the notification type.
-Keep the mapping for the operation, but notify listeners with
-RTM_NEWLINK, as br_setlink() and br_dellink() already do.
+Export the SPI device ID table with MODULE_DEVICE_TABLE() so that the
+"spi:bmi260" and "spi:bmi270" aliases are generated.
 
-The report described a multi-agent workflow and QEMU testing.
-To reproduce, attach a dummy port to a bridge, listen on RTMGRP_LINK
-and add and remove VLAN 123 on the port using the VLAN API.
-On x86_64 and arm64 QEMU guests, both operations now emit one
-RTM_NEWLINK with IFLA_PROTINFO. Repeating the add emits no event.
-The legacy link API still behaves the same. The test used a standalone
-rtnetlink client, without kernel instrumentation or error injection.
-Kernel selftests were not run.
+The issue was found with Claude, an AI assistant, which also helped to
+draft this changelog. The code change was written by hand. The new
+aliases were checked with modinfo, and modprobe -R resolves them to
+bmi270_spi. Not tested on hardware.
 
-Developed with assistance from OpenAI Codex.
-
-Fixes: f26b296585dc ("net: bridge: vlan: add new rtm message support")
-Reported-by: Cheng Yongkang <teel4res@gmail.com>
-Closes: https://lore.kernel.org/r/20261022091618.3651826-1-teel4res@gmail.com/
-Signed-off-by: Zeng Wenzheng <zengwenzheng@ncti-gba.cn>
+Fixes: 92cc50a00574 ("iio: imu: bmi270: Add spi driver for bmi270 imu")
+Cc: stable@vger.kernel.org
+Signed-off-by: Pablo Gonzalez <pablogs@pablogs.dev>
 ---
-net: bridge: use RTM_NEWLINK for VLAN membership notifications
+Commit 87359c88846f ("iio: imu: bmi270: add missing
+MODULE_DEVICE_TABLE()") exported the OF match table of this driver. That
+is not enough for module autoloading, even with devicetree, because
+spi_uevent() never emits an "of:" modalias.
 ---
- net/bridge/br_vlan.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+ drivers/iio/imu/bmi270/bmi270_spi.c | 1 +
+ 1 file changed, 1 insertion(+)
 
-diff --git a/net/bridge/br_vlan.c b/net/bridge/br_vlan.c
-index f88b8c0d4da0..ecc8854d7baa 100644
---- a/net/bridge/br_vlan.c
-+++ b/net/bridge/br_vlan.c
-@@ -2295,7 +2295,7 @@ static int br_vlan_rtm_process_one(struct net_device *dev,
+diff --git a/drivers/iio/imu/bmi270/bmi270_spi.c b/drivers/iio/imu/bmi270/bmi270_spi.c
+index 759b56b59e54..194c41bbbe0f 100644
+--- a/drivers/iio/imu/bmi270/bmi270_spi.c
++++ b/drivers/iio/imu/bmi270/bmi270_spi.c
+@@ -69,6 +69,7 @@ static const struct spi_device_id bmi270_spi_id[] = {
+ 	{ .name = "bmi270", .driver_data = (kernel_ulong_t)&bmi270_chip_info },
+ 	{ }
+ };
++MODULE_DEVICE_TABLE(spi, bmi270_spi_id);
  
- 		/* notify first if anything changed */
- 		if (changed)
--			br_ifinfo_notify(cmdmap, br, p);
-+			br_ifinfo_notify(RTM_NEWLINK, br, p);
- 
- 		if (err)
- 			return err;
+ static const struct of_device_id bmi270_of_match[] = {
+ 	{ .compatible = "bosch,bmi260", .data = &bmi260_chip_info },
 
 ---
-base-commit: 6fd6541e74a6a6b6e5d5683230fd2df8d6eefaff
-change-id: 20261231-bridge-vlan-notify-d173bfaad830
+base-commit: d0ac0ed03397698072d7b3b146b75cef734b70f9
+change-id: 20261230-bmi270-spi-modtable-473f1c029c4b
 
 Best regards,
---  
-Zeng Wenzheng <zengwenzheng@ncti-gba.cn>
+-- 
+Pablo Gonzalez <pablogs@pablogs.dev>
 
