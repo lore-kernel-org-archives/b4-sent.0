@@ -1,11 +1,10 @@
 From: David Heidelberg <david@ixit.cz>
-Date: Fri, 01 Jan 2027 00:45:50 +0100
-Subject: [PATCH 1/3] arm64: dts: qcom: msm8998-oneplus: Complete NFC
- compatible
+Date: Fri, 01 Jan 2027 00:45:51 +0100
+Subject: [PATCH 2/3] arm64: dts: qcom: sm8250-sony-xperia: NFC uses PN557
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270101-full-compatible-v1-1-346f70ac4091@ixit.cz>
+Message-Id: <20270101-full-compatible-v1-2-346f70ac4091@ixit.cz>
 References: <20270101-full-compatible-v1-0-346f70ac4091@ixit.cz>
 In-Reply-To: <20270101-full-compatible-v1-0-346f70ac4091@ixit.cz>
 To: Bjorn Andersson <andersson@kernel.org>, 
@@ -18,57 +17,57 @@ To: Bjorn Andersson <andersson@kernel.org>,
 Cc: linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org, 
  David Heidelberg <david@ixit.cz>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1004; i=david@ixit.cz;
- h=from:subject:message-id; bh=F8ZLVUr+MxG/XlfPnN53jXjCJzcE9ebqaf2oLinC4B0=;
- b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrNuk1QL0uUDMe3VYBV129+Fpqa+hlziu4IiXdz
- OlAyA7gzHeJAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCazbpNQAKCRBgAj/E00kg
- ckGGD/9wNwaTFkN3Bqa792/J6Hfu39DOrcC/H8ntjuzhBvogLcg6KjkfyOHHLRX+O6nuo5Ih0fd
- lBRL+zhLZuv3aimcb3EVDI730TfwBtJdEnzafW2ghjZUCO86EwzrRGM3igZi1BzP6FVEWzKL+n0
- m3ahzT6M/YKPipaAlHid+zixJE7BtZ4A5Sz8yW8ywbb5wpgdolh6GWk8HXaiwH2HAji26IdPTw9
- V3Ohm7DReMEq1y6937akWCXMjsZd4oPXljn0WNjce4qN1M8gPQwdCTKw+yggVaJ3yRA2S38KkI7
- XSHqa5ddRy+IOLsJvjGOqehx9Av8Ve9JLrRpzDaD6sTt5prURQxC15zR0L5Rercqzraevy3YjhM
- aaBY/jAe3ULjE2jQTIczELpimGz0p432SDQOtR5a2Fc58nmUwMdXktf9lsIohbr8sW5fqWITrYq
- vEjaWnKARMBmWcAoXaqo32vckWMtlEBITqbtv9TDnGsphzf7+bVrxBg+GjX3ehLgswryUVAXVDt
- y9Ru4aAQag7dMr0YwSupmxukayQ3tOMKdl2XnRmPXvE55au2JhzNHYAbWjEVxQhWXILPfjqUa/y
- RHspgjo18nc1L/62bKbIgWjO8UglHSoYqqloLOwV81a17rPHJXugYTluyG/8ON2wWr3Q7GUWhCx
- RbEEP11Lz0B4PCw==
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1014; i=david@ixit.cz;
+ h=from:subject:message-id; bh=nnlWOfQ/53YxgAUwENhf9+pKxQXIPTzijADG7j2IP0o=;
+ b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrNuk1Fj8dm/OSkv7z3MyhaRovAi1AGz0mRnc8S
+ ZCBLpAsKYKJAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCazbpNQAKCRBgAj/E00kg
+ cmVwD/9bVqzl9HNLYj5yABAz0wSrwGGDQe4rL6IRXyARdn1toBhGfsRZXswJ/tFP/VwIg5fRFWh
+ 5Q/e3tLv1NOXsdXy1SzibJZckNgdc58e6RxrhXf3uzjgJjILUOMK9GUkXWPF+UV1y3c0lNFKD3m
+ 7PzCjKFPDmfRDTiL0j7SasWgdZZycyXvsZYJsGEbgVuwqxfRsHPE1pjlYcPepMW65d5/f9qXYls
+ L+3mZzkOzSv5hMZK2XhwceAGhK1OCmavag+3swkkkOXzG04ErhWSCBbubOoG43aA1LJDHYQLS5W
+ hFQevq6ZO8LjJuOXus+i2DsRqdLtDqudg3pgZqhF4ngsCYEdvYJn8aNd6P0pqrVALk81KhHeXXI
+ 1iNT0E0EB5K1Crk7xOuFIGhpX4TG1jAPgX+ltJdVSbnw3gcSBc8rgbFZEe15BuOhGNihUoAod4E
+ lnKnVN4mTWJVtvumD+eV5v/dQPUGQBjw848YDZIUo/kaEFSyYVVpfn+TsESkJUZkErj0SAybLXk
+ tgBkNQdeoJZeZqvR/BIUFQpL2lR0a/tn/V3GEFi7FyybWkCasZxuQK4DJhQldlAdO3ZkzE94Iff
+ XhpilUYt3ycjNaenfp2EP5g6xciafixhq2gzuNO6JAgs20mgLAB3BgP81hNqMJjtRyEfXY+kjWh
+ I2Gb6wncYeH238Q==
 X-Developer-Key: i=david@ixit.cz; a=openpgp;
  fpr=D77A09CFEEDC2BBD53A7047460023FC4D3492072
 X-Endpoint-Received: by B4 Relay for david@ixit.cz/default with auth_id=355
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The device stated by initial commit is PN553, thus define it.
+Add missing device compatible.
 
-Fixes: 726111e68719 ("arm64: dts: qcom: msm8998-oneplus-common: Add NFC")
+Fixes: 37eac5a5fe27 ("arm64: dts: qcom: sm8250-edo: Add NXP PN553 NFC")
 Signed-off-by: David Heidelberg <david@ixit.cz>
 ---
- arch/arm64/boot/dts/qcom/msm8998-oneplus-common.dtsi | 3 ++-
+ arch/arm64/boot/dts/qcom/sm8250-sony-xperia-edo.dtsi | 3 ++-
  1 file changed, 2 insertions(+), 1 deletion(-)
 
-diff --git a/arch/arm64/boot/dts/qcom/msm8998-oneplus-common.dtsi b/arch/arm64/boot/dts/qcom/msm8998-oneplus-common.dtsi
-index e6a69d942a4a4..64be1d6bbda22 100644
---- a/arch/arm64/boot/dts/qcom/msm8998-oneplus-common.dtsi
-+++ b/arch/arm64/boot/dts/qcom/msm8998-oneplus-common.dtsi
-@@ -200,17 +200,18 @@ rmi4_f12: rmi4-f12@12 {
- 		};
- 	};
+diff --git a/arch/arm64/boot/dts/qcom/sm8250-sony-xperia-edo.dtsi b/arch/arm64/boot/dts/qcom/sm8250-sony-xperia-edo.dtsi
+index 51c0caaf4ea12..51e01f23de3eb 100644
+--- a/arch/arm64/boot/dts/qcom/sm8250-sony-xperia-edo.dtsi
++++ b/arch/arm64/boot/dts/qcom/sm8250-sony-xperia-edo.dtsi
+@@ -454,17 +454,18 @@ &gpi_dma2 {
+ 	status = "okay";
  };
  
- &blsp1_i2c6 {
+ &i2c1 {
  	status = "okay";
+ 	clock-frequency = <400000>;
  
  	nfc@28 {
 -		compatible = "nxp,nxp-nci-i2c";
-+		compatible = "nxp,pn553",
++		compatible = "nxp,pn557",
 +			     "nxp,nxp-nci-i2c";
  		reg = <0x28>;
  
  		interrupt-parent = <&tlmm>;
- 		interrupts = <92 IRQ_TYPE_LEVEL_HIGH>;
+ 		interrupts = <111 IRQ_TYPE_EDGE_RISING>;
  
- 		enable-gpios = <&tlmm 116 GPIO_ACTIVE_HIGH>;
- 
- 		pinctrl-names = "default";
+ 		enable-gpios = <&tlmm 6 GPIO_ACTIVE_HIGH>;
+ 		firmware-gpios = <&tlmm 110 GPIO_ACTIVE_HIGH>;
+ 	};
 
 -- 
 2.55.0
