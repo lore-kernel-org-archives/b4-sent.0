@@ -1,10 +1,10 @@
 From: Xiubo Li <xiubo.li@clyso.com>
-Date: Thu, 31 Dec 2026 09:20:36 +0100
-Subject: [PATCH 07/11] ceph: check the issued caps without i_ceph_lock
+Date: Thu, 31 Dec 2026 09:20:37 +0100
+Subject: [PATCH 08/11] ceph: check the lease of a dentry without d_lock
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261231-ceph-scalability-v1-7-75fc86bb7c08@clyso.com>
+Message-Id: <20261231-ceph-scalability-v1-8-75fc86bb7c08@clyso.com>
 References: <20261231-ceph-scalability-v1-0-75fc86bb7c08@clyso.com>
 In-Reply-To: <20261231-ceph-scalability-v1-0-75fc86bb7c08@clyso.com>
 To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
@@ -12,391 +12,371 @@ To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>,
 Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Xiubo Li <xiubo.li@clyso.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798705239; l=14133;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798705239; l=12964;
  i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
- bh=GMCd3pWdiBcJv/ptXBqZ9hx6eDiM08JSPVx1pMulIzM=;
- b=sxxgw4Kzb5Yjt+jAcuNnbEfuBhZYcxAXstQJ9+O+mQFA/4/bH8BVfCB7y38kSZKbUQ0vRDqJa
- MsJSq63nza+BrhIF89a5o+LYdtdCDjjVACfHPZl50blZaGxPbNFWM/z
+ bh=lJGAwJHaMzeZDI+91fxO+y/fHopmi6l8f1hC5sxMqm4=;
+ b=Puy8m1W4ZphLvIzfsAIFXLpt7nmQ65Q+eIfbhEqjzBcWDlHnamEQbL7LSwK0cKUkMFg/QzDuM
+ xR34RoeOsVTDKpfT2WP6Q997XPps4XsSP1vv647BfN664e8dfOTPWJF
 X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
  pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
 X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A stat, and the permission check of each directory of a path, take
-i_ceph_lock only to see that we hold the caps for it.  For the
-directories at the top of a tree that is one lock for all threads.
+For each component of a path ceph_d_revalidate() takes the d_lock of the
+dentry to look for a lease of its own, then i_ceph_lock of the parent to
+check FILE_SHARED, and d_lock again to compare lease_shared_gen.  Threads
+that work below one directory all take the locks of that directory's
+dentry.
 
-Publish the issued caps, the generation and the session of the auth cap
-in the inode, under a seqcount, and check these first.  If they do not
-cover what is asked for, or are stale, take the lock and look at all the
-caps as before.
+Look for the directory-wide lease first, and without a lock:
 
-__ceph_publish_auth_cap() is called wherever i_auth_cap, or the issued
-bits, the generation or the session of a cap change, before i_ceph_lock
-is dropped, so before we tell the MDS that a cap is gone.  A check that
-still sees the old state is like one that took the lock just before the
-change: the callers look at the attributes without the lock anyway.
+- ceph_caps_issued_mask_fast() tells if FILE_SHARED is issued;
 
-New caps are published after the attributes that came with them.
-ceph_add_cap() leaves it to its callers for that: on an IMPORT,
-handle_cap_grant() sets the attributes only after the cap was added, and
-nothing is published until then.
+- d_seq tells if the dentry has been moved while we compared its
+  lease_shared_gen with i_shared_gen of the parent;
 
-The session is not referenced but freed after a grace period, and the
-check compares s_cap_gen and s_cap_ttl like __cap_is_valid().  Move
-s_cap_lock off their cache line.  One check in 256 still takes the lock,
-for __touch_cap().
+- __ceph_dentry_dir_lease_touch() has nothing to do if the dentry is on
+  the list of the directory-wide leases and marked as referenced.  The
+  mark is cleared by __dentry_leases_walk(), and the next lookup goes
+  the old way then and sets it again.
 
-ceph_is_any_caps() only returns if there is any cap at the moment, for
-which the lock does not help.  Drop it.
+Then look for a lease of the dentry itself without a lock.  That is what
+we get if other clients change the parent.  Its session, generation and
+end change together in __update_dentry_lease() only, and get a seqcount
+for that.  Everybody else ends the lease with a single store.
 
-struct ceph_inode_info grows from 1440 to 1464 bytes.
+In any other case, also if a lease of the dentry has to be renewed, do
+what we did before.  Free ceph_dentry_info after a grace period for that.
+It grows from 104 to 128 bytes.
 
 28 threads, latency in us, median of 5 runs, release kernel, cluster of
 three OSDs and one MDS in the same VM; "before" has the patches up to the
 previous one:
 
                     kops/s    p50   p90   p95   p99 p99.9 p99.99    max
-stat         before    842   33.8  49.2  51.2  55.8  67.6   99.3    324
-             after    1224   25.9  31.5  32.8  35.8  38.9   78.8    299
-stat, deep   before    812   34.8  49.2  52.2  58.4  70.7   95.2    472
-             after    1128   25.6  33.8  36.9  44.0  54.3   77.8   1018
-fstat        before   2531   14.3  16.6  17.7  20.0  22.8   43.5    468
-             after   19311   1.18  2.27  2.72  3.74  6.91   8.70    439
+stat         before   1224   25.9  31.5  32.8  35.8  38.9   78.8    299
+             after   10758   2.43  3.33  3.65  4.48  8.58   10.2    467
+stat, deep   before   1128   25.6  33.8  36.9  44.0  54.3   77.8   1018
+             after    5247   5.18  7.04  7.68  9.34  12.4   14.8    449
+open, own    before    531   52.7  69.6  73.7  77.8  84.0    166    674
+             after     891   31.2  44.0  46.6  52.2  64.5   94.2    506
+open, shared before    551   49.7  67.6  72.7  77.8  84.0    126    368
+             after     888   31.2  44.0  46.6  52.2  64.0   87.0    365
 
-"stat" is of one file per thread, each in its own directory below a
-common one, "deep" of files in one directory five levels down, "fstat" of
-one file for all threads.
+"stat" and "own" are of one file per thread, each in its own directory
+below a common one, "deep" of files in one directory five levels down,
+"shared" of files in one directory.
 
 Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
 ---
- fs/ceph/caps.c       | 112 ++++++++++++++++++++++++++++++++++++++++++++-------
- fs/ceph/inode.c      |   5 +++
- fs/ceph/mds_client.c |   8 +++-
- fs/ceph/mds_client.h |   8 +++-
- fs/ceph/super.h      |  12 ++++++
- 5 files changed, 127 insertions(+), 18 deletions(-)
+ fs/ceph/dir.c        | 120 +++++++++++++++++++++++++++++++++++++++++++++------
+ fs/ceph/file.c       |   2 +-
+ fs/ceph/inode.c      |  17 +++++---
+ fs/ceph/mds_client.c |   8 ++--
+ fs/ceph/super.h      |   3 ++
+ 5 files changed, 126 insertions(+), 24 deletions(-)
 
-diff --git a/fs/ceph/caps.c b/fs/ceph/caps.c
-index 634c2a3e2ebc..c63f6689f38a 100644
---- a/fs/ceph/caps.c
-+++ b/fs/ceph/caps.c
-@@ -731,7 +731,9 @@ void change_auth_cap_ses(struct ceph_inode_info *ci,
- /*
-  * Add a capability under the given MDS session.
-  *
-- * Caller should hold session snap_rwsem (read) and ci->i_ceph_lock
-+ * Caller should hold session snap_rwsem (read) and ci->i_ceph_lock, and has
-+ * to call __ceph_publish_auth_cap() once the inode has the attributes that
-+ * came with the cap.
-  *
-  * @fmode is the open file mode, if we are opening a file, otherwise
-  * it is < 0.  (This is so we can atomically add the cap and add an
-@@ -1066,11 +1068,85 @@ int __ceph_caps_issued_mask_metric(struct ceph_inode_info *ci, int mask,
- 	return r;
+diff --git a/fs/ceph/dir.c b/fs/ceph/dir.c
+index 7d4e7794e18d..90b0f56d7425 100644
+--- a/fs/ceph/dir.c
++++ b/fs/ceph/dir.c
+@@ -48,8 +48,9 @@ static int ceph_d_init(struct dentry *dentry)
+ 	di->dentry = dentry;
+ 	di->lease_session = NULL;
+ 	di->time = jiffies;
+-	dentry->d_fsdata = di;
+ 	INIT_LIST_HEAD(&di->lease_list);
++	seqcount_spinlock_init(&di->lease_seqcount, &dentry->d_lock);
++	dentry->d_fsdata = di;
+ 
+ 	percpu_counter_inc(&mdsc->metric.total_dentries);
+ 
+@@ -862,7 +863,8 @@ static struct dentry *ceph_lookup(struct inode *dir, struct dentry *dentry,
+ 			      ceph_vinop(dir));
+ 			if (d_unhashed(dentry))
+ 				d_add(dentry, NULL);
+-			di->lease_shared_gen = atomic_read(&ci->i_shared_gen);
++			WRITE_ONCE(di->lease_shared_gen,
++				   atomic_read(&ci->i_shared_gen));
+ 			return NULL;
+ 		}
+ 		spin_unlock(&ci->i_ceph_lock);
+@@ -1599,8 +1601,8 @@ static void __dentry_dir_lease_touch(struct ceph_mds_client* mdsc,
+ 				     struct ceph_dentry_info *di)
+ {
+ 	di->flags &= ~(CEPH_DENTRY_LEASE_LIST | CEPH_DENTRY_REFERENCED);
+-	di->lease_gen = 0;
+-	di->time = jiffies;
++	WRITE_ONCE(di->lease_gen, 0);
++	WRITE_ONCE(di->time, jiffies);
+ 	list_move_tail(&di->lease_list, &mdsc->dentry_dir_leases);
  }
  
-+static void __set_published_auth_cap(struct ceph_inode_info *ci,
-+				     struct ceph_mds_session *session,
-+				     int issued, u32 gen)
-+{
-+	lockdep_assert_held(&ci->i_ceph_lock);
-+
-+	if (ci->i_auth_session == session && ci->i_auth_issued == issued &&
-+	    ci->i_auth_gen == gen)
-+		return;
-+
-+	write_seqcount_begin(&ci->i_auth_seq);
-+	WRITE_ONCE(ci->i_auth_session, session);
-+	WRITE_ONCE(ci->i_auth_issued, issued);
-+	WRITE_ONCE(ci->i_auth_gen, gen);
-+	write_seqcount_end(&ci->i_auth_seq);
-+}
-+
+@@ -1801,7 +1803,7 @@ static enum lease_check_result __dir_lease_check(const struct dentry *dentry,
+ 		    (di->flags & CEPH_DENTRY_REFERENCED))
+ 			return TOUCH;
+ 		/* invalidate dir lease */
+-		di->lease_shared_gen = 0;
++		WRITE_ONCE(di->lease_shared_gen, 0);
+ 	}
+ 	return DELETE;
+ }
+@@ -1850,8 +1852,8 @@ void ceph_invalidate_dentry_lease(struct dentry *dentry)
+ {
+ 	struct ceph_dentry_info *di = ceph_dentry(dentry);
+ 	spin_lock(&dentry->d_lock);
+-	di->time = jiffies;
+-	di->lease_shared_gen = 0;
++	WRITE_ONCE(di->time, jiffies);
++	WRITE_ONCE(di->lease_shared_gen, 0);
+ 	di->flags &= ~CEPH_DENTRY_PRIMARY_LINK;
+ 	__dentry_lease_unlist(di);
+ 	spin_unlock(&dentry->d_lock);
+@@ -1881,10 +1883,46 @@ static bool __dentry_lease_is_valid(struct ceph_dentry_info *di)
+ 		    time_before(jiffies, di->time))
+ 			return true;
+ 	}
+-	di->lease_gen = 0;
++	WRITE_ONCE(di->lease_gen, 0);
+ 	return false;
+ }
+ 
 +/*
-+ * Publish the state of the auth cap for ceph_caps_issued_mask_fast().
++ * Check without d_lock if the lease of a dentry is valid.
 + *
-+ * To be called before i_ceph_lock is dropped by everybody who changed
-+ * i_auth_cap, or issued, cap_gen or session of a cap.  If caps are given
-+ * back, that is also before the message that tells the MDS so.
++ * False means nothing: the caller has to look with d_lock held.  That is so
++ * as well if the lease has to be renewed.
 + */
-+void __ceph_publish_auth_cap(struct ceph_inode_info *ci)
-+{
-+	struct ceph_cap *cap = ci->i_auth_cap;
-+	struct ceph_mds_session *session = cap ? cap->session : NULL;
-+	int issued = cap ? cap->issued : 0;
-+	u32 gen = cap ? cap->cap_gen : 0;
-+
-+	__set_published_auth_cap(ci, session, issued, gen);
-+}
-+
-+/*
-+ * Check without i_ceph_lock if the auth cap alone covers mask.
-+ *
-+ * True means that __ceph_caps_issued_mask() would have said so as well.
-+ * False means nothing: the caller has to ask that one.
-+ */
-+bool ceph_caps_issued_mask_fast(struct ceph_inode_info *ci, int mask)
++static bool dentry_lease_is_valid_fast(struct dentry *dentry)
 +{
 +	struct ceph_mds_session *session;
++	struct ceph_dentry_info *di;
++	unsigned long renew_after;
 +	unsigned int seq;
-+	bool ret = false;
++	bool valid = false;
 +
-+	/* have __touch_cap() move the cap in the LRU now and then */
-+	if (this_cpu_read(ceph_touch_skip) == U8_MAX)
++	/* di and the session are not freed before rcu_read_unlock() */
++	rcu_read_lock();
++	di = READ_ONCE(dentry->d_fsdata);
++	if (!di)
++		goto out;
++
++	seq = raw_seqcount_begin(&di->lease_seqcount);
++	session = READ_ONCE(di->lease_session);
++	if (!session)
++		goto out;
++
++	renew_after = READ_ONCE(di->lease_renew_after);
++	valid = READ_ONCE(di->lease_gen) == atomic_read(&session->s_cap_gen) &&
++		time_before(jiffies, READ_ONCE(session->s_cap_ttl)) &&
++		time_before(jiffies, READ_ONCE(di->time)) &&
++		!(renew_after && time_after(jiffies, renew_after)) &&
++		!read_seqcount_retry(&di->lease_seqcount, seq);
++out:
++	rcu_read_unlock();
++	return valid;
++}
++
+ static int dentry_lease_is_valid(struct dentry *dentry, unsigned int flags)
+ {
+ 	struct ceph_dentry_info *di;
+@@ -1911,7 +1949,7 @@ static int dentry_lease_is_valid(struct dentry *dentry, unsigned int flags)
+ 			} else {
+ 				session = ceph_get_mds_session(di->lease_session);
+ 				seq = di->lease_seq;
+-				di->lease_renew_after = 0;
++				WRITE_ONCE(di->lease_renew_after, 0);
+ 				di->lease_renew_from = jiffies;
+ 			}
+ 		}
+@@ -1955,7 +1993,62 @@ static int __dir_lease_try_check(const struct dentry *dentry)
+ 	}
+ 
+ 	if (!valid)
+-		di->lease_shared_gen = 0;
++		WRITE_ONCE(di->lease_shared_gen, 0);
++	return valid;
++}
++
++/*
++ * Check without any lock if the directory-wide lease of a dentry is valid.
++ *
++ * False means nothing: the caller has to look with the locks held.  That is
++ * so as well if __ceph_dentry_dir_lease_touch() had something to do.
++ */
++static bool dir_lease_is_valid_fast(struct inode *dir, struct dentry *dentry)
++{
++	struct ceph_inode_info *ci = ceph_inode(dir);
++	const unsigned long mask = CEPH_DENTRY_REFERENCED |
++		CEPH_DENTRY_LEASE_LIST | CEPH_DENTRY_SHRINK_LIST;
++	struct ceph_dentry_info *di;
++	unsigned long renew_after;
++	unsigned int seq;
++	int shared_gen;
++	bool valid = false;
++
++	/* __ceph_touch_fmode() has to put the inode on a delay list */
++	if (list_empty_careful(&ci->i_cap_delay_list))
 +		return false;
 +
 +	rcu_read_lock();
-+	seq = read_seqcount_begin(&ci->i_auth_seq);
-+	session = READ_ONCE(ci->i_auth_session);
-+	if (session && (READ_ONCE(ci->i_auth_issued) & mask) == mask) {
-+		u32 gen = READ_ONCE(ci->i_auth_gen);
++	seq = raw_seqcount_begin(&dentry->d_seq);
++	di = READ_ONCE(dentry->d_fsdata);
++	if (!di || (READ_ONCE(di->flags) & mask) != CEPH_DENTRY_REFERENCED ||
++	    list_empty(&di->lease_list))
++		goto out;
 +
-+		/* the session is not freed before rcu_read_unlock() */
-+		if (!read_seqcount_retry(&ci->i_auth_seq, seq))
-+			ret = gen >= atomic_read(&session->s_cap_gen) &&
-+			      time_before(jiffies,
-+					  READ_ONCE(session->s_cap_ttl));
-+	}
++	/* dentry_lease_is_valid() has to renew the lease of the dentry */
++	renew_after = READ_ONCE(di->lease_renew_after);
++	if (renew_after && time_after(jiffies, renew_after) &&
++	    time_before(jiffies, READ_ONCE(di->time)))
++		goto out;
++
++	/*
++	 * i_shared_gen goes up before FILE_SHARED is published again, so
++	 * if it was lost and is back we see the new value.
++	 */
++	if (!ceph_caps_issued_mask_fast(ci, CEPH_CAP_FILE_SHARED))
++		goto out;
++	smp_rmb();	/* pairs with __ceph_publish_auth_cap() */
++	shared_gen = atomic_read(&ci->i_shared_gen);
++
++	/* a dentry that moves gets the i_shared_gen of its new parent */
++	valid = READ_ONCE(di->lease_shared_gen) == shared_gen &&
++		d_inode_rcu(READ_ONCE(dentry->d_parent)) == dir &&
++		!read_seqcount_retry(&dentry->d_seq, seq);
++out:
 +	rcu_read_unlock();
 +
-+	if (ret)
-+		this_cpu_inc(ceph_touch_skip);
-+	return ret;
-+}
-+
- int ceph_caps_issued_mask_metric(struct ceph_inode_info *ci, int mask,
- 				 int touch)
- {
- 	int r;
++	if (valid && READ_ONCE(ci->i_last_rd) != jiffies)
++		WRITE_ONCE(ci->i_last_rd, jiffies);
+ 	return valid;
+ }
  
-+	if (ceph_caps_issued_mask_fast(ci, mask)) {
-+		ceph_update_cap_hit(&ceph_inode_to_fs_client(&ci->netfs.inode)->mdsc->metric);
-+		return 1;
-+	}
-+
- 	spin_lock(&ci->i_ceph_lock);
- 	r = __ceph_caps_issued_mask_metric(ci, mask, touch);
- 	spin_unlock(&ci->i_ceph_lock);
-@@ -1081,11 +1157,13 @@ int ceph_caps_issued_mask_metric(struct ceph_inode_info *ci, int mask,
- bool ceph_caps_issued_mask_hit(struct ceph_inode_info *ci, int mask)
- {
- 	struct ceph_fs_client *fsc = ceph_inode_to_fs_client(&ci->netfs.inode);
--	bool hit;
-+	bool hit = ceph_caps_issued_mask_fast(ci, mask);
+@@ -2084,7 +2177,10 @@ static int ceph_d_revalidate(struct inode *dir, const struct qstr *name,
+ 		/* the .snap dentry itself */
+ 		valid = 1;
+ 	} else {
+-		valid = dentry_lease_is_valid(dentry, flags);
++		valid = dir_lease_is_valid_fast(dir, dentry) ||
++			dentry_lease_is_valid_fast(dentry);
++		if (!valid)
++			valid = dentry_lease_is_valid(dentry, flags);
+ 		if (valid == -ECHILD)
+ 			return valid;
+ 		if (valid || dir_lease_is_valid(dir, dentry, mdsc)) {
+@@ -2192,7 +2288,7 @@ static void ceph_d_release(struct dentry *dentry)
+ 	spin_unlock(&dentry->d_lock);
  
--	spin_lock(&ci->i_ceph_lock);
--	hit = __ceph_caps_issued_mask(ci, mask, 1);
--	spin_unlock(&ci->i_ceph_lock);
-+	if (!hit) {
-+		spin_lock(&ci->i_ceph_lock);
-+		hit = __ceph_caps_issued_mask(ci, mask, 1);
-+		spin_unlock(&ci->i_ceph_lock);
-+	}
- 	if (hit)
- 		ceph_update_cap_hit(&fsc->mdsc->metric);
- 	return hit;
-@@ -1338,14 +1416,8 @@ int __ceph_caps_mds_wanted(struct ceph_inode_info *ci, bool check)
- 
- int ceph_is_any_caps(struct inode *inode)
- {
--	struct ceph_inode_info *ci = ceph_inode(inode);
--	int ret;
--
--	spin_lock(&ci->i_ceph_lock);
--	ret = __ceph_is_any_real_caps(ci);
--	spin_unlock(&ci->i_ceph_lock);
--
--	return ret;
-+	/* only a snapshot, with or without i_ceph_lock */
-+	return !!READ_ONCE(ceph_inode(inode)->i_caps.rb_node);
+ 	ceph_put_mds_session(di->lease_session);
+-	kmem_cache_free(ceph_dentry_cachep, di);
++	kfree_rcu(di, rcu);	/* dir_lease_is_valid_fast() */
  }
  
  /*
-@@ -1377,8 +1449,10 @@ static void __ceph_remove_cap(struct ceph_inode_info *ci, struct ceph_cap *cap,
- 
- 	/* remove from inode's cap rbtree, and clear auth cap */
- 	rb_erase(&cap->ci_node, &ci->i_caps);
--	if (ci->i_auth_cap == cap)
-+	if (ci->i_auth_cap == cap) {
- 		ci->i_auth_cap = NULL;
-+		__ceph_publish_auth_cap(ci);
-+	}
- 
- 	/* remove from session list */
- 	spin_lock(&session->s_cap_lock);
-@@ -1649,6 +1723,7 @@ static void __prep_cap(struct cap_msg_args *arg, struct ceph_inode_info *ci,
- 	clear_bit(CEPH_I_FLUSH_BIT, &ci->i_ceph_flags);
- 
- 	cap->issued &= retain;  /* drop bits we don't want */
-+	__ceph_publish_auth_cap(ci);
- 	/*
- 	 * Wake up any waiters on wanted -> needed transition. This is due to
- 	 * the weird transition from buffered to sync IO... we need to flush
-@@ -4224,6 +4299,7 @@ static void handle_cap_grant(struct inode *inode,
- 		wake = true;
- 	}
- 	BUG_ON(cap->issued & ~cap->implemented);
-+	__ceph_publish_auth_cap(ci);
- 
- 	/* don't let check_caps skip sending a response to MDS for revoke msgs */
- 	if (le32_to_cpu(grant->op) == CEPH_CAP_OP_REVOKE) {
-@@ -4643,6 +4719,7 @@ static void handle_cap_export(struct inode *inode, struct ceph_mds_caps *ex,
- 				ci->i_auth_cap = tcap;
- 				change_auth_cap_ses(ci, tcap->session);
- 			}
-+			__ceph_publish_auth_cap(ci);
- 		}
- 		ceph_remove_cap(mdsc, cap, ci, false);
- 		goto out_unlock;
-@@ -4652,6 +4729,7 @@ static void handle_cap_export(struct inode *inode, struct ceph_mds_caps *ex,
- 		tcap = new_cap;
- 		ceph_add_cap(inode, tsession, t_cap_id, issued, 0,
- 			     t_issue_seq - 1, t_mseq, (u64)-1, flag, &new_cap);
-+		__ceph_publish_auth_cap(ci);
- 
- 		if (!list_empty(&ci->i_cap_flush_list) &&
- 		    ci->i_auth_cap == tcap) {
-@@ -4808,6 +4886,11 @@ static void handle_cap_import(struct ceph_mds_client *mdsc,
- 
- 	ceph_add_cap(inode, session, cap_id, caps, wanted, seq, mseq,
- 		     realmino, CEPH_CAP_FLAG_AUTH, &new_cap);
-+	/*
-+	 * The inode does not have the attributes that came with these caps
-+	 * yet.  handle_cap_grant() sets them, and then publishes the caps.
-+	 */
-+	__set_published_auth_cap(ci, NULL, 0, 0);
- 
- 	ocap = peer >= 0 ? __get_cap_for_mds(ci, peer) : NULL;
- 	if (ocap && ocap->cap_id == p_cap_id) {
-@@ -5561,6 +5644,7 @@ int ceph_encode_inode_release(void **p, struct inode *inode,
- 
- 				cap->issued &= ~drop;
- 				cap->implemented &= ~drop;
-+				__ceph_publish_auth_cap(ci);
- 				cap->mds_wanted = wanted;
- 				if (cap == ci->i_auth_cap &&
- 				    !(wanted & CEPH_CAP_ANY_FILE_WR))
+diff --git a/fs/ceph/file.c b/fs/ceph/file.c
+index 98ccdf02e176..bc3f6654ffca 100644
+--- a/fs/ceph/file.c
++++ b/fs/ceph/file.c
+@@ -551,7 +551,7 @@ static int try_prep_async_create(struct inode *dir, struct dentry *dentry,
+ 		if (!__ceph_dir_is_complete(ci))
+ 			goto no_async;
+ 		spin_lock(&dentry->d_lock);
+-		di->lease_shared_gen = atomic_read(&ci->i_shared_gen);
++		WRITE_ONCE(di->lease_shared_gen, atomic_read(&ci->i_shared_gen));
+ 		spin_unlock(&dentry->d_lock);
+ 	} else if (atomic_read(&ci->i_shared_gen) !=
+ 		   READ_ONCE(di->lease_shared_gen)) {
 diff --git a/fs/ceph/inode.c b/fs/ceph/inode.c
-index 4f6592659dfe..c15612eef2c4 100644
+index c15612eef2c4..7d2d2590408b 100644
 --- a/fs/ceph/inode.c
 +++ b/fs/ceph/inode.c
-@@ -673,6 +673,10 @@ struct inode *ceph_alloc_inode(struct super_block *sb)
+@@ -1522,7 +1522,8 @@ static void __update_dentry_lease(struct inode *dir, struct dentry *dentry,
+ 	else
+ 		di->flags &= ~CEPH_DENTRY_PRIMARY_LINK;
  
- 	ci->i_caps = RB_ROOT;
- 	ci->i_auth_cap = NULL;
-+	seqcount_spinlock_init(&ci->i_auth_seq, &ci->i_ceph_lock);
-+	ci->i_auth_issued = 0;
-+	ci->i_auth_gen = 0;
-+	ci->i_auth_session = NULL;
- 	ci->i_dirty_caps = 0;
- 	ci->i_flushing_caps = 0;
- 	INIT_LIST_HEAD(&ci->i_dirty_item);
-@@ -1433,6 +1437,7 @@ int ceph_fill_inode(struct inode *inode, struct folio *locked_folio,
- 					atomic64_read(&ci->i_ordered_count));
- 			}
+-	di->lease_shared_gen = atomic_read(&ceph_inode(dir)->i_shared_gen);
++	WRITE_ONCE(di->lease_shared_gen,
++		   atomic_read(&ceph_inode(dir)->i_shared_gen));
+ 	if (!(mask & CEPH_LEASE_VALID)) {
+ 		__ceph_dentry_dir_lease_touch(di);
+ 		return;
+@@ -1532,18 +1533,20 @@ static void __update_dentry_lease(struct inode *dir, struct dentry *dentry,
+ 	    time_before(ttl, di->time))
+ 		return;  /* we already have a newer lease. */
  
-+			__ceph_publish_auth_cap(ci);
- 			wake = true;
- 		} else {
- 			doutc(cl, " %p got snap_caps %s\n", inode,
++	write_seqcount_begin(&di->lease_seqcount);
+ 	if (di->lease_session && di->lease_session != session) {
+ 		*old_lease_session = di->lease_session;
+ 		di->lease_session = NULL;
+ 	}
+ 
+ 	if (!di->lease_session)
+-		di->lease_session = ceph_get_mds_session(session);
+-	di->lease_gen = atomic_read(&session->s_cap_gen);
++		WRITE_ONCE(di->lease_session, ceph_get_mds_session(session));
++	WRITE_ONCE(di->lease_gen, atomic_read(&session->s_cap_gen));
+ 	di->lease_seq = le32_to_cpu(lease->seq);
+-	di->lease_renew_after = half_ttl;
++	WRITE_ONCE(di->lease_renew_after, half_ttl);
+ 	di->lease_renew_from = 0;
+-	di->time = ttl;
++	WRITE_ONCE(di->time, ttl);
++	write_seqcount_end(&di->lease_seqcount);
+ 
+ 	__ceph_dentry_lease_touch(di);
+ }
+@@ -1630,8 +1633,8 @@ static int splice_dentry(struct dentry **pdn, struct inode *in)
+ 
+ 			realdn->d_op->d_prune(realdn);
+ 
+-			di->time = jiffies;
+-			di->lease_shared_gen = 0;
++			WRITE_ONCE(di->time, jiffies);
++			WRITE_ONCE(di->lease_shared_gen, 0);
+ 			di->offset = 0;
+ 
+ 			spin_unlock(&realdn->d_lock);
 diff --git a/fs/ceph/mds_client.c b/fs/ceph/mds_client.c
-index 48a73ec97446..6b9af9f29e7a 100644
+index 6b9af9f29e7a..64f1ebffe30c 100644
 --- a/fs/ceph/mds_client.c
 +++ b/fs/ceph/mds_client.c
-@@ -1067,7 +1067,7 @@ void ceph_put_mds_session(struct ceph_mds_session *s)
- 			ceph_auth_destroy_authorizer(s->s_auth.authorizer);
- 		WARN_ON(mutex_is_locked(&s->s_mutex));
- 		xa_destroy(&s->s_delegated_inos);
--		kfree(s);
-+		kfree_rcu(s, s_rcu);	/* i_auth_session */
- 	}
+@@ -6286,7 +6286,7 @@ void __ceph_mdsc_drop_dentry_lease(struct dentry *dentry)
+ 	struct ceph_dentry_info *di = ceph_dentry(dentry);
+ 
+ 	ceph_put_mds_session(di->lease_session);
+-	di->lease_session = NULL;
++	WRITE_ONCE(di->lease_session, NULL);
  }
  
-@@ -2138,8 +2138,10 @@ static int wake_up_session_cb(struct inode *inode, int mds, void *arg)
- 		spin_lock(&ci->i_ceph_lock);
- 		cap = __get_cap_for_mds(ci, mds);
- 		/* mds did not re-issue stale cap */
--		if (cap && cap->cap_gen < atomic_read(&cap->session->s_cap_gen))
-+		if (cap && cap->cap_gen < atomic_read(&cap->session->s_cap_gen)) {
- 			cap->issued = cap->implemented = CEPH_CAP_PIN;
-+			__ceph_publish_auth_cap(ci);
-+		}
- 		/*
- 		 * A revocation that ceph_check_caps() put off while the cap
- 		 * was stale (its cache was not invalidated then) is not
-@@ -3921,6 +3923,7 @@ static void __do_request(struct ceph_mds_client *mdsc,
- 			spin_unlock(&session->s_cap_lock);
+ static void handle_lease(struct ceph_mds_client *mdsc,
+@@ -6366,9 +6366,9 @@ static void handle_lease(struct ceph_mds_client *mdsc,
+ 				msecs_to_jiffies(le32_to_cpu(h->duration_ms));
  
- 			change_auth_cap_ses(ci, session);
-+			__ceph_publish_auth_cap(ci);
+ 			di->lease_seq = seq;
+-			di->time = di->lease_renew_from + duration;
+-			di->lease_renew_after = di->lease_renew_from +
+-				(duration >> 1);
++			WRITE_ONCE(di->time, di->lease_renew_from + duration);
++			WRITE_ONCE(di->lease_renew_after,
++				   di->lease_renew_from + (duration >> 1));
+ 			di->lease_renew_from = 0;
  		}
- 		spin_unlock(&ci->i_ceph_lock);
- 	}
-@@ -5139,6 +5142,7 @@ static int reconnect_caps_cb(struct inode *inode, int mds, void *arg)
- 		}
- 		cap->issued &= ~CEPH_CAP_ANY_DIR_OPS;
- 	}
-+	__ceph_publish_auth_cap(ci);
- 
- 	if (recon_state->msg_version >= 2) {
- 		rec.v2.cap_id = cpu_to_le64(cap->cap_id);
-diff --git a/fs/ceph/mds_client.h b/fs/ceph/mds_client.h
-index ee9ed23246b6..feea9376a034 100644
---- a/fs/ceph/mds_client.h
-+++ b/fs/ceph/mds_client.h
-@@ -276,8 +276,11 @@ struct ceph_mds_session {
- 	atomic_t          s_cap_gen;  /* inc each time we get mds stale msg */
- 	unsigned long     s_cap_ttl;  /* when session caps expire. protected by s_mutex */
- 
--	/* protected by s_cap_lock */
--	spinlock_t        s_cap_lock;
-+	/*
-+	 * Protected by s_cap_lock.  On another line than s_cap_gen and
-+	 * s_cap_ttl, which every check of a cap reads.
-+	 */
-+	spinlock_t        s_cap_lock ____cacheline_aligned_in_smp;
- 	refcount_t        s_ref;
- 	struct list_head  s_caps;     /* all caps issued by this session */
- 	struct ceph_cap  *s_cap_iterator;
-@@ -301,6 +304,7 @@ struct ceph_mds_session {
- 	struct list_head  s_unsafe;   /* unsafe requests */
- 	struct xarray	  s_delegated_inos;
- 	atomic_t	  s_num_deleg_inos;
-+	struct rcu_head	  s_rcu;
- };
- 
- /*
+ 		break;
 diff --git a/fs/ceph/super.h b/fs/ceph/super.h
-index 266dadaa200e..abffa1caf799 100644
+index abffa1caf799..13fa86d17605 100644
 --- a/fs/ceph/super.h
 +++ b/fs/ceph/super.h
-@@ -455,6 +455,16 @@ struct ceph_inode_info {
- 	 * s_mutex. */
- 	struct rb_root i_caps;           /* cap list */
- 	struct ceph_cap *i_auth_cap;     /* authoritative cap, if any */
-+
-+	/*
-+	 * What ceph_caps_issued_mask_fast() needs to know of i_auth_cap.
-+	 * Changed by __ceph_publish_auth_cap() under i_ceph_lock.
-+	 */
-+	seqcount_spinlock_t i_auth_seq;
-+	int i_auth_issued;
-+	u32 i_auth_gen;
-+	struct ceph_mds_session *i_auth_session;	/* RCU, no reference */
-+
- 	unsigned i_dirty_caps, i_flushing_caps;     /* mask of dirtied fields */
+@@ -364,6 +364,9 @@ struct ceph_dentry_info {
+ 	unsigned long lease_renew_after, lease_renew_from;
+ 	unsigned long time;
+ 	u64 offset;
++	/* for a change of lease_session, lease_gen and time together */
++	seqcount_spinlock_t lease_seqcount;
++	struct rcu_head rcu;
+ };
  
- 	/*
-@@ -907,6 +917,8 @@ struct ceph_file_info;
- extern void ceph_stride_readahead(struct file *filp, struct ceph_file_info *fi,
- 				  loff_t pos, size_t len);
- extern int __ceph_caps_issued_mask(struct ceph_inode_info *ci, int mask, int t);
-+bool ceph_caps_issued_mask_fast(struct ceph_inode_info *ci, int mask);
-+void __ceph_publish_auth_cap(struct ceph_inode_info *ci);
- extern int __ceph_caps_issued_mask_metric(struct ceph_inode_info *ci, int mask,
- 					  int t);
- extern int __ceph_caps_issued_other(struct ceph_inode_info *ci,
+ #define CEPH_DENTRY_REFERENCED		(1 << 0)
 
 -- 
 2.53.0
