@@ -1,11 +1,11 @@
 From: Weidong Wang <weidongw@illinois.edu>
-Date: Wed, 30 Dec 2026 21:59:25 -0600
-Subject: [PATCH net v3 1/3] net: xgene: Remove the MDIO bus in probe only
- after it was set up
+Date: Wed, 30 Dec 2026 21:59:26 -0600
+Subject: [PATCH net v3 2/3] net: xgene: Do not leave the MDIO bus
+ registered on errors
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261230-kbug-l2876-v3-1-7708486d51db@illinois.edu>
+Message-Id: <20261230-kbug-l2876-v3-2-7708486d51db@illinois.edu>
 References: <20261230-kbug-l2876-v3-0-7708486d51db@illinois.edu>
 In-Reply-To: <20261230-kbug-l2876-v3-0-7708486d51db@illinois.edu>
 To: Iyappan Subramanian <iyappan@os.amperecomputing.com>, 
@@ -17,65 +17,65 @@ To: Iyappan Subramanian <iyappan@os.amperecomputing.com>,
 Cc: Russell King <linux@armlinux.org.uk>, netdev@vger.kernel.org, 
  Weidong Wang <weidongw@illinois.edu>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798689564; l=1747;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798689564; l=1735;
  i=weidongw@illinois.edu; s=20261108; h=from:subject:message-id;
- bh=c74lh20nTtSzBVpWKSfnQtrVtX1yj+JbPd82E15pmQ4=;
- b=yf09uYIlkTv7p0KKoNCCXUGZ/2lGDM4tNiJ51XO01KbCGBjH2X9C47krAfHX2kokdyyFsu+KD
- UUKTQYKtwaUCen/cilCgr7pUrh0JFLHWkJaG62d+qlrxODNTczPqz1a
+ bh=QuPAmLh9sYDAP6x3aRyhCgzZHk7RwERRutWvugPtvT0=;
+ b=p3EmDP540ckhBwse8Wl1nB5+4mz2uRn0zijOuHIkROoaAexPYPoazMMPaIAW8DHQOB6biYYtT
+ ddd3h3PCaazC7BNGebtdrDtrLRzsvkc60ACwoVRVTSGzZV0Lo09yCOI
 X-Developer-Key: i=weidongw@illinois.edu; a=ed25519;
  pk=DR2S1xPEa5sELrWPfOpvUphJQ2VHC+MDc/wJavE/ifg=
 X-Endpoint-Received: by B4 Relay for weidongw@illinois.edu/20261108 with auth_id=1449
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The error path of xgene_enet_probe() calls xgene_enet_mdio_remove()
-for an RGMII port without the MDIO driver also when
-xgene_enet_init_hw() or xgene_enet_mdio_config() failed. In both
-cases pdata->mdio_bus is NULL and mdiobus_unregister() dereferences
-it.
+On the non-DT path, xgene_mdiobus_register() returns -EINVAL or -EIO
+after mdiobus_register() has succeeded and leaves the bus registered.
+xgene_enet_mdio_config() then calls mdiobus_free(), which triggers the
+"not in UNREGISTERED state" WARN and leaks the registered bus device.
 
-Call xgene_enet_mdio_remove() only for the failures that follow a
-successful xgene_enet_mdio_config().
+Read the PHY address before registering the bus, so that -EINVAL is
+returned with nothing to undo. The PHY can only be registered on a
+registered bus, so unregister the bus when xgene_enet_phy_register()
+fails.
 
-Found by a static analysis tool.
-
-Fixes: 183db4812794 ("drivers: net: xgene: Correct probe sequence handling")
+Fixes: de7b5b3d790a ("net: eth: xgene: change APM X-Gene SoC platform ethernet to support ACPI")
 Signed-off-by: Weidong Wang <weidongw@illinois.edu>
 ---
- drivers/net/ethernet/apm/xgene/xgene_enet_main.c | 9 ++++++---
- 1 file changed, 6 insertions(+), 3 deletions(-)
+ drivers/net/ethernet/apm/xgene/xgene_enet_hw.c | 14 ++++++++------
+ 1 file changed, 8 insertions(+), 6 deletions(-)
 
-diff --git a/drivers/net/ethernet/apm/xgene/xgene_enet_main.c b/drivers/net/ethernet/apm/xgene/xgene_enet_main.c
-index 0e3be3a7d6e1..8ffa46fd3eb4 100644
---- a/drivers/net/ethernet/apm/xgene/xgene_enet_main.c
-+++ b/drivers/net/ethernet/apm/xgene/xgene_enet_main.c
-@@ -2080,7 +2080,7 @@ static int xgene_enet_probe(struct platform_device *pdev)
- 			INIT_DELAYED_WORK(&pdata->link_work, link_state);
+diff --git a/drivers/net/ethernet/apm/xgene/xgene_enet_hw.c b/drivers/net/ethernet/apm/xgene/xgene_enet_hw.c
+index 2926e1e59941..c078a2498a86 100644
+--- a/drivers/net/ethernet/apm/xgene/xgene_enet_hw.c
++++ b/drivers/net/ethernet/apm/xgene/xgene_enet_hw.c
+@@ -918,20 +918,22 @@ static int xgene_mdiobus_register(struct xgene_enet_pdata *pdata,
+ 	/* Mask out all PHYs from auto probing. */
+ 	mdio->phy_mask = ~0;
  
- 		if (ret)
--			goto err1;
-+			goto err_rings;
- 	}
+-	/* Register the MDIO bus */
+-	ret = mdiobus_register(mdio);
+-	if (ret)
+-		return ret;
+-
+ 	ret = device_property_read_u32(dev, "phy-channel", &phy_addr);
+ 	if (ret)
+ 		ret = device_property_read_u32(dev, "phy-addr", &phy_addr);
+ 	if (ret)
+ 		return -EINVAL;
  
- 	spin_lock_init(&pdata->stats_lock);
-@@ -2103,13 +2103,16 @@ static int xgene_enet_probe(struct platform_device *pdev)
- 	 * the effects of xgene_enet_napi_add()'s calls to netif_napi_add().
- 	 */
- 
-+	if (!pdata->mdio_driver &&
-+	    phy_interface_mode_is_rgmii(pdata->phy_mode))
-+		xgene_enet_mdio_remove(pdata);
++	/* Register the MDIO bus */
++	ret = mdiobus_register(mdio);
++	if (ret)
++		return ret;
 +
-+err_rings:
- 	xgene_enet_delete_desc_rings(pdata);
+ 	phy = xgene_enet_phy_register(mdio, phy_addr);
+-	if (!phy)
++	if (!phy) {
++		mdiobus_unregister(mdio);
+ 		return -EIO;
++	}
  
- err2:
- 	if (pdata->mdio_driver)
- 		xgene_enet_phy_disconnect(pdata);
--	else if (phy_interface_mode_is_rgmii(pdata->phy_mode))
--		xgene_enet_mdio_remove(pdata);
- err:
- 	xgene_enet_gpiod_put(pdata);
- 	free_netdev(ndev);
+ 	return ret;
+ }
 
 -- 
 2.56.1
