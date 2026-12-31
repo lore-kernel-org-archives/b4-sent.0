@@ -1,10 +1,11 @@
 From: Aaron Kling <webgeek1234@gmail.com>
-Date: Thu, 31 Dec 2026 17:39:29 -0600
-Subject: [PATCH v2 3/6] ASoC: codecs: aw88166: reduce log spam
+Date: Thu, 31 Dec 2026 17:39:30 -0600
+Subject: [PATCH v2 4/6] ASoC: codecs: aw88166: remove fade in/out on
+ start/stop
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261231-aw88166-cleanup-v2-3-b968f5d8a411@gmail.com>
+Message-Id: <20261231-aw88166-cleanup-v2-4-b968f5d8a411@gmail.com>
 References: <20261231-aw88166-cleanup-v2-0-b968f5d8a411@gmail.com>
 In-Reply-To: <20261231-aw88166-cleanup-v2-0-b968f5d8a411@gmail.com>
 To: Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
@@ -13,99 +14,251 @@ To: Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>,
 Cc: linux-sound@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Val Packett <val@packett.cool>, Aaron Kling <webgeek1234@gmail.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798760372; l=3313;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798760372; l=7954;
  i=webgeek1234@gmail.com; s=20250217; h=from:subject:message-id;
- bh=KqL13Y7KL7AQYnik4/fh5GB9pcygM6RyhLx4xKXYr60=;
- b=x6qwxpYW/74+7PEBAoIuPbapFtrnTVVanjCXmDPhrszr8x6A/WxsT5bGb+gwcm4jIU2RVKrho
- w4aRRLcTDk5CQGmV1XxJ1m25P82fV/7HAy0N+3gJXEmVjOa2PzX5wtw
+ bh=Ae/7i43DUX3oBF2R0wGWXQNx24Otpqo+MvyyiRnGhcs=;
+ b=tzo9v5kVaRbUCQ5NrzRKrIbEn9a7+pEBRccckCGmQCXj23CaqdBzqRqdBv5H7TLxxZhi8bg/D
+ HsWuyr29psnBQusTMc6RJhIUABhzHYZxsRWKWDMAudK18pu8pUewCvn
 X-Developer-Key: i=webgeek1234@gmail.com; a=ed25519;
  pk=TQwd6q26txw7bkK7B8qtI/kcAohZc7bHHGSD7domdrU=
 X-Endpoint-Received: by B4 Relay for webgeek1234@gmail.com/20250217 with auth_id=342
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-This driver would create a wall of logspam during initialization due to
-e.g. the PLL not being ready while waiting for it to stabilize. Change
-intermediate dev_err() calls to dev_dbg() to reduce the noise.
+This "feature" was copied from downstream, but it does not belong in
+the kernel at all. Remove it to simplify the driver.
 
-Based-on: https://lore.kernel.org/linux-sound/20260529200550.529719-4-val@packett.cool/
+Based-on: https://lore.kernel.org/linux-sound/20260529200550.529719-5-val@packett.cool/
 Based-on-patch-by: Val Packett <val@packett.cool>
 Signed-off-by: Aaron Kling <webgeek1234@gmail.com>
 ---
- sound/soc/codecs/aw88166.c | 17 ++++++++++-------
- 1 file changed, 10 insertions(+), 7 deletions(-)
+ sound/soc/codecs/aw88166.c | 157 +--------------------------------------------
+ sound/soc/codecs/aw88166.h |   2 -
+ 2 files changed, 2 insertions(+), 157 deletions(-)
 
 diff --git a/sound/soc/codecs/aw88166.c b/sound/soc/codecs/aw88166.c
-index 2747f69cdcd79..de80083990911 100644
+index de80083990911..60916040fa3ca 100644
 --- a/sound/soc/codecs/aw88166.c
 +++ b/sound/soc/codecs/aw88166.c
-@@ -109,7 +109,7 @@ static int aw_dev_get_iis_status(struct aw_device *aw_dev)
- 	if (ret)
- 		return ret;
- 	if ((reg_val & AW88166_BIT_PLL_CHECK) != AW88166_BIT_PLL_CHECK) {
--		dev_err(aw_dev->dev, "check pll lock fail, reg_val:0x%04x", reg_val);
-+		dev_dbg(aw_dev->dev, "check pll lock fail, reg_val:0x%04x", reg_val);
- 		return -EINVAL;
- 	}
- 
-@@ -123,7 +123,7 @@ static int aw88166_dev_check_pll(struct aw_device *aw_dev)
- 	for (i = 0; i < AW88166_DEV_SYSST_CHECK_MAX; i++) {
- 		ret = aw_dev_get_iis_status(aw_dev);
- 		if (ret) {
--			dev_err(aw_dev->dev, "mode1 iis signal check error");
-+			dev_dbg(aw_dev->dev, "mode1 iis signal check error");
- 			usleep_range(AW88166_2000_US, AW88166_2000_US + 10);
- 		} else {
- 			return 0;
-@@ -224,7 +224,7 @@ static int aw_dev_check_sysst(struct aw_device *aw_dev)
- 			return ret;
- 
- 		if ((reg_val & (~AW88166_BIT_SYSST_CHECK_MASK) & check_val) != check_val) {
--			dev_err(aw_dev->dev, "check sysst fail, cnt=%d, reg_val=0x%04x, check:0x%x",
-+			dev_dbg(aw_dev->dev, "check sysst fail, cnt=%d, reg_val=0x%04x, check:0x%x",
- 				i, reg_val, check_val);
- 			usleep_range(AW88166_2000_US, AW88166_2000_US + 10);
- 		} else {
-@@ -757,7 +757,7 @@ static int aw88166_dev_start(struct aw88166 *aw88166)
- 
- 	ret = aw88166_dev_configure_syspll(aw88166);
- 	if (ret) {
--		dev_err(aw_dev->dev, "pll check failed cannot start\n");
-+		dev_dbg(aw_dev->dev, "pll check failed\n");
- 		goto pll_check_fail;
- 	}
- 
-@@ -768,7 +768,7 @@ static int aw88166_dev_start(struct aw88166 *aw88166)
- 	/* check i2s status */
- 	ret = aw_dev_check_sysst(aw_dev);
- 	if (ret) {
--		dev_err(aw_dev->dev, "sysst check failed\n");
-+		dev_dbg(aw_dev->dev, "sysst check failed\n");
- 		goto sysst_check_fail;
- 	}
- 
-@@ -1180,10 +1180,11 @@ static void aw88166_start_pa(struct aw88166 *aw88166)
- 	for (i = 0; i < AW88166_START_RETRIES; i++) {
- 		ret = aw88166_dev_start(aw88166);
- 		if (ret) {
--			dev_err(aw88166->aw_pa->dev, "aw88166 device start failed. retry = %d", i);
-+			dev_dbg(aw88166->aw_pa->dev,
-+				"aw88166 device start failed. cnt:%d, ret:%d", i, ret);
- 			ret = aw88166_dev_fw_update(aw88166, AW88166_DSP_FW_UPDATE_ON, true);
- 			if (ret) {
--				dev_err(aw88166->aw_pa->dev, "fw update failed");
-+				dev_dbg(aw88166->aw_pa->dev, "fw update failed");
- 				continue;
- 			}
- 		} else {
-@@ -1191,6 +1192,8 @@ static void aw88166_start_pa(struct aw88166 *aw88166)
- 			break;
- 		}
- 	}
-+	if (ret != 0)
-+		dev_err(aw88166->aw_pa->dev, "start failure (%d)\n", ret);
+@@ -671,59 +671,16 @@ static int aw_dev_set_volume(struct aw_device *aw_dev, unsigned int value)
+ 	return ret;
  }
  
- static void aw88166_startup_work(struct work_struct *work)
+-static void aw_dev_fade_in(struct aw_device *aw_dev)
+-{
+-	struct aw_volume_desc *desc = &aw_dev->volume_desc;
+-	u16 fade_in_vol = desc->ctl_volume;
+-	int fade_step = aw_dev->fade_step;
+-	int i;
+-
+-	if (fade_step == 0 || aw_dev->fade_in_time == 0) {
+-		aw_dev_set_volume(aw_dev, fade_in_vol);
+-		return;
+-	}
+-
+-	for (i = AW88166_MUTE_VOL; i >= fade_in_vol; i -= fade_step) {
+-		aw_dev_set_volume(aw_dev, i);
+-		usleep_range(aw_dev->fade_in_time, aw_dev->fade_in_time + 10);
+-	}
+-
+-	if (i != fade_in_vol)
+-		aw_dev_set_volume(aw_dev, fade_in_vol);
+-}
+-
+-static void aw_dev_fade_out(struct aw_device *aw_dev)
+-{
+-	struct aw_volume_desc *desc = &aw_dev->volume_desc;
+-	int fade_step = aw_dev->fade_step;
+-	int i;
+-
+-	if (fade_step == 0 || aw_dev->fade_out_time == 0) {
+-		aw_dev_set_volume(aw_dev, AW88166_MUTE_VOL);
+-		return;
+-	}
+-
+-	for (i = desc->ctl_volume; i <= AW88166_MUTE_VOL; i += fade_step) {
+-		aw_dev_set_volume(aw_dev, i);
+-		usleep_range(aw_dev->fade_out_time, aw_dev->fade_out_time + 10);
+-	}
+-
+-	if (i != AW88166_MUTE_VOL) {
+-		aw_dev_set_volume(aw_dev, AW88166_MUTE_VOL);
+-		usleep_range(aw_dev->fade_out_time, aw_dev->fade_out_time + 10);
+-	}
+-}
+-
+ static void aw88166_dev_mute(struct aw_device *aw_dev, bool is_mute)
+ {
+ 	if (is_mute) {
+-		aw_dev_fade_out(aw_dev);
++		aw_dev_set_volume(aw_dev, AW88166_MUTE_VOL);
+ 		regmap_update_bits(aw_dev->regmap, AW88166_SYSCTRL_REG,
+ 				~AW88166_HMUTE_MASK, AW88166_HMUTE_ENABLE_VALUE);
+ 	} else {
+ 		regmap_update_bits(aw_dev->regmap, AW88166_SYSCTRL_REG,
+ 				~AW88166_HMUTE_MASK, AW88166_HMUTE_DISABLE_VALUE);
+-		aw_dev_fade_in(aw_dev);
++		aw_dev_set_volume(aw_dev, aw_dev->volume_desc.ctl_volume);
+ 	}
+ }
+ 
+@@ -1520,75 +1477,6 @@ static struct snd_soc_dai_driver aw88166_dai[] = {
+ 	},
+ };
+ 
+-static int aw88166_get_fade_in_time(struct snd_kcontrol *kcontrol,
+-	struct snd_ctl_elem_value *ucontrol)
+-{
+-	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
+-	struct aw88166 *aw88166 = snd_soc_component_get_drvdata(component);
+-	struct aw_device *aw_dev = aw88166->aw_pa;
+-
+-	ucontrol->value.integer.value[0] = aw_dev->fade_in_time;
+-
+-	return 0;
+-}
+-
+-static int aw88166_set_fade_in_time(struct snd_kcontrol *kcontrol,
+-	struct snd_ctl_elem_value *ucontrol)
+-{
+-	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
+-	struct aw88166 *aw88166 = snd_soc_component_get_drvdata(component);
+-	struct soc_mixer_control *mc =
+-		(struct soc_mixer_control *)kcontrol->private_value;
+-	struct aw_device *aw_dev = aw88166->aw_pa;
+-	int time;
+-
+-	time = ucontrol->value.integer.value[0];
+-
+-	if (time < mc->min || time > mc->max)
+-		return -EINVAL;
+-
+-	if (time != aw_dev->fade_in_time) {
+-		aw_dev->fade_in_time = time;
+-		return 1;
+-	}
+-
+-	return 0;
+-}
+-
+-static int aw88166_get_fade_out_time(struct snd_kcontrol *kcontrol,
+-	struct snd_ctl_elem_value *ucontrol)
+-{
+-	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
+-	struct aw88166 *aw88166 = snd_soc_component_get_drvdata(component);
+-	struct aw_device *aw_dev = aw88166->aw_pa;
+-
+-	ucontrol->value.integer.value[0] = aw_dev->fade_out_time;
+-
+-	return 0;
+-}
+-
+-static int aw88166_set_fade_out_time(struct snd_kcontrol *kcontrol,
+-	struct snd_ctl_elem_value *ucontrol)
+-{
+-	struct snd_soc_component *component = snd_kcontrol_chip(kcontrol);
+-	struct aw88166 *aw88166 = snd_soc_component_get_drvdata(component);
+-	struct soc_mixer_control *mc =
+-		(struct soc_mixer_control *)kcontrol->private_value;
+-	struct aw_device *aw_dev = aw88166->aw_pa;
+-	int time;
+-
+-	time = ucontrol->value.integer.value[0];
+-	if (time < mc->min || time > mc->max)
+-		return -EINVAL;
+-
+-	if (time != aw_dev->fade_out_time) {
+-		aw_dev->fade_out_time = time;
+-		return 1;
+-	}
+-
+-	return 0;
+-}
+-
+ static int aw88166_dev_set_profile_index(struct aw_device *aw_dev, int index)
+ {
+ 	/* check the index whether is valid */
+@@ -1709,38 +1597,6 @@ static int aw88166_volume_set(struct snd_kcontrol *kcontrol,
+ 	return 0;
+ }
+ 
+-static int aw88166_get_fade_step(struct snd_kcontrol *kcontrol,
+-				struct snd_ctl_elem_value *ucontrol)
+-{
+-	struct snd_soc_component *codec = snd_kcontrol_chip(kcontrol);
+-	struct aw88166 *aw88166 = snd_soc_component_get_drvdata(codec);
+-
+-	ucontrol->value.integer.value[0] = aw88166->aw_pa->fade_step;
+-
+-	return 0;
+-}
+-
+-static int aw88166_set_fade_step(struct snd_kcontrol *kcontrol,
+-				struct snd_ctl_elem_value *ucontrol)
+-{
+-	struct snd_soc_component *codec = snd_kcontrol_chip(kcontrol);
+-	struct aw88166 *aw88166 = snd_soc_component_get_drvdata(codec);
+-	struct soc_mixer_control *mc =
+-		(struct soc_mixer_control *)kcontrol->private_value;
+-	int value;
+-
+-	value = ucontrol->value.integer.value[0];
+-	if (value < mc->min || value > mc->max)
+-		return -EINVAL;
+-
+-	if (aw88166->aw_pa->fade_step != value) {
+-		aw88166->aw_pa->fade_step = value;
+-		return 1;
+-	}
+-
+-	return 0;
+-}
+-
+ static int aw88166_re_get(struct snd_kcontrol *kcontrol,
+ 				struct snd_ctl_elem_value *ucontrol)
+ {
+@@ -1785,8 +1641,6 @@ static int aw88166_dev_init(struct aw88166 *aw88166, struct aw_container *aw_cfg
+ 		dev_err(aw_dev->dev, "aw_dev acf parse failed\n");
+ 		return -EINVAL;
+ 	}
+-	aw_dev->fade_in_time = AW88166_1000_US / 10;
+-	aw_dev->fade_out_time = AW88166_1000_US >> 1;
+ 	aw_dev->prof_cur = aw_dev->prof_info.prof_desc[0].id;
+ 	aw_dev->prof_index = aw_dev->prof_info.prof_desc[0].id;
+ 
+@@ -1860,12 +1714,6 @@ static const struct snd_kcontrol_new aw88166_controls[] = {
+ 	SOC_SINGLE_EXT("PCM Playback Volume", AW88166_SYSCTRL2_REG,
+ 		6, AW88166_MUTE_VOL, 0, aw88166_volume_get,
+ 		aw88166_volume_set),
+-	SOC_SINGLE_EXT("Fade Step", 0, 0, AW88166_MUTE_VOL, 0,
+-		aw88166_get_fade_step, aw88166_set_fade_step),
+-	SOC_SINGLE_EXT("Volume Ramp Up Step", 0, 0, FADE_TIME_MAX, FADE_TIME_MIN,
+-		aw88166_get_fade_in_time, aw88166_set_fade_in_time),
+-	SOC_SINGLE_EXT("Volume Ramp Down Step", 0, 0, FADE_TIME_MAX, FADE_TIME_MIN,
+-		aw88166_get_fade_out_time, aw88166_set_fade_out_time),
+ 	SOC_SINGLE_EXT("Calib", 0, 0, AW88166_CALI_RE_MAX, 0,
+ 		aw88166_re_get, aw88166_re_set),
+ 	AW88166_PROFILE_EXT("AW88166 Profile Set", aw88166_profile_info,
+@@ -2003,7 +1851,6 @@ static int aw88166_init(struct aw88166 *aw88166, struct i2c_client *i2c, struct
+ 	aw_dev->channel = AW88166_DEV_DEFAULT_CH;
+ 	aw_dev->fw_status = AW88166_DEV_FW_FAILED;
+ 
+-	aw_dev->fade_step = AW88166_VOLUME_STEP_DB;
+ 	aw_dev->volume_desc.ctl_volume = AW88166_VOL_DEFAULT_VALUE;
+ 
+ 	aw88166_parse_channel_dt(aw88166);
+diff --git a/sound/soc/codecs/aw88166.h b/sound/soc/codecs/aw88166.h
+index 377a733447e70..1a61e56f607c9 100644
+--- a/sound/soc/codecs/aw88166.h
++++ b/sound/soc/codecs/aw88166.h
+@@ -607,8 +607,6 @@
+ #define AW88166_DEV_SYSST_CHECK_MAX		(10)
+ #define AW88166_START_RETRIES			(5)
+ #define AW88166_START_WORK_DELAY_MS		(0)
+-#define FADE_TIME_MAX				100000
+-#define FADE_TIME_MIN				0
+ #define AW88166_CHIP_ID			(0x2066)
+ #define AW88166_I2C_NAME			"aw88166"
+ #define AW88166_ACF_FILE			"aw88166_acf.bin"
 
 -- 
 2.56.1
