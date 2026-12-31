@@ -1,10 +1,10 @@
 From: Bruce Tsao <bruce.tsao@analog.com>
-Date: Thu, 31 Dec 2026 22:45:39 +0800
-Subject: [PATCH v3 3/9] iio: dac: ad5758: add chip_info
+Date: Thu, 31 Dec 2026 22:45:40 +0800
+Subject: [PATCH v3 4/9] iio: dac: ad5758: build SPI frames in a byte buffer
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261231-ad5413-upstream-v3-3-cdb880ce3280@analog.com>
+Message-Id: <20261231-ad5413-upstream-v3-4-cdb880ce3280@analog.com>
 References: <20261231-ad5413-upstream-v3-0-cdb880ce3280@analog.com>
 In-Reply-To: <20261231-ad5413-upstream-v3-0-cdb880ce3280@analog.com>
 To: =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
@@ -16,134 +16,145 @@ To: =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>,
 Cc: linux@analog.com, linux-iio@vger.kernel.org, devicetree@vger.kernel.org, 
  linux-kernel@vger.kernel.org, Bruce Tsao <bruce.tsao@analog.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798728353; l=3669;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798728353; l=4335;
  i=bruce.tsao@analog.com; s=20261017; h=from:subject:message-id;
- bh=DWnftS1669xNGIJ1UDs2TZV3ENqFxC4G77O7bgqusZ0=;
- b=SoZUqxa8iXKw4Qm6RAbxbEPm2YoF75yuQ2ZdgYdyLxd+WqnFJAiX2BQzyEeyNZVHK+othwrQM
- vnWxebwM6ByCu+ZjuEFc3tyRj8ygXiXU5HTMhCLWm0tHVq0Is/GraBP
+ bh=3Qt4w9yfr3mX4eGBoSWIwdgQrZO9FPGT+Tv3OEw+nQc=;
+ b=dBbuaxVDHMLb4B3S+FLXQGd2m/s8E0A66FYDRy1EijooPBvy8OyFItMCDL1j7T2hmmHOJFq1f
+ v4giY4urbXuBWcFV2MocZ8Kx05TAJHovssxGPRIwg7G5LQU2Ot3AHkS
 X-Developer-Key: i=bruce.tsao@analog.com; a=ed25519;
  pk=dT7qI1i91oYvnYmY2ljmdZ0ZQoCZIzrQ8hnsyjuBedg=
 X-Endpoint-Received: by B4 Relay for bruce.tsao@analog.com/20261017 with auth_id=1215
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Move the per-device constants (device name and DAC resolution) out of
-the code and into an ad5758_chip_info structure selected via the OF/SPI
-match data. This allows further DACs of the same family to be added as
-chip_info entries.
+The SPI frames are built as a native integer and converted with
+cpu_to_be32() into a __be32 buffer. Build them in a u8 buffer instead:
+the address byte, the 16-bit value with put_unaligned_be16() and the
+last byte, which is 0 as long as the CRC is not used. Read the value
+back with get_unaligned_be16().
 
-The resolution also sets the range of the raw value and the offset,
-which now use BIT() and BIT_ULL().
+The frame that disables the CRC carries a CRC byte of its own, as the
+CRC is still enabled when it is sent: 0x3A is the CRC-8 of the three
+bytes before it. Give it as a separate byte instead of as part of a
+32-bit constant.
 
-No functional change intended: the structure holds the existing AD5758
-values.
+This prepares for devices that need a CRC over the first three bytes
+of each frame.
+
+The bytes sent to the AD5758 are unchanged. The only difference is for
+a register read through debugfs with an address above 0xFFFF: the
+excess bits used to be ORed into the command byte and are now dropped.
 
 Signed-off-by: Bruce Tsao <bruce.tsao@analog.com>
 ---
- drivers/iio/dac/ad5758.c | 35 ++++++++++++++++++++++++++++-------
- 1 file changed, 28 insertions(+), 7 deletions(-)
+ drivers/iio/dac/ad5758.c | 44 ++++++++++++++++++++++++--------------------
+ 1 file changed, 24 insertions(+), 20 deletions(-)
 
 diff --git a/drivers/iio/dac/ad5758.c b/drivers/iio/dac/ad5758.c
-index 4c15447ccb6b..614f421bdb03 100644
+index 614f421bdb03..f75cd1f06752 100644
 --- a/drivers/iio/dac/ad5758.c
 +++ b/drivers/iio/dac/ad5758.c
-@@ -91,6 +91,16 @@
+@@ -13,6 +13,7 @@
+ #include <linux/module.h>
+ #include <linux/property.h>
+ #include <linux/spi/spi.h>
++#include <linux/unaligned.h>
+ #include <linux/gpio/consumer.h>
  
- #define AD5758_FULL_SCALE_MICRO	65535000000ULL
- 
-+/**
-+ * struct ad5758_chip_info - chip specific information
-+ * @name:		device name
-+ * @realbits:		DAC resolution in bits
-+ */
-+struct ad5758_chip_info {
-+	const char *name;
-+	u8 realbits;
-+};
-+
- struct ad5758_range {
- 	int reg;
- 	int min;
-@@ -102,6 +112,7 @@ struct ad5758_range {
-  * @spi:	spi_device
-  * @lock:	mutex lock
-  * @gpio_reset:	gpio descriptor for the reset line
-+ * @chip:	chip specific information
-  * @out_range:	struct which stores the output range
-  * @dc_dc_mode:	variable which stores the mode of operation
+ #include <linux/iio/iio.h>
+@@ -118,7 +119,7 @@ struct ad5758_range {
   * @dc_dc_ilim:	variable which stores the dc-to-dc converter current limit
-@@ -113,6 +124,7 @@ struct ad5758_state {
+  * @slew_time:	variable which stores the target slew time
+  * @pwr_down:	variable which contains whether a channel is powered down or not
+- * @d32:	spi transfer buffers
++ * @d8:	spi transfer buffers
+  */
+ struct ad5758_state {
  	struct spi_device *spi;
- 	struct mutex lock;
- 	struct gpio_desc *gpio_reset;
-+	const struct ad5758_chip_info *chip;
- 	struct ad5758_range out_range;
- 	unsigned int dc_dc_mode;
+@@ -130,7 +131,7 @@ struct ad5758_state {
  	unsigned int dc_dc_ilim;
-@@ -536,12 +548,12 @@ static int ad5758_read_raw(struct iio_dev *indio_dev,
- 		min = st->out_range.min;
- 		max = st->out_range.max;
- 		*val = (max - min) / 1000;
--		*val2 = 16;
-+		*val2 = st->chip->realbits;
- 		return IIO_VAL_FRACTIONAL_LOG2;
- 	case IIO_CHAN_INFO_OFFSET:
- 		min = st->out_range.min;
- 		max = st->out_range.max;
--		*val = div_s64((s64)min * (1 << 16), max - min);
-+		*val = div_s64(min * BIT_ULL(st->chip->realbits), max - min);
- 		return IIO_VAL_INT;
- 	default:
- 		return -EINVAL;
-@@ -557,7 +569,7 @@ static int ad5758_write_raw(struct iio_dev *indio_dev,
+ 	unsigned int slew_time;
+ 	bool pwr_down;
+-	__be32 d32[3] __aligned(IIO_DMA_MINALIGN);
++	u8 d8[3][4] __aligned(IIO_DMA_MINALIGN);
+ };
  
- 	switch (info) {
- 	case IIO_CHAN_INFO_RAW:
--		if (val < 0 || val > U16_MAX)
-+		if (val < 0 || val >= BIT(st->chip->realbits))
- 			return -EINVAL;
+ /*
+@@ -195,41 +196,45 @@ static const int ad5758_dc_dc_ilim[6] = {
+ 	150000, 200000, 250000, 300000, 350000, 400000
+ };
  
- 		mutex_lock(&st->lock);
-@@ -854,11 +866,15 @@ static int ad5758_probe(struct spi_device *spi)
- 
- 	st->spi = spi;
- 
-+	st->chip = spi_get_device_match_data(spi);
-+	if (!st->chip)
-+		return -ENODATA;
++static void ad5758_spi_fill_frame(u8 *frame, unsigned int addr, u16 val)
++{
++	frame[0] = AD5758_WR_FLAG_MSK(addr);
++	put_unaligned_be16(val, &frame[1]);
++	frame[3] = 0;
++}
 +
- 	ret = devm_mutex_init(&spi->dev, &st->lock);
- 	if (ret)
+ static int ad5758_spi_reg_read(struct ad5758_state *st, unsigned int addr)
+ {
+ 	struct spi_transfer t[] = {
+ 		{
+-			.tx_buf = &st->d32[0],
+-			.len = 4,
++			.tx_buf = st->d8[0],
++			.len = sizeof(st->d8[0]),
+ 			.cs_change = 1,
+ 		}, {
+-			.tx_buf = &st->d32[1],
+-			.rx_buf = &st->d32[2],
+-			.len = 4,
++			.tx_buf = st->d8[1],
++			.rx_buf = st->d8[2],
++			.len = sizeof(st->d8[1]),
+ 		},
+ 	};
+ 	int ret;
+ 
+-	st->d32[0] = cpu_to_be32(
+-		(AD5758_WR_FLAG_MSK(AD5758_TWO_STAGE_READBACK_SELECT) << 24) |
+-		(addr << 8));
+-	st->d32[1] = cpu_to_be32(AD5758_WR_FLAG_MSK(AD5758_NOP) << 24);
++	ad5758_spi_fill_frame(st->d8[0], AD5758_TWO_STAGE_READBACK_SELECT, addr);
++	ad5758_spi_fill_frame(st->d8[1], AD5758_NOP, 0);
+ 
+ 	ret = spi_sync_transfer(st->spi, t, ARRAY_SIZE(t));
+ 	if (ret < 0)
  		return ret;
  
--	indio_dev->name = spi_get_device_id(spi)->name;
-+	indio_dev->name = st->chip->name;
- 	indio_dev->info = &ad5758_info;
- 	indio_dev->modes = INDIO_DIRECT_MODE;
- 	indio_dev->num_channels = 1;
-@@ -881,15 +897,20 @@ static int ad5758_probe(struct spi_device *spi)
- 	return devm_iio_device_register(&st->spi->dev, indio_dev);
+-	return (be32_to_cpu(st->d32[2]) >> 8) & 0xFFFF;
++	return get_unaligned_be16(&st->d8[2][1]);
  }
  
-+static const struct ad5758_chip_info ad5758_chip_info = {
-+	.name = "ad5758",
-+	.realbits = 16,
-+};
-+
- static const struct spi_device_id ad5758_id[] = {
--	{ .name = "ad5758" },
-+	{ .name = "ad5758", .driver_data = (kernel_ulong_t)&ad5758_chip_info },
- 	{ }
- };
- MODULE_DEVICE_TABLE(spi, ad5758_id);
+ static int ad5758_spi_reg_write(struct ad5758_state *st,
+ 				unsigned int addr,
+ 				unsigned int val)
+ {
+-	st->d32[0] = cpu_to_be32((AD5758_WR_FLAG_MSK(addr) << 24) |
+-				 ((val & 0xFFFF) << 8));
++	ad5758_spi_fill_frame(st->d8[0], addr, val);
  
- static const struct of_device_id ad5758_of_match[] = {
--        { .compatible = "adi,ad5758" },
--        { },
-+	{ .compatible = "adi,ad5758", .data = &ad5758_chip_info },
-+	{ }
- };
- MODULE_DEVICE_TABLE(of, ad5758_of_match);
+-	return spi_write(st->spi, &st->d32[0], sizeof(st->d32[0]));
++	return spi_write(st->spi, st->d8[0], sizeof(st->d8[0]));
+ }
  
+ static int ad5758_spi_write_mask(struct ad5758_state *st,
+@@ -679,12 +684,11 @@ static bool ad5758_is_valid_mode(enum ad5758_dc_dc_mode mode)
+ 
+ static int ad5758_crc_disable(struct ad5758_state *st)
+ {
+-	unsigned int mask;
+-
+-	mask = (AD5758_WR_FLAG_MSK(AD5758_DIGITAL_DIAG_CONFIG) << 24) | 0x5C3A;
+-	st->d32[0] = cpu_to_be32(mask);
++	/* Clear SPI_CRC_EN; 0x3A is the CRC-8 of the first three bytes */
++	ad5758_spi_fill_frame(st->d8[0], AD5758_DIGITAL_DIAG_CONFIG, 0x005C);
++	st->d8[0][3] = 0x3A;
+ 
+-	return spi_write(st->spi, &st->d32[0], 4);
++	return spi_write(st->spi, st->d8[0], sizeof(st->d8[0]));
+ }
+ 
+ static int ad5758_find_out_range(struct ad5758_state *st,
 
 -- 
 2.53.0
