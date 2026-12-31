@@ -1,116 +1,323 @@
 From: Jiatao Shen <qq2524715857@gmail.com>
-Subject: [PATCH v2 0/3] platform/x86: bitland-mifs-wmi: probe optional
- features and add TM2107 EC/ACPI support
-Date: Fri, 01 Jan 2027 04:00:12 +0800
-Message-Id: <20270101-b4-tm2107-v2-v2-0-61f924defe97@gmail.com>
+Date: Fri, 01 Jan 2027 04:00:13 +0800
+Subject: [PATCH v2 1/3] platform/x86: bitland-mifs-wmi: probe optional WMI
+ features before exposing them
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyjHQUlJIzE
- vPSU3UzU4B8JSMDI3MDQwND3SQT3ZJcI0MDc90yI13DJAMjE2MzsyRTkxQloJaCotS0zAqwcdG
- xEH5xaVJWanIJyAyl2loAvq8FknAAAAA=
-X-Change-ID: 20270101-b4-tm2107-v2-1b024366b54d
+Message-Id: <20270101-b4-tm2107-v2-v2-1-61f924defe97@gmail.com>
+References: <20270101-b4-tm2107-v2-v2-0-61f924defe97@gmail.com>
+In-Reply-To: <20270101-b4-tm2107-v2-v2-0-61f924defe97@gmail.com>
 To: Mingyou Chen <qby140326@gmail.com>, 
  Ilya Gladyshev <ilya.gladyshev@linux.dev>, Hans de Goede <hansg@kernel.org>, 
  =?utf-8?q?Ilpo_J=C3=A4rvinen?= <ilpo.jarvinen@linux.intel.com>
 Cc: Matias Civadda <matias.civadda2342001@gmail.com>, 
  platform-driver-x86@vger.kernel.org, Jiatao Shen <qq2524715857@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798747212; l=4670;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798747212; l=11011;
  i=qq2524715857@gmail.com; s=20261231; h=from:subject:message-id;
- bh=QLYA3fo+nVlq5cO7GQWO6hh+fQarUStKb5JehP1clUU=;
- b=H3Rnp9KXTkTzv46OI2oOKX8GXctWvwX0BBBkAdWfIgCXmDAcoAHiM8I0iTSc4smaE6a0CF3ay
- s9pYcI9wfBLA/Tsu+5GfMinOkU3f02f6gscca25kiXwRjvFC9Oomh3F
+ bh=RL8L0BSV8ScBJWuLjn9FFsVn/sGPSqLKwZqv3cEG8Ig=;
+ b=4JVZxe0i72/OwMAnwkVVDQpSk9oAcVfUCaNUvhXKVt95cxaLXoMuzA8wGShuNWBCZGu6ZwJNW
+ b6Re46JK8YUADXj8+I4eb6YKmS99HNZRsuwZlyrp+2Y2twEVom6ePfJ
 X-Developer-Key: i=qq2524715857@gmail.com; a=ed25519;
  pk=k8NTtf5jd3wGCxmLoIfVpRGejbu2lFbrCMZrMtodEDY=
 X-Endpoint-Received: by B4 Relay for qq2524715857@gmail.com/20261231 with auth_id=2067
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Hi Mingyou, Ilya, Hans, Ilpo, and Matias,
+Currently bitland-mifs-wmi unconditionally registers platform_profile,
+hwmon (fan1-3 and CPU temperature), and kbd_backlight LED devices, and
+attaches the laptop sysfs attribute group (gpu_mode, kb_mode, fan_boost)
+to both the control WMI device and the event WMI device.
 
-While testing current mainline drivers/platform/x86/bitland-mifs-wmi.c
-(at commit 82fcec964621, including da028623c2a7 "platform/x86:
-bitland-mifs-wmi: Fix TM2107 profile handling") on a TIMI Redmi Book Pro
-14 2022 (AMD Ryzen 7 6800H, board TM2107, latest official BIOS
-RMARB4B0P1111 dated 02/27/2024, EC 1.17 / A28S_P_111), I ran into three
-issues addressed by this series:
+On systems whose firmware implements only a subset of MIFS functions
+(such as the TIMI Redmi Book Pro 14 2022 / TM2107 with BIOS RMARB4B0P1111,
+whose SMM dispatcher only implements 0x0800..0x0C00):
+- Querying hwmon or kb_mode fails with -EIO; querying gpu_mode fails
+  with -EOPNOTSUPP.
+- laptop_kbd_led_get() returns -EIO (-5) as enum led_brightness, which
+  is assigned directly to kbd_led.brightness as 4294967291 and causes
+  repeated dmesg errors ("Setting an LED's brightness failed (-5)").
+- Control sysfs attributes (gpu_mode, kb_mode, fan_boost) are also
+  erroneously exposed on the WMI event device (46C93E13-...).
 
-1. Optional WMI features are exposed unconditionally even when absent
-   from firmware, and control sysfs attributes are also exposed on the
-   WMI event device (46C93E13-EE9B-4262-8488-563BCA757FEF).
-   On RMARB4B0P1111, OemWMISmmCallback.efi only dispatches 0x0800..0x0C00;
-   hwmon (0x0D00/0x1600), kbd_backlight (0x1200), kb_mode (0x1000),
-   fan_boost (0x1400), and gpu_mode (0x0900 -> EFI_UNSUPPORTED) all fail
-   with -EIO or -EOPNOTSUPP. Patch 1/3 probes all six features before
-   registering/exposing them, hides control attributes on the event WMI
-   device, and fixes laptop_kbd_led_get() returning negative errno as
-   enum led_brightness.
+Probe each optional WMI feature with a read-only GET call during control
+device probe before registering or exposing it:
+- Probe WMI_FN_SYSTEM_PER_MODE before registering platform_profile.
+- Probe WMI_FN_FAN_SPEEDS and WMI_FN_CPU_THERMOMETER independently and
+  use hwmon_ops.is_visible to expose only supported sensor channels (and
+  skip registering hwmon if neither is supported).
+- Probe WMI_FN_RGB_KB_BRIGHTNESS before registering kbd_backlight, and
+  have laptop_kbd_led_get() return LED_OFF instead of a negative errno
+  on WMI errors.
+- Probe WMI_FN_GPU_MODE, WMI_FN_RGB_KB_MODE, and WMI_FN_MAX_FAN_SWITCH
+  (falling back to fan speed support for write-only fan_boost), and use
+  attribute_group.is_visible_const to hide unsupported attributes and
+  all control attributes on the WMI event device.
+- Guard notifier callbacks when optional devices are not registered.
 
-2. On RMARB4B0P1111, WMI 0x0800 (WMI_FN_SYSTEM_PER_MODE) does not change
-   runtime thermal/power limits and writes UEFI Setup NVRAM on every
-   toggle. Disassembly of OemWMISmmCallback.efi + OemODMSmmServiceDriver.efi
-   confirms 0xFB00/0x0800 writes offset 0x24F of the Setup NVRAM variable,
-   invokes OemOdmSmmService[+0x60] (stubbed to return EFI_UNSUPPORTED),
-   ignores the status, and unconditionally returns 0x8000. Meanwhile,
-   DSDT + SSDT7 (XMCC2107) implement real runtime thermal profile control
-   (15W / 35W / 48W-65W) via EC RAM 0x7E (ERAM.STNM) + EC0.HPTC(mode),
-   which Fn+K (_Q24 -> EV20(0x16)) uses. Patch 2/3 adds a dedicated AMD
-   TM2107 DMI entry (guarded by RMARB4B0P BIOS prefix + FUNR/HPTC
-   presence + FUNR(0x16) == ec_read(0x7e) <= 3 consistency check) above
-   the existing TM2107 entry, leaving non-RMARB4B0P variants untouched.
+Tested on TIMI Redmi Book Pro 14 2022 (TM2107, BIOS RMARB4B0P1111):
+unsupported hwmon, kbd_backlight, gpu_mode, kb_mode, and fan_boost are
+cleanly omitted on both WMI devices with zero dmesg errors.
 
-3. On RMARB4B0P1111, WMI 0x1200 (WMI_FN_RGB_KB_BRIGHTNESS) is absent, so
-   no keyboard backlight LED is registered and F10 only emits WMI event
-   0x05. EC RAM 0x12 low nibble (ERAM.KBBL) controls the backlight
-   (off/low/high/auto), while EC firmware (A28S_P_111) disassembly
-   confirms bits 4..7 are unused or read-only at runtime. Patch 3/3 adds
-   an EC keyboard backlight backend for RMARB4B0P* (guarded by a
-   probe-time ACPI KBBL == ec_read(0x12) & 0x0f check) with a
-   thinkpad_acpi-style "bitland-kbd-auto" private hardware-control
-   trigger and suspend/resume restoration.
-
-@Matias: Could you check whether switching profiles under da028623c2a7
-actually changes live APU power limits (or EC[0x7E]) on your TM2107, and
-which BIOS version your unit runs?
-
-@Maintainers: Patch 1/3 is independent and can be applied on its own
-(I am also aware of Bozhen Peng's recent feature-flag discussion for
-bitland-mifs-wmi and am happy to rebase if that lands first). Full
-acpidump / ASL snippets for FUNR, HPTC, EV20, _Q24, and KBBL are
-available if helpful.
-
-Changes since v1:
-- Drop RFC and resend via b4 send (v1 was line-wrapped in transit by
-  Gmail, breaking git am / b4 am).
-- Patch 1/3: fix laptop_kbd_led_get() returning negative errno as
-  enum led_brightness (return LED_OFF on error); add inline comment
-  explaining the has_fan_boost fallback.
-- Patch 2/3: add missing depends on ACPI_EC in Kconfig; include
-  <linux/cleanup.h> and <linux/limits.h> explicitly; replace magic
-  numbers with named TM2107_* constants; drop Fixes: da028623c2a7;
-  document why STNM requires ec_write().
-- Patch 3/3: new patch adding EC keyboard backlight + "bitland-kbd-auto"
-  hardware-control trigger support on AMD TM2107.
-- Add Google Antigravity (Gemini) AI-assistance disclosure in commit
-  messages per Documentation/process/generated-content.rst.
-
-Link: https://lore.kernel.org/platform-driver-x86/CABSrMeiweC7cX2zBoQTMnchR1yZvOKByoin8+s_fvLtRwGND2A@mail.gmail.com/ [v1]
+Note: Developed with Google Antigravity (Gemini) assistance (firmware
+analysis, patch drafting, and review); all changes were reviewed, built,
+and tested on hardware by the submitter.
 
 Signed-off-by: Jiatao Shen <qq2524715857@gmail.com>
 ---
-Jiatao Shen (3):
-      platform/x86: bitland-mifs-wmi: probe optional WMI features before exposing them
-      platform/x86: bitland-mifs-wmi: use EC/ACPI thermal profile backend on TM2107
-      platform/x86: bitland-mifs-wmi: add EC keyboard backlight support on TM2107
+ drivers/platform/x86/bitland-mifs-wmi.c | 172 +++++++++++++++++++++++---------
+ 1 file changed, 127 insertions(+), 45 deletions(-)
 
- drivers/platform/x86/Kconfig            |   2 +
- drivers/platform/x86/bitland-mifs-wmi.c | 556 +++++++++++++++++++++++++++++---
- 2 files changed, 510 insertions(+), 48 deletions(-)
----
-base-commit: 98540d5e5c12be07ea1ea735db8e9f76a9eb5b51
-change-id: 20270101-b4-tm2107-v2-1b024366b54d
+diff --git a/drivers/platform/x86/bitland-mifs-wmi.c b/drivers/platform/x86/bitland-mifs-wmi.c
+index e0f7911..bdd14b2 100644
+--- a/drivers/platform/x86/bitland-mifs-wmi.c
++++ b/drivers/platform/x86/bitland-mifs-wmi.c
+@@ -301,8 +301,14 @@ struct bitland_mifs_wmi_data {
+ 	struct device *hwmon_dev;
+ 	struct device *pp_dev;
+ 	const struct bitland_mifs_quirks *quirks;
++	enum bitland_wmi_device_type dev_type;
+ 	enum platform_profile_option saved_profile;
+ 	bool profile_saved;
++	bool has_fan_speeds;
++	bool has_cpu_temp;
++	bool has_gpu_mode;
++	bool has_kb_mode;
++	bool has_fan_boost;
+ };
+ 
+ static int bitland_mifs_wmi_call(struct bitland_mifs_wmi_data *data,
+@@ -361,6 +367,17 @@ static int bitland_mifs_wmi_call(struct bitland_mifs_wmi_data *data,
+ 	return 0;
+ }
+ 
++static bool bitland_mifs_fn_supported(struct bitland_mifs_wmi_data *data,
++				      enum bitland_mifs_function fn)
++{
++	struct bitland_mifs_input input = {
++		.operation = cpu_to_le16(WMI_METHOD_GET),
++		.function = cpu_to_le16(fn),
++	};
++
++	return bitland_mifs_wmi_call(data, &input, NULL) == 0;
++}
++
+ static int laptop_profile_get(struct device *dev,
+ 			      enum platform_profile_option *profile)
+ {
+@@ -664,8 +681,24 @@ static const struct hwmon_channel_info *laptop_hwmon_info[] = {
+ 	NULL
+ };
+ 
++static umode_t laptop_hwmon_is_visible(const void *drvdata,
++				       enum hwmon_sensor_types type,
++				       u32 attr, int channel)
++{
++	const struct bitland_mifs_wmi_data *data = drvdata;
++
++	switch (type) {
++	case hwmon_temp:
++		return data->has_cpu_temp ? 0444 : 0;
++	case hwmon_fan:
++		return data->has_fan_speeds ? 0444 : 0;
++	default:
++		return 0;
++	}
++}
++
+ static const struct hwmon_ops laptop_hwmon_ops = {
+-	.visible = 0444,
++	.is_visible = laptop_hwmon_is_visible,
+ 	.read = laptop_hwmon_read,
+ 	.read_string = laptop_hwmon_read_string,
+ };
+@@ -703,7 +736,7 @@ static enum led_brightness laptop_kbd_led_get(struct led_classdev *led_cdev)
+ 
+ 	ret = bitland_mifs_wmi_call(data, &input, &res);
+ 	if (ret)
+-		return ret;
++		return LED_OFF;
+ 
+ 	return res.data[0];
+ }
+@@ -853,7 +886,31 @@ static const struct attribute *const laptop_attrs[] = {
+ 	&dev_attr_fan_boost.attr,
+ 	NULL,
+ };
+-ATTRIBUTE_GROUPS(laptop);
++
++static umode_t laptop_attr_is_visible(struct kobject *kobj,
++				      const struct attribute *attr, int idx)
++{
++	struct device *dev = kobj_to_dev(kobj);
++	struct bitland_mifs_wmi_data *data = dev_get_drvdata(dev);
++
++	if (data->dev_type != BITLAND_WMI_CONTROL)
++		return 0;
++
++	if (attr == &dev_attr_gpu_mode.attr)
++		return data->has_gpu_mode ? attr->mode : 0;
++	if (attr == &dev_attr_kb_mode.attr)
++		return data->has_kb_mode ? attr->mode : 0;
++	if (attr == &dev_attr_fan_boost.attr)
++		return data->has_fan_boost ? attr->mode : 0;
++
++	return 0;
++}
++
++static const struct attribute_group laptop_group = {
++	.attrs_const = laptop_attrs,
++	.is_visible_const = laptop_attr_is_visible,
++};
++__ATTRIBUTE_GROUPS(laptop);
+ 
+ static const struct key_entry bitland_mifs_wmi_keymap[] = {
+ 	{ KE_KEY, BI_HOTKEY_CODE(WMI_EVENT_OPEN_APP, 1, 0), { KEY_PROG1 } },
+@@ -920,22 +977,26 @@ static int bitland_notifier_callback(struct notifier_block *nb,
+ 
+ 	switch (action) {
+ 	case BITLAND_NOTIFY_KBD_BRIGHTNESS:
+-		brightness = data;
+-		led_classdev_notify_brightness_hw_changed(&data_ctx->kbd_led,
+-							  *brightness);
++		if (data_ctx->kbd_led.dev) {
++			brightness = data;
++			led_classdev_notify_brightness_hw_changed(&data_ctx->kbd_led,
++								  *brightness);
++		}
+ 		break;
+ 	case BITLAND_NOTIFY_PLATFORM_PROFILE:
+-		platform_profile_notify(data_ctx->pp_dev);
++		if (data_ctx->pp_dev)
++			platform_profile_notify(data_ctx->pp_dev);
+ 		break;
+ 	case BITLAND_NOTIFY_PLATFORM_PROFILE_CYCLE:
+ 		if (data_ctx->pp_dev)
+ 			platform_profile_cycle();
+ 		break;
+ 	case BITLAND_NOTIFY_HWMON:
+-		fan_info = data;
+-
+-		hwmon_notify_event(data_ctx->hwmon_dev, hwmon_fan,
+-				   hwmon_fan_input, fan_info->channel);
++		if (data_ctx->hwmon_dev) {
++			fan_info = data;
++			hwmon_notify_event(data_ctx->hwmon_dev, hwmon_fan,
++					   hwmon_fan_input, fan_info->channel);
++		}
+ 		break;
+ 	}
+ 
+@@ -960,6 +1021,7 @@ static int bitland_mifs_wmi_probe(struct wmi_device *wdev, const void *context)
+ 		return -ENOMEM;
+ 
+ 	drv_data->wdev = wdev;
++	drv_data->dev_type = dev_type;
+ 
+ 	ret = devm_mutex_init(&wdev->dev, &drv_data->lock);
+ 	if (ret)
+@@ -995,46 +1057,66 @@ static int bitland_mifs_wmi_probe(struct wmi_device *wdev, const void *context)
+ 		return input_register_device(drv_data->input_dev);
+ 	}
+ 
+-	/* Register platform profile */
+-	drv_data->pp_dev = devm_platform_profile_register(&wdev->dev, DRV_NAME, drv_data,
+-							  &laptop_profile_ops);
+-	if (IS_ERR(drv_data->pp_dev))
+-		return PTR_ERR(drv_data->pp_dev);
++	/* Probe optional sysfs attribute capabilities */
++	drv_data->has_fan_speeds = bitland_mifs_fn_supported(drv_data, WMI_FN_FAN_SPEEDS);
++	drv_data->has_cpu_temp = bitland_mifs_fn_supported(drv_data, WMI_FN_CPU_THERMOMETER);
++	drv_data->has_gpu_mode = bitland_mifs_fn_supported(drv_data, WMI_FN_GPU_MODE);
++	drv_data->has_kb_mode = bitland_mifs_fn_supported(drv_data, WMI_FN_RGB_KB_MODE);
++	/*
++	 * WMI_FN_MAX_FAN_SWITCH may be write-only on some firmware, so keep
++	 * fan_boost exposed whenever fan speed reporting is supported.
++	 */
++	drv_data->has_fan_boost = drv_data->has_fan_speeds ||
++				  bitland_mifs_fn_supported(drv_data, WMI_FN_MAX_FAN_SWITCH);
++
++	/* Register platform profile only when supported by firmware */
++	if (bitland_mifs_fn_supported(drv_data, WMI_FN_SYSTEM_PER_MODE)) {
++		drv_data->pp_dev = devm_platform_profile_register(&wdev->dev, DRV_NAME,
++								  drv_data,
++								  &laptop_profile_ops);
++		if (IS_ERR(drv_data->pp_dev))
++			return PTR_ERR(drv_data->pp_dev);
++
++		if (bitland_has_battery_entries(drv_data->quirks)) {
++			drv_data->ac_notifier.notifier_call = bitland_ac_notify;
++			ret = register_acpi_notifier(&drv_data->ac_notifier);
++			if (ret)
++				return ret;
++
++			ret = devm_add_action_or_reset(&wdev->dev,
++						       bitland_ac_notifier_unregister,
++						       &drv_data->ac_notifier);
++			if (ret)
++				return ret;
++		}
++	}
+ 
+-	if (bitland_has_battery_entries(drv_data->quirks)) {
+-		drv_data->ac_notifier.notifier_call = bitland_ac_notify;
+-		ret = register_acpi_notifier(&drv_data->ac_notifier);
+-		if (ret)
+-			return ret;
++	/* Register hwmon only when fan speed or CPU temperature is supported */
++	if (drv_data->has_fan_speeds || drv_data->has_cpu_temp) {
++		drv_data->hwmon_dev = devm_hwmon_device_register_with_info(&wdev->dev,
++									   "bitland_mifs",
++									   drv_data,
++									   &laptop_chip_info,
++									   NULL);
++		if (IS_ERR(drv_data->hwmon_dev))
++			return PTR_ERR(drv_data->hwmon_dev);
++	}
+ 
+-		ret = devm_add_action_or_reset(&wdev->dev,
+-					       bitland_ac_notifier_unregister,
+-					       &drv_data->ac_notifier);
++	/* Register keyboard LED only when supported by firmware */
++	if (bitland_mifs_fn_supported(drv_data, WMI_FN_RGB_KB_BRIGHTNESS)) {
++		drv_data->kbd_led.max_brightness = 3;
++		drv_data->kbd_led.brightness_set_blocking = laptop_kbd_led_set;
++		drv_data->kbd_led.brightness_get = laptop_kbd_led_get;
++		drv_data->kbd_led.brightness = laptop_kbd_led_get(&drv_data->kbd_led);
++		drv_data->kbd_led.flags = LED_CORE_SUSPENDRESUME |
++					  LED_BRIGHT_HW_CHANGED |
++					  LED_REJECT_NAME_CONFLICT;
++		ret = devm_led_classdev_register_ext(&wdev->dev, &drv_data->kbd_led,
++						     &init_data);
+ 		if (ret)
+ 			return ret;
+ 	}
+ 
+-	/* Register hwmon */
+-	drv_data->hwmon_dev = devm_hwmon_device_register_with_info(&wdev->dev,
+-								   "bitland_mifs",
+-								   drv_data,
+-								   &laptop_chip_info,
+-								   NULL);
+-	if (IS_ERR(drv_data->hwmon_dev))
+-		return PTR_ERR(drv_data->hwmon_dev);
+-
+-	/* Register keyboard LED */
+-	drv_data->kbd_led.max_brightness = 3;
+-	drv_data->kbd_led.brightness_set_blocking = laptop_kbd_led_set;
+-	drv_data->kbd_led.brightness_get = laptop_kbd_led_get;
+-	drv_data->kbd_led.brightness = laptop_kbd_led_get(&drv_data->kbd_led);
+-	drv_data->kbd_led.flags = LED_CORE_SUSPENDRESUME |
+-				  LED_BRIGHT_HW_CHANGED |
+-				  LED_REJECT_NAME_CONFLICT;
+-	ret = devm_led_classdev_register_ext(&wdev->dev, &drv_data->kbd_led, &init_data);
+-	if (ret)
+-		return ret;
+-
+ 	drv_data->notifier.notifier_call = bitland_notifier_callback;
+ 	return devm_blocking_notifier_chain_register(&wdev->dev,
+ 						     &bitland_notifier_list,
 
-Best regards,
---  
-Jiatao Shen <qq2524715857@gmail.com>
+-- 
+2.98.0
 
