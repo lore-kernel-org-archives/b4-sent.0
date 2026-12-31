@@ -1,11 +1,11 @@
 From: Gleb Pesin <dormancygrace@gmail.com>
-Date: Thu, 31 Dec 2026 19:04:15 +0000
-Subject: [PATCH net 2/3] net: ethernet: mtk_eth_soc: report lastused only
- for bound flows
+Date: Thu, 31 Dec 2026 19:04:16 +0000
+Subject: [PATCH net 3/3] net: ethernet: mtk_eth_soc: do not copy ib1 from
+ an unbound FOE entry
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261231-mtk-ppe-flow-fixes-v1-2-4db1d50e6e8e@gmail.com>
+Message-Id: <20261231-mtk-ppe-flow-fixes-v1-3-4db1d50e6e8e@gmail.com>
 References: <20261231-mtk-ppe-flow-fixes-v1-0-4db1d50e6e8e@gmail.com>
 In-Reply-To: <20261231-mtk-ppe-flow-fixes-v1-0-4db1d50e6e8e@gmail.com>
 To: Felix Fietkau <nbd@nbd.name>, Lorenzo Bianconi <lorenzo@kernel.org>, 
@@ -19,83 +19,70 @@ Cc: Matthias Brugger <matthias.bgg@gmail.com>,
  linux-kernel@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
  linux-mediatek@lists.infradead.org, Gleb Pesin <dormancygrace@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798743855; l=3108;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798743855; l=2568;
  i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
- bh=kK6bXwi1iMRc6z+sxcaiBQOHZIExSSH27IskWmmVDCo=;
- b=snhldxV8dMmPMvJzls4FBC95JkkFPRVP9WsuwrjUMRghaFjVb1V9pEjSpDMhAV2/59K2of7vP
- JNvhTZFGUwQDQrj/yn4iCaNHN3Sdy1ZCLvEsolpk3/cOtaofZZz0Th/
+ bh=cl28LIWMEXRwkdiXu5Sego/2/j1Rv4AWqqavTM3rNEc=;
+ b=+1nv1eF3ffWl6i4m8kDVdO0sYrFUskuOPM7ZGmhzsYANDZPlCoYX3N7fPdpe3XK1/wKCSlpvO
+ glP2pp//lmWBQQODwqj/LG4jBph3mxqR8hcjpzJxkgCTrtJ0SqT+ZeH
 X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
  pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
 X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-mtk_flow_offload_update_stats() derives lastused from the timestamp in
-the driver's copy of the FOE entry. That copy only gets a timestamp when
-the entry is written to the hardware. For a flow direction that the PPE
-never bound, such as the reply direction of a one-way UDP stream, the
-timestamp is zero and the idle time is the whole PPE uptime.
+mtk_flow_entry_update() refreshes the driver's copy of ib1 from the
+hardware entry whenever the tuple still matches. When the PPE ages a
+flow out it clears the bind state but leaves the tuple in place, so the
+driver's copy gets a state other than BIND while entry->hash still
+points at the slot.
 
-lastused then is jiffies minus the uptime, which is a constant near
-INITIAL_JIFFIES. On a 32-bit kernel, once jiffies has wrapped five
-minutes after boot, this value is larger than the lastused of the bound
-direction when the flowtable compares them as u64. The flow timeout is
-then set from it and lies in the past, so the flow is torn down and
-offloaded again every few seconds.
+If the same flow shows up again while netfilter still has it,
+__mtk_ppe_check_skb() finds the entry and commits that copy, writing an
+unbound entry to the hardware. This repeats for every packet the PPE
+reports, and the flow stays on the software path until netfilter drops
+it.
 
-Report lastused only while the hardware has the flow bound, and leave it
-unset otherwise.
+Treat an entry that is no longer bound like one whose tuple changed:
+forget the slot and keep the driver's ib1, so that the next commit
+binds the flow again.
 
-Seen on a WE826-T2 (MT7620A, 32-bit MIPS) with an out-of-tree MT7620
-PPE port of this driver: from 300 seconds of uptime on, every one-way
-UDP flow was removed and added again every 4 seconds. TCP flows, which
-bind both directions, were not affected. With the change four UDP flows
-of 40 seconds each, started after 370 seconds of uptime, were offloaded
-once each. The problem does not show on a 64-bit kernel; an MT7981
-board runs with the change without regressions.
+On a Zbtlink Z8102AX (MT7981), a 300 Mbit/s UDP stream that is stopped
+for longer than the PPE UDP age and started again with the same ports
+ran at 225 and 261 Mbit/s in two runs and lost 24% and 12% of the
+datagrams; a trace of the first run shows a commit with state 0 every
+100 ms. With the change the second stream is bound by a single commit
+and ran at 299 and 300 Mbit/s with 0.26% and 0.11% loss.
+
+The same is seen on a WE826-T2 (MT7620A) with an out-of-tree port of the
+PPE code to that SoC: four of four restarted 90 Mbit/s streams were not
+bound and lost 20 to 21% of the datagrams, and with the change four of
+four were bound and lost none.
 
 This change was written with Claude (claude-fable-5-2).
 
-Fixes: 502e84e2382d ("net: ethernet: mtk_eth_soc: add flow offloading support")
+Fixes: c4f033d9e03e ("net: ethernet: mtk_eth_soc: rework hardware flow table management")
 Signed-off-by: Gleb Pesin <dormancygrace@gmail.com>
 ---
- drivers/net/ethernet/mediatek/mtk_ppe.c         | 5 +++++
- drivers/net/ethernet/mediatek/mtk_ppe_offload.c | 5 +++--
- 2 files changed, 8 insertions(+), 2 deletions(-)
+ drivers/net/ethernet/mediatek/mtk_ppe.c | 7 ++++++-
+ 1 file changed, 6 insertions(+), 1 deletion(-)
 
 diff --git a/drivers/net/ethernet/mediatek/mtk_ppe.c b/drivers/net/ethernet/mediatek/mtk_ppe.c
-index c60aac7fcf03..1519ab498052 100644
+index 1519ab498052..2c4600106940 100644
 --- a/drivers/net/ethernet/mediatek/mtk_ppe.c
 +++ b/drivers/net/ethernet/mediatek/mtk_ppe.c
-@@ -818,6 +818,11 @@ int mtk_foe_entry_idle_time(struct mtk_ppe *ppe, struct mtk_flow_entry *entry)
- {
- 	mtk_flow_entry_update(ppe, entry);
+@@ -602,7 +602,12 @@ mtk_flow_entry_update(struct mtk_ppe *ppe, struct mtk_flow_entry *entry)
  
-+	/* The timestamp is only valid while the hardware has the flow bound. */
-+	if (entry->type == MTK_FLOW_TYPE_L2 ? hlist_empty(&entry->l2_flows) :
-+					      entry->hash == 0xffff)
-+		return -ENOENT;
-+
- 	return __mtk_foe_entry_idle_time(ppe, entry->data.ib1);
- }
- 
-diff --git a/drivers/net/ethernet/mediatek/mtk_ppe_offload.c b/drivers/net/ethernet/mediatek/mtk_ppe_offload.c
-index a947c354a75f..1b9a964a6a71 100644
---- a/drivers/net/ethernet/mediatek/mtk_ppe_offload.c
-+++ b/drivers/net/ethernet/mediatek/mtk_ppe_offload.c
-@@ -532,10 +532,11 @@ mtk_flow_offload_update_stats(struct mtk_eth *eth, struct flow_cls_offload *f,
- 			      struct mtk_flow_entry *entry)
- {
- 	struct mtk_foe_accounting diff;
--	u32 idle;
-+	int idle;
- 
- 	idle = mtk_foe_entry_idle_time(eth->ppe[entry->ppe_index], entry);
--	f->stats.lastused = jiffies - idle * HZ;
-+	if (idle >= 0)
-+		f->stats.lastused = jiffies - idle * HZ;
- 
- 	if (entry->hash != 0xFFFF &&
- 	    mtk_foe_entry_get_mib(eth->ppe[entry->ppe_index], entry->hash,
+ 	hwe = mtk_foe_get_entry(ppe, entry->hash);
+ 	memcpy(&foe, hwe, ppe->eth->soc->foe_entry_size);
+-	if (!mtk_flow_entry_match(ppe->eth, entry, &foe)) {
++	/* The hardware unbinds an entry that aged out but keeps its tuple.
++	 * Taking ib1 from such an entry would make the next commit write an
++	 * unbound entry.
++	 */
++	if (!mtk_flow_entry_match(ppe->eth, entry, &foe) ||
++	    FIELD_GET(MTK_FOE_IB1_STATE, foe.ib1) != MTK_FOE_STATE_BIND) {
+ 		entry->hash = 0xffff;
+ 		goto out;
+ 	}
 
 -- 
 2.53.0
