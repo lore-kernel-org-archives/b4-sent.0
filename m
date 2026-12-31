@@ -1,11 +1,11 @@
 From: Ernest Borowski <ernest.borowski.git@proton.me>
-Date: Thu, 31 Dec 2026 22:49:24 +0100
-Subject: [PATCH v9 1/5] btrfs: do not fail a truncate that can't rewrite an
- inline extent
+Date: Thu, 31 Dec 2026 22:49:25 +0100
+Subject: [PATCH v9 2/5] btrfs: do not fail setattr at the qgroup limit
+ after a size change
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261231-btrfs-truncate-qgroup-v9-1-24654387af75@proton.me>
+Message-Id: <20261231-btrfs-truncate-qgroup-v9-2-24654387af75@proton.me>
 References: <20261231-btrfs-truncate-qgroup-v9-0-24654387af75@proton.me>
 In-Reply-To: <20261231-btrfs-truncate-qgroup-v9-0-24654387af75@proton.me>
 To: linux-btrfs@vger.kernel.org
@@ -13,194 +13,149 @@ Cc: David Sterba <dsterba@suse.com>, Chris Mason <mason@kernel.org>,
  Qu Wenruo <wqu@suse.com>, Filipe Manana <fdmanana@suse.com>, 
  stable@vger.kernel.org, Ernest Borowski <ernest.borowski.git@proton.me>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=7195;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=5645;
  i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=MP+SBOEK+rdtiNgpbkIGPF8ssIxOczxE84gcOxr1M/o=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmyzs493d5/MdT2ocvPeBZXkY7XvdAX5e+rmHNdRttH95
- a0e8HxdRykLgxgXg6yYIkvH/xshPiHfPi2L0+qDmcPKBDKEgYtTACYy6yPD/9yVPNe15329uyuS
- ecEJNc/6RgOnX7v6EwXYyq5vPyOr8oHhn+obzSah/8pqdutzfD39zk1nlNp7VJKjm6PofNLpPb/
- ZuQE=
+ bh=om6kYfn0mWSbAFL3JzTl/NFnpaZpaA5uDYNlzn66mjU=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmyzs49jn63hqT2w6mV2wQyrOWY+nz1vMK+L23Z96sFn5
+ rq+X/d+6yhlYRDjYpAVU2Tp+H8jxCfk26dlcVp9MHNYmUCGMHBxCsBEWjcz/E+8+2d7lcqjmPdX
+ HxhmvJ1dbHRHxYJ/wuajN0KEY+4qztZlZJg3q/O8yANjNvXY/kViXK7diRdt1ghbOAku1ooOfbZ
+ DmgEA
 X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
  fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
 X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A shrinking truncate cannot cut a compressed inline extent in place.
-btrfs_truncate() ends its transaction and calls btrfs_truncate_block(),
-to have the block written again. That needs a reservation, which can
-fail, for example with -EDQUOT. The truncate then returns an error with
-disk_i_size already lowered, the bytes of extents it deleted past EOF
-are still counted in the inode item, and a read of the last page through
-mmap returns the old data past EOF.
+btrfs_setattr() changes the size with btrfs_setsize() first, then calls
+setattr_copy() and btrfs_dirty_inode() to record the new times and
+the new mode. When the truncate was done by a caller without CAP_FSETID,
+the new mode has the setuid and setgid bits cleared. btrfs_dirty_inode()
+joins a transaction and updates the delayed inode. If the delayed inode
+was flushed after the size change, that update reserves metadata and
+enforces the qgroup limit, and so does the retry with
+btrfs_start_transaction(). Near the limit, the truncate then returns
+-EDQUOT although the size change was done, and the new times and
+the cleared setuid and setgid bits stay only in memory until the next
+inode update. If the inode is evicted before that, the bits come back.
 
-The end of a regular extent past EOF stays on disk too, and
-end_bbio_data_read() zeroes it. Do the same for inline extents
-in read_inline_extent(). Then the rewrite is no longer needed
-for the truncate to be complete: update the inode in the transaction
-that deleted the other extents, rewrite the block after that, and ignore
-an error. A file that grows later reads the block first, which zeroes
-the rest of it.
+After a truncate, let the retry use
+btrfs_start_transaction_fallback_global_rsv(), which does not enforce
+qgroup limits and falls back to the global reserve, as unlink does.
+Updating one inode item after a truncate has a bounded cost, and failing
+it leaves the inode in a worse state than going over the limit by one
+inode update. Do the same for a truncate to the size the file already
+has, because it drops the blocks preallocated past EOF and clears
+the setuid and setgid bits too.
 
-A clone took the length of the inline extent for the length of the data.
-Limit it to the size of the source file.
+For a file with an access ACL, btrfs_setattr() then calls
+posix_acl_chmod(). That calls btrfs_set_acl(), which starts
+a transaction of its own and can fail on the limit in the same way.
+The ACL holds only the read, write and execute bits of the mode, and
+a truncate changes the mode only to clear the setuid and setgid bits.
+So after a truncate, skip posix_acl_chmod() when the read, write and
+execute bits did not change. nfsd sends the size in a setattr call
+of its own, and ksmbd and the truncate system calls go through
+do_truncate(), so none of them combines a size change with a change
+of those bits.
 
-At the qgroup limit, the failed rewrite shows once a later patch lets
-the truncate transactions start there. In a subvolume 16 KiB below
-its limit, truncating a 3000-byte file to 1000 bytes then failed but
-left a size of 1000.
-
-Fixes: ddfae63cc8e0 ("btrfs: move btrfs_truncate_block out of trans handle")
-Cc: stable@vger.kernel.org
+Cc: stable@vger.kernel.org # 5.11+
 Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
 ---
- fs/btrfs/inode.c   | 65 ++++++++++++++++++++++++++++++------------------------
- fs/btrfs/reflink.c | 13 ++++++++---
- 2 files changed, 46 insertions(+), 32 deletions(-)
+ fs/btrfs/inode.c | 40 +++++++++++++++++++++++++++++++++-------
+ 1 file changed, 33 insertions(+), 7 deletions(-)
 
 diff --git a/fs/btrfs/inode.c b/fs/btrfs/inode.c
-index b7bfe02b48e..3fca15284b3 100644
+index 3fca15284b3..71ec6f832b2 100644
 --- a/fs/btrfs/inode.c
 +++ b/fs/btrfs/inode.c
-@@ -7217,6 +7217,8 @@ static int read_inline_extent(struct btrfs_path *path, struct folio *folio)
- 	struct btrfs_file_extent_item *fi;
- 	void *kaddr;
- 	size_t copy_size;
-+	loff_t i_size;
-+	int ret = 0;
+@@ -401,7 +401,7 @@ static inline void btrfs_cleanup_ordered_extents(struct btrfs_inode *inode,
+ 	return btrfs_mark_ordered_io_finished(inode, offset, bytes, false);
+ }
  
- 	if (!folio || folio_test_uptodate(folio))
- 		return 0;
-@@ -7225,18 +7227,24 @@ static int read_inline_extent(struct btrfs_path *path, struct folio *folio)
+-static int btrfs_dirty_inode(struct btrfs_inode *inode);
++static int btrfs_dirty_inode(struct btrfs_inode *inode, bool global_rsv);
  
- 	fi = btrfs_item_ptr(path->nodes[0], path->slots[0],
- 			    struct btrfs_file_extent_item);
--	if (btrfs_file_extent_compression(path->nodes[0], fi) != BTRFS_COMPRESS_NONE)
--		return uncompress_inline(path, folio, fi);
--
--	copy_size = min_t(u64, blocksize,
--			  btrfs_file_extent_ram_bytes(path->nodes[0], fi));
--	kaddr = kmap_local_folio(folio, 0);
--	read_extent_buffer(path->nodes[0], kaddr,
--			   btrfs_file_extent_inline_start(fi), copy_size);
--	kunmap_local(kaddr);
--	if (copy_size < blocksize)
--		folio_zero_range(folio, copy_size, blocksize - copy_size);
--	return 0;
-+	if (btrfs_file_extent_compression(path->nodes[0], fi) != BTRFS_COMPRESS_NONE) {
-+		ret = uncompress_inline(path, folio, fi);
-+	} else {
-+		copy_size = min_t(u64, blocksize,
-+				  btrfs_file_extent_ram_bytes(path->nodes[0], fi));
-+		kaddr = kmap_local_folio(folio, 0);
-+		read_extent_buffer(path->nodes[0], kaddr,
-+				   btrfs_file_extent_inline_start(fi), copy_size);
-+		kunmap_local(kaddr);
-+		if (copy_size < blocksize)
-+			folio_zero_range(folio, copy_size, blocksize - copy_size);
-+	}
+ static int btrfs_init_inode_security(struct btrfs_trans_handle *trans,
+ 				     struct btrfs_new_inode_args *args)
+@@ -5485,6 +5485,9 @@ static int btrfs_setattr(const struct mnt_idmap *idmap, struct dentry *dentry,
+ {
+ 	struct inode *inode = d_inode(dentry);
+ 	struct btrfs_root *root = BTRFS_I(inode)->root;
++	umode_t old_mode = inode->i_mode;
++	bool update_acl = attr->ia_valid & ATTR_MODE;
++	bool truncated = false;
+ 	int ret;
+ 
+ 	if (btrfs_root_readonly(root))
+@@ -5498,14 +5501,30 @@ static int btrfs_setattr(const struct mnt_idmap *idmap, struct dentry *dentry,
+ 		ret = btrfs_setsize(inode, attr);
+ 		if (ret)
+ 			return ret;
++		truncated = true;
+ 	}
+ 
+ 	if (attr->ia_valid) {
+ 		setattr_copy(idmap, inode, attr);
+ 		inode_inc_iversion(inode);
+-		ret = btrfs_dirty_inode(BTRFS_I(inode));
++		/*
++		 * The truncate is already done, so failing now would return an
++		 * error for a truncate that happened, and lose the new times
++		 * and the cleared setuid and setgid bits on disk. One to the
++		 * same size counts too, it drops the extents past EOF.
++		 */
++		ret = btrfs_dirty_inode(BTRFS_I(inode), truncated);
 +
-+	/* A truncate can leave a compressed extent that is longer than the file. */
-+	i_size = i_size_read(folio->mapping->host);
-+	if (i_size < blocksize)
-+		folio_zero_range(folio, i_size, blocksize - i_size);
-+	return ret;
++		/*
++		 * A truncate changes the mode only to clear the setuid and
++		 * setgid bits, and the ACL does not hold those.  Updating it
++		 * anyway would start a transaction that can fail on the qgroup
++		 * limit after the truncate is done.
++		 */
++		if (truncated && !((inode->i_mode ^ old_mode) & S_IRWXUGO))
++			update_acl = false;
+ 
+-		if (!ret && attr->ia_valid & ATTR_MODE)
++		if (!ret && update_acl)
+ 			ret = posix_acl_chmod(idmap, dentry, inode->i_mode);
+ 	}
+ 
+@@ -6442,7 +6461,7 @@ static int btrfs_real_readdir(struct file *file, struct dir_context *ctx)
+  * FIXME, needs more benchmarking...there are no reasons other than performance
+  * to keep or drop this code.
+  */
+-static int btrfs_dirty_inode(struct btrfs_inode *inode)
++static int btrfs_dirty_inode(struct btrfs_inode *inode, bool global_rsv)
+ {
+ 	struct btrfs_root *root = inode->root;
+ 	struct btrfs_fs_info *fs_info = root->fs_info;
+@@ -6458,9 +6477,16 @@ static int btrfs_dirty_inode(struct btrfs_inode *inode)
+ 
+ 	ret = btrfs_update_inode(trans, inode);
+ 	if (ret == -ENOSPC || ret == -EDQUOT) {
+-		/* whoops, lets try again with the full transaction */
++		/*
++		 * Whoops, let's try again with the full transaction.  With
++		 * @global_rsv, do not enforce qgroup limits and fall back to the
++		 * global reserve, as for an unlink.
++		 */
+ 		btrfs_end_transaction(trans);
+-		trans = btrfs_start_transaction(root, 1);
++		if (global_rsv)
++			trans = btrfs_start_transaction_fallback_global_rsv(root, 1);
++		else
++			trans = btrfs_start_transaction(root, 1);
+ 		if (IS_ERR(trans))
+ 			return PTR_ERR(trans);
+ 
+@@ -6491,7 +6517,7 @@ static int btrfs_update_time(struct inode *inode, enum fs_update_time type,
+ 	dirty = inode_update_time(inode, type, flags);
+ 	if (dirty <= 0)
+ 		return dirty;
+-	return btrfs_dirty_inode(BTRFS_I(inode));
++	return btrfs_dirty_inode(BTRFS_I(inode), false);
  }
  
  /*
-@@ -7879,6 +7887,7 @@ static int btrfs_truncate(struct btrfs_inode *inode, bool skip_writeback)
- 	const u64 min_size = btrfs_calc_metadata_size(fs_info, 1);
- 	const u64 lock_start = round_down(inode->vfs_inode.i_size, fs_info->sectorsize);
- 	const u64 i_size_up = round_up(inode->vfs_inode.i_size, fs_info->sectorsize);
-+	bool rewrite_block = false;
- 
- 	/* Our inode is locked and the i_size can't be changed concurrently. */
- 	btrfs_assert_inode_locked(inode);
-@@ -7997,25 +8006,13 @@ static int btrfs_truncate(struct btrfs_inode *inode, bool skip_writeback)
- 	}
- 
- 	/*
--	 * We can't call btrfs_truncate_block inside a trans handle as we could
--	 * deadlock with freeze, if we got BTRFS_NEED_TRUNCATE_BLOCK then we
--	 * know we've truncated everything except the last little bit, and can
--	 * do btrfs_truncate_block and then update the disk_i_size.
-+	 * Everything is truncated but a compressed inline extent, which can't
-+	 * be cut in place.
- 	 */
- 	if (ret == BTRFS_NEED_TRUNCATE_BLOCK) {
--		btrfs_end_transaction(trans);
--		btrfs_btree_balance_dirty(fs_info);
--
--		ret = btrfs_truncate_block(inode, inode->vfs_inode.i_size,
--					   inode->vfs_inode.i_size, (u64)-1);
--		if (ret)
--			goto out;
--		trans = btrfs_start_transaction(root, 1);
--		if (IS_ERR(trans)) {
--			ret = PTR_ERR(trans);
--			goto out;
--		}
--		btrfs_inode_safe_disk_i_size_write(inode, 0);
-+		btrfs_inode_safe_disk_i_size_write(inode, control.new_size);
-+		rewrite_block = true;
-+		ret = 0;
- 	}
- 
- 	if (trans) {
-@@ -8031,6 +8028,16 @@ static int btrfs_truncate(struct btrfs_inode *inode, bool skip_writeback)
- 			ret = ret2;
- 		btrfs_btree_balance_dirty(fs_info);
- 	}
-+
-+	/*
-+	 * Write that extent again, without the part past the new size. The
-+	 * truncate is done even if this fails, because reads zero that part.
-+	 * We can't do this inside a trans handle as we could deadlock with
-+	 * freeze.
-+	 */
-+	if (rewrite_block && !ret)
-+		btrfs_truncate_block(inode, inode->vfs_inode.i_size,
-+				     inode->vfs_inode.i_size, (u64)-1);
- out:
- 	btrfs_block_rsv_release(fs_info, &rsv, (u64)-1, NULL);
- 	/*
-diff --git a/fs/btrfs/reflink.c b/fs/btrfs/reflink.c
-index 7576107e812..cca489f5bdd 100644
---- a/fs/btrfs/reflink.c
-+++ b/fs/btrfs/reflink.c
-@@ -223,6 +223,7 @@ static int clone_copy_inline_extent(struct btrfs_inode *inode,
- 				      fs_info->sectorsize);
- 	struct btrfs_trans_handle *trans = NULL;
- 	struct btrfs_drop_extents_args drop_args = { 0 };
-+	const struct btrfs_file_extent_item *src_ei = (void *)inline_data;
- 	int ret;
- 	struct btrfs_key key;
- 
-@@ -329,7 +330,9 @@ static int clone_copy_inline_extent(struct btrfs_inode *inode,
- 			    btrfs_item_ptr_offset(path->nodes[0],
- 						  path->slots[0]),
- 			    size);
--	btrfs_update_inode_bytes(inode, datal, drop_args.bytes_found);
-+	/* Not datal: the extent can be longer than the file. */
-+	btrfs_update_inode_bytes(inode, btrfs_stack_file_extent_ram_bytes(src_ei),
-+				 drop_args.bytes_found);
- 	btrfs_set_inode_full_sync(inode);
- 	ret = btrfs_inode_set_file_extent_range(inode, 0, aligned_end);
- 	if (unlikely(ret))
-@@ -468,8 +471,12 @@ static int btrfs_clone(struct btrfs_inode *src, struct btrfs_inode *inode,
- 			datao = btrfs_file_extent_offset(leaf, extent);
- 			datal = btrfs_file_extent_num_bytes(leaf, extent);
- 		} else if (type == BTRFS_FILE_EXTENT_INLINE) {
--			/* Take upper bound, may be compressed */
--			datal = btrfs_file_extent_ram_bytes(leaf, extent);
-+			/*
-+			 * Take upper bound, may be compressed. A truncate can
-+			 * leave it longer than the file.
-+			 */
-+			datal = min_t(u64, btrfs_file_extent_ram_bytes(leaf, extent),
-+				      i_size_read(&src->vfs_inode));
- 		}
- 
- 		/*
 
 -- 
 2.98.0
