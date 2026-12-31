@@ -1,127 +1,109 @@
 From: Ernest Borowski <ernest.borowski.git@proton.me>
-Subject: [PATCH v9 00/16] ntfs: compressed write fixes
-Date: Thu, 31 Dec 2026 18:11:32 +0100
-Message-Id: <20261231-b4-ntfs-compress-fix-v9-0-42fb848c3f49@proton.me>
+Date: Thu, 31 Dec 2026 18:11:33 +0100
+Subject: [PATCH v9 01/16] ntfs: do not compress a file that has clusters
+ allocated
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/43RzW6EIBQF4FeZsC4tl39m1fdougC8VpuMTsSaa
- Sa+e8HZWFsTlxcuX84Jd5JwaDGR8+lOBpza1PZdHtzTicTGdx9I2yrPhDOuATjQIGk31onG/nI
- dMCVatzfKUddgjJCMG5Kf5pt8vLBv7485fYVPjGOxykbwCWkYfBebclTIl8Xt8DaWhaZNYz98L
- 8EmKNAjAwf2f4YJKKMoTdTBMe9E9Xod+rHvni9ISoaJr5GdIhPPiLLeacuk8t5sEXEEERkJgXm
- htPca+RaRa0TtILLUAW+tq5gBBVtErZC9f5lUqQOmqp1RRkLcInqN8B1EZ0QIx1BZKWxlt4g5g
- piM1EqwXMYpiH9+xx5BbKlTWbBaOSbgV5J5nn8Ak0iacc4CAAA=
-X-Change-ID: 20261121-b4-ntfs-compress-fix-2e6f17734027
+Message-Id: <20261231-b4-ntfs-compress-fix-v9-1-42fb848c3f49@proton.me>
+References: <20261231-b4-ntfs-compress-fix-v9-0-42fb848c3f49@proton.me>
+In-Reply-To: <20261231-b4-ntfs-compress-fix-v9-0-42fb848c3f49@proton.me>
 To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
  Baolin Liu <liubaolin12138@163.com>
 Cc: ntfs@lists.linux.dev, stable@vger.kernel.org, 
- Ernest Borowski <ernest.borowski.git@proton.me>, 
- Baolin Liu <liubaolin@kylinos.cn>
+ Ernest Borowski <ernest.borowski.git@proton.me>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=4689;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=3099;
  i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=Pd/jAdqxAp+bxgfQn8GOWsvlbFKL9IlmC4kKPF1Fn0k=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmyznqM1DnJxx1/urLPbm1gZHWUTt2yS/jeuM0H+mwU7z
- s9t3aHbUcrCIMbFICumyNLx/0aIT8i3T8vitPpg5rAygQxh4OIUgIlE5jP8T01Jk6roZJrgWm2R
- 6Xy1cWVds70Gz8n6Y8+SjPb1VNzSYvgrv9D1Cpea1g3ue0zFKjefPOi5cGuClPf6E2vv+7DfTVd
- jAQA=
+ bh=vDFZtfcs+zhAkM3NXpTuTPk5MEq+7ruxzfsqemWLZB0=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmyznqOvo/dy793uuDVWPv3uVaODXOzeInrXfQSni/4pX
+ PX0jEpTRykLgxgXg6yYIkvH/xshPiHfPi2L0+qDmcPKBDKEgYtTACaiOpGR4UfgoyuxpzmZj/e+
+ +54X4rKOo3+njui/9ckLuxd+esu+QYLhn/3bwgPn9eXsjNlVd9tEr54XsiLmptSeaRbzH2xn5HS
+ S4gYA
 X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
  fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
 X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Writing to a compressed file on a volume whose free space is fragmented
-overwrites other files, directory index blocks and MFT records.
-ntfs_write_cb() asks for one contiguous run, gets a shorter one, and
-still writes the whole compression block there. Patch 3 fixes that, and
-the other patches fix bugs found while testing it.
+Setting FILE_ATTR_COMPRESSED through the system.ntfs_attrib extended
+attribute is refused for a file that holds data. It is allowed
+for an empty file with clusters that fallocate() with
+FALLOC_FL_KEEP_SIZE allocated past the end of the file. Compressed data
+is kept in blocks of 16 clusters, and nothing makes that allocation end
+on such a block.
 
-The reproducers are in https://github.com/xerrni/linux-ntfs
-(tests/*compressed_*.sh and tests/ntfs_punch_hole_errors.sh). One
-of them, ntfs_compressed_reread, needs patch 1 of Baolin Liu's large
-folio series [2]. That patch applies on top of this series as it is.
-Please take it together with this series, which lets some writes succeed
-that fail today and that depend on correct reads. The series applies
-to ntfs-next ac9b790b8ed.
+A write that stays within the allocated size does not extend
+the allocation. ntfs_write_cb() replaces the runs of the whole block all
+the same, also the part that is not allocated. When the data needs more
+clusters than were allocated, the runlist ends past the allocated size.
+The driver then calls the attribute corrupt after a remount, and
+unlinking the file leaves its clusters marked as used in $Bitmap.
 
-Patch 10 of v6 is gone. Richard Varone's fix for the same bug
-is in ntfs-next now [1].
+This happens today when the allocation starts with a hole. When it does
+not, reading the rest of the block first fails with -EIO at the end
+of the allocation, and the write fails with it. A later patch fixes that
+read, so close this first.
 
-This series conflicts with the delalloc series
-in ntfs_non_resident_attr_punch_hole(). That one also replaces
-ntfs_available_clusters_count(), which patch 4 calls, and uses
-ntfs_rl_punch_hole(), which patch 9 renames. I will rebase whichever
-lands second. It also conflicts with [2] in compress.c and file.c.
+To reproduce it, fallocate() the second cluster of an empty file with
+FALLOC_FL_KEEP_SIZE, set the compressed attribute, write two clusters
+of random data and unmount.
 
-[1] https://lore.kernel.org/all/20261222114623.154272-1-rich.varone271@gmail.com/
-[2] https://lore.kernel.org/all/20261223071424.2567274-1-baolin.liu@linux.dev/
+Refuse to compress a file that has clusters allocated. Also refuse
+to write to a compressed file whose allocation does not end
+on a compression block, because a volume can already hold such a file.
+This also refuses a first write of exactly one whole block, which worked
+before. Another later patch replaces a whole block in the runlist
+at once and relies on this.
 
+Fixes: fc053f05ca28 ("ntfs: add reparse and ea operations")
+Cc: stable@vger.kernel.org
+Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
 ---
-Changes in v9:
-- Patch 1 (was 8): move it to the front. Patch 6 fixes the read error
-  that stops most writes to such a file, so it must come later.
-  The message now says what goes wrong.
-- Patch 9: no error message when memory runs out. Patch 13: Cc stable.
-- Patch 14: do not write the block again that the previous write ended
-  in, and look up mapped clusters under the shared lock. In v8, writes
-  with gaps between them took 1.7 times as long as without the series.
-  Also zero cached pages past the end of the file, so that old data
-  in the last block cannot become file data.
-- Patch 16: use the check for resident-only attributes that is there
-  already, and cover all of them (was: $INDEX_ROOT only).
-- Link to v8: https://patch.msgid.link/20261222-b4-ntfs-compress-fix-v8-0-5d8186590318@proton.me
+ fs/ntfs/ea.c   | 9 +++++++++
+ fs/ntfs/file.c | 9 +++++++++
+ 2 files changed, 18 insertions(+)
 
-Changes in v8:
-- Patch 9: do not copy the runlist. Hyunchul had asked for that in v1,
-  and v7 undid it, sorry. Also check that the range is in the runlist.
-- New patch 11: refuse a store through a mapping that is older than
-  the compressed flag.
-- Patch 12 (was 11): write the data of a small file to disk when
-  it leaves the MFT record, so that a failed write cannot lose it.
-- Patch 14 (was 13): leave a gap without clusters alone.
-- Patch 15 (was 14): correct the Fixes tag.
-- New patch 16: $INDEX_ROOT stays resident on a crafted volume.
-- Link to v7: https://patch.msgid.link/20261222-b4-ntfs-compress-fix-v7-0-f530d07951cd@proton.me
+diff --git a/fs/ntfs/ea.c b/fs/ntfs/ea.c
+index c3066941f37..f9ceac57eac 100644
+--- a/fs/ntfs/ea.c
++++ b/fs/ntfs/ea.c
+@@ -759,6 +759,15 @@ static int ntfs_new_attr_flags(struct ntfs_inode *ni, __le32 fattr)
+ 			err = -EOPNOTSUPP;
+ 			goto err_out;
+ 		}
++		/*
++		 * fallocate() can have allocated clusters past the end of the
++		 * file.  They need not end on a compression block, and
++		 * they hold no compressed data.
++		 */
++		if ((new_aflags & ATTR_IS_COMPRESSED) && ni->allocated_size) {
++			err = -EOPNOTSUPP;
++			goto err_out;
++		}
+ 	}
+ 
+ 	old_name_ofs = le16_to_cpu(a->name_offset);
+diff --git a/fs/ntfs/file.c b/fs/ntfs/file.c
+index 0e168ed348b..c3640e7e465 100644
+--- a/fs/ntfs/file.c
++++ b/fs/ntfs/file.c
+@@ -1137,6 +1137,15 @@ ssize_t ntfs_file_write_iter(struct kiocb *iocb, struct iov_iter *from)
+ 		goto out_lock;
+ 	}
+ 
++	/* Compressed data is written in whole compression blocks. */
++	if (NInoNonResident(ni) && NInoCompressed(ni) &&
++	    ni->allocated_size & (ni->itype.compressed.block_size - 1)) {
++		ntfs_warning(vi->i_sb, "Inode 0x%llx has a partly allocated compression block",
++			     ni->mft_no);
++		ret = -EIO;
++		goto out_lock;
++	}
++
+ 	err = ntfs_file_modified(iocb);
+ 	if (err) {
+ 		ret = err;
 
-To: Namjae Jeon <linkinjeon@kernel.org>
-To: Hyunchul Lee <hyc.lee@gmail.com>
-To: Baolin Liu <liubaolin12138@163.com>
-Cc: ntfs@lists.linux.dev
-
----
-Ernest Borowski (16):
-      ntfs: do not compress a file that has clusters allocated
-      ntfs: do not consume delalloc reservations for compressed writes
-      ntfs: allocate and write a compression block run by run
-      ntfs: reserve the clusters of a compression block before allocating
-      ntfs: allow index root resizes in compressed directories
-      ntfs: read pages past the initialized size of a compressed file as zeroes
-      ntfs: fix compressed writes past 2 GiB
-      ntfs: hold mrec_lock while a compressed write updates the mapping pairs
-      ntfs: keep the old compression block until the new one is in place
-      ntfs: restore the runlist when a hole punch cannot be written
-      ntfs: refuse a store through a mapping of a compressed file
-      ntfs: do not write uninitialized pages after a short copy
-      ntfs: return a short count when a compressed write fails midway
-      ntfs: zero what a compressed write leaves before it
-      ntfs: do not give a small compressed file 4 GiB of allocated size
-      ntfs: keep attributes resident that must be, whatever $AttrDef says
-
- fs/ntfs/attrib.c   | 159 +++++++++++++++------
- fs/ntfs/attrib.h   |   2 +
- fs/ntfs/compress.c | 398 ++++++++++++++++++++++++++++++++++++++++-------------
- fs/ntfs/ea.c       |   9 ++
- fs/ntfs/file.c     |  27 +++-
- fs/ntfs/inode.c    |   1 +
- fs/ntfs/inode.h    |   3 +
- fs/ntfs/runlist.c  |   4 +-
- fs/ntfs/runlist.h  |   2 +-
- 9 files changed, 460 insertions(+), 145 deletions(-)
----
-base-commit: ac9b790b8ed2d225382caa0d815b68bcdf4bac1e
-change-id: 20261121-b4-ntfs-compress-fix-2e6f17734027
-
-Best regards,
---  
-Ernest Borowski <ernest.borowski.git@proton.me>
+-- 
+2.98.0
 
