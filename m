@@ -1,11 +1,11 @@
 From: George Moussalem <george.moussalem@outlook.com>
-Date: Thu, 31 Dec 2026 13:42:45 +0400
-Subject: [PATCH v5 05/13] phy: qualcomm: qcom-uniphy-pcie-usb3-28lp:
- Refactor init regs table definitions
+Date: Thu, 31 Dec 2026 13:42:46 +0400
+Subject: [PATCH v5 06/13] phy: qualcomm: qcom-uniphy-pcie-usb3-28lp: Use
+ bulk reset_control API
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261231-ipq5018-usb3-v5-5-487dc1ef1241@outlook.com>
+Message-Id: <20261231-ipq5018-usb3-v5-6-487dc1ef1241@outlook.com>
 References: <20261231-ipq5018-usb3-v5-0-487dc1ef1241@outlook.com>
 In-Reply-To: <20261231-ipq5018-usb3-v5-0-487dc1ef1241@outlook.com>
 To: Vinod Koul <vkoul@kernel.org>, 
@@ -23,110 +23,111 @@ To: Vinod Koul <vkoul@kernel.org>,
  Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 Cc: linux-arm-msm@vger.kernel.org, linux-phy@lists.infradead.org, 
  devicetree@vger.kernel.org, linux-usb@vger.kernel.org, 
- Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>, 
  Stanislaw Pal <kuncy7@gmail.com>, 
  Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>, 
  George Moussalem <george.moussalem@outlook.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798710168; l=2585;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798710168; l=3364;
  i=george.moussalem@outlook.com; s=20250321; h=from:subject:message-id;
- bh=pHIDe29ajvZSlIs5tNF3eUBP7fFHXhJL5oJ8n3BCBxo=;
- b=gxMA9nniGAatEZY9+IVn98na6GS4b2X208QgVj54LFoFqc8KBpc6/x/VBpD2iY1ZatLKZ/9HJ
- dXHeliHLpXbCnlMoEtwyiEIGAgvRUq9dop++FE2N1UtXAY8AfuhYzS7
+ bh=4mqLuJgUi34s0ClepTRw6bWuLH+tjy+aqJfAaFo3TYs=;
+ b=yDbB2gF/+TOOWvmQxMrdgcEyZZ3C5vHQbbayiKooIKGlsCTKd4CE0f/qlK4rqs3e5aT1AHrFH
+ Kcd4N+Tc7DOCfdnmeC8e4E0Cbk8dDXAysoqEHdYcZ1aJx5GuXd08DTs
 X-Developer-Key: i=george.moussalem@outlook.com; a=ed25519;
  pk=/PuRTSI9iYiHwcc6Nrde8qF4ZDhJBlUgpHdhsIjnqIk=
 X-Endpoint-Received: by B4 Relay for george.moussalem@outlook.com/20250321 with auth_id=364
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Refactor the IPQ5018/IPQ5332 UNIPHY PCIe init data by introducing a
-helper macro for register/value entries and converting open-coded struct
-initializers to the compact form.
+Switch to using bulk reset_control functions to prepare the driver for
+managing multiple resets, acquiring reset controls by name, and
+uniformly storing resets in the private data structure to enable support
+for future combo PHY functionality requiring multiple resets.
 
-No functional change intended.
-
-Reviewed-by: Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>
 Tested-by: Stanislaw Pal <kuncy7@gmail.com>
 Reviewed-by: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
 Signed-off-by: George Moussalem <george.moussalem@outlook.com>
 ---
- .../phy/qualcomm/phy-qcom-uniphy-pcie-usb3-28lp.c  | 60 +++++++---------------
- 1 file changed, 19 insertions(+), 41 deletions(-)
+ .../phy/qualcomm/phy-qcom-uniphy-pcie-usb3-28lp.c  | 31 ++++++++++++++++------
+ 1 file changed, 23 insertions(+), 8 deletions(-)
 
 diff --git a/drivers/phy/qualcomm/phy-qcom-uniphy-pcie-usb3-28lp.c b/drivers/phy/qualcomm/phy-qcom-uniphy-pcie-usb3-28lp.c
-index 386bdc782ea8..701c7e886a9b 100644
+index 701c7e886a9b..2531c1856dba 100644
 --- a/drivers/phy/qualcomm/phy-qcom-uniphy-pcie-usb3-28lp.c
 +++ b/drivers/phy/qualcomm/phy-qcom-uniphy-pcie-usb3-28lp.c
-@@ -72,51 +72,29 @@ struct qcom_uniphy {
+@@ -67,7 +67,8 @@ struct qcom_uniphy {
+ 	const struct qcom_uniphy_data *data;
+ 	struct clk_bulk_data *clks;
+ 	int num_clks;
+-	struct reset_control *resets;
++	struct reset_control_bulk_data *resets;
++	int num_resets;
+ 	void __iomem *base;
  	int lanes;
  };
+@@ -136,7 +137,7 @@ static int qcom_uniphy_pcie_power_off(struct phy *x)
  
-+#define PHY_INIT_CFG(o, v)		\
-+	{				\
-+		.offset = o,		\
-+		.val = v,		\
+ 	clk_bulk_disable_unprepare(phy->num_clks, phy->clks);
+ 
+-	return reset_control_assert(phy->resets);
++	return reset_control_bulk_assert(phy->num_resets, phy->resets);
+ }
+ 
+ static int qcom_uniphy_pcie_power_on(struct phy *x)
+@@ -144,7 +145,7 @@ static int qcom_uniphy_pcie_power_on(struct phy *x)
+ 	struct qcom_uniphy *phy = phy_get_drvdata(x);
+ 	int ret;
+ 
+-	ret = reset_control_assert(phy->resets);
++	ret = reset_control_bulk_assert(phy->num_resets, phy->resets);
+ 	if (ret) {
+ 		dev_err(phy->dev, "reset assert failed (%d)\n", ret);
+ 		return ret;
+@@ -152,7 +153,7 @@ static int qcom_uniphy_pcie_power_on(struct phy *x)
+ 
+ 	usleep_range(RST_ASSERT_DELAY_MIN_US, RST_ASSERT_DELAY_MAX_US);
+ 
+-	ret = reset_control_deassert(phy->resets);
++	ret = reset_control_bulk_deassert(phy->num_resets, phy->resets);
+ 	if (ret) {
+ 		dev_err(phy->dev, "reset deassert failed (%d)\n", ret);
+ 		return ret;
+@@ -176,19 +177,33 @@ static int qcom_uniphy_pcie_power_on(struct phy *x)
+ static int qcom_uniphy_pcie_usb3_get_resources(struct platform_device *pdev,
+ 					       struct qcom_uniphy *phy)
+ {
++	struct device *dev = phy->dev;
+ 	struct resource *res;
++	int i, count, ret;
+ 
+ 	phy->base = devm_platform_get_and_ioremap_resource(pdev, 0, &res);
+ 	if (IS_ERR(phy->base))
+ 		return PTR_ERR(phy->base);
+ 
+-	phy->num_clks = devm_clk_bulk_get_all(phy->dev, &phy->clks);
++	phy->num_clks = devm_clk_bulk_get_all(dev, &phy->clks);
+ 	if (phy->num_clks < 0)
+ 		return phy->num_clks;
+ 
+-	phy->resets = devm_reset_control_array_get_exclusive(phy->dev);
+-	if (IS_ERR(phy->resets))
+-		return PTR_ERR(phy->resets);
++	count = of_count_phandle_with_args(dev->of_node, "resets", "#reset-cells");
++	if (count < 0)
++		return count;
++
++	phy->resets = devm_kcalloc(dev, count, sizeof(*phy->resets), GFP_KERNEL);
++	if (!phy->resets)
++		return -ENOMEM;
++
++	for (i = 0; i < count; i++) {
++		phy->resets[i].rstc = devm_reset_control_get_exclusive_by_index(dev, i);
++		if (IS_ERR(phy->resets[i].rstc))
++			return PTR_ERR(phy->resets[i].rstc);
 +	}
 +
- static const struct qcom_uniphy_regs ipq5018_pcie_regs[] = {
--	{
--		.offset = SSCG_CTRL_REG_4,
--		.val = 0x1cb9,
--	}, {
--		.offset = SSCG_CTRL_REG_5,
--		.val = 0x023a,
--	}, {
--		.offset = SSCG_CTRL_REG_3,
--		.val = 0xd360,
--	}, {
--		.offset = SSCG_CTRL_REG_1,
--		.val = 0x1,
--	}, {
--		.offset = SSCG_CTRL_REG_2,
--		.val = 0xeb,
--	}, {
--		.offset = CDR_CTRL_REG_4,
--		.val = 0x3f9,
--	}, {
--		.offset = CDR_CTRL_REG_5,
--		.val = 0x1c9,
--	}, {
--		.offset = CDR_CTRL_REG_2,
--		.val = 0x419,
--	}, {
--		.offset = CDR_CTRL_REG_1,
--		.val = 0x200,
--	}, {
--		.offset = PCS_INTERNAL_CONTROL_2,
--		.val = 0xf101,
--	},
-+	PHY_INIT_CFG(SSCG_CTRL_REG_4, 0x1cb9),
-+	PHY_INIT_CFG(SSCG_CTRL_REG_5, 0x023a),
-+	PHY_INIT_CFG(SSCG_CTRL_REG_3, 0xd360),
-+	PHY_INIT_CFG(SSCG_CTRL_REG_1, 0x1),
-+	PHY_INIT_CFG(SSCG_CTRL_REG_2, 0xeb),
-+	PHY_INIT_CFG(CDR_CTRL_REG_4, 0x3f9),
-+	PHY_INIT_CFG(CDR_CTRL_REG_5, 0x1c9),
-+	PHY_INIT_CFG(CDR_CTRL_REG_2, 0x419),
-+	PHY_INIT_CFG(CDR_CTRL_REG_1, 0x200),
-+	PHY_INIT_CFG(PCS_INTERNAL_CONTROL_2, 0xf101),
- };
++	phy->num_resets = count;
  
- static const struct qcom_uniphy_regs ipq5332_pcie_regs[] = {
--	{
--		.offset = PHY_CFG_PLLCFG,
--		.val = 0x30,
--	}, {
--		.offset = PHY_CFG_EIOS_DTCT_REG,
--		.val = 0x53ef,
--	}, {
--		.offset = PHY_CFG_GEN3_ALIGN_HOLDOFF_TIME,
--		.val = 0xcf,
--	},
-+	PHY_INIT_CFG(PHY_CFG_PLLCFG, 0x30),
-+	PHY_INIT_CFG(PHY_CFG_EIOS_DTCT_REG, 0x53ef),
-+	PHY_INIT_CFG(PHY_CFG_GEN3_ALIGN_HOLDOFF_TIME, 0xcf),
- };
- 
- static const struct qcom_uniphy_data ipq5018_pcie_data = {
+ 	return 0;
+ }
 
 -- 
 2.53.0
