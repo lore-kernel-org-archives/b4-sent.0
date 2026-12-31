@@ -1,72 +1,112 @@
-From: Zeng Wenzheng <zengwenzheng@ncti-gba.cn>
-Date: Thu, 31 Dec 2026 18:11:42 +0800
-Subject: [PATCH] null_blk: Reject out-of-range sectors when setting zone
- conditions
+From: Rahul Kumar Rai <learn.rahul.rai@gmail.com>
+Date: Thu, 31 Dec 2026 17:35:51 +0530
+Subject: [PATCH v2] drm/xe/userptr: Wait for the deferred TLB invalidation
+ before unmapping
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261231-nullblk-zone-range-v1-1-685bd66e80ac@ncti-gba.cn>
-X-B4-Tracking: v=1; b=H4sIAF0qNmsC/yWMQQ6CMBBFr0Jm7SS0hEK8inHR1kFGazEdMEbC3
- Wlx+X7+eysIJSaBc7VCog8LTzGDOlXgRxvvhHzLDLrWRulGYVxCcOGJvykSpuPRd60xXtVNN/S
- QxXeigb9H9HL9syzuQX4upfJwVghdtv1YppflCNu2A80OCveNAAAA
-X-Change-ID: 20261231-nullblk-zone-range-87566c1037f8
-To: axboe@kernel.dk, linux-block@vger.kernel.org
-Cc: shinichiro.kawasaki@wdc.com, dlemoal@kernel.org
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798711903; l=1758;
- i=zengwenzheng@ncti-gba.cn; s=nctigba01; h=from:subject:message-id;
- bh=akBctQx2rPqZhBcjOcvJqXy0mMqBLI1uNaZMdNLdBPI=;
- b=wj2/dOjJD4k7uHoA0bJULSpXaapQQR0HFiXwKu4ZJMpk9g8XBHGGeiI+jL8AXSkZKW+X+f24I
- 6seml919qP4BF3K4nvIo5yTNPrt8h37k463hvhaoksXNRqmhMZYL+mz
-X-Developer-Key: i=zengwenzheng@ncti-gba.cn; a=ed25519;
- pk=mzZOBwIIcXrlIx91GE+d+0VlVsFSE6X9j6CF09cRh+8=
-X-Endpoint-Received: by B4 Relay for zengwenzheng@ncti-gba.cn/nctigba01 with auth_id=2044
+Message-Id: <20261231-gift-2-1231-173201-v2-1-e0a8d6f434e0@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMMQ6DMAyF4atEnrGEHRREr1IxtMQBM9AqSatKK
+ HdvgO19w/t3SBJVEtzMDlG+mvS1VXBjYFoe2yyovhq4ZUdsCWcNGRnPTb3lltBz74PzJK4boB7
+ fUYL+zuh9vJw+z1WmfJSglD/tSrchdgAAAA==
+X-Change-ID: 20261231-gift-2-1231-173201-d27df6d1e649
+To: Matthew Brost <matthew.brost@intel.com>, 
+ =?utf-8?q?Thomas_Hellstr=C3=B6m?= <thomas.hellstrom@linux.intel.com>, 
+ Rodrigo Vivi <rodrigo.vivi@intel.com>, David Airlie <airlied@gmail.com>, 
+ Simona Vetter <simona@ffwll.ch>
+Cc: intel-xe@lists.freedesktop.org, dri-devel@lists.freedesktop.org, 
+ linux-kernel@vger.kernel.org, Rahul Kumar Rai <learn.rahul.rai@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798718753; l=3403;
+ i=learn.rahul.rai@gmail.com; s=20260822; h=from:subject:message-id;
+ bh=2FszXzLGbOcIyjWk6xI3CNd+vMvbiKymk/7duYEh3Qk=;
+ b=RFV9WSEk7VLvD6KPObaQPisdC8eand7owia0jgYX7GfxN8XSN1cUt7zuCh75CuGWXZ4++pRDQ
+ EzdD2i3FZhpA6nYGmgCQb3vSE6lwM87GNKUtWDQuHZPoa6sirttffUW
+X-Developer-Key: i=learn.rahul.rai@gmail.com; a=ed25519;
+ pk=FKMDyIZj21KmruJbeSaCjxqun1AusvFUl0dM21tRMF4=
+X-Endpoint-Received: by B4 Relay for learn.rahul.rai@gmail.com/20260822 with auth_id=970
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Writing 6144 to zone_offline on a 3 MiB device with 2 MiB zones
-takes the last zone offline even though the last sector is 6143.
-The same problem affects zone_readonly.
+If userptr->finish is already in use, xe_vma_userptr_do_inval() falls
+back to xe_vm_invalidate_vma(). When the owner of the finish has deferred
+its TLB wait, tile_invalidated is already set, so xe_vm_invalidate_vma()
+finds nothing to zap and returns without waiting. The pages are then
+unmapped while the owner's TLB invalidation is still in flight:
 
-zone_cond_store() checks only the zone number. When the last zone
-is shorter than the zone size, sectors beyond the end of the device
-can still map to that zone.
+  invalidation A                    invalidation B, same userptr
+  zap PTEs, submit TLB inval,
+  return &finish
+                                    finish in use
+                                    xe_vm_invalidate_vma(): no wait
+                                    unmap pages, return NULL
+                                    caller frees the pages
+  (TLB inval still in flight)
+  invalidate_finish: wait
 
-Check the sector against the device capacity as well, so that these
-writes return -EINVAL without changing the zone condition.
+Two threads unmapping different pages of the same userptr can hit this.
 
-Developed with assistance from OpenAI Codex.
+Wait for userptr->inval_batch if tlb_inval_submitted is set. If it is not
+set, pass1 took the finish because of an unsignaled bind fence and nothing
+has been zapped yet, so keep the xe_vm_invalidate_vma() call there.
 
-Fixes: d3a5738849e0 ("null_blk: support read-only and offline zone conditions")
-Signed-off-by: Zeng Wenzheng <zengwenzheng@ncti-gba.cn>
+Found by reading the code and checked with a TLA+ model. Compile tested
+only, I don't have hardware for fault mode. AI assistants (Claude Code)
+helped with the analysis, the patch and this message.
+
+Fixes: f7093ebf612f ("drm/xe/userptr: Defer Waiting for TLB invalidation to the second pass if possible")
+Signed-off-by: Rahul Kumar Rai <learn.rahul.rai@gmail.com>
 ---
-Tested in x86_64 and arm64 QEMU guests with 2 MiB zones. On a 3 MiB
-device, writes of 6144 and 8191 to zone_readonly and zone_offline
-now fail with EINVAL. BLKREPORTZONE confirmed that the zone condition
-and write pointer stayed unchanged. Sector 6143 still worked, as did
-sector 8191 on a 4 MiB device.
+Changes in v2:
+- Wait for the deferred batch instead of also calling
+  xe_vm_invalidate_vma(), which has nothing to zap there and whose
+  CONFIG_PROVE_LOCKING dma-resv check could fire spuriously after the
+  wait (Matthew Brost, Sashiko)
+- Keep the call for a finish that pass1 took because of a pending bind
+  fence. Nothing has been zapped on that path yet. Say so in the code
+  and in the commit message.
+- Link to v1: https://lore.kernel.org/r/20261223-userptr-tlb-wait-v1-1-57cd101144d6@gmail.com
 ---
- drivers/block/null_blk/zoned.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+ drivers/gpu/drm/xe/xe_userptr.c | 21 +++++++++++++++++++--
+ 1 file changed, 19 insertions(+), 2 deletions(-)
 
-diff --git a/drivers/block/null_blk/zoned.c b/drivers/block/null_blk/zoned.c
-index 28689f15a01a..39856951141a 100644
---- a/drivers/block/null_blk/zoned.c
-+++ b/drivers/block/null_blk/zoned.c
-@@ -837,7 +837,7 @@ ssize_t zone_cond_store(struct nullb_device *dev, const char *page,
- 		return ret;
- 
- 	zone_no = null_zone_no(dev, sector);
--	if (zone_no >= dev->nr_zones) {
-+	if (zone_no >= dev->nr_zones || sector >= mb_to_sects(dev->size)) {
- 		pr_err("Sector out of range\n");
- 		return -EINVAL;
+diff --git a/drivers/gpu/drm/xe/xe_userptr.c b/drivers/gpu/drm/xe/xe_userptr.c
+index 39806ca9f54a..c2aed309eeb6 100644
+--- a/drivers/gpu/drm/xe/xe_userptr.c
++++ b/drivers/gpu/drm/xe/xe_userptr.c
+@@ -166,8 +166,25 @@ xe_vma_userptr_do_inval(struct xe_vm *vm, struct xe_userptr_vma *uvma, bool is_d
+ 			XE_WARN_ON(err);
+ 			return &userptr->finish;
+ 		}
+-		err = xe_vm_invalidate_vma(vma);
+-		XE_WARN_ON(err);
++		if (userptr->tlb_inval_submitted) {
++			/*
++			 * The owner of userptr->finish has zapped the PTEs
++			 * and submitted the TLB invalidation, but has not
++			 * waited for it. xe_vm_invalidate_vma() would find
++			 * nothing to zap and return at once. Wait for the
++			 * owner's TLB invalidation instead, or the pages
++			 * would be unmapped while the GPU may still reach
++			 * them through stale TLB entries.
++			 */
++			xe_tlb_inval_batch_wait(&userptr->inval_batch);
++		} else {
++			/*
++			 * The finish was taken in pass1 because a bind fence
++			 * was still pending. Nothing has been zapped yet.
++			 */
++			err = xe_vm_invalidate_vma(vma);
++			XE_WARN_ON(err);
++		}
  	}
+ 
+ 	if (is_deferred)
 
 ---
-base-commit: 062843af5ed098ee4487524c0646c9d0257354f6
-change-id: 20261231-nullblk-zone-range-87566c1037f8
+base-commit: 956b03b2ecdd6305e204079df5d78236c049da40
+change-id: 20261231-gift-2-1231-173201-d27df6d1e649
 
 Best regards,
 --  
-Zeng Wenzheng <zengwenzheng@ncti-gba.cn>
+Rahul Kumar Rai <learn.rahul.rai@gmail.com>
 
