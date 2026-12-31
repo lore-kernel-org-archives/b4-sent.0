@@ -1,99 +1,128 @@
-From: Han Gao <gaohan@iscas.ac.cn>
-Date: Thu, 31 Dec 2026 23:30:09 +0800
-Subject: [PATCH] riscv: cpufeature: Disable Ssqosid when srmcfg is not
- accessible
+From: Daroc Alden <setupminimal@gmail.com>
+Date: Thu, 31 Dec 2026 10:38:16 -0500
+Subject: [PATCH] drm/amdgpu: fix incomplete access issue in
+ amdgpu_ttm_access_memory_sdma()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261231-riscv-ssqosid-probe-v1-1-0de6118995a2@iscas.ac.cn>
-X-B4-Tracking: v=1; b=H4sIAAB1NmsC/x3MMQqAMAxA0atIZgO20iJeRRxsjZrFagIilN7d4
- viG/zMoCZPC2GQQelg5nRWmbSAey7kT8loNtrPe2N6gsMYHVe+kvOIlKRC6EOJgN+8MOajlJbT
- x+1+nuZQPMo1IT2UAAAA=
-X-Change-ID: 20261231-riscv-ssqosid-probe-5bbc82f651e5
-To: Paul Walmsley <pjw@kernel.org>, Palmer Dabbelt <palmer@dabbelt.com>, 
- Albert Ou <aou@eecs.berkeley.edu>, Alexandre Ghiti <alex@ghiti.fr>, 
- Drew Fustini <fustini@kernel.org>, 
- =?utf-8?q?Kornel_Dul=C4=99ba?= <mindal@semihalf.com>
-Cc: Han Gao <rabenda.cn@gmail.com>, linux-riscv@lists.infradead.org, 
- linux-kernel@vger.kernel.org, Han Gao <gaohan@iscas.ac.cn>
-X-Mailer: b4 0.14.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798731015; l=2637;
- i=gaohan@iscas.ac.cn; s=20261021; h=from:subject:message-id;
- bh=odrNpdaPYW7pmZl/DZ1AH96dHqZlkuMM4xRRtNqqD+Y=;
- b=EpM8xGQnbbAfDHeEH1ptOl2HO94FzmYfqu/rjzlr30dkPI3evhJ6NTX4uYJgEuHJ7ycdiDjoR
- VDUj5vZ8oZfD583CbTJZ2WgZtT+qJycLb28AXKERKB4PXmfJfLql0Ke
-X-Developer-Key: i=gaohan@iscas.ac.cn; a=ed25519;
- pk=J8WHEK3filS86QaCaIHDGafqhxKyQ4K7+vFgRirTIiY=
-X-Endpoint-Received: by B4 Relay for gaohan@iscas.ac.cn/20261021 with auth_id=1262
+Message-Id: <20261231-b4-amdgpu-vram-v1-1-6b8c3acebd0d@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAOd2NmsC/yWM2w7CIBBEf6XZZzcK1gv+ivFhgZViAjZAmyZN/
+ 12wT5MzmTkrZE6eMzy6FRLPPvtvrCAOHZiBomP0tjLIk7wKeRaoe6Rg3TjhnCjgXRGZm5IX2Su
+ opzHx2y9/4fO1c570h01plrbQlBl1omiGVu2yYw3MhZyPDm0KGHkpsG0/TaN4AaAAAAA=
+X-Change-ID: 20261231-b4-amdgpu-vram-89aac7925249
+To: Alex Deucher <alexander.deucher@amd.com>, 
+ =?utf-8?q?Christian_K=C3=B6nig?= <christian.koenig@amd.com>, 
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
+ Jonathan Kim <jonathan.kim@amd.com>
+Cc: amd-gfx@lists.freedesktop.org, dri-devel@lists.freedesktop.org, 
+ linux-kernel@vger.kernel.org, Felix.Kuehling@amd.com, 
+ Samuel Zhang <guoqing.zhang@amd.com>, stable@vger.kernel.org, 
+ Daroc Alden <setupminimal@gmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=openpgp-sha256; l=3917;
+ i=setupminimal@gmail.com; h=from:subject:message-id;
+ bh=bm6mQykCzowtzxYwsT0to+vA9IjpQ6V1TJ/iEHeMEXs=;
+ b=owGbwMvMwCF4WebXKytRpjuMp9WSGLLNyn5emrJ84ot5s13LHppWv1Sa7h8sdjPNQZ2BY8Pxn
+ lmHQlNudExkYRDkYLAUU2Th+bBIwneHyH+57lYTmDmsTCBDpEUaGICAhYEvNzGv1EjHSM9U21DP
+ EMjQMWLg4hSAqV65ipGh58zuLt/l6yNDeXxLbufW3w7w0s/RmvXROaKu//SrzvajjAytv/Nq7ed
+ uTHu/Zl6CvI7v90sP9d4lL163YrL7mQgLVeE5AA==
+X-Developer-Key: i=setupminimal@gmail.com; a=openpgp;
+ fpr=0CF0A2184DB814FF1E8B8534D31CFAEA3A1502DC
+X-Endpoint-Received: by B4 Relay for setupminimal@gmail.com/default with auth_id=2065
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-If the firmware lists Ssqosid but S-mode cannot access srmcfg, the first
-context switch panics:
+From: Samuel Zhang <guoqing.zhang@amd.com>
 
-  Oops - illegal instruction [#1]
-  epc : __schedule+0x680/0x10a8
-  badaddr: 0000000018169073 cause: 0000000000000002
+A non-page-aligned, page-length access to video memory can return (or
+overwrite) unrelated pages. The existing code ignores the remaining size
+of the contiguous memory block on the VRAM side, and copies a whole page
+unconditionally.
 
-Probe srmcfg on the boot hart and disable Ssqosid if the access traps.
+The fix is to copy in a loop, copying only up to the end of the current
+block on each pass. Samuel Zhang noticed this problem in 2024, and sent a
+patch [1], but it was never applied. This commit is almost the same,
+except that the addresses are separated out into their own variables and
+the non-VRAM address is advanced inside the loop, as reviewers at the
+time asked.
 
-Fixes: 326ba66db949 ("riscv: Add support for srmcfg CSR from Ssqosid extension")
-Signed-off-by: Han Gao <gaohan@iscas.ac.cn>
+[1]: https://lore.kernel.org/all/20240812065929.1842802-2-guoqing.zhang@amd.com/
+
+While working on an unrelated kernel project with me, Claude noticed
+that Zhang's patch had never been applied, and the bug was still
+reachable. On my Navi 14 card, with a 7.3.10-based kernel, 524 of 2,048
+unaligned reads triggered the bug. I didn't test the write path, but by
+inspection I would expect a similar rate. With this patch applied, the
+bug could not be reproduced on either path.
+
+Fixes: 590e86fe3462 ("drm/amdgpu: fix broken debug sdma vram access function")
+Cc: stable@vger.kernel.org
+Signed-off-by: Samuel Zhang <guoqing.zhang@amd.com>
+[setupminimal@gmail.com: had Claude split variables and advance pointer]
+Assisted-by: Claude:claude-opus-5-6 sparse
+Signed-off-by: Daroc Alden <setupminimal@gmail.com>
 ---
-Tested on Lanxin LX500, and in QEMU with ssqosid added to riscv,isa-extensions.
----
- arch/riscv/kernel/cpufeature.c | 19 ++++++++++++++++++-
- 1 file changed, 18 insertions(+), 1 deletion(-)
+ drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.c | 26 ++++++++++++++++----------
+ 1 file changed, 16 insertions(+), 10 deletions(-)
 
-diff --git a/arch/riscv/kernel/cpufeature.c b/arch/riscv/kernel/cpufeature.c
-index 42abd59c2cca5e49209949fe8108c61636a0bc64..1c02e36e6b6dba0ba44a07e4e7dec4f942f42f8c 100644
---- a/arch/riscv/kernel/cpufeature.c
-+++ b/arch/riscv/kernel/cpufeature.c
-@@ -17,6 +17,7 @@
- #include <linux/of.h>
- #include <asm/acpi.h>
- #include <asm/alternative.h>
-+#include <asm/asm-extable.h>
- #include <asm/bugs.h>
- #include <asm/cacheflush.h>
- #include <asm/cpufeature.h>
-@@ -384,6 +385,22 @@ static int riscv_ext_ssccfg_validate(const struct riscv_isa_ext_data *data,
- 	return -EPROBE_DEFER;
- }
+diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.c
+index 642150d60c4b..b6c6c929ecb4 100644
+--- a/drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.c
++++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.c
+@@ -1609,7 +1609,7 @@ static int amdgpu_ttm_access_memory_sdma(struct ttm_buffer_object *bo,
+ 	struct amdgpu_res_cursor src_mm;
+ 	struct amdgpu_job *job;
+ 	struct dma_fence *fence;
+-	uint64_t src_addr, dst_addr;
++	uint64_t vram_addr, gart_addr;
+ 	unsigned int num_dw;
+ 	int r, idx;
  
-+static int riscv_ext_ssqosid_validate(const struct riscv_isa_ext_data *data,
-+				      const unsigned long *isa_bitmap)
-+{
-+	/* Firmware may list Ssqosid without setting mstateen0.SRMCFG */
-+	asm goto("1:	csrr	t0, " __stringify(CSR_SRMCFG) "\n"
-+		 "2:	csrw	" __stringify(CSR_SRMCFG) ", t0\n"
-+		 _ASM_EXTABLE(1b, %l[fault])
-+		 _ASM_EXTABLE(2b, %l[fault])
-+		 : : : "t0" : fault);
-+
-+	return 0;
-+fault:
-+	pr_warn_once("Ssqosid detected in ISA string, disabling as srmcfg is not accessible\n");
-+	return -EINVAL;
-+}
-+
- static const unsigned int riscv_zk_sub_exts[] = {
- 	RISCV_ISA_EXT_ZBKB,
- 	RISCV_ISA_EXT_ZBKC,
-@@ -689,7 +706,7 @@ const struct riscv_isa_ext_data riscv_isa_ext[] = {
- 	__RISCV_ISA_EXT_DATA(sscofpmf, RISCV_ISA_EXT_SSCOFPMF),
- 	__RISCV_ISA_EXT_DATA(sscsrind, RISCV_ISA_EXT_SSCSRIND),
- 	__RISCV_ISA_EXT_SUPERSET(ssnpm, RISCV_ISA_EXT_SSNPM, riscv_xlinuxenvcfg_exts),
--	__RISCV_ISA_EXT_DATA(ssqosid, RISCV_ISA_EXT_SSQOSID),
-+	__RISCV_ISA_EXT_DATA_VALIDATE(ssqosid, RISCV_ISA_EXT_SSQOSID, riscv_ext_ssqosid_validate),
- 	__RISCV_ISA_EXT_DATA(sstc, RISCV_ISA_EXT_SSTC),
- 	__RISCV_ISA_EXT_DATA(svade, RISCV_ISA_EXT_SVADE),
- 	__RISCV_ISA_EXT_DATA_VALIDATE(svadu, RISCV_ISA_EXT_SVADU, riscv_ext_svadu_validate),
+@@ -1625,7 +1625,8 @@ static int amdgpu_ttm_access_memory_sdma(struct ttm_buffer_object *bo,
+ 	if (write)
+ 		memcpy(adev->mman.sdma_access_ptr, buf, len);
+ 
+-	num_dw = ALIGN(adev->mman.buffer_funcs->copy_num_dw, 8);
++	/* A page can be in two blocks of VRAM, if offset is unaligned. */
++	num_dw = ALIGN(adev->mman.buffer_funcs->copy_num_dw * 2, 8);
+ 	r = amdgpu_job_alloc_with_ib(adev, &adev->mman.default_entity.base,
+ 				     AMDGPU_FENCE_OWNER_UNDEFINED,
+ 				     num_dw * 4, AMDGPU_IB_POOL_DELAYED,
+@@ -1635,15 +1636,20 @@ static int amdgpu_ttm_access_memory_sdma(struct ttm_buffer_object *bo,
+ 		goto out;
+ 
+ 	mutex_lock(&adev->mman.default_entity.lock);
++	gart_addr = amdgpu_bo_gpu_offset(adev->mman.sdma_access_bo);
+ 	amdgpu_res_first(abo->tbo.resource, offset, len, &src_mm);
+-	src_addr = amdgpu_ttm_domain_start(adev, bo->resource->mem_type) +
+-		src_mm.start;
+-	dst_addr = amdgpu_bo_gpu_offset(adev->mman.sdma_access_bo);
+-	if (write)
+-		swap(src_addr, dst_addr);
+-
+-	amdgpu_emit_copy_buffer(adev, &job->ibs[0], src_addr, dst_addr,
+-				PAGE_SIZE, 0);
++	while (src_mm.remaining) {
++		vram_addr = amdgpu_ttm_domain_start(adev, bo->resource->mem_type) +
++			src_mm.start;
++		if (write)
++			amdgpu_emit_copy_buffer(adev, &job->ibs[0], gart_addr,
++						vram_addr, src_mm.size, 0);
++		else
++			amdgpu_emit_copy_buffer(adev, &job->ibs[0], vram_addr,
++						gart_addr, src_mm.size, 0);
++		gart_addr += src_mm.size;
++		amdgpu_res_next(&src_mm, src_mm.size);
++	}
+ 
+ 	fence = amdgpu_ttm_job_submit(adev, &adev->mman.default_entity, job, num_dw);
+ 	mutex_unlock(&adev->mman.default_entity.lock);
 
 ---
-base-commit: f69035c81d74357401522b7e4275fa6d7f482a85
-change-id: 20261231-riscv-ssqosid-probe-5bbc82f651e5
+base-commit: e7b61e848adbfe70a19a9505852d853cd9c8ffde
+change-id: 20261231-b4-amdgpu-vram-89aac7925249
 
 Best regards,
--- 
-Han Gao <gaohan@iscas.ac.cn>
+--  
+Daroc Alden (they/them)
+Editor, LWN | https://lwn.net
 
