@@ -1,101 +1,77 @@
-From: Petr Hodina <petr.hodina@protonmail.com>
-Date: Thu, 31 Dec 2026 19:20:35 +0100
-Subject: [PATCH] arm64: dts: rockchip: Enable USB peripheral mode on
- PinePhone Pro
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH net 0/3] net: ethernet: mtk_eth_soc: fix stale and unbound
+ offloaded flows
+Date: Thu, 31 Dec 2026 19:04:13 +0000
+Message-Id: <20261231-mtk-ppe-flow-fixes-v1-0-4db1d50e6e8e@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261231-b4-pinephonepro-uboot-v1-1-7cee52710e32@protonmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqEMAyF4atI1ga0tIpzlcFFq1HjoimtiiDe3
- TqzefAt3n9BosiU4FNcEOngxOIz6rKAYbF+JuQxG1Slmlopg05jYE9hkTxRcHciG9pm6rTWnTW
- tgfwNkSY+f91v/3fa3UrD9sbgvh+5zuKweQAAAA==
-X-Change-ID: 20261225-b4-pinephonepro-uboot-a6f94449a575
-To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Heiko Stuebner <heiko@sntech.de>
-Cc: devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- linux-rockchip@lists.infradead.org, Rudraksha Gupta <guptarud@gmail.com>, 
- Quentin Schulz <quentin.schulz@cherry.de>, Ondrej Jirman <megi@xff.cz>, 
- David Heidelberg <david@ixit.cz>, Petr Hodina <petr.hodina@protonmail.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798741243; l=2124;
- i=petr.hodina@protonmail.com; s=20260107; h=from:subject:message-id;
- bh=+X80ODpdqd5XlVfb3ZZccWzcL9dwRLUkvh60WNDWpa0=;
- b=JaJctyMEYHZMsKm3y+cs9DCXl9s8W+oc7p51YTCD7Pv+90E/irJAf8A7ev8Sjswo4pxgk2iQj
- DYxaIoXI1gPD0j+A8vKdcKBzP3R0OQu3N6hyd91XzXyjZ63ymw/DVt/
-X-Developer-Key: i=petr.hodina@protonmail.com; a=ed25519;
- pk=3QaVc6AaAu1IsyyH86+LIOOFhD7kCws8Xhe+wwyE7Bg=
-X-Endpoint-Received: by B4 Relay for petr.hodina@protonmail.com/20260107 with auth_id=594
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yVN2Q7CIBD8lWaf3WhprMevGB+ADhYPSlg8kqb/L
+ ujb3DOTIHkIHZuZEl5e/BQKaVcN2VGHC9gPhZPaqL5VXcuPfOMYwe4+vdn5D4T77W5/MK7TbnB
+ UijHhZ5TeiQIynf+iPM0VNte5GjNawCbpYMcqGRSwlqxTrgd1n5blC1dMgGyhAAAA
+X-Change-ID: 20261231-mtk-ppe-flow-fixes-65789bf3afdf
+To: Felix Fietkau <nbd@nbd.name>, Lorenzo Bianconi <lorenzo@kernel.org>, 
+ Andrew Lunn <andrew+netdev@lunn.ch>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
+ Pablo Neira Ayuso <pablo@netfilter.org>
+Cc: Matthias Brugger <matthias.bgg@gmail.com>, 
+ AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
+ netfilter-devel@vger.kernel.org, netdev@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ linux-mediatek@lists.infradead.org, Gleb Pesin <dormancygrace@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798743855; l=1890;
+ i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
+ bh=AFDTl+c319T0rIOs13obBb0kxAZeLVJEFMp+jezd0Ds=;
+ b=FnbhcI78k+08nxq9NK/80Grc3uFz34frxfoAMGDdwXdyVRDDXBdIS6DmUfhwqKPkGSGiqgVsW
+ R9lnJujBAzKCBYa/udiL/xbt4op/AIgd0ihEZ6UKs3kpW1YvB7rIQ+j
+X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
+ pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
+X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Ondrej Jirman <megi@xff.cz>
+Three fixes for the flowtable offload of mtk_eth_soc. They apply
+independently of each other.
 
-Enable the USB 2.0 PHY and the dwc3 controller behind the USB-C port.
-Set the controller to peripheral mode so that the port can be used
-as a USB gadget (e.g. DFU or mass storage from the u-boot bootloader).
+Patch 1: flows that are still offloaded when the flowtable is deleted
+stay in the PPE and in the driver's table, and new flows that reuse
+their cookie are rejected.
 
-Signed-off-by: Ondrej Jirman <megi@xff.cz>
-Tested-by: Petr Hodina <petr.hodina@protonmail.com>
-Signed-off-by: Petr Hodina <petr.hodina@protonmail.com>
----
-Quentin Schulz asked for this change to go Linux first based on the U-Boot
-patch series:
-https://lore.kernel.org/u-boot/20261011-b4-pinephone-pro-defconfig-v2-0-6b7be35fbee7@protonmail.com/
+Patch 2: lastused is computed from a timestamp that was never written
+for a flow direction the PPE has not bound. On 32-bit kernels one-way
+UDP flows are then removed and added again every few seconds.
 
-The PinePhone Pro device tree leaves the USB 2.0 PHY and the dwc3
-controller behind the USB-C port disabled. Therefore the port cannot be used as
-a USB gadget for example for DFU or mass storage from U-Boot.
+Patch 3: a flow that the PPE has aged out is written back as unbound
+when its traffic resumes, and stays in software.
 
-Enable both and set the controller to peripheral mode. The controller is
-given only the USB 2.0 PHY and is limited to high-speed, so SuperSpeed is
-not enabled.
----
- .../arm64/boot/dts/rockchip/rk3399-pinephone-pro.dts | 20 ++++++++++++++++++++
- 1 file changed, 20 insertions(+)
+Patches 1 and 3 were compared with and without the change on a
+Zbtlink Z8102AX (MT7981), and all three patches were run together
+there on net/main. The bug of patch 2 needs a 32-bit kernel; it was
+seen and tested on a WE826-T2 (MT7620A) with an out-of-tree port of
+the PPE code to that SoC. The numbers are in the changelogs.
 
-diff --git a/arch/arm64/boot/dts/rockchip/rk3399-pinephone-pro.dts b/arch/arm64/boot/dts/rockchip/rk3399-pinephone-pro.dts
-index 1a36d54ddfa2..071515d0c505 100644
---- a/arch/arm64/boot/dts/rockchip/rk3399-pinephone-pro.dts
-+++ b/arch/arm64/boot/dts/rockchip/rk3399-pinephone-pro.dts
-@@ -810,6 +810,14 @@ &tsadc {
- 	status = "okay";
- };
- 
-+&u2phy0 {
-+	status = "okay";
-+};
-+
-+&u2phy0_otg {
-+	status = "okay";
-+};
-+
- &uart0 {
- 	pinctrl-names = "default";
- 	pinctrl-0 = <&uart0_xfer &uart0_cts &uart0_rts>;
-@@ -835,6 +843,18 @@ &uart2 {
- 	status = "okay";
- };
- 
-+&usbdrd3_0 {
-+	status = "okay";
-+};
-+
-+&usbdrd_dwc3_0 {
-+	dr_mode = "peripheral";
-+	maximum-speed = "high-speed";
-+	phys = <&u2phy0_otg>;
-+	phy-names = "usb2-phy";
-+	status = "okay";
-+};
-+
- &vopb {
- 	status = "okay";
- 	assigned-clocks = <&cru DCLK_VOP0_DIV>, <&cru DCLK_VOP0>,
+Patch 1 works around the flow block being unbound before the flows are
+destroyed. Other drivers that keep per-flow state may see the same, so
+a fix in the flowtable core might be preferable. Comments welcome.
+
+The patches were written with Claude (claude-fable-5-2).
 
 ---
-base-commit: 7fb701e686ca2395cb196a473617499557d0e56c
-change-id: 20261225-b4-pinephonepro-uboot-a6f94449a575
+Gleb Pesin (3):
+      net: ethernet: mtk_eth_soc: remove offloaded flows when their block is unbound
+      net: ethernet: mtk_eth_soc: report lastused only for bound flows
+      net: ethernet: mtk_eth_soc: do not copy ib1 from an unbound FOE entry
+
+ drivers/net/ethernet/mediatek/mtk_ppe.c         |  12 ++-
+ drivers/net/ethernet/mediatek/mtk_ppe.h         |   2 +
+ drivers/net/ethernet/mediatek/mtk_ppe_offload.c | 118 ++++++++++++++++++++++--
+ 3 files changed, 121 insertions(+), 11 deletions(-)
+---
+base-commit: 32e1a480465c3651c2afcf064910df15726ba5c6
+change-id: 20261231-mtk-ppe-flow-fixes-65789bf3afdf
 
 Best regards,
 --  
-Petr Hodina <petr.hodina@protonmail.com>
+Gleb Pesin <dormancygrace@gmail.com>
 
