@@ -1,16 +1,13 @@
 From: Weidong Wang <weidongw@illinois.edu>
-Subject: [PATCH net v3 0/3] net: xgene: Fix three MDIO bus and PHY
- registration error paths
-Date: Wed, 30 Dec 2026 21:59:24 -0600
-Message-Id: <20261230-kbug-l2876-v3-0-7708486d51db@illinois.edu>
+Date: Wed, 30 Dec 2026 21:59:25 -0600
+Subject: [PATCH net v3 1/3] net: xgene: Remove the MDIO bus in probe only
+ after it was set up
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIABzTNWsC/22NQQ6CMBREr0K6toa2QK0r72FcFPqBr6SYFhoN4
- e6WulHjcibz3izEg0Pw5JgtxEFAj6ONQewy0vTadkDRxEx4zivGmaS3eu7owA+yolyLvKmlFNI
- AicDdQYuPJDsTCxO5vEs/11dopk2zzXr00+ie6TKwNP5nD4zm1KhCF0qLUrHyhMOAdkS/BzMnd
- +AfNGdfNI80ayNrWlXnoH7odV1f+CQLcvwAAAA=
-X-Change-ID: 20261217-kbug-l2876-2a30cb7737de
+Message-Id: <20261230-kbug-l2876-v3-1-7708486d51db@illinois.edu>
+References: <20261230-kbug-l2876-v3-0-7708486d51db@illinois.edu>
+In-Reply-To: <20261230-kbug-l2876-v3-0-7708486d51db@illinois.edu>
 To: Iyappan Subramanian <iyappan@os.amperecomputing.com>, 
  Keyur Chudgar <keyur@os.amperecomputing.com>, 
  Quan Nguyen <quan@os.amperecomputing.com>, Andrew Lunn <andrew@lunn.ch>, 
@@ -20,64 +17,66 @@ To: Iyappan Subramanian <iyappan@os.amperecomputing.com>,
 Cc: Russell King <linux@armlinux.org.uk>, netdev@vger.kernel.org, 
  Weidong Wang <weidongw@illinois.edu>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798689564; l=2077;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798689564; l=1747;
  i=weidongw@illinois.edu; s=20261108; h=from:subject:message-id;
- bh=5qk55wycTuId7x6d5XzRkjw/ONMHbkaqAcmRbwbVL9k=;
- b=v5LAFiryuZ/HXimg+1Q32BZc1gL2IYUl7B/xtk84iBdE63si5M2eaa/DcM8mHUqVv5KfO52QJ
- XAWNKsyZ862BzqnPMdMcyRX2TiqEvWDT5qnB/k33ImSJdlnhonH9E5a
+ bh=c74lh20nTtSzBVpWKSfnQtrVtX1yj+JbPd82E15pmQ4=;
+ b=yf09uYIlkTv7p0KKoNCCXUGZ/2lGDM4tNiJ51XO01KbCGBjH2X9C47krAfHX2kokdyyFsu+KD
+ UUKTQYKtwaUCen/cilCgr7pUrh0JFLHWkJaG62d+qlrxODNTczPqz1a
 X-Developer-Key: i=weidongw@illinois.edu; a=ed25519;
  pk=DR2S1xPEa5sELrWPfOpvUphJQ2VHC+MDc/wJavE/ifg=
 X-Endpoint-Received: by B4 Relay for weidongw@illinois.edu/20261108 with auth_id=1449
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The probe error path of the X-Gene ethernet driver calls
-xgene_enet_mdio_remove() when the MDIO bus was never set up, with a
-NULL bus pointer (patch 1). xgene_mdiobus_register() leaves the bus
-registered on the two error returns that follow mdiobus_register(),
-while its caller only calls mdiobus_free() (patch 2).
-xgene_enet_phy_register() returns a freed phy_device when
-phy_device_register() fails (patch 3).
+The error path of xgene_enet_probe() calls xgene_enet_mdio_remove()
+for an RGMII port without the MDIO driver also when
+xgene_enet_init_hw() or xgene_enet_mdio_config() failed. In both
+cases pdata->mdio_bus is NULL and mdiobus_unregister() dereferences
+it.
 
-Patch 3 turns a failed PHY registration into an error return of
-xgene_mdiobus_register() and xgene_enet_mdio_config(), so the fixes
-for those two error paths come first.
+Call xgene_enet_mdio_remove() only for the failures that follow a
+successful xgene_enet_mdio_config().
 
-Changes in v3:
-- Rebased on net (context change from commit 093f2c353462); no
-  functional change.
-- v2: https://lore.kernel.org/all/20261221-kbug-l2876-v2-0-1f49adf9b0e9@illinois.edu/
+Found by a static analysis tool.
 
-Changes in v2:
-- 1/3: fix the probe error labels instead of a NULL check (Andrew)
-- 2/3: read the PHY address before mdiobus_register() (Andrew)
-- 3/3: add Andrew's Reviewed-by
-- v1: https://lore.kernel.org/all/20261217-kbug-l2876-v1-0-d94a49a35915@illinois.edu/
-
-The fix and the changelog were drafted with AI assistance (Claude Code),
-then reviewed by the submitter.
-
-Testing:
-- Compile-tested on x86_64 (allmodconfig, W=1):
-  drivers/net/ethernet/apm/xgene/xgene_enet_hw.o
-  drivers/net/ethernet/apm/xgene/xgene_enet_main.o
-  drivers/net/mdio/mdio-xgene.o; no new warnings.
-- checkpatch.pl --strict: no errors or warnings.
-
+Fixes: 183db4812794 ("drivers: net: xgene: Correct probe sequence handling")
+Signed-off-by: Weidong Wang <weidongw@illinois.edu>
 ---
-Weidong Wang (3):
-      net: xgene: Remove the MDIO bus in probe only after it was set up
-      net: xgene: Do not leave the MDIO bus registered on errors
-      net: mdio: xgene: Return NULL when PHY registration fails
+ drivers/net/ethernet/apm/xgene/xgene_enet_main.c | 9 ++++++---
+ 1 file changed, 6 insertions(+), 3 deletions(-)
 
- drivers/net/ethernet/apm/xgene/xgene_enet_hw.c   | 14 ++++++++------
- drivers/net/ethernet/apm/xgene/xgene_enet_main.c |  9 ++++++---
- drivers/net/mdio/mdio-xgene.c                    |  4 +++-
- 3 files changed, 17 insertions(+), 10 deletions(-)
----
-base-commit: 146365b7a8ae10f9e6999e057e25fc890288c20b
-change-id: 20261217-kbug-l2876-2a30cb7737de
+diff --git a/drivers/net/ethernet/apm/xgene/xgene_enet_main.c b/drivers/net/ethernet/apm/xgene/xgene_enet_main.c
+index 0e3be3a7d6e1..8ffa46fd3eb4 100644
+--- a/drivers/net/ethernet/apm/xgene/xgene_enet_main.c
++++ b/drivers/net/ethernet/apm/xgene/xgene_enet_main.c
+@@ -2080,7 +2080,7 @@ static int xgene_enet_probe(struct platform_device *pdev)
+ 			INIT_DELAYED_WORK(&pdata->link_work, link_state);
+ 
+ 		if (ret)
+-			goto err1;
++			goto err_rings;
+ 	}
+ 
+ 	spin_lock_init(&pdata->stats_lock);
+@@ -2103,13 +2103,16 @@ static int xgene_enet_probe(struct platform_device *pdev)
+ 	 * the effects of xgene_enet_napi_add()'s calls to netif_napi_add().
+ 	 */
+ 
++	if (!pdata->mdio_driver &&
++	    phy_interface_mode_is_rgmii(pdata->phy_mode))
++		xgene_enet_mdio_remove(pdata);
++
++err_rings:
+ 	xgene_enet_delete_desc_rings(pdata);
+ 
+ err2:
+ 	if (pdata->mdio_driver)
+ 		xgene_enet_phy_disconnect(pdata);
+-	else if (phy_interface_mode_is_rgmii(pdata->phy_mode))
+-		xgene_enet_mdio_remove(pdata);
+ err:
+ 	xgene_enet_gpiod_put(pdata);
+ 	free_netdev(ndev);
 
-Best regards,
---  
-Weidong Wang <weidongw@illinois.edu>
+-- 
+2.56.1
 
