@@ -1,82 +1,99 @@
 From: Peder Bergan <peder.bergan@gmail.com>
-Date: Thu, 31 Dec 2026 16:01:02 +0100
-Subject: [PATCH] nvme-pci: skip counting DMA-BUF segments when PRPs are
- certain
+Date: Thu, 31 Dec 2026 16:05:28 +0100
+Subject: [PATCH] ipc/msg: avoid rotating the sender list when no message
+ fits
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261231-perf-nvme-dmabuf-skip-sgl-count-v1-1-ffdc2fc3a6cb@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAC1uNmsC/yWNQQ6CMBBFr0Jm7UTaRo1exbiYlilUpTQdICaEu
- 9vq8r38vL+BcA4scGs2yLwGCVMsoA4NuIFizxi6wqBbfVbaKEycPcZ1ZOxGsotHeYWE0r/RTUu
- ckS4nMtZ759srlErK7MPn93B//FkW+2Q312xdWBJGmym6oap6oMyxWtj3L7CTEuOhAAAA
-X-Change-ID: 20261231-perf-nvme-dmabuf-skip-sgl-count-a75a3bffcf09
-To: Keith Busch <kbusch@kernel.org>, Jens Axboe <axboe@kernel.dk>, 
- Christoph Hellwig <hch@lst.de>, Sagi Grimberg <sagi@grimberg.me>
-Cc: linux-nvme@lists.infradead.org
+Message-Id: <20261231-perf-msg-sender-order-v1-1-f9bb08f0055e@gmail.com>
+X-B4-Tracking: v=1; b=H4sIADdvNmsC/yWMwQrCMBBEf6Xs2cUmLSL+inhItps2gmnZVRFK/
+ 73Zehl4w8xbQVkyK9yaFYS/WfNcKrhTAzSFMjLmoTL41l+c7xwuLAlfOqJyGVhwFkvXp2v0PcW
+ WAtTvIpzy7/DeH3/WT3wyvU1mixiUMUooNFllWtedrYVt2wEXm20rlwAAAA==
+X-Change-ID: 20261231-perf-msg-sender-order-14f8b24cb0ca
+To: Andrew Morton <akpm@linux-foundation.org>
+Cc: Manfred Spraul <manfred@colorfullife.com>, 
+ Davidlohr Bueso <dave@stgolabs.net>, linux-kernel@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798729265; l=2074;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798729532; l=2383;
  i=peder.bergan@gmail.com; s=kernel-contributions; h=from:subject:message-id;
- bh=rKi/UZwzrapI5TCsiLV/n3g8C9MP1smus+mlbCdRZvo=;
- b=GBQJuTRsEPKQIWQ2gA4AWUlhfdlSGNOp4uLEjN5Hz0sYBPPvAquk/K795nJusDb/T46Vl8g/0
- lKv6r+5MnpeDaMb7vofnyh7zFPxky2Wo1GXzQNk22dja1D5ceRmlbHI
+ bh=3PIBI9N85do4Gk8JmY3s54NaoBLBNEayIBNYJgooOwQ=;
+ b=W/Wc9MH8TB4BBoATORHGGmpG7oqklEfEtkpP/rx1bAJ8aunxyxertPFgMoMS4onrERxNKf9nV
+ FFw4XCFu/CHBlLJK+vCflA61uFmxfLkvSgflQD2ioVpaZI/k6tnwGNH
 X-Developer-Key: i=peder.bergan@gmail.com; a=ed25519;
  pk=39790pn1YZCulHBoUG1uiQI1Hm01EvhBEa2zVrS/yN0=
 X-Endpoint-Received: by B4 Relay for peder.bergan@gmail.com/kernel-contributions with auth_id=1395
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Counting DMA-BUF segments requires walking past every segment
-before the request offset. The average segment size cannot exceed
-the payload, even rounded up.
+If a receive frees too little space for any sender, ss_wakeup()
+moves every sender to the tail under the queue lock and ends up
+with the original list.
 
-When SGLs are optional, use PRPs directly if the threshold is
-zero or exceeds the payload. Read the threshold once.
+Move eligible senders before the first blocked sender instead.
+This preserves wakeup order and avoids all moves when none fit.
+It can move more entries when only the first sender is blocked.
 
-I ran io_uring fixed reads into a fragmented 64 MiB udmabuf on
-QEMU NVMe under x86-64 KVM. At the default 32 KiB threshold,
-median paired time for a 4 KiB read at a buffer offset of 63 MiB
-fell by 34% across ten boot pairs. At offset zero it changed by
-less than 1%.
+I filled a 4 KiB queue and repeatedly received and replaced a
+one-byte message while larger sends waited. Across 12 pairs of
+single-vCPU x86-64 KVM boots, median paired time per receive and
+send fell by 12% with 64 senders and 15% with 128.
 
 Signed-off-by: Peder Bergan <peder.bergan@gmail.com>
 ---
 OpenAI Codex assisted with coding and testing.
 ---
- drivers/nvme/host/pci.c | 8 ++++++--
- 1 file changed, 6 insertions(+), 2 deletions(-)
+ ipc/msg.c | 30 ++++++++----------------------
+ 1 file changed, 8 insertions(+), 22 deletions(-)
 
-diff --git a/drivers/nvme/host/pci.c b/drivers/nvme/host/pci.c
-index ab4ed0ac23a7fa..60a33193630354 100644
---- a/drivers/nvme/host/pci.c
-+++ b/drivers/nvme/host/pci.c
-@@ -1363,10 +1363,14 @@ err_free:
- static blk_status_t nvme_rq_setup_dmabuf(struct request *req,
- 		struct nvme_queue *nvmeq, enum nvme_use_sgl use_sgl)
+diff --git a/ipc/msg.c b/ipc/msg.c
+index 16311632c8a6f1..056bdb842e56fb 100644
+--- a/ipc/msg.c
++++ b/ipc/msg.c
+@@ -214,33 +214,19 @@ static void ss_wakeup(struct msg_queue *msq,
+ 		      struct wake_q_head *wake_q, bool kill)
  {
-+	unsigned int threshold = READ_ONCE(sgl_threshold);
- 	unsigned int entries;
- 	size_t avg_seg;
+ 	struct msg_sender *mss, *t;
+-	struct task_struct *stop_tsk = NULL;
++	struct list_head *first_blocked = NULL;
+ 	struct list_head *h = &msq->q_senders;
  
--	if (use_sgl == SGL_UNSUPPORTED)
-+	/* The average segment size cannot exceed the payload size. */
-+	if (use_sgl == SGL_UNSUPPORTED ||
-+	    (use_sgl == SGL_SUPPORTED &&
-+	     (!threshold || blk_rq_payload_bytes(req) < threshold)))
- 		return nvme_rq_setup_dmabuf_map(req, nvmeq);
+ 	list_for_each_entry_safe(mss, t, h, list) {
+-		if (kill)
++		if (kill) {
+ 			mss->list.next = NULL;
+-
+-		/*
+-		 * Stop at the first task we don't wakeup,
+-		 * we've already iterated the original
+-		 * sender queue.
+-		 */
+-		else if (stop_tsk == mss->tsk)
+-			break;
+-		/*
+-		 * We are not in an EIDRM scenario here, therefore
+-		 * verify that we really need to wakeup the task.
+-		 * To maintain current semantics and wakeup order,
+-		 * move the sender to the tail on behalf of the
+-		 * blocked task.
+-		 */
+-		else if (!msg_fits_inqueue(msq, mss->msgsz)) {
+-			if (!stop_tsk)
+-				stop_tsk = mss->tsk;
+-
+-			list_move_tail(&mss->list, &msq->q_senders);
++		} else if (!msg_fits_inqueue(msq, mss->msgsz)) {
++			if (!first_blocked)
++				first_blocked = &mss->list;
+ 			continue;
++		} else if (first_blocked) {
++			/* Preserve order within each group, eligible first. */
++			list_move_tail(&mss->list, first_blocked);
+ 		}
  
- 	entries = nvme_pci_dmabuf_sgl_nents(req);
-@@ -1376,7 +1380,7 @@ static blk_status_t nvme_rq_setup_dmabuf(struct request *req,
- 
- 	avg_seg = entries ?
- 		DIV_ROUND_UP(blk_rq_payload_bytes(req), entries) : 0;
--	if (sgl_threshold && avg_seg >= sgl_threshold)
-+	if (avg_seg >= threshold)
- 		return nvme_rq_setup_dmabuf_sgl(req, nvmeq, entries);
- 
- 	return nvme_rq_setup_dmabuf_map(req, nvmeq);
+ 		wake_q_add(wake_q, mss->tsk);
 
 ---
 base-commit: f69035c81d74357401522b7e4275fa6d7f482a85
-change-id: 20261231-perf-nvme-dmabuf-skip-sgl-count-a75a3bffcf09
+change-id: 20261231-perf-msg-sender-order-14f8b24cb0ca
 
 Best regards,
 --  
