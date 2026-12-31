@@ -1,89 +1,83 @@
-From: Gleb Pesin <dormancygrace@gmail.com>
-Date: Thu, 31 Dec 2026 19:04:16 +0000
-Subject: [PATCH net 3/3] net: ethernet: mtk_eth_soc: do not copy ib1 from
- an unbound FOE entry
+From: James Sawyer <james@jamessawyer.co.uk>
+Date: Thu, 31 Dec 2026 19:05:11 +0000
+Subject: [PATCH] dlm: validate lock status in recovery messages
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261231-mtk-ppe-flow-fixes-v1-3-4db1d50e6e8e@gmail.com>
-References: <20261231-mtk-ppe-flow-fixes-v1-0-4db1d50e6e8e@gmail.com>
-In-Reply-To: <20261231-mtk-ppe-flow-fixes-v1-0-4db1d50e6e8e@gmail.com>
-To: Felix Fietkau <nbd@nbd.name>, Lorenzo Bianconi <lorenzo@kernel.org>, 
- Andrew Lunn <andrew+netdev@lunn.ch>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Pablo Neira Ayuso <pablo@netfilter.org>
-Cc: Matthias Brugger <matthias.bgg@gmail.com>, 
- AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
- netfilter-devel@vger.kernel.org, netdev@vger.kernel.org, 
- linux-kernel@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- linux-mediatek@lists.infradead.org, Gleb Pesin <dormancygrace@gmail.com>
+Message-Id: <20261231-dlm-rcom-status-v1-1-84b4f433963a@jamessawyer.co.uk>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMSQ6DMAxA0asgr2uJpAyCq6AuTDBgxKQ4VJUQd
+ ydtl2/x/wnKXlihTk7w/BaVbY0wjwTcSOvAKF002NQWxj4NdvOC3m0LaqBwKDqinLOKWi5ziNX
+ uuZfP79i8/tajndiF7wau6waOWwpHcwAAAA==
+X-Change-ID: 20261231-dlm-rcom-status-caa5e49abe75
+To: Alexander Aring <aahringo@redhat.com>, 
+ David Teigland <teigland@redhat.com>
+Cc: gfs2@lists.linux.dev, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org, James Sawyer <james@jamessawyer.co.uk>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798743855; l=2568;
- i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
- bh=cl28LIWMEXRwkdiXu5Sego/2/j1Rv4AWqqavTM3rNEc=;
- b=+1nv1eF3ffWl6i4m8kDVdO0sYrFUskuOPM7ZGmhzsYANDZPlCoYX3N7fPdpe3XK1/wKCSlpvO
- glP2pp//lmWBQQODwqj/LG4jBph3mxqR8hcjpzJxkgCTrtJ0SqT+ZeH
-X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
- pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
-X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798743915; l=2192;
+ i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
+ bh=AKuyMJQc11DopDVeNmkgweh/pVzrNDHKG8ML8O97Kxo=;
+ b=91vKdV9KIG5c1g2g0gPweCECrdeU08dCEnxWXTjhioX7p7oFFAZVfzFdagci5pHsto1V9a2G9
+ JFJ7n/OGTZMBAN74MiRrTZtC/Mn7EjMeHXs79PzIuA+OgvvLrBhTnW8
+X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
+ pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
+X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-mtk_flow_entry_update() refreshes the driver's copy of ib1 from the
-hardware entry whenever the tuple still matches. When the PPE ages a
-flow out it clears the bind state but leaves the tuple in place, so the
-driver's copy gets a state other than BIND while entry->hash still
-points at the slot.
+dlm_recover_master_copy() passes rl_status from a received recovery
+message to add_lkb() without checking it. add_lkb() handles only the
+waiting, granted and convert states. Any other value reaches
+DLM_ASSERT(0), which calls panic().
 
-If the same flow shows up again while netfilter still has it,
-__mtk_ppe_check_skb() finds the entry and commits that copy, writing an
-unbound entry to the hardware. This repeats for every packet the PPE
-reports, and the flow stays on the software path until netfilter drops
-it.
+Commit 7bf1aca6d626 ("dlm: validate lock modes in recovery messages")
+added checks for the lock modes in the same message. Check the status in
+the same place and return -EINVAL if it is not one of the three states.
 
-Treat an entry that is no longer bound like one whose tuple changed:
-forget the slot and keep the driver's ib1, so that the next commit
-binds the flow again.
+The bug was found, and the fix and this text were written, with AI
+assistance (Claude). The fix was tested in a VM.
 
-On a Zbtlink Z8102AX (MT7981), a 300 Mbit/s UDP stream that is stopped
-for longer than the PPE UDP age and started again with the same ports
-ran at 225 and 261 Mbit/s in two runs and lost 24% and 12% of the
-datagrams; a trace of the first run shows a commit with state 0 every
-100 ms. With the change the second stream is bound by a single commit
-and ran at 299 and 300 Mbit/s with 0.26% and 0.11% loss.
-
-The same is seen on a WE826-T2 (MT7620A) with an out-of-tree port of the
-PPE code to that SoC: four of four restarted 90 Mbit/s streams were not
-bound and lost 20 to 21% of the datagrams, and with the change four of
-four were bound and lost none.
-
-This change was written with Claude (claude-fable-5-2).
-
-Fixes: c4f033d9e03e ("net: ethernet: mtk_eth_soc: rework hardware flow table management")
-Signed-off-by: Gleb Pesin <dormancygrace@gmail.com>
+Fixes: e7fd41792fc0 ("[DLM] The core of the DLM for GFS2/CLVM")
+Cc: stable@vger.kernel.org
+Signed-off-by: James Sawyer <james@jamessawyer.co.uk>
 ---
- drivers/net/ethernet/mediatek/mtk_ppe.c | 7 ++++++-
- 1 file changed, 6 insertions(+), 1 deletion(-)
+Tested in a VM on mainline f69035c81d74 with a mounted GFS2. A message
+with an invalid status panics the unpatched kernel. With the patch it is
+refused with -EINVAL and the node keeps running. A message with a valid
+status works as before. Not tested with a real corosync and dlm_controld
+cluster.
 
-diff --git a/drivers/net/ethernet/mediatek/mtk_ppe.c b/drivers/net/ethernet/mediatek/mtk_ppe.c
-index 1519ab498052..2c4600106940 100644
---- a/drivers/net/ethernet/mediatek/mtk_ppe.c
-+++ b/drivers/net/ethernet/mediatek/mtk_ppe.c
-@@ -602,7 +602,12 @@ mtk_flow_entry_update(struct mtk_ppe *ppe, struct mtk_flow_entry *entry)
+"dlm: fix out-of-bounds read triggered by short rcom messages" v4 [1]
+checks the length of these messages, not the status. The two do not
+overlap.
+
+[1] https://lore.kernel.org/r/20261214020849.550590-1-xuehaolin@uniontech.com
+---
+ fs/dlm/lock.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/fs/dlm/lock.c b/fs/dlm/lock.c
+index 934afc93464f..02c87becc4e0 100644
+--- a/fs/dlm/lock.c
++++ b/fs/dlm/lock.c
+@@ -5560,6 +5560,12 @@ static int receive_rcom_lock_args(struct dlm_ls *ls, struct dlm_lkb *lkb,
+ 	    rl->rl_grmode < DLM_LOCK_IV || rl->rl_grmode > DLM_LOCK_EX)
+ 		return -EINVAL;
  
- 	hwe = mtk_foe_get_entry(ppe, entry->hash);
- 	memcpy(&foe, hwe, ppe->eth->soc->foe_entry_size);
--	if (!mtk_flow_entry_match(ppe->eth, entry, &foe)) {
-+	/* The hardware unbinds an entry that aged out but keeps its tuple.
-+	 * Taking ib1 from such an entry would make the next commit write an
-+	 * unbound entry.
-+	 */
-+	if (!mtk_flow_entry_match(ppe->eth, entry, &foe) ||
-+	    FIELD_GET(MTK_FOE_IB1_STATE, foe.ib1) != MTK_FOE_STATE_BIND) {
- 		entry->hash = 0xffff;
- 		goto out;
- 	}
++	/* add_lkb() panics on a status that has no queue */
++	if (rl->rl_status != DLM_LKSTS_WAITING &&
++	    rl->rl_status != DLM_LKSTS_GRANTED &&
++	    rl->rl_status != DLM_LKSTS_CONVERT)
++		return -EINVAL;
++
+ 	lkb->lkb_nodeid = le32_to_cpu(rc->rc_header.h_nodeid);
+ 	lkb->lkb_ownpid = le32_to_cpu(rl->rl_ownpid);
+ 	lkb->lkb_remid = le32_to_cpu(rl->rl_lkid);
 
--- 
-2.53.0
+---
+base-commit: f69035c81d74357401522b7e4275fa6d7f482a85
+change-id: 20261231-dlm-rcom-status-caa5e49abe75
+
+Best regards,
+--  
+James Sawyer <james@jamessawyer.co.uk>
 
