@@ -1,11 +1,11 @@
 From: Gleb Pesin <dormancygrace@gmail.com>
-Date: Thu, 31 Dec 2026 09:09:53 +0000
-Subject: [PATCH net 1/2] net: dsa: mt7530: select the token bucket mode on
- MT7531
+Date: Thu, 31 Dec 2026 09:09:54 +0000
+Subject: [PATCH net 2/2] net: dsa: mt7530: keep the rate limit of a
+ replaced TBF qdisc
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261231-mt7530-tbf-net-v1-1-782ad4fb1fc8@gmail.com>
+Message-Id: <20261231-mt7530-tbf-net-v1-2-782ad4fb1fc8@gmail.com>
 References: <20261231-mt7530-tbf-net-v1-0-782ad4fb1fc8@gmail.com>
 In-Reply-To: <20261231-mt7530-tbf-net-v1-0-782ad4fb1fc8@gmail.com>
 To: "Chester A. Unal" <chester.a.unal@arinc9.com>, 
@@ -20,50 +20,38 @@ Cc: Matthias Brugger <matthias.bgg@gmail.com>,
  linux-arm-kernel@lists.infradead.org, linux-mediatek@lists.infradead.org, 
  Gleb Pesin <dormancygrace@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798708194; l=3200;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798708194; l=2977;
  i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
- bh=ojJ2reQa0bx2SP1N7QJ2e0gW3Z4ELPdZU9UvDU3I3sc=;
- b=MG9vNEprVOaKNBEtpM8AmDfyK+cwCV2RUSflB7BcRMtX7AYMYWzYsnrBy5FLJFeQV7+NDI7BG
- b9Xp4xrYAyrDLBlwyu2ahuorBvkbWIX05f8wUD8dVkv8sv/I8YJHM+1
+ bh=mZKllcFSxlJS0h9Ak2SMf/yRtU8KxNieQUOhwNG8j7U=;
+ b=hCz/P/gRk6tRB9UZ2xs+VfDAlx53GDf9v5IofOvWUFU0DQuIXPn0MCktEtI8TxivK0KJJ/pQk
+ vTeGitcRJiBCS4m9nZK2WtwAppLNY0Y/EmzBOiICARKET0BAj/p4HoW
 X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
  pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
 X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The TBF offload programs the egress rate limit register with the
-token bucket mode bit of MT7530, bit 7. MT7531 selects the mode with
-bit 14, and without it the port shapes to a rate that does not depend
-on the configured one.
+When a TBF qdisc at the root of a port is replaced by one with
+another handle, the new qdisc is set up before the old one is
+destroyed. The offload takes the destruction for the removal of the
+limit and disables the one that the new qdisc has just programmed.
+The qdisc is still shown with its rate, but frames that the switch
+forwards by itself are no longer limited.
 
-Set bit 14 instead of bit 7 on MT7531 and on the switch of MT7988.
-The MediaTek switch utility builds the value this way for both.
+On a ZBT-Z8102AX (MT7981B with MT7531AE), with 600 Mbit/s of UDP
+routed to lan1 through the hardware flow table:
 
-Tested on a ZBT-Z8102AX (MT7981B with MT7531AE) with iperf3 through
-lan1 at 1 Gbit/s, on net/main with and without this patch.
-UDP is 1400 byte datagrams offered at 600 Mbit/s, rates in Mbit/s:
+  tc qdisc add dev lan1 root handle 1: tbf rate 100mbit ...
+      register 0x0c35c20f, 95.3 Mbit/s
+  tc qdisc replace dev lan1 root handle 2: tbf rate 100mbit ...
+      register 0x0000470f, about 596 Mbit/s
 
-             before                    after
-  tbf rate   register     TCP    UDP   register     TCP    UDP
-  none       0x00000000   578    596   0x00000000   650    595
-  50mbit     0x061a828f   13.4   13.7  0x061ac20f   46.7   47.7
-  100mbit    0x0c35828f   13.4   13.7  0x0c35c20f   93.5   95.4
-  deleted    0x0000078f   582          0x0000470f   622
+three times out of three. With this patch the second command leaves
+0x0c35c20f in the register and 95.3 Mbit/s, also three times out of
+three, and deleting the qdisc or replacing it by a pfifo removes the
+limit.
 
-The TCP rate without a limit is bound by the CPU and varies between
-runs. More rates were measured with the patch on top of 52ea7895c5:
-
-  tbf rate   register     TCP    UDP
-  1mbit      0x001fc70f   0.94   0.96
-  20mbit     0x0271c20f   18.9   19.1
-  500mbit    0x3d09c20f   471    476
-
-The rates are those of the payload. With the headers, the FCS, the
-preamble and the inter-frame gap, 100mbit comes to about 99.8 Mbit/s
-on the wire, both for 1400 byte and for 158 byte datagrams.
-
-MT7988 is changed on the strength of the vendor utility alone and was
-not run. The value written on MT7530, MT7621, EN7581, AN7583 and
-EN7528 stays as it was; none of these was run either.
+Remember the handle of the qdisc that programmed the limit and ignore
+the destruction of any other.
 
 Claude (Fable 5.2) assisted with the analysis and the changelog.
 
@@ -71,37 +59,52 @@ Fixes: 2e570cd187e3 ("net: dsa: mt7530: Add TBF qdisc offload support")
 Cc: Lorenzo Bianconi <lorenzo@kernel.org>
 Signed-off-by: Gleb Pesin <dormancygrace@gmail.com>
 ---
- drivers/net/dsa/mt7530.c | 3 +++
+ drivers/net/dsa/mt7530.c | 7 +++++++
  drivers/net/dsa/mt7530.h | 2 ++
- 2 files changed, 5 insertions(+)
+ 2 files changed, 9 insertions(+)
 
 diff --git a/drivers/net/dsa/mt7530.c b/drivers/net/dsa/mt7530.c
-index 75a5fbfe2ca2..07c4751566d9 100644
+index 07c4751566d9..f41a2e604631 100644
 --- a/drivers/net/dsa/mt7530.c
 +++ b/drivers/net/dsa/mt7530.c
-@@ -3358,6 +3358,9 @@ static int mt753x_tc_setup_qdisc_tbf(struct dsa_switch *ds, int port,
- 		      FIELD_PREP(ERLCR_EXP_MASK, tick) |
- 		      ERLCR_TBF_MODE_MASK |
- 		      FIELD_PREP(ERLCR_MANT_MASK, 0xf);
-+		/* MT7531 selects the token bucket with another bit. */
-+		if (priv->id == ID_MT7531 || priv->id == ID_MT7988)
-+			val ^= ERLCR_TBF_MODE_MASK | MT7531_ERLCR_TBF_MODE;
- 		regmap_write(priv->regmap, MT753X_ERLCR_P(port), val);
- 		break;
- 	}
+@@ -3342,10 +3342,17 @@ static int mt753x_tc_setup_qdisc_tbf(struct dsa_switch *ds, int port,
+ 	switch (qopt->command) {
+ 	case TC_TBF_REPLACE:
+ 		rate = div_u64(p->rate.rate_bytes_ps, 1000) << 3; /* kbps */
++		priv->ports[port].tbf_handle = qopt->handle;
+ 		fallthrough;
+ 	case TC_TBF_DESTROY: {
+ 		u32 val, tick;
+ 
++		/* A qdisc that replaces this one is set up before this one
++		 * is destroyed. Leave its limit alone.
++		 */
++		if (qopt->handle != priv->ports[port].tbf_handle)
++			break;
++
+ 		regmap_update_bits(priv->regmap, MT753X_GERLCR, EGR_BC_MASK,
+ 				   EGR_BC_CRC_IPG_PREAMBLE);
+ 
 diff --git a/drivers/net/dsa/mt7530.h b/drivers/net/dsa/mt7530.h
-index 2bbbe617b52e..fd87a15e216a 100644
+index fd87a15e216a..6897f65809a9 100644
 --- a/drivers/net/dsa/mt7530.h
 +++ b/drivers/net/dsa/mt7530.h
-@@ -260,6 +260,8 @@ enum mt7530_vlan_egress_attr {
- #define MT753X_ERLCR_P(x)		(0x1040 + ((x) * 0x100))
- #define  ERLCR_CIR_MASK			GENMASK(31, 16)
- #define  ERLCR_EN_MASK			BIT(15)
-+/* Token bucket mode of MT7531 and of the MT7988 switch */
-+#define  MT7531_ERLCR_TBF_MODE		BIT(14)
- #define  ERLCR_EXP_MASK			GENMASK(11, 8)
- #define  ERLCR_TBF_MODE_MASK		BIT(7)
- #define  ERLCR_MANT_MASK		GENMASK(6, 0)
+@@ -823,6 +823,7 @@ struct mt7530_fdb {
+  * @pm:		The matrix used to show all connections with the port.
+  * @pvid:	The VLAN specified is to be considered a PVID at ingress.  Any
+  *		untagged frames will be assigned to the related VLAN.
++ * @tbf_handle:	Handle of the TBF qdisc that last set the egress rate limit
+  * @sgmii_pcs:	Pointer to PCS instance for SerDes ports
+  * @stats:	Cached port statistics for MDIO-connected switches
+  */
+@@ -831,6 +832,7 @@ struct mt7530_port {
+ 	bool isolated;
+ 	u32 pm;
+ 	u16 pvid;
++	u32 tbf_handle;
+ 	struct phylink_pcs *sgmii_pcs;
+ 	struct rtnl_link_stats64 stats;
+ };
 
 -- 
 2.53.0
