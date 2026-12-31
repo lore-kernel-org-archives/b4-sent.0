@@ -1,330 +1,67 @@
-From: Han Gao <gaohan@iscas.ac.cn>
-Date: Thu, 31 Dec 2026 16:24:54 +0800
-Subject: [PATCH] riscv: errata: spacemit: Use WRS.STO instead of WRS.NTO on
- K3
+From: Long Zhao <longzhao@ambarella.com>
+Subject: [PATCH 0/3] pinctrl: ambarella: CV75 SDIO IOMUX support
+Date: Thu, 31 Dec 2026 16:48:27 +0800
+Message-Id: <20261231-b4-cv75-mmc-pinctrl-v1-0-0584847679f4@ambarella.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261231-spacemit-k3-wrs-sto-v1-1-941d69aad992@iscas.ac.cn>
-X-B4-Tracking: v=1; b=H4sIAFURNmsC/x3MQQqAIBBA0avErBtIJaOuEi2kphoiCycqEO+et
- HyL/yMIBSaBrogQ6Gbhw2eosoBxdX4h5CkbdKWt0kahnG6knS/cDD5BUK4DrXFWzXVDU+sgl2e
- gmd//2g8pfUKDkE5lAAAA
-X-Change-ID: 20261231-spacemit-k3-wrs-sto-63a61f57ed9a
-To: Paul Walmsley <pjw@kernel.org>, Palmer Dabbelt <palmer@dabbelt.com>, 
- Albert Ou <aou@eecs.berkeley.edu>, Alexandre Ghiti <alex@ghiti.fr>, 
- Yixun Lan <dlan@kernel.org>, 
- Troy Mitchell <troy.mitchell@linux.spacemit.com>
-Cc: Han Gao <rabenda.cn@gmail.com>, linux-riscv@lists.infradead.org, 
- spacemit@lists.linux.dev, linux-kernel@vger.kernel.org, 
- Han Gao <gaohan@iscas.ac.cn>
-X-Mailer: b4 0.14.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798705501; l=11320;
- i=gaohan@iscas.ac.cn; s=20261021; h=from:subject:message-id;
- bh=FfbAPhVW6pN0Tg0iexYq72O+2iHZN3Dwb7qg2NWUnfk=;
- b=RaHOYP7caaxaX2Anx7lELOugldB5xFs0q/x41sXK4nAM3TAoSg32bPcHyTVuFdgK2VFuzGTlc
- 0G3MqS3x9+/Bo20BIQTOBU0nG0qNGQ8zug7bHFeSDUM0jJiJHiSMN8b
-X-Developer-Key: i=gaohan@iscas.ac.cn; a=ed25519;
- pk=J8WHEK3filS86QaCaIHDGafqhxKyQ4K7+vFgRirTIiY=
-X-Endpoint-Received: by B4 Relay for gaohan@iscas.ac.cn/20261021 with auth_id=1262
+X-B4-Tracking: v=1; b=H4sIANwWNmsC/yXMQQqDMBBA0avIrDtgok1Jr1JcxHHUKZpKoiKId
+ zfa5Vv8v0PkIBzhne0QeJUoP5+gHhlQ73zHKE0y6FwbpQuFdYm0vp44joSTeJrDgM6SNcZY2zq
+ GVE6BW9nu66f6Oy71l2m+VnAcJ7HCfhF3AAAA
+X-Change-ID: 20261231-b4-cv75-mmc-pinctrl-a9c966699fae
+To: Linus Walleij <linusw@kernel.org>, Rob Herring <robh@kernel.org>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>
+Cc: linux-gpio@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-arm-kernel@lists.infradead.org, soc@lists.linux.dev, 
+ Long Zhao <longzhao@ambarella.com>, Long Zhao <zl020895@163.com>, 
+ linux-kernel@vger.kernel.org
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798706916; l=1548;
+ i=longzhao@ambarella.com; s=20260730; h=from:subject:message-id;
+ bh=s/Eoc4rJ9cFtLoJdaiZKmf0LpUy++3McYIe+Jco22Cw=;
+ b=VIywYA2P7UuZULWMeeAhnZaD5M+yqdx/u9HK6W1gm+wz/fuQKhiB+XYrVf3QkwKYw0/9ceM5W
+ wP5rZqy/yIIB0Av2J+Pbc94+Mf/7RXH6+seXi67krxeUh5brrzpwS1X
+X-Developer-Key: i=longzhao@ambarella.com; a=ed25519;
+ pk=/xGhPTOX0/eYsyTWzyjjgAIW1Z/YD+IlnOnvcdRozow=
+X-Endpoint-Received: by B4 Relay for longzhao@ambarella.com/20260730 with auth_id=903
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The A100 cores of the SpacemiT K3 SoC sometimes fail to wake up from
-WRS.NTO in __cmpwait(). Use WRS.STO, which has a timeout, instead.
+The CV75 pin controller has a second IOMUX block at 0xe4011000 for the
+SD/MMC pins. The block is write-only and only the SD pins are behind
+it, so it is a second register window of the same pin controller
+rather than a separate device.
 
-K3 can boot on either X100 or A100 cores and all of them share the kernel
-text, so match both.
+Patch 1 extends the binding with the optional second window and names
+both windows. Patch 2 teaches the driver to keep a shadow of the
+write-only block and to route the SD pins there. Patch 3 describes the
+window in cv75.dtsi.
 
-Link: https://github.com/spacemit-com/linux-6.18/commit/9ecd8c29b445b4c1883722551380ea5093562f96
-Signed-off-by: Han Gao <gaohan@iscas.ac.cn>
+The main IOMUX window stays the first entry, so a controller without
+an SDIO IOMUX block keeps validating and working with a single
+"iomux" window.
+
+Verified with checkpatch, dt_binding_check, and a COMPILE_TEST arm64
+build of drivers/pinctrl/.
+
+Signed-off-by: Long Zhao <longzhao@ambarella.com>
 ---
-The in-tree k3.dtsi does not describe the A100 cores yet, but Linux can
-already run on them when it is passed a device tree that does:
+Long Zhao (3):
+      dt-bindings: pinctrl: ambarella: add CV75 SDIO IOMUX registers
+      pinctrl: ambarella: add SDIO IOMUX support for CV75
+      arm64: dts: ambarella: cv75: add the SDIO IOMUX window
 
-- A100 only: OpenSBI is given one X100 and eight A100 cores. It keeps the
-  X100 core for itself and passes the eight A100 cores to Linux. This is
-  useful for testing very long vectors.
-- X100 and A100: Linux runs on all eight X100 and eight A100 cores, with V
-  removed from the ISA extensions in the device tree.
+ .../bindings/pinctrl/ambarella,cv75-pinctrl.yaml   | 17 ++++-
+ arch/arm64/boot/dts/ambarella/cv75.dtsi            |  3 +-
+ drivers/pinctrl/pinctrl-ambarella-cv75.c           |  6 ++
+ drivers/pinctrl/pinctrl-ambarella.c                | 88 ++++++++++++++++++----
+ drivers/pinctrl/pinctrl-ambarella.h                |  7 ++
+ 5 files changed, 103 insertions(+), 18 deletions(-)
 ---
- arch/riscv/Kconfig.errata                    | 20 ++++++++
- arch/riscv/Kconfig.socs                      |  1 +
- arch/riscv/errata/Makefile                   |  1 +
- arch/riscv/errata/spacemit/Makefile          |  5 ++
- arch/riscv/errata/spacemit/errata.c          | 76 ++++++++++++++++++++++++++++
- arch/riscv/include/asm/alternative.h         |  3 ++
- arch/riscv/include/asm/cmpxchg.h             |  8 +--
- arch/riscv/include/asm/errata_list.h         |  5 ++
- arch/riscv/include/asm/errata_list_vendors.h |  5 ++
- arch/riscv/include/asm/vendorid_list.h       |  1 +
- arch/riscv/kernel/alternative.c              |  5 ++
- 11 files changed, 126 insertions(+), 4 deletions(-)
-
-diff --git a/arch/riscv/Kconfig.errata b/arch/riscv/Kconfig.errata
-index 4f77b3c6d7fd9d7e8f0923e54104a44caf4c50a7..769c01036fcba5bd4de1a75b3b3dbc5a3245ee7b 100644
---- a/arch/riscv/Kconfig.errata
-+++ b/arch/riscv/Kconfig.errata
-@@ -121,6 +121,26 @@ config ERRATA_SIFIVE_MAL_9092
- 
- 	  If you don't know what to do here, say "Y".
- 
-+config ERRATA_SPACEMIT
-+	bool "SpacemiT errata"
-+	depends on 64BIT
-+	help
-+	  All SpacemiT errata Kconfig depend on this Kconfig. Disabling
-+	  this Kconfig will disable all SpacemiT errata. Please say "Y"
-+	  here if your platform uses SpacemiT CPU cores.
-+
-+	  Otherwise, please say "N" here to avoid unnecessary overhead.
-+
-+config ERRATA_SPACEMIT_WRS_NTO
-+	bool "Use WRS.STO instead of WRS.NTO on SpacemiT K3"
-+	depends on ERRATA_SPACEMIT && RISCV_ISA_ZAWRS
-+	default y
-+	help
-+	  The A100 cores of the SpacemiT K3 SoC sometimes fail to wake up
-+	  from WRS.NTO. Use WRS.STO on all K3 cores instead.
-+
-+	  If you don't know what to do here, say "Y".
-+
- config ERRATA_THEAD
- 	bool "T-HEAD errata"
- 	help
-diff --git a/arch/riscv/Kconfig.socs b/arch/riscv/Kconfig.socs
-index 574949453e97477d9fa1bb95e512bbc98d7c6f3d..86e11899ee429bfc4b541f7fe1afc9878a1dea46 100644
---- a/arch/riscv/Kconfig.socs
-+++ b/arch/riscv/Kconfig.socs
-@@ -56,6 +56,7 @@ config ARCH_SOPHGO
- 
- config ARCH_SPACEMIT
- 	bool "SpacemiT SoCs"
-+	select ERRATA_SPACEMIT if 64BIT
- 	select PINCTRL
- 	help
- 	  This enables support for SpacemiT SoC platform hardware.
-diff --git a/arch/riscv/errata/Makefile b/arch/riscv/errata/Makefile
-index 02a7a3335b1d557933e04cd6d0cf7bf4260b8c40..05cce0e4eaabc104293fa3fe7339394b8c954d2e 100644
---- a/arch/riscv/errata/Makefile
-+++ b/arch/riscv/errata/Makefile
-@@ -15,4 +15,5 @@ endif
- obj-$(CONFIG_ERRATA_ANDES) += andes/
- obj-$(CONFIG_ERRATA_MIPS) += mips/
- obj-$(CONFIG_ERRATA_SIFIVE) += sifive/
-+obj-$(CONFIG_ERRATA_SPACEMIT) += spacemit/
- obj-$(CONFIG_ERRATA_THEAD) += thead/
-diff --git a/arch/riscv/errata/spacemit/Makefile b/arch/riscv/errata/spacemit/Makefile
-new file mode 100644
-index 0000000000000000000000000000000000000000..6278c389b801ee6e54e808c80e6e236c026329c7
---- /dev/null
-+++ b/arch/riscv/errata/spacemit/Makefile
-@@ -0,0 +1,5 @@
-+ifdef CONFIG_RISCV_ALTERNATIVE_EARLY
-+CFLAGS_errata.o := -mcmodel=medany
-+endif
-+
-+obj-y += errata.o
-diff --git a/arch/riscv/errata/spacemit/errata.c b/arch/riscv/errata/spacemit/errata.c
-new file mode 100644
-index 0000000000000000000000000000000000000000..9aa9d3759b9c88ca00f5c28a875bb3bc32a85f23
---- /dev/null
-+++ b/arch/riscv/errata/spacemit/errata.c
-@@ -0,0 +1,76 @@
-+// SPDX-License-Identifier: GPL-2.0-only
-+/*
-+ * Errata workarounds for SpacemiT CPU cores
-+ *
-+ * Copyright (c) 2026 Han Gao <gaohan@iscas.ac.cn>
-+ */
-+
-+#include <linux/bug.h>
-+#include <linux/cache.h>
-+#include <linux/cleanup.h>
-+#include <linux/kernel.h>
-+#include <linux/memory.h>
-+#include <linux/mutex.h>
-+#include <asm/alternative.h>
-+#include <asm/errata_list.h>
-+#include <asm/text-patching.h>
-+#include <asm/vendor_extensions.h>
-+#include <asm/vendorid_list.h>
-+
-+#define SPACEMIT_K3_A100_ARCHID	0x8000000041000002UL
-+#define SPACEMIT_K3_A100_IMPID	0x10000000d5686200UL
-+#define SPACEMIT_K3_X100_ARCHID	0x8000000058000002UL
-+#define SPACEMIT_K3_X100_IMPID	0x33d8a600UL
-+
-+static u32 spacemit_errata __ro_after_init;
-+
-+static bool spacemit_errata_probe_wrs_nto(unsigned long archid, unsigned long impid)
-+{
-+	if (!IS_ENABLED(CONFIG_ERRATA_SPACEMIT_WRS_NTO))
-+		return false;
-+
-+	/* Only A100 is affected, but K3 may boot on X100 and shares the text. */
-+	return (archid == SPACEMIT_K3_A100_ARCHID && impid == SPACEMIT_K3_A100_IMPID) ||
-+	       (archid == SPACEMIT_K3_X100_ARCHID && impid == SPACEMIT_K3_X100_IMPID);
-+}
-+
-+static u32 spacemit_errata_probe(unsigned long archid, unsigned long impid)
-+{
-+	u32 cpu_req_errata = 0;
-+
-+	if (spacemit_errata_probe_wrs_nto(archid, impid))
-+		cpu_req_errata |= BIT(ERRATA_SPACEMIT_WRS_NTO);
-+
-+	return cpu_req_errata;
-+}
-+
-+void spacemit_errata_patch_func(struct alt_entry *begin, struct alt_entry *end,
-+				unsigned long archid, unsigned long impid,
-+				unsigned int stage)
-+{
-+	struct alt_entry *alt;
-+	void *oldptr, *altptr;
-+
-+	BUILD_BUG_ON(ERRATA_SPACEMIT_NUMBER >= RISCV_VENDOR_EXT_ALTERNATIVES_BASE);
-+
-+	if (stage == RISCV_ALTERNATIVES_EARLY_BOOT)
-+		return;
-+
-+	/* Module loading can migrate between core types while reading the IDs. */
-+	if (stage == RISCV_ALTERNATIVES_BOOT)
-+		spacemit_errata = spacemit_errata_probe(archid, impid);
-+
-+	for (alt = begin; alt < end; alt++) {
-+		if (alt->vendor_id != SPACEMIT_VENDOR_ID ||
-+		    alt->patch_id >= ERRATA_SPACEMIT_NUMBER)
-+			continue;
-+
-+		if (spacemit_errata & BIT(alt->patch_id)) {
-+			oldptr = ALT_OLD_PTR(alt);
-+			altptr = ALT_ALT_PTR(alt);
-+
-+			guard(mutex)(&text_mutex);
-+			patch_text_nosync(oldptr, altptr, alt->alt_len);
-+		}
-+	}
-+}
-diff --git a/arch/riscv/include/asm/alternative.h b/arch/riscv/include/asm/alternative.h
-index 6be7b2b6ade9eeeb666ab5356ef6fc45e4b95c0f..e9258f129f913e8d56ccea925037c7108d3656a8 100644
---- a/arch/riscv/include/asm/alternative.h
-+++ b/arch/riscv/include/asm/alternative.h
-@@ -52,6 +52,9 @@ void mips_errata_patch_func(struct alt_entry *begin, struct alt_entry *end,
- void sifive_errata_patch_func(struct alt_entry *begin, struct alt_entry *end,
- 			      unsigned long archid, unsigned long impid,
- 			      unsigned int stage);
-+void spacemit_errata_patch_func(struct alt_entry *begin, struct alt_entry *end,
-+				unsigned long archid, unsigned long impid,
-+				unsigned int stage);
- void thead_errata_patch_func(struct alt_entry *begin, struct alt_entry *end,
- 			     unsigned long archid, unsigned long impid,
- 			     unsigned int stage);
-diff --git a/arch/riscv/include/asm/cmpxchg.h b/arch/riscv/include/asm/cmpxchg.h
-index 662e160b05229b63c4df2da663e1016fa81d67af..ff83be59c4a2cbc4a1cbc48c5e1fe47353a5ff60 100644
---- a/arch/riscv/include/asm/cmpxchg.h
-+++ b/arch/riscv/include/asm/cmpxchg.h
-@@ -402,7 +402,7 @@ static __always_inline void __cmpwait(volatile void *ptr,
- 		"	and	%0, %0, %3\n"
- 		"	xor	%0, %0, %2\n"
- 		"	bnez	%0, 1f\n"
--			ZAWRS_WRS_NTO "\n"
-+			ALT_WRS_NTO "\n"
- 		"1:"
- 		: "=&r" (tmp), "+A" (*(__ptr32b))
- 		: "r" (__val), "r" (__mask)
-@@ -419,7 +419,7 @@ static __always_inline void __cmpwait(volatile void *ptr,
- 		"	and	%0, %0, %3\n"
- 		"	xor	%0, %0, %2\n"
- 		"	bnez	%0, 1f\n"
--			ZAWRS_WRS_NTO "\n"
-+			ALT_WRS_NTO "\n"
- 		"1:"
- 		: "=&r" (tmp), "+A" (*(__ptr32b))
- 		: "r" (__val), "r" (__mask)
-@@ -430,7 +430,7 @@ static __always_inline void __cmpwait(volatile void *ptr,
- 		"	lr.w	%0, %1\n"
- 		"	xor	%0, %0, %2\n"
- 		"	bnez	%0, 1f\n"
--			ZAWRS_WRS_NTO "\n"
-+			ALT_WRS_NTO "\n"
- 		"1:"
- 		: "=&r" (tmp), "+A" (*(u32 *)ptr)
- 		: "r" (val));
-@@ -441,7 +441,7 @@ static __always_inline void __cmpwait(volatile void *ptr,
- 		"	lr.d	%0, %1\n"
- 		"	xor	%0, %0, %2\n"
- 		"	bnez	%0, 1f\n"
--			ZAWRS_WRS_NTO "\n"
-+			ALT_WRS_NTO "\n"
- 		"1:"
- 		: "=&r" (tmp), "+A" (*(u64 *)ptr)
- 		: "r" (val));
-diff --git a/arch/riscv/include/asm/errata_list.h b/arch/riscv/include/asm/errata_list.h
-index 6fdb445c0f45430e5bdd9a8e1382c6f63efe6323..57b50d2d8e535ac66d89699cb4c095f2e4777b26 100644
---- a/arch/riscv/include/asm/errata_list.h
-+++ b/arch/riscv/include/asm/errata_list.h
-@@ -135,6 +135,11 @@ asm volatile(ALTERNATIVE(						\
- #define ALT_THEAD_PMA(_val)
- #endif
- 
-+/* SpacemiT K3 A100 cores may not wake up from WRS.NTO */
-+#define ALT_WRS_NTO							\
-+	ALTERNATIVE(ZAWRS_WRS_NTO, ZAWRS_WRS_STO, SPACEMIT_VENDOR_ID,	\
-+		    ERRATA_SPACEMIT_WRS_NTO, CONFIG_ERRATA_SPACEMIT_WRS_NTO)
-+
- #define ALT_CMO_OP(_op, _start, _size, _cachesize)			\
- asm volatile(ALTERNATIVE(						\
- 	__nops(5),							\
-diff --git a/arch/riscv/include/asm/errata_list_vendors.h b/arch/riscv/include/asm/errata_list_vendors.h
-index 02b5ab0d23a8735bc7289c834b6a5909b272b802..b41da8797fdac1414bf3652fe8afd04bf66a5d5d 100644
---- a/arch/riscv/include/asm/errata_list_vendors.h
-+++ b/arch/riscv/include/asm/errata_list_vendors.h
-@@ -15,6 +15,11 @@
- #define	ERRATA_SIFIVE_NUMBER 3
- #endif
- 
-+#ifdef CONFIG_ERRATA_SPACEMIT
-+#define	ERRATA_SPACEMIT_WRS_NTO 0
-+#define	ERRATA_SPACEMIT_NUMBER 1
-+#endif
-+
- #ifdef CONFIG_ERRATA_THEAD
- #define	ERRATA_THEAD_MAE 0
- #define	ERRATA_THEAD_PMU 1
-diff --git a/arch/riscv/include/asm/vendorid_list.h b/arch/riscv/include/asm/vendorid_list.h
-index beaf9236dba7b11363dab286715eae7bb9d980a2..a5c370fa7c093108f0daa4693f6e6537220f9fe6 100644
---- a/arch/riscv/include/asm/vendorid_list.h
-+++ b/arch/riscv/include/asm/vendorid_list.h
-@@ -9,6 +9,7 @@
- #define MICROCHIP_VENDOR_ID	0x029
- #define MIPS_VENDOR_ID		0x127
- #define SIFIVE_VENDOR_ID	0x489
-+#define SPACEMIT_VENDOR_ID	0x710
- #define THEAD_VENDOR_ID		0x5b7
- 
- #define QEMU_VIRT_VENDOR_ID		0x000
-diff --git a/arch/riscv/kernel/alternative.c b/arch/riscv/kernel/alternative.c
-index bbb215349452d2a26a9442623c1d367f2cb003eb..5627a7359e6422d94fd7a54837eed66a3a85b12c 100644
---- a/arch/riscv/kernel/alternative.c
-+++ b/arch/riscv/kernel/alternative.c
-@@ -57,6 +57,11 @@ static void riscv_fill_cpu_mfr_info(struct cpu_manufacturer_info_t *cpu_mfr_info
- 		cpu_mfr_info->patch_func = sifive_errata_patch_func;
- 		break;
- #endif
-+#ifdef CONFIG_ERRATA_SPACEMIT
-+	case SPACEMIT_VENDOR_ID:
-+		cpu_mfr_info->patch_func = spacemit_errata_patch_func;
-+		break;
-+#endif
- #ifdef CONFIG_ERRATA_THEAD
- 	case THEAD_VENDOR_ID:
- 		cpu_mfr_info->patch_func = thead_errata_patch_func;
-
----
-base-commit: f69035c81d74357401522b7e4275fa6d7f482a85
-change-id: 20261231-spacemit-k3-wrs-sto-63a61f57ed9a
+base-commit: 29beb21c21ada7207692b2d69fc58dcd15dab6e9
+change-id: 20261231-b4-cv75-mmc-pinctrl-a9c966699fae
 
 Best regards,
--- 
-Han Gao <gaohan@iscas.ac.cn>
+--  
+Long Zhao <longzhao@ambarella.com>
 
