@@ -1,96 +1,95 @@
 From: Ernest Borowski <ernest.borowski.git@proton.me>
-Date: Thu, 31 Dec 2026 18:11:36 +0100
-Subject: [PATCH v9 04/16] ntfs: reserve the clusters of a compression block
- before allocating
+Date: Thu, 31 Dec 2026 18:11:37 +0100
+Subject: [PATCH v9 05/16] ntfs: allow index root resizes in compressed
+ directories
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261231-b4-ntfs-compress-fix-v9-4-42fb848c3f49@proton.me>
+Message-Id: <20261231-b4-ntfs-compress-fix-v9-5-42fb848c3f49@proton.me>
 References: <20261231-b4-ntfs-compress-fix-v9-0-42fb848c3f49@proton.me>
 In-Reply-To: <20261231-b4-ntfs-compress-fix-v9-0-42fb848c3f49@proton.me>
 To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
  Baolin Liu <liubaolin12138@163.com>
 Cc: ntfs@lists.linux.dev, stable@vger.kernel.org, 
- Ernest Borowski <ernest.borowski.git@proton.me>
+ Ernest Borowski <ernest.borowski.git@proton.me>, 
+ Baolin Liu <liubaolin@kylinos.cn>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=2902;
+X-Developer-Signature: v=1; a=openpgp-sha256; l=2854;
  i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=bK3vtd6mwugR/iYtMm30YJEUFtwLO5uDq+D66n+hfGg=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmyznmNa6zx+VeT4JWkvvfYsaCYbo9iGCz4suyTdaxMyw
- 9/VP3nbUcrCIMbFICumyNLx/0aIT8i3T8vitPpg5rAygQxh4OIUgInMncvI0FPw8sI1r0UH7yfu
- 6liX1V104lI3W4RE5eE7q8tCldaqLGNkmHSv0/tOxrXI7ZpTCt20Cpl9j8w4cPz3g9UOD6TY/2+
- 9xAYA
+ bh=T8kyZomZeRF5R33Pk+5A1EPqOmHSR1hFTWC5tyvtGgU=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmyznmNeGlbC3Y6a+3dcM5ZR1ZnBG7xNZOs689x8Xe0uK
+ 9H4ys0dpSwMYlwMsmKKLB3/b4T4hHz7tCxOqw9mDisTyBAGLk4BmAj7E4b/9fHhpZ+W6jl3Kczi
+ mPryaLXpXbVHK+eUOM+pTvbd9jViOyPDqUc1LR5mgjlarwL6jPm/x62pZmf69Pvu4XaTNae/XUt
+ lAAA=
 X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
  fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
 X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Since the previous patch, a compression block takes its clusters run
-by run. When several compressed writes compete for the last free
-clusters of a fragmented volume, each can take a part of them. Then none
-finds the rest, and all fail with -ENOSPC although there is room
-for some.
+A directory marked compressed has ATTR_IS_COMPRESSED set
+on its $INDEX_ROOT, which on NTFS only means that new files
+in the directory should be compressed. ntfs_read_locked_inode() turns
+it into NInoCompressed() on the directory inode, whose attribute is that
+$INDEX_ROOT, and ntfs_attr_truncate_i_locked() refuses to resize any
+attribute of a compressed inode. Adding or removing an index entry
+resizes the index root, so creating a file in such a directory fails
+with -EOPNOTSUPP and logs:
 
-With 40 clusters free in holes of two, four writers that need 16 each
-should always see two writes succeed. In 141 of 300 rounds with 512-byte
-clusters fewer did, and in 51 of 300 with 4 KiB clusters.
+  ntfs: Failed to truncate compressed attribute
+  ntfs: (device loop0): ntfs_ir_truncate(): Failed to truncate INDEX_ROOT
 
-Reserve the whole block before allocating its first run, as delayed
-allocation does, and take the runs out of that reservation.
+Windows, ntfs-3g and ntfs3 allow it.
 
+Refuse the resize only for a compressed $DATA attribute. With only that
+change, ntfs_resident_attr_resize() stores the new size
+in attr_ni->itype.compressed.size for the compressed directory inode.
+For a directory itype holds the index geometry instead, so that store
+overwrites the index block size, and the next lookup
+in the directory fails:
+
+  ntfs_index_block_inconsistent(): Corrupt index block : s64 (0) of
+  inode 64 has a size (4096) differing from the index specified size (528)
+
+Update the compressed size only for $DATA as well. New files
+in the directory are created uncompressed for now.
+
+Fixes: 495e90fa3348 ("ntfs: update attrib operations")
 Cc: stable@vger.kernel.org
 Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
+Reviewed-by: Baolin Liu <liubaolin@kylinos.cn>
+Tested-by: Baolin Liu <liubaolin@kylinos.cn>
 ---
- fs/ntfs/compress.c | 25 +++++++++++++++++++++----
- 1 file changed, 21 insertions(+), 4 deletions(-)
+ fs/ntfs/attrib.c | 10 ++++++++--
+ 1 file changed, 8 insertions(+), 2 deletions(-)
 
-diff --git a/fs/ntfs/compress.c b/fs/ntfs/compress.c
-index f5317fbc51c..79f81ed7924 100644
---- a/fs/ntfs/compress.c
-+++ b/fs/ntfs/compress.c
-@@ -1348,7 +1348,9 @@ static void ntfs_copy_cb(struct page **pages, int pages_per_cb,
-  *
-  * A contiguous request returns a single run, which can be shorter than asked
-  * for when the free space is fragmented.  Ask again for the rest until @count
-- * clusters are allocated, and return them as one runlist.
-+ * clusters are allocated, and return them as one runlist.  All of them are
-+ * reserved first, so that writers that compete for the last free clusters do
-+ * not each take a part and then all fail.
-  */
- static struct runlist_element *ntfs_cb_cluster_alloc(struct ntfs_volume *vol,
- 						     s64 vcn, s64 count)
-@@ -1362,13 +1364,28 @@ static struct runlist_element *ntfs_cb_cluster_alloc(struct ntfs_volume *vol,
- 		return ERR_PTR(-ENOMEM);
+diff --git a/fs/ntfs/attrib.c b/fs/ntfs/attrib.c
+index 45c01b10a7d..8c8d117c099 100644
+--- a/fs/ntfs/attrib.c
++++ b/fs/ntfs/attrib.c
+@@ -5089,7 +5089,9 @@ static int ntfs_resident_attr_resize(struct ntfs_inode *attr_ni, const s64 newsi
+ 			/* Update attribute size everywhere. */
+ 			attr_ni->data_size = attr_ni->initialized_size = newsize;
+ 			attr_ni->allocated_size = (newsize + 7) & ~7;
+-			if (NInoCompressed(attr_ni) || NInoSparse(attr_ni))
++			/* itype holds the index geometry of a directory. */
++			if (attr_ni->type == AT_DATA &&
++			    (NInoCompressed(attr_ni) || NInoSparse(attr_ni)))
+ 				attr_ni->itype.compressed.size = attr_ni->allocated_size;
+ 			if (attr_ni->type == AT_DATA && attr_ni->name == AT_UNNAMED)
+ 				NInoSetFileNameDirty(attr_ni);
+@@ -5462,7 +5464,11 @@ int ntfs_attr_truncate_i_locked(struct ntfs_inode *ni, const s64 newsize,
+ 		return -EACCES;
+ 	}
  
- 	/*
--	 * Compressed data is written right away and never reserved delayed
--	 * allocation: the clusters reserved for other files are not free.
-+	 * The clusters reserved for the delayed allocation of other files are
-+	 * not free.  The lock keeps the check and the reservation together.
- 	 */
-+	if (!NVolFreeClusterKnown(vol))
-+		wait_event(vol->free_waitq, NVolFreeClusterKnown(vol));
-+	down_write(&vol->lcnbmp_lock);
-+	if (ntfs_available_clusters_count(vol, count) < count) {
-+		up_write(&vol->lcnbmp_lock);
-+		kvfree(rlc);
-+		return ERR_PTR(-ENOSPC);
-+	}
-+	ntfs_hold_dirty_clusters(vol, count);
-+	up_write(&vol->lcnbmp_lock);
-+
- 	while (got < count) {
-+		/* This takes the clusters out of the reservation. */
- 		rl = ntfs_cluster_alloc(vol, vcn + got, count - got, -1,
--					DATA_ZONE, false, true, false);
-+					DATA_ZONE, false, true, true);
- 		if (IS_ERR(rl)) {
-+			down_write(&vol->lcnbmp_lock);
-+			ntfs_release_dirty_clusters(vol, count - got);
-+			up_write(&vol->lcnbmp_lock);
- 			if (n && ntfs_cluster_free_from_rl(vol, rlc))
- 				ntfs_error(vol->sb, "Failed to free hot clusters.");
- 			kvfree(rlc);
+-	if (NInoCompressed(ni)) {
++	/*
++	 * On a directory the compression flag of $INDEX_ROOT only marks new
++	 * files for compression; the index itself is not compressed.
++	 */
++	if (NInoCompressed(ni) && ni->type == AT_DATA) {
+ 		pr_err("Failed to truncate compressed attribute\n");
+ 		return -EOPNOTSUPP;
+ 	}
 
 -- 
 2.98.0
