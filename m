@@ -1,11 +1,11 @@
 From: George Moussalem <george.moussalem@outlook.com>
-Date: Thu, 31 Dec 2026 13:42:49 +0400
-Subject: [PATCH v5 09/13] arm64: dts: qcom: ipq5018: Add USB Super-Speed
- PHY node
+Date: Thu, 31 Dec 2026 13:42:50 +0400
+Subject: [PATCH v5 10/13] dt-bindings: usb: qcom,snps-dwc3: Add clocks for
+ USB3 on Qualcomm IPQ5018
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261231-ipq5018-usb3-v5-9-487dc1ef1241@outlook.com>
+Message-Id: <20261231-ipq5018-usb3-v5-10-487dc1ef1241@outlook.com>
 References: <20261231-ipq5018-usb3-v5-0-487dc1ef1241@outlook.com>
 In-Reply-To: <20261231-ipq5018-usb3-v5-0-487dc1ef1241@outlook.com>
 To: Vinod Koul <vkoul@kernel.org>, 
@@ -23,65 +23,69 @@ To: Vinod Koul <vkoul@kernel.org>,
  Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
 Cc: linux-arm-msm@vger.kernel.org, linux-phy@lists.infradead.org, 
  devicetree@vger.kernel.org, linux-usb@vger.kernel.org, 
- Stanislaw Pal <kuncy7@gmail.com>, 
+ Krzysztof Kozlowski <krzysztof.kozlowski@oss.qualcomm.com>, 
+ Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>, 
  George Moussalem <george.moussalem@outlook.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798710168; l=1365;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798710168; l=1580;
  i=george.moussalem@outlook.com; s=20250321; h=from:subject:message-id;
- bh=J+03XzTOVSOKK/JapqBg/D2unrwJHnX1DGdYRHRyMz4=;
- b=MAUxZw9EYZOC/WuI3nIYwSqQLK4udEBjJGAk7z0d5aIchcxmQc16PKRtBQ52c+He38lFIV/KZ
- FEEw6/C3YhQBU2dziyzUEGunWDY4MfGjAa353ddVzJXcufcmYqIBk5S
+ bh=fLGfGHf4Q2tSmglsaEBlkL1/eIoBt3BI66u0jqOX/l4=;
+ b=xmiHQ2Uo6DizhION8rvp+HLTBL5qw+pNfjj4lV4HVdpMkG7cGVIKIZlP7jkQnGvV7MiI2c35x
+ cQlX1J+5GSXBKDi3BXUKPndbYpuZpq9W/9m0TKf+BzxZOH/N2A3UAsb
 X-Developer-Key: i=george.moussalem@outlook.com; a=ed25519;
  pk=/PuRTSI9iYiHwcc6Nrde8qF4ZDhJBlUgpHdhsIjnqIk=
 X-Endpoint-Received: by B4 Relay for george.moussalem@outlook.com/20250321 with auth_id=364
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the USB3 PHY node and populate the USB DT clock on the GCC node for
-the GCC to gate the PIPE clock supplied by the USB3 PHY.
+Add aux and lfps clocks in Qualcomm IPQ5018. These clocks are required
+only for USB Super-Speed support.
 
-Tested-by: Stanislaw Pal <kuncy7@gmail.com>
+Reviewed-by: Krzysztof Kozlowski <krzysztof.kozlowski@oss.qualcomm.com>
+Acked-by: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
 Signed-off-by: George Moussalem <george.moussalem@outlook.com>
 ---
- arch/arm64/boot/dts/qcom/ipq5018.dtsi | 19 ++++++++++++++++++-
- 1 file changed, 18 insertions(+), 1 deletion(-)
+ .../devicetree/bindings/usb/qcom,snps-dwc3.yaml     | 21 ++++++++++++++++++++-
+ 1 file changed, 20 insertions(+), 1 deletion(-)
 
-diff --git a/arch/arm64/boot/dts/qcom/ipq5018.dtsi b/arch/arm64/boot/dts/qcom/ipq5018.dtsi
-index 9f7dec08b63b..6f58e6cd5cc0 100644
---- a/arch/arm64/boot/dts/qcom/ipq5018.dtsi
-+++ b/arch/arm64/boot/dts/qcom/ipq5018.dtsi
-@@ -179,6 +179,23 @@ usbphy0: phy@5b000 {
- 			status = "disabled";
- 		};
+diff --git a/Documentation/devicetree/bindings/usb/qcom,snps-dwc3.yaml b/Documentation/devicetree/bindings/usb/qcom,snps-dwc3.yaml
+index dcc60562c585..4ab343fd949c 100644
+--- a/Documentation/devicetree/bindings/usb/qcom,snps-dwc3.yaml
++++ b/Documentation/devicetree/bindings/usb/qcom,snps-dwc3.yaml
+@@ -189,6 +189,26 @@ allOf:
+             - const: sleep
+             - const: mock_utmi
  
-+		usbphy1: phy@5d000 {
-+			compatible = "qcom,ipq5018-uniphy-usb3-phy";
-+			reg = <0x0005d000 0x800>;
++  - if:
++      properties:
++        compatible:
++          contains:
++            enum:
++              - qcom,ipq5018-dwc3
++    then:
++      properties:
++        clocks:
++          minItems: 6
++          maxItems: 6
++        clock-names:
++          items:
++            - const: core
++            - const: iface
++            - const: sleep
++            - const: mock_utmi
++            - const: aux
++            - const: lfps
 +
-+			clocks = <&gcc GCC_USB0_PIPE_CLK>,
-+				 <&gcc GCC_USB0_PHY_CFG_AHB_CLK>;
-+
-+			resets = <&gcc GCC_USB0_PHY_BCR>;
-+
-+			#clock-cells = <0>;
-+			#phy-cells = <0>;
-+
-+			qcom,phy-usb-mux-sel = <&tcsr 0x10540>;
-+
-+			status = "disabled";
-+		};
-+
- 		pcie1_phy: phy@7e000 {
- 			compatible = "qcom,ipq5018-uniphy-pcie-phy";
- 			reg = <0x0007e000 0x800>;
-@@ -452,7 +469,7 @@ gcc: clock-controller@1800000 {
- 				 <&sleep_clk>,
- 				 <&pcie0_phy>,
- 				 <&pcie1_phy>,
--				 <0>,
-+				 <&usbphy1>,
- 				 <&gephy_rx_clk>,
- 				 <&gephy_tx_clk>,
- 				 <0>,
+   - if:
+       properties:
+         compatible:
+@@ -293,7 +313,6 @@ allOf:
+         compatible:
+           contains:
+             enum:
+-              - qcom,ipq5018-dwc3
+               - qcom,msm8994-dwc3
+               - qcom,qcs404-dwc3
+     then:
 
 -- 
 2.53.0
