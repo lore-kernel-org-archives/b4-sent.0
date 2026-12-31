@@ -1,11 +1,11 @@
 From: George Moussalem <george.moussalem@outlook.com>
-Date: Thu, 31 Dec 2026 13:42:43 +0400
-Subject: [PATCH v5 03/13] phy: qualcomm: qcom-uniphy-pcie-usb3-28lp: Remove
- unused of_device.h header file
+Date: Thu, 31 Dec 2026 13:42:44 +0400
+Subject: [PATCH v5 04/13] phy: qualcomm: qcom-uniphy-pcie-usb3-28lp: Drop
+ unused phy_to_dw_phy macro
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261231-ipq5018-usb3-v5-3-487dc1ef1241@outlook.com>
+Message-Id: <20261231-ipq5018-usb3-v5-4-487dc1ef1241@outlook.com>
 References: <20261231-ipq5018-usb3-v5-0-487dc1ef1241@outlook.com>
 In-Reply-To: <20261231-ipq5018-usb3-v5-0-487dc1ef1241@outlook.com>
 To: Vinod Koul <vkoul@kernel.org>, 
@@ -27,39 +27,39 @@ Cc: linux-arm-msm@vger.kernel.org, linux-phy@lists.infradead.org,
  Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>, 
  George Moussalem <george.moussalem@outlook.com>
 X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798710168; l=1009;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798710168; l=924;
  i=george.moussalem@outlook.com; s=20250321; h=from:subject:message-id;
- bh=dDUkFeVD6PRJ4JJSnyXC+jGdxj3QpNoMtvDiQdWpkyE=;
- b=TDFA6SA30/ASy8dLZ1sgJErGDnx2bLreQYQYRVYlNVyDhO8fcoFDPZBGhG3KrfM11NlT0h55X
- XWZ+XYPenEhD5L2sj7lAWOVFXtf5TuvENGsbUOMKOvBcroLuOwoPleN
+ bh=/qLmWP+ftqJCKDHnYqCUbkyo94foh/XSGuCYVngGL3I=;
+ b=O0w0g7aaJGbxKZmyOIMKnEqxHAx+sSnxSTC24p5C9HVPUeDjsFe+MLSk0XW+u8SyVWeW7VLRe
+ fDnLDnk+edYB9rmZ/7d/sLAkgaY2jtTSBaYRYeacL2xMnSAXXkKqzxh
 X-Developer-Key: i=george.moussalem@outlook.com; a=ed25519;
  pk=/PuRTSI9iYiHwcc6Nrde8qF4ZDhJBlUgpHdhsIjnqIk=
 X-Endpoint-Received: by B4 Relay for george.moussalem@outlook.com/20250321 with auth_id=364
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Drop the unused of_device.h header file as the of_device_get_match_data
-declaration was moved to of.h in below commit:
-commit 82174a0a9c5c ("of: Move of_device_get_match_data() declaration")
+Remove the unused phy_to_dw_phy() helper macro which is not referenced
+anywhere in the driver.
 
 Tested-by: Stanislaw Pal <kuncy7@gmail.com>
 Reviewed-by: Manivannan Sadhasivam <manivannan.sadhasivam@oss.qualcomm.com>
 Signed-off-by: George Moussalem <george.moussalem@outlook.com>
 ---
- drivers/phy/qualcomm/phy-qcom-uniphy-pcie-usb3-28lp.c | 1 -
- 1 file changed, 1 deletion(-)
+ drivers/phy/qualcomm/phy-qcom-uniphy-pcie-usb3-28lp.c | 2 --
+ 1 file changed, 2 deletions(-)
 
 diff --git a/drivers/phy/qualcomm/phy-qcom-uniphy-pcie-usb3-28lp.c b/drivers/phy/qualcomm/phy-qcom-uniphy-pcie-usb3-28lp.c
-index 7f3500318dd4..5f1470a8b9cf 100644
+index 5f1470a8b9cf..386bdc782ea8 100644
 --- a/drivers/phy/qualcomm/phy-qcom-uniphy-pcie-usb3-28lp.c
 +++ b/drivers/phy/qualcomm/phy-qcom-uniphy-pcie-usb3-28lp.c
-@@ -10,7 +10,6 @@
- #include <linux/io.h>
- #include <linux/mfd/syscon.h>
- #include <linux/module.h>
--#include <linux/of_device.h>
- #include <linux/of.h>
- #include <linux/phy/phy.h>
- #include <linux/platform_device.h>
+@@ -72,8 +72,6 @@ struct qcom_uniphy {
+ 	int lanes;
+ };
+ 
+-#define phy_to_dw_phy(x)	container_of((x), struct qcom_uniphy, phy)
+-
+ static const struct qcom_uniphy_regs ipq5018_pcie_regs[] = {
+ 	{
+ 		.offset = SSCG_CTRL_REG_4,
 
 -- 
 2.53.0
