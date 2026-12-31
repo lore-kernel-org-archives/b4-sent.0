@@ -1,84 +1,72 @@
-From: George Moussalem <george.moussalem@outlook.com>
-Date: Thu, 31 Dec 2026 13:42:53 +0400
-Subject: [PATCH v5 13/13] arm64: dts: qcom: ipq5018-rdp432-c2: Enable USB
- Super-Speed PHY
+From: Zeng Wenzheng <zengwenzheng@ncti-gba.cn>
+Date: Thu, 31 Dec 2026 18:11:42 +0800
+Subject: [PATCH] null_blk: Reject out-of-range sectors when setting zone
+ conditions
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261231-ipq5018-usb3-v5-13-487dc1ef1241@outlook.com>
-References: <20261231-ipq5018-usb3-v5-0-487dc1ef1241@outlook.com>
-In-Reply-To: <20261231-ipq5018-usb3-v5-0-487dc1ef1241@outlook.com>
-To: Vinod Koul <vkoul@kernel.org>, 
- Neil Armstrong <neil.armstrong@linaro.org>, 
- Manivannan Sadhasivam <mani@kernel.org>, Rob Herring <robh@kernel.org>, 
- Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, 
- Nitheesh Sekar <quic_nsekar@quicinc.com>, 
- Varadarajan Narayanan <quic_varada@quicinc.com>, 
- Philipp Zabel <p.zabel@pengutronix.de>, 
- Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
- Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
- Wesley Cheng <quic_wcheng@quicinc.com>, 
- Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
-Cc: linux-arm-msm@vger.kernel.org, linux-phy@lists.infradead.org, 
- devicetree@vger.kernel.org, linux-usb@vger.kernel.org, 
- Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>, 
- Stanislaw Pal <kuncy7@gmail.com>, 
- George Moussalem <george.moussalem@outlook.com>
-X-Mailer: b4 0.14.3
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798710168; l=1184;
- i=george.moussalem@outlook.com; s=20250321; h=from:subject:message-id;
- bh=CrKnifkZDurS6OkzeK5u09Yd4qMJeuhJLDI3X4Pls5M=;
- b=VqD06/BTf+srmC7/zCljb3oMkJp6mWImwrCRKz6RkIUi/1FQGW2/UZPgL4qKAV4s2jJOEfnKI
- FZjD+GRrHmLBcBybYNSKJcWOX7BDxFG6s6ReVhHozZHNP5ZGl63Wk+K
-X-Developer-Key: i=george.moussalem@outlook.com; a=ed25519;
- pk=/PuRTSI9iYiHwcc6Nrde8qF4ZDhJBlUgpHdhsIjnqIk=
-X-Endpoint-Received: by B4 Relay for george.moussalem@outlook.com/20250321 with auth_id=364
+Message-Id: <20261231-nullblk-zone-range-v1-1-685bd66e80ac@ncti-gba.cn>
+X-B4-Tracking: v=1; b=H4sIAF0qNmsC/yWMQQ6CMBBFr0Jm7SS0hEK8inHR1kFGazEdMEbC3
+ Wlx+X7+eysIJSaBc7VCog8LTzGDOlXgRxvvhHzLDLrWRulGYVxCcOGJvykSpuPRd60xXtVNN/S
+ QxXeigb9H9HL9syzuQX4upfJwVghdtv1YppflCNu2A80OCveNAAAA
+X-Change-ID: 20261231-nullblk-zone-range-87566c1037f8
+To: axboe@kernel.dk, linux-block@vger.kernel.org
+Cc: shinichiro.kawasaki@wdc.com, dlemoal@kernel.org
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798711903; l=1758;
+ i=zengwenzheng@ncti-gba.cn; s=nctigba01; h=from:subject:message-id;
+ bh=akBctQx2rPqZhBcjOcvJqXy0mMqBLI1uNaZMdNLdBPI=;
+ b=wj2/dOjJD4k7uHoA0bJULSpXaapQQR0HFiXwKu4ZJMpk9g8XBHGGeiI+jL8AXSkZKW+X+f24I
+ 6seml919qP4BF3K4nvIo5yTNPrt8h37k463hvhaoksXNRqmhMZYL+mz
+X-Developer-Key: i=zengwenzheng@ncti-gba.cn; a=ed25519;
+ pk=mzZOBwIIcXrlIx91GE+d+0VlVsFSE6X9j6CF09cRh+8=
+X-Endpoint-Received: by B4 Relay for zengwenzheng@ncti-gba.cn/nctigba01 with auth_id=2044
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add the 5V supply regulator and enable USB Super-Speed PHY support.
+Writing 6144 to zone_offline on a 3 MiB device with 2 MiB zones
+takes the last zone offline even though the last sector is 6143.
+The same problem affects zone_readonly.
 
-Reviewed-by: Konrad Dybcio <konrad.dybcio@oss.qualcomm.com>
-Tested-by: Stanislaw Pal <kuncy7@gmail.com>
-Signed-off-by: George Moussalem <george.moussalem@outlook.com>
+zone_cond_store() checks only the zone number. When the last zone
+is shorter than the zone size, sectors beyond the end of the device
+can still map to that zone.
+
+Check the sector against the device capacity as well, so that these
+writes return -EINVAL without changing the zone condition.
+
+Developed with assistance from OpenAI Codex.
+
+Fixes: d3a5738849e0 ("null_blk: support read-only and offline zone conditions")
+Signed-off-by: Zeng Wenzheng <zengwenzheng@ncti-gba.cn>
 ---
- arch/arm64/boot/dts/qcom/ipq5018-rdp432-c2.dts | 14 ++++++++++++++
- 1 file changed, 14 insertions(+)
+Tested in x86_64 and arm64 QEMU guests with 2 MiB zones. On a 3 MiB
+device, writes of 6144 and 8191 to zone_readonly and zone_offline
+now fail with EINVAL. BLKREPORTZONE confirmed that the zone condition
+and write pointer stayed unchanged. Sector 6143 still worked, as did
+sector 8191 on a 4 MiB device.
+---
+ drivers/block/null_blk/zoned.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
-diff --git a/arch/arm64/boot/dts/qcom/ipq5018-rdp432-c2.dts b/arch/arm64/boot/dts/qcom/ipq5018-rdp432-c2.dts
-index 1c1006ec50ca..451a07031d63 100644
---- a/arch/arm64/boot/dts/qcom/ipq5018-rdp432-c2.dts
-+++ b/arch/arm64/boot/dts/qcom/ipq5018-rdp432-c2.dts
-@@ -22,6 +22,14 @@ aliases {
- 	chosen {
- 		stdout-path = "serial0:115200n8";
- 	};
-+
-+	regulator_fixed_5p0: regulator-s0500 {
-+		compatible = "regulator-fixed";
-+		regulator-min-microvolt = <5000000>;
-+		regulator-max-microvolt = <5000000>;
-+		regulator-name = "fixed_5p0";
-+		gpios = <&tlmm 24 GPIO_ACTIVE_LOW>;
-+	};
- };
+diff --git a/drivers/block/null_blk/zoned.c b/drivers/block/null_blk/zoned.c
+index 28689f15a01a..39856951141a 100644
+--- a/drivers/block/null_blk/zoned.c
++++ b/drivers/block/null_blk/zoned.c
+@@ -837,7 +837,7 @@ ssize_t zone_cond_store(struct nullb_device *dev, const char *page,
+ 		return ret;
  
- &blsp1_uart1 {
-@@ -129,6 +137,12 @@ &usbphy0 {
- 	status = "okay";
- };
- 
-+&usbphy1 {
-+	vdd-supply = <&regulator_fixed_5p0>;
-+
-+	status = "okay";
-+};
-+
- &xo_board_clk {
- 	clock-div = <4>;
- 	clock-mult = <1>;
+ 	zone_no = null_zone_no(dev, sector);
+-	if (zone_no >= dev->nr_zones) {
++	if (zone_no >= dev->nr_zones || sector >= mb_to_sects(dev->size)) {
+ 		pr_err("Sector out of range\n");
+ 		return -EINVAL;
+ 	}
 
--- 
-2.53.0
+---
+base-commit: 062843af5ed098ee4487524c0646c9d0257354f6
+change-id: 20261231-nullblk-zone-range-87566c1037f8
+
+Best regards,
+--  
+Zeng Wenzheng <zengwenzheng@ncti-gba.cn>
 
