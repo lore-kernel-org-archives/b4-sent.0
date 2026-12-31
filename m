@@ -1,65 +1,101 @@
-From: Ernest Borowski <ernest.borowski.git@proton.me>
-Date: Thu, 31 Dec 2026 18:11:48 +0100
-Subject: [PATCH v9 16/16] ntfs: keep attributes resident that must be,
- whatever $AttrDef says
+From: Petr Hodina <petr.hodina@protonmail.com>
+Date: Thu, 31 Dec 2026 19:20:35 +0100
+Subject: [PATCH] arm64: dts: rockchip: Enable USB peripheral mode on
+ PinePhone Pro
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261231-b4-ntfs-compress-fix-v9-16-42fb848c3f49@proton.me>
-References: <20261231-b4-ntfs-compress-fix-v9-0-42fb848c3f49@proton.me>
-In-Reply-To: <20261231-b4-ntfs-compress-fix-v9-0-42fb848c3f49@proton.me>
-To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
- Baolin Liu <liubaolin12138@163.com>
-Cc: ntfs@lists.linux.dev, stable@vger.kernel.org, 
- Ernest Borowski <ernest.borowski.git@proton.me>
+Message-Id: <20261231-b4-pinephonepro-uboot-v1-1-7cee52710e32@protonmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqEMAyF4atI1ga0tIpzlcFFq1HjoimtiiDe3
+ TqzefAt3n9BosiU4FNcEOngxOIz6rKAYbF+JuQxG1Slmlopg05jYE9hkTxRcHciG9pm6rTWnTW
+ tgfwNkSY+f91v/3fa3UrD9sbgvh+5zuKweQAAAA==
+X-Change-ID: 20261225-b4-pinephonepro-uboot-a6f94449a575
+To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Heiko Stuebner <heiko@sntech.de>
+Cc: devicetree@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ linux-rockchip@lists.infradead.org, Rudraksha Gupta <guptarud@gmail.com>, 
+ Quentin Schulz <quentin.schulz@cherry.de>, Ondrej Jirman <megi@xff.cz>, 
+ David Heidelberg <david@ixit.cz>, Petr Hodina <petr.hodina@protonmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1425;
- i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
- bh=7clA2ynRtI3Ml8gj0HVdBSI/rF3Q23ghb9+zKg0ZtsM=;
- b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmyznuN39KI+FO7fWFW3SUZxTtGS39n9fnlvhdZ9r4i6e
- fV43tEpHaUsDGJcDLJiiiwd/2+E+IR8+7QsTqsPZg4rE8gQBi5OAZjIhRaGX8w2kQJ/nd9q9bUd
- n2g6tbBdgON0eP8xqbuWf2xNmZvztzMynGyrXFl2TKk4a22MbJrO37x3173mTOC8uHGG6waX9af
- XcQIA
-X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
- fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
-X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798741243; l=2124;
+ i=petr.hodina@protonmail.com; s=20260107; h=from:subject:message-id;
+ bh=+X80ODpdqd5XlVfb3ZZccWzcL9dwRLUkvh60WNDWpa0=;
+ b=JaJctyMEYHZMsKm3y+cs9DCXl9s8W+oc7p51YTCD7Pv+90E/irJAf8A7ev8Sjswo4pxgk2iQj
+ DYxaIoXI1gPD0j+A8vKdcKBzP3R0OQu3N6hyd91XzXyjZ63ymw/DVt/
+X-Developer-Key: i=petr.hodina@protonmail.com; a=ed25519;
+ pk=3QaVc6AaAu1IsyyH86+LIOOFhD7kCws8Xhe+wwyE7Bg=
+X-Endpoint-Received: by B4 Relay for petr.hodina@protonmail.com/20260107 with auth_id=594
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ntfs_attr_can_be_non_resident() looks the attribute type up in $AttrDef
-of the volume. On a crafted volume, that file can allow a non-resident
-$INDEX_ROOT. When the index root grows, __ntfs_attr_make_non_resident()
-then converts it and stores the compressed sizes over the index geometry
-of the directory inode, and the directory code reads the header
-of the non-resident attribute as a resident one. Other types, such
-as $FILE_NAME, are refused by the driver itself when it reads them
-the next time.
+From: Ondrej Jirman <megi@xff.cz>
 
-Always refuse the types that ntfs_attr_type_is_resident_only() lists.
-Since compressed directories can grow their index root, they get here
-as well.
+Enable the USB 2.0 PHY and the dwc3 controller behind the USB-C port.
+Set the controller to peripheral mode so that the port can be used
+as a USB gadget (e.g. DFU or mass storage from the u-boot bootloader).
 
-Fixes: 495e90fa3348 ("ntfs: update attrib operations")
-Cc: stable@vger.kernel.org
-Signed-off-by: Ernest Borowski <ernest.borowski.git@proton.me>
+Signed-off-by: Ondrej Jirman <megi@xff.cz>
+Tested-by: Petr Hodina <petr.hodina@protonmail.com>
+Signed-off-by: Petr Hodina <petr.hodina@protonmail.com>
 ---
- fs/ntfs/attrib.c | 3 +++
- 1 file changed, 3 insertions(+)
+Quentin Schulz asked for this change to go Linux first based on the U-Boot
+patch series:
+https://lore.kernel.org/u-boot/20261011-b4-pinephone-pro-defconfig-v2-0-6b7be35fbee7@protonmail.com/
 
-diff --git a/fs/ntfs/attrib.c b/fs/ntfs/attrib.c
-index c9cdc2951e3..34e3eec90bb 100644
---- a/fs/ntfs/attrib.c
-+++ b/fs/ntfs/attrib.c
-@@ -1844,6 +1844,9 @@ static int ntfs_attr_can_be_non_resident(const struct ntfs_volume *vol,
- {
- 	struct attr_def *ad;
+The PinePhone Pro device tree leaves the USB 2.0 PHY and the dwc3
+controller behind the USB-C port disabled. Therefore the port cannot be used as
+a USB gadget for example for DFU or mass storage from U-Boot.
+
+Enable both and set the controller to peripheral mode. The controller is
+given only the USB 2.0 PHY and is limited to high-speed, so SuperSpeed is
+not enabled.
+---
+ .../arm64/boot/dts/rockchip/rk3399-pinephone-pro.dts | 20 ++++++++++++++++++++
+ 1 file changed, 20 insertions(+)
+
+diff --git a/arch/arm64/boot/dts/rockchip/rk3399-pinephone-pro.dts b/arch/arm64/boot/dts/rockchip/rk3399-pinephone-pro.dts
+index 1a36d54ddfa2..071515d0c505 100644
+--- a/arch/arm64/boot/dts/rockchip/rk3399-pinephone-pro.dts
++++ b/arch/arm64/boot/dts/rockchip/rk3399-pinephone-pro.dts
+@@ -810,6 +810,14 @@ &tsadc {
+ 	status = "okay";
+ };
  
-+	/* Whatever $AttrDef says: the driver does not read them otherwise. */
-+	if (ntfs_attr_type_is_resident_only(type))
-+		return -EPERM;
- 	/* Find the attribute definition record in $AttrDef. */
- 	ad = ntfs_attr_find_in_attrdef(vol, type);
- 	if (unlikely(!ad))
++&u2phy0 {
++	status = "okay";
++};
++
++&u2phy0_otg {
++	status = "okay";
++};
++
+ &uart0 {
+ 	pinctrl-names = "default";
+ 	pinctrl-0 = <&uart0_xfer &uart0_cts &uart0_rts>;
+@@ -835,6 +843,18 @@ &uart2 {
+ 	status = "okay";
+ };
+ 
++&usbdrd3_0 {
++	status = "okay";
++};
++
++&usbdrd_dwc3_0 {
++	dr_mode = "peripheral";
++	maximum-speed = "high-speed";
++	phys = <&u2phy0_otg>;
++	phy-names = "usb2-phy";
++	status = "okay";
++};
++
+ &vopb {
+ 	status = "okay";
+ 	assigned-clocks = <&cru DCLK_VOP0_DIV>, <&cru DCLK_VOP0>,
 
--- 
-2.98.0
+---
+base-commit: 7fb701e686ca2395cb196a473617499557d0e56c
+change-id: 20261225-b4-pinephonepro-uboot-a6f94449a575
+
+Best regards,
+--  
+Petr Hodina <petr.hodina@protonmail.com>
 
