@@ -1,91 +1,62 @@
-From: James Sawyer <james@jamessawyer.co.uk>
-Date: Thu, 31 Dec 2026 23:28:01 +0000
-Subject: [PATCH rdma-next] RDMA/siw: Don't report private data that was
- never received
+From: Aaron Kling <webgeek1234@gmail.com>
+Subject: [PATCH v2 0/6] ASoC: codecs: aw88166: fixes and cleanup
+Date: Thu, 31 Dec 2026 17:39:26 -0600
+Message-Id: <20261231-aw88166-cleanup-v2-0-b968f5d8a411@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261231-siw-mpa-reply-v1-1-cba8f4dc3941@jamessawyer.co.uk>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMwQrCMBAFf6W8swtJhAr+iniIzUZXbAy7VSul/
- 27U4zDMLDBWYcO+W6D8FJN7aeA3HYZLLGcmSY0RXOh92HoyedFYIynX25tC77JLO+dTjmhNVc4
- y/34HaBojFZ4nHP/KHqcrD9P3h3X9AEHpvVd8AAAA
-X-Change-ID: 20261231-siw-mpa-reply-260f0d701dfa
-To: Bernard Metzler <bernard.metzler@linux.dev>, 
- Jason Gunthorpe <jgg@ziepe.ca>, Leon Romanovsky <leon@kernel.org>
-Cc: linux-rdma@vger.kernel.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org, James Sawyer <james@jamessawyer.co.uk>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798759685; l=2563;
- i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
- bh=MY2UknnWHmAyh7T5bETTYQOMo6FfuGkSAJkY8E5/jqw=;
- b=ic8zqFMRHznVPbmqju7FHLKy7xQJBFqHSigVycshoBA9xfPWTKiEjI+3yhp/Abw/IJY/UxRBq
- egG0HjipkYgC/itNVKWCg2iyuq1dJIkkTJTsJIVzgIY8UTGJfqEWGjS
-X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
- pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
-X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/3XNTQ6DIBBA4auQWUvDEKHUlfdoXCCOOol/gda2M
+ dy9qftu3+J7BySKTAkqcUCknROvC1RCFwLC6JeBJHdQCdBKW3XTRvqXc2itDBP55bnJzngssSV
+ r0EMhYIvU8/sU700hYOT0WOPnHOz4q/+tHaWSiP21DK3pSbt6mD1Pl7DO0OScvym2GhWuAAAA
+X-Change-ID: 20260925-aw88166-cleanup-d5a141be651a
+To: Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
+ Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>, 
+ Weidong Wang <wangweidong.a@awinic.com>
+Cc: linux-sound@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Val Packett <val@packett.cool>, Aaron Kling <webgeek1234@gmail.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798760372; l=1390;
+ i=webgeek1234@gmail.com; s=20250217; h=from:subject:message-id;
+ bh=mNy6742D8alhtD7ODxLD6w9JiWOhVEXMhq49ePtrvVI=;
+ b=k9mXmOd+TBwUmuJJLzHSW2hj82YLs6RFjYOBBUOrFAyfYe7lst4fs700k1cw/QaGWdxoqO0Aw
+ VrfL7vQfGt8ChPz9uT5q9wNPs0hkuxNfuCEsZWi9G6HEdfcZGLb2Lp4
+X-Developer-Key: i=webgeek1234@gmail.com; a=ed25519;
+ pk=TQwd6q26txw7bkK7B8qtI/kcAohZc7bHHGSD7domdrU=
+X-Endpoint-Received: by B4 Relay for webgeek1234@gmail.com/20250217 with auth_id=342
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-siw_recv_mpa_rr() rejects an MPA reply with a private data length above
-MPA_MAX_PRIVDATA before it allocates cep->mpa.pdata. siw_proc_mpareply()
-then reports the failure with an IW_CM_EVENT_CONNECT_REPLY event, and
-siw_cm_upcall() takes the length from the rejected header. The event has a
-length but no data, and the IWCM copies from the NULL pointer:
+The driver was merged in a very downstream-centric manner. This series
+copies the changes from Val Packetts series [0] cleaning up the aw88261
+driver. This makes the driver notably more usable on the AYN and Retroid
+Pocket QCS8550 devices, as well as the AYN Odin 3.
 
-  BUG: kernel NULL pointer dereference, address: 0000000000000004
-  Workqueue: siw_cm_wq siw_cm_work_handler
-  RIP: 0010:memcpy_orig+0x16/0x140
-   kmemdup_noprof+0x36/0x50
-   cm_event_handler+0x129/0x180
-   siw_cm_upcall+0x104/0x160
-   siw_cm_work_handler+0x578/0xb30
-
-The server that a client connects to can trigger this with one 20 byte
-reply. The worker dies with cm_id_priv->lock held and interrupts disabled.
-
-Pass private data on only if there is a buffer for it.
-
-The bug was found, and the fix and this text were written, with AI
-assistance (Claude). The fix was tested in a VM.
-
-Fixes: 6c52fdc244b5 ("rdma/siw: connection management")
-Cc: stable@vger.kernel.org
-Signed-off-by: James Sawyer <james@jamessawyer.co.uk>
----
-Tested in a VM on mainline f69035c81d74, with an NVMe/RDMA host connecting
-over siw to a test server. siw_cm.c is the same there and in for-next. A
-reply with a private data length of 513 oopses the unpatched kernel. With
-the patch the connect fails with -ECONNRESET and the kernel keeps running.
-A reply with a length of 4 does not crash either kernel. Not tested with
-other consumers or with a real iWARP peer.
-
-Commit d0249cf2185a ("RDMA/siw: Reject an MPA reply too short for the
-IRD/ORD block") fixed the other end of the range, lengths 0 to 3. It does
-not cover lengths above MPA_MAX_PRIVDATA.
-
-I have a reproducer and can send it privately.
----
- drivers/infiniband/sw/siw/siw_cm.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
-
-diff --git a/drivers/infiniband/sw/siw/siw_cm.c b/drivers/infiniband/sw/siw/siw_cm.c
-index 0fe1d16f291c..9fbf01d7b89b 100644
---- a/drivers/infiniband/sw/siw/siw_cm.c
-+++ b/drivers/infiniband/sw/siw/siw_cm.c
-@@ -391,7 +391,7 @@ static int siw_cm_upcall(struct siw_cep *cep, enum iw_cm_event_type reason,
- 	    reason == IW_CM_EVENT_CONNECT_REPLY) {
- 		u16 pd_len = be16_to_cpu(cep->mpa.hdr.params.pd_len);
- 
--		if (pd_len) {
-+		if (pd_len && cep->mpa.pdata) {
- 			/*
- 			 * hand over MPA private data
- 			 */
+[0] https://lore.kernel.org/linux-sound/20260529200550.529719-1-val@packett.cool/
 
 ---
-base-commit: 3e89eb91d933d52e6d160df46d26516103537b7d
-change-id: 20261231-siw-mpa-reply-260f0d701dfa
+Changes in v2:
+- Add based-on tags to all patches, to establish existing use of these
+  changes in another driver.
+- Add more details to the commit message for patch 5
+- Rename playback volume control in patch 6
+- Link to v1: https://lore.kernel.org/r/20260925-aw88166-cleanup-v1-0-11f74cb5fe28@gmail.com
+
+---
+Aaron Kling (6):
+      ASoC: codecs: aw88166: support changing sample rate and bit width
+      ASoC: codecs: aw88166: add TDM support
+      ASoC: codecs: aw88166: reduce log spam
+      ASoC: codecs: aw88166: remove fade in/out on start/stop
+      ASoC: codecs: aw88166: remove async start
+      ASoC: codecs: aw88166: make volume control usable
+
+ sound/soc/codecs/aw88166.c | 592 +++++++++++++++++++++++++--------------------
+ sound/soc/codecs/aw88166.h | 180 +++++++++++++-
+ 2 files changed, 501 insertions(+), 271 deletions(-)
+---
+base-commit: 7fb701e686ca2395cb196a473617499557d0e56c
+change-id: 20260925-aw88166-cleanup-d5a141be651a
 
 Best regards,
---  
-James Sawyer <james@jamessawyer.co.uk>
+-- 
+Aaron Kling <webgeek1234@gmail.com>
 
