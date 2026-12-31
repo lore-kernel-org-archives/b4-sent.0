@@ -1,121 +1,100 @@
-From: Xuan Zhang <zhangxuan@manus.ai>
-Date: Thu, 31 Dec 2026 04:26:16 +0000
-Subject: [PATCH] fs: bound the reverse bitmap scan in close_range()
+From: Sidharth Saha <ssaha2000@gmail.com>
+Subject: [PATCH v4 0/3] drm/vkms: Add KUnit tests for packed RGB format
+ conversions
+Date: Wed, 30 Dec 2026 22:32:58 -0700
+Message-Id: <20261230-rgb565-test-v4-0-df36eee3529b@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261231-close-range-scan-v1-1-39163867e84f@manus.ai>
-X-B4-Tracking: v=1; b=H4sIAGfZNWsC/yXM3QpAQBCG4VvRHNuyq/zdihzYMRhpaQcpuXeLw
- 6ev771AyDMJVNEFng4WXlyAjiPAsXUDKe6CwSQm0ybVCudFSPlvEmydsj1iXtosKUwJ4bZ66vn
- 8knXzW3Y7EW5vB+77AUPK/sV0AAAA
-X-Change-ID: 20261231-close-range-scan-bfcc79b60829
-To: Alexander Viro <viro@zeniv.linux.org.uk>, 
- Christian Brauner <brauner@kernel.org>
-Cc: Jan Kara <jack@suse.cz>, linux-fsdevel@vger.kernel.org
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/23NQQ6CMBCF4auQrq1hprRQV97DuMAyhSYC2iLRE
+ O5u1YVgXL5Jvn8mFsg7CmyXTMzT6ILruziyTcJMU3Y1cVfFzTBFBQCK+/okleQDhYGLqrDaCKN
+ PglgUF0/W3d+1w/GzPV1vMTp8j40LQ+8f748jvK7/4yPwlGNuM22gLJXO9nVbuvPW9C17dUb8W
+ kRYW4zWqgIVSTTKFr9WLK1cWxGtzkBWCoyAXCztPM9PTnRZgzMBAAA=
+X-Change-ID: 20261116-rgb565-test-3d8f9c3c9b3e
+To: Louis Chauvet <louis.chauvet@bootlin.com>, 
+ Haneen Mohammed <hamohammed.sa@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
+ Melissa Wen <melissa.srw@gmail.com>, Oarora Etimis <oaroraetimis@gmail.com>, 
+ Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
+ Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
+ David Airlie <airlied@gmail.com>
+Cc: dri-devel@lists.freedesktop.org, linux-kernel@vger.kernel.org, 
+ Sidharth Saha <ssaha2000@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798691179; l=3864;
- i=zhangxuan@manus.ai; s=linuxoss20261231; h=from:subject:message-id;
- bh=RyLQr4///YiW5V1WjKS21E+a4ov1ehlRbpJrfSc1IjU=;
- b=IbduvsvmzVG0I0Fg/xofY4yr9vAKfVhS/YrcZjtasXvihPt6MENtE+s9BRd2aamPP+Sd18QWh
- aNqDidBqMpRA7qgmIaitAWcAHFtMtCQ9r+6T2BP49ZxMhMTgxGMWtcr
-X-Developer-Key: i=zhangxuan@manus.ai; a=ed25519;
- pk=d4Gy1pcMpRwOI4KxEYAy9D9AZ6mbJ9NZn+/M7GTjZIU=
-X-Endpoint-Received: by B4 Relay for zhangxuan@manus.ai/linuxoss20261231 with auth_id=2058
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798695183; l=3185;
+ i=ssaha2000@gmail.com; s=20261116; h=from:subject:message-id;
+ bh=Su12QKP84ImENCe4YAMmP0754TvbZYSZuiLAf192ZpM=;
+ b=/AzvKiFZrDNU8kpTM8HQbnx3JzkMUNSliqT5SOrlyOzx1Cktz4MNBK5amdp9LxO472R/TAVqf
+ SPlVc+GOlo0D2Ae41xM+29R/FO65KHTCGYNh4dPcYR/1WCqCI4Bac8r
+X-Developer-Key: i=ssaha2000@gmail.com; a=ed25519;
+ pk=wMWW9xOklVZkO7Yh4yIXvhVVRs/3ROsqgjTt8XBGybI=
+X-Endpoint-Received: by B4 Relay for ssaha2000@gmail.com/20261116 with auth_id=1541
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-last_fd_to_close() walks open_fds backwards as far as word lo. When
-it finds an empty word i, however, it passes all i preceding words
-to find_last_bit(). On a sparse fdtable, closing a range that covers
-just the last word can thus scan the entire bitmap while holding
-files->file_lock.
+This series adds KUnit tests for the packed RGB pixel format conversions
+touched by Matheus's series "drm/vkms: support more formats and fix
+RGB565 regression", now in drm-misc-next as 13d8b253a899..9d3951739d71.
 
-Search only words [lo, i) and stop immediately if i == lo. Add lo
-back to the word index derived from the relative bit number before
-resuming the walk. The existing mask still filters out bits below
-range->from in the first word. For FD_RANGE_EXCEPT, lo remains zero
-since descriptors below the kept range may need to be closed.
+The RGB565 writeback rounding restored by 13d8b253a899 ("drm/vkms: make
+argb_u16_to_RGB565 round resulting values") was lost once before in a
+refactor. These tests are meant to keep it, and the new RGB332, BGR233
+and BGR565 conversions, from regressing.
 
-On x86-64 KVM with a 1,048,576-slot fdtable and only fds 0-2 open,
-close_range(1048512, 1048575, 0) went from 7396 to 77 ns in one
-code layout and from 3794 to 77 ns in another. Each comparison kept
-_find_last_bit() at the same address. In both layouts the time for
-close_range(3, UINT_MAX, 0) changed by less than 0.2%.
+There is one table-driven test per converter signature: packed write,
+u8 read and __le16 read. Each row names its converter, so a new format
+only needs new rows. Expected values are computed by hand. All cases
+pass on drm-misc-next, and the suite builds and passes after each patch.
 
-Manus (AI) helped identify the scan, write the patch and benchmarks,
-run the tests and draft this changelog.
+An AI assistant (Claude Code) helped prepare v3: converting the v2 test
+values into the new tables, splitting and rebasing the series, fixing
+whitespace, and drafting the commit messages and this cover letter. I
+wrote the test structures and functions. For v4 it ran the tests and
+checks, added the review tags and drafted the changelog; I made the
+code changes.
 
-Signed-off-by: Xuan Zhang <zhangxuan@manus.ai>
+Signed-off-by: Sidharth Saha <ssaha2000@gmail.com>
 ---
-Leaving one fd open immediately below the range makes the old code
-almost as fast as the new code: the backward search stops at that fd
-instead of scanning down to fd 2.
+Changes in v4:
+- Patch 1: use the pixel_write_t typedef for the converter (Louis).
+- Patch 1: make the output buffer u16 so the RGB565/BGR565 writers
+  store to an aligned address (Sashiko, Louis).
+- Add Reviewed-by and Acked-by tags.
+- Link to v3: https://patch.msgid.link/20261225-rgb565-test-v3-0-9415d61c3173@gmail.com
 
-To reproduce the empty case, start with only fds 0-2 open and set
-RLIMIT_NOFILE to 1048576. Grow the table with these two calls:
+Changes in v3:
+- Restructure the tests as suggested by Oarora: one table-driven test
+  per converter signature, with the converter in each row and the
+  format in the case name (e.g. "RGB565/red-only").
+- Use KUNIT_ARRAY_PARAM_DESC() instead of per-table description
+  functions.
+- Fold the five patches into three, one per signature.
+- Rebase onto current drm-misc-next.
+- Link to v2: https://patch.msgid.link/20261221-rgb565-test-v2-0-f6826e52c6f8@gmail.com
 
-    dup3(1, 1048575, O_CLOEXEC);
-    close(1048575);
-
-Then time close_range(1048512, 1048575, 0) in a loop. The table
-stays large even though the range is empty.
-
-Median ns/iteration on one Xeon Platinum 8252C, x86-64 KVM:
-
-                                  layout 16          layout 32
-                               before    after    before    after
-  Empty range                  7396.2     76.7    3793.6     76.7
-  Same, fd 1048511 kept open     78.9     76.7      79.0     76.7
-  dup3() + close one fd        7533.4    191.4    3920.3    191.4
-  close_range(3, UINT_MAX, 0)  7412.2   7409.1    3799.6   3803.9
-
-The third row includes dup3(1, 1048543, O_CLOEXEC) before each call
-on the same high range. The last row starts in bitmap word zero, so
-there are no earlier words to skip.
-
-Moving _find_last_bit() alone nearly halved the full-range time.
-The two layouts place its entry at offsets 16 and 32 modulo 64.
-Within each pair, its address and code are identical. The padding
-used for this comparison is not part of the patch. Each number is
-the median of eight boot medians, with 11 batches per boot.
-
-Each of the four builds passed 22/22 close_range_test cases and
-480/480 fd state checks. A separate posix_spawn() test with a closefrom
-file action showed no consistent end-to-end improvement.
----
- fs/file.c | 12 ++++++++----
- 1 file changed, 8 insertions(+), 4 deletions(-)
-
-diff --git a/fs/file.c b/fs/file.c
-index d1ff832e4..3539cee77 100644
---- a/fs/file.c
-+++ b/fs/file.c
-@@ -869,12 +869,16 @@ static inline unsigned int last_fd_to_close(struct fdtable *fdt, unsigned int n,
- 		unsigned long set = fdt->open_fds[i];
- 
- 		if (!set) {
--			/* Skip the empty stretch at find_last_bit() speed. */
--			unsigned int last = find_last_bit(fdt->open_fds, i * BITS_PER_LONG);
-+			unsigned int nbits = (i - lo) * BITS_PER_LONG;
-+			unsigned int last;
- 
--			if (last >= i * BITS_PER_LONG)
-+			/* Only words [lo, i) can still contain a match. */
-+			if (!nbits)
- 				break;
--			i = last / BITS_PER_LONG + 1;
-+			last = find_last_bit(fdt->open_fds + lo, nbits);
-+			if (last >= nbits)
-+				break;
-+			i = lo + last / BITS_PER_LONG + 1;
- 			continue;
- 		}
- 		/* Hop below the kept window in one step. */
+Changes in v2:
+- Rebase onto drm-misc-next now that Matheus's series is merged, and
+  drop the dependency on it.
+- Fix the Signed-off-by address, which was a GitHub noreply address.
+- Patch 1: keep the {} terminator in vkms_format_test_cases[], so
+  patches 1-4 no longer read past the end of the array (Sashiko).
+- Patch 3: drop the duplicate argb_u16_to_RGB565() and
+  argb_u16_to_BGR565() prototypes in vkms_formats.h (Sashiko).
+- Link to v1: https://patch.msgid.link/20261116-rgb565-test-v1-0-27f49c1aa694@gmail.com
 
 ---
-base-commit: 19ccdec18fd37b0d8444f1eccf231f2e344450a2
-change-id: 20261231-close-range-scan-bfcc79b60829
+Sidharth Saha (3):
+      drm/vkms: Add KUnit tests for packed RGB writeback conversions
+      drm/vkms: Add KUnit tests for RGB332 and BGR233 read conversions
+      drm/vkms: Add KUnit tests for RGB565 and BGR565 read conversions
+
+ drivers/gpu/drm/vkms/tests/vkms_format_test.c | 170 ++++++++++++++++++++++++++
+ drivers/gpu/drm/vkms/vkms_formats.c           |  24 ++--
+ drivers/gpu/drm/vkms/vkms_formats.h           |   8 ++
+ 3 files changed, 194 insertions(+), 8 deletions(-)
+---
+base-commit: 5eb3613c6c87bfb44d8c5758d021aee28320622b
+change-id: 20261116-rgb565-test-3d8f9c3c9b3e
 
 Best regards,
 --  
-Xuan Zhang <zhangxuan@manus.ai>
+Sidharth Saha <ssaha2000@gmail.com>
 
