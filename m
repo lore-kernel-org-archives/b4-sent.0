@@ -1,128 +1,127 @@
-From: Daroc Alden <setupminimal@gmail.com>
-Date: Thu, 31 Dec 2026 10:38:16 -0500
-Subject: [PATCH] drm/amdgpu: fix incomplete access issue in
- amdgpu_ttm_access_memory_sdma()
+From: Ernest Borowski <ernest.borowski.git@proton.me>
+Subject: [PATCH v9 00/16] ntfs: compressed write fixes
+Date: Thu, 31 Dec 2026 18:11:32 +0100
+Message-Id: <20261231-b4-ntfs-compress-fix-v9-0-42fb848c3f49@proton.me>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261231-b4-amdgpu-vram-v1-1-6b8c3acebd0d@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAOd2NmsC/yWM2w7CIBBEf6XZZzcK1gv+ivFhgZViAjZAmyZN/
- 12wT5MzmTkrZE6eMzy6FRLPPvtvrCAOHZiBomP0tjLIk7wKeRaoe6Rg3TjhnCjgXRGZm5IX2Su
- opzHx2y9/4fO1c570h01plrbQlBl1omiGVu2yYw3MhZyPDm0KGHkpsG0/TaN4AaAAAAA=
-X-Change-ID: 20261231-b4-amdgpu-vram-89aac7925249
-To: Alex Deucher <alexander.deucher@amd.com>, 
- =?utf-8?q?Christian_K=C3=B6nig?= <christian.koenig@amd.com>, 
- David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
- Jonathan Kim <jonathan.kim@amd.com>
-Cc: amd-gfx@lists.freedesktop.org, dri-devel@lists.freedesktop.org, 
- linux-kernel@vger.kernel.org, Felix.Kuehling@amd.com, 
- Samuel Zhang <guoqing.zhang@amd.com>, stable@vger.kernel.org, 
- Daroc Alden <setupminimal@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/43RzW6EIBQF4FeZsC4tl39m1fdougC8VpuMTsSaa
+ Sa+e8HZWFsTlxcuX84Jd5JwaDGR8+lOBpza1PZdHtzTicTGdx9I2yrPhDOuATjQIGk31onG/nI
+ dMCVatzfKUddgjJCMG5Kf5pt8vLBv7485fYVPjGOxykbwCWkYfBebclTIl8Xt8DaWhaZNYz98L
+ 8EmKNAjAwf2f4YJKKMoTdTBMe9E9Xod+rHvni9ISoaJr5GdIhPPiLLeacuk8t5sEXEEERkJgXm
+ htPca+RaRa0TtILLUAW+tq5gBBVtErZC9f5lUqQOmqp1RRkLcInqN8B1EZ0QIx1BZKWxlt4g5g
+ piM1EqwXMYpiH9+xx5BbKlTWbBaOSbgV5J5nn8Ak0iacc4CAAA=
+X-Change-ID: 20261121-b4-ntfs-compress-fix-2e6f17734027
+To: Namjae Jeon <linkinjeon@kernel.org>, Hyunchul Lee <hyc.lee@gmail.com>, 
+ Baolin Liu <liubaolin12138@163.com>
+Cc: ntfs@lists.linux.dev, stable@vger.kernel.org, 
+ Ernest Borowski <ernest.borowski.git@proton.me>, 
+ Baolin Liu <liubaolin@kylinos.cn>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=3917;
- i=setupminimal@gmail.com; h=from:subject:message-id;
- bh=bm6mQykCzowtzxYwsT0to+vA9IjpQ6V1TJ/iEHeMEXs=;
- b=owGbwMvMwCF4WebXKytRpjuMp9WSGLLNyn5emrJ84ot5s13LHppWv1Sa7h8sdjPNQZ2BY8Pxn
- lmHQlNudExkYRDkYLAUU2Th+bBIwneHyH+57lYTmDmsTCBDpEUaGICAhYEvNzGv1EjHSM9U21DP
- EMjQMWLg4hSAqV65ipGh58zuLt/l6yNDeXxLbufW3w7w0s/RmvXROaKu//SrzvajjAytv/Nq7ed
- uTHu/Zl6CvI7v90sP9d4lL163YrL7mQgLVeE5AA==
-X-Developer-Key: i=setupminimal@gmail.com; a=openpgp;
- fpr=0CF0A2184DB814FF1E8B8534D31CFAEA3A1502DC
-X-Endpoint-Received: by B4 Relay for setupminimal@gmail.com/default with auth_id=2065
+X-Developer-Signature: v=1; a=openpgp-sha256; l=4689;
+ i=ernest.borowski.git@proton.me; s=default; h=from:subject:message-id;
+ bh=Pd/jAdqxAp+bxgfQn8GOWsvlbFKL9IlmC4kKPF1Fn0k=;
+ b=owGbwMvMwCVWzJ65uCpJ5D/jabUkhmyznqM1DnJxx1/urLPbm1gZHWUTt2yS/jeuM0H+mwU7z
+ s9t3aHbUcrCIMbFICumyNLx/0aIT8i3T8vitPpg5rAygQxh4OIUgIlE5jP8T01Jk6roZJrgWm2R
+ 6Xy1cWVds70Gz8n6Y8+SjPb1VNzSYvgrv9D1Cpea1g3ue0zFKjefPOi5cGuClPf6E2vv+7DfTVd
+ jAQA=
+X-Developer-Key: i=ernest.borowski.git@proton.me; a=openpgp;
+ fpr=88FFD8544C54F6F2A65E2A8E730769A37A6214FF
+X-Endpoint-Received: by B4 Relay for ernest.borowski.git@proton.me/default with auth_id=1589
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Samuel Zhang <guoqing.zhang@amd.com>
+Writing to a compressed file on a volume whose free space is fragmented
+overwrites other files, directory index blocks and MFT records.
+ntfs_write_cb() asks for one contiguous run, gets a shorter one, and
+still writes the whole compression block there. Patch 3 fixes that, and
+the other patches fix bugs found while testing it.
 
-A non-page-aligned, page-length access to video memory can return (or
-overwrite) unrelated pages. The existing code ignores the remaining size
-of the contiguous memory block on the VRAM side, and copies a whole page
-unconditionally.
+The reproducers are in https://github.com/xerrni/linux-ntfs
+(tests/*compressed_*.sh and tests/ntfs_punch_hole_errors.sh). One
+of them, ntfs_compressed_reread, needs patch 1 of Baolin Liu's large
+folio series [2]. That patch applies on top of this series as it is.
+Please take it together with this series, which lets some writes succeed
+that fail today and that depend on correct reads. The series applies
+to ntfs-next ac9b790b8ed.
 
-The fix is to copy in a loop, copying only up to the end of the current
-block on each pass. Samuel Zhang noticed this problem in 2024, and sent a
-patch [1], but it was never applied. This commit is almost the same,
-except that the addresses are separated out into their own variables and
-the non-VRAM address is advanced inside the loop, as reviewers at the
-time asked.
+Patch 10 of v6 is gone. Richard Varone's fix for the same bug
+is in ntfs-next now [1].
 
-[1]: https://lore.kernel.org/all/20240812065929.1842802-2-guoqing.zhang@amd.com/
+This series conflicts with the delalloc series
+in ntfs_non_resident_attr_punch_hole(). That one also replaces
+ntfs_available_clusters_count(), which patch 4 calls, and uses
+ntfs_rl_punch_hole(), which patch 9 renames. I will rebase whichever
+lands second. It also conflicts with [2] in compress.c and file.c.
 
-While working on an unrelated kernel project with me, Claude noticed
-that Zhang's patch had never been applied, and the bug was still
-reachable. On my Navi 14 card, with a 7.3.10-based kernel, 524 of 2,048
-unaligned reads triggered the bug. I didn't test the write path, but by
-inspection I would expect a similar rate. With this patch applied, the
-bug could not be reproduced on either path.
-
-Fixes: 590e86fe3462 ("drm/amdgpu: fix broken debug sdma vram access function")
-Cc: stable@vger.kernel.org
-Signed-off-by: Samuel Zhang <guoqing.zhang@amd.com>
-[setupminimal@gmail.com: had Claude split variables and advance pointer]
-Assisted-by: Claude:claude-opus-5-6 sparse
-Signed-off-by: Daroc Alden <setupminimal@gmail.com>
----
- drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.c | 26 ++++++++++++++++----------
- 1 file changed, 16 insertions(+), 10 deletions(-)
-
-diff --git a/drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.c b/drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.c
-index 642150d60c4b..b6c6c929ecb4 100644
---- a/drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.c
-+++ b/drivers/gpu/drm/amd/amdgpu/amdgpu_ttm.c
-@@ -1609,7 +1609,7 @@ static int amdgpu_ttm_access_memory_sdma(struct ttm_buffer_object *bo,
- 	struct amdgpu_res_cursor src_mm;
- 	struct amdgpu_job *job;
- 	struct dma_fence *fence;
--	uint64_t src_addr, dst_addr;
-+	uint64_t vram_addr, gart_addr;
- 	unsigned int num_dw;
- 	int r, idx;
- 
-@@ -1625,7 +1625,8 @@ static int amdgpu_ttm_access_memory_sdma(struct ttm_buffer_object *bo,
- 	if (write)
- 		memcpy(adev->mman.sdma_access_ptr, buf, len);
- 
--	num_dw = ALIGN(adev->mman.buffer_funcs->copy_num_dw, 8);
-+	/* A page can be in two blocks of VRAM, if offset is unaligned. */
-+	num_dw = ALIGN(adev->mman.buffer_funcs->copy_num_dw * 2, 8);
- 	r = amdgpu_job_alloc_with_ib(adev, &adev->mman.default_entity.base,
- 				     AMDGPU_FENCE_OWNER_UNDEFINED,
- 				     num_dw * 4, AMDGPU_IB_POOL_DELAYED,
-@@ -1635,15 +1636,20 @@ static int amdgpu_ttm_access_memory_sdma(struct ttm_buffer_object *bo,
- 		goto out;
- 
- 	mutex_lock(&adev->mman.default_entity.lock);
-+	gart_addr = amdgpu_bo_gpu_offset(adev->mman.sdma_access_bo);
- 	amdgpu_res_first(abo->tbo.resource, offset, len, &src_mm);
--	src_addr = amdgpu_ttm_domain_start(adev, bo->resource->mem_type) +
--		src_mm.start;
--	dst_addr = amdgpu_bo_gpu_offset(adev->mman.sdma_access_bo);
--	if (write)
--		swap(src_addr, dst_addr);
--
--	amdgpu_emit_copy_buffer(adev, &job->ibs[0], src_addr, dst_addr,
--				PAGE_SIZE, 0);
-+	while (src_mm.remaining) {
-+		vram_addr = amdgpu_ttm_domain_start(adev, bo->resource->mem_type) +
-+			src_mm.start;
-+		if (write)
-+			amdgpu_emit_copy_buffer(adev, &job->ibs[0], gart_addr,
-+						vram_addr, src_mm.size, 0);
-+		else
-+			amdgpu_emit_copy_buffer(adev, &job->ibs[0], vram_addr,
-+						gart_addr, src_mm.size, 0);
-+		gart_addr += src_mm.size;
-+		amdgpu_res_next(&src_mm, src_mm.size);
-+	}
- 
- 	fence = amdgpu_ttm_job_submit(adev, &adev->mman.default_entity, job, num_dw);
- 	mutex_unlock(&adev->mman.default_entity.lock);
+[1] https://lore.kernel.org/all/20261222114623.154272-1-rich.varone271@gmail.com/
+[2] https://lore.kernel.org/all/20261223071424.2567274-1-baolin.liu@linux.dev/
 
 ---
-base-commit: e7b61e848adbfe70a19a9505852d853cd9c8ffde
-change-id: 20261231-b4-amdgpu-vram-89aac7925249
+Changes in v9:
+- Patch 1 (was 8): move it to the front. Patch 6 fixes the read error
+  that stops most writes to such a file, so it must come later.
+  The message now says what goes wrong.
+- Patch 9: no error message when memory runs out. Patch 13: Cc stable.
+- Patch 14: do not write the block again that the previous write ended
+  in, and look up mapped clusters under the shared lock. In v8, writes
+  with gaps between them took 1.7 times as long as without the series.
+  Also zero cached pages past the end of the file, so that old data
+  in the last block cannot become file data.
+- Patch 16: use the check for resident-only attributes that is there
+  already, and cover all of them (was: $INDEX_ROOT only).
+- Link to v8: https://patch.msgid.link/20261222-b4-ntfs-compress-fix-v8-0-5d8186590318@proton.me
+
+Changes in v8:
+- Patch 9: do not copy the runlist. Hyunchul had asked for that in v1,
+  and v7 undid it, sorry. Also check that the range is in the runlist.
+- New patch 11: refuse a store through a mapping that is older than
+  the compressed flag.
+- Patch 12 (was 11): write the data of a small file to disk when
+  it leaves the MFT record, so that a failed write cannot lose it.
+- Patch 14 (was 13): leave a gap without clusters alone.
+- Patch 15 (was 14): correct the Fixes tag.
+- New patch 16: $INDEX_ROOT stays resident on a crafted volume.
+- Link to v7: https://patch.msgid.link/20261222-b4-ntfs-compress-fix-v7-0-f530d07951cd@proton.me
+
+To: Namjae Jeon <linkinjeon@kernel.org>
+To: Hyunchul Lee <hyc.lee@gmail.com>
+To: Baolin Liu <liubaolin12138@163.com>
+Cc: ntfs@lists.linux.dev
+
+---
+Ernest Borowski (16):
+      ntfs: do not compress a file that has clusters allocated
+      ntfs: do not consume delalloc reservations for compressed writes
+      ntfs: allocate and write a compression block run by run
+      ntfs: reserve the clusters of a compression block before allocating
+      ntfs: allow index root resizes in compressed directories
+      ntfs: read pages past the initialized size of a compressed file as zeroes
+      ntfs: fix compressed writes past 2 GiB
+      ntfs: hold mrec_lock while a compressed write updates the mapping pairs
+      ntfs: keep the old compression block until the new one is in place
+      ntfs: restore the runlist when a hole punch cannot be written
+      ntfs: refuse a store through a mapping of a compressed file
+      ntfs: do not write uninitialized pages after a short copy
+      ntfs: return a short count when a compressed write fails midway
+      ntfs: zero what a compressed write leaves before it
+      ntfs: do not give a small compressed file 4 GiB of allocated size
+      ntfs: keep attributes resident that must be, whatever $AttrDef says
+
+ fs/ntfs/attrib.c   | 159 +++++++++++++++------
+ fs/ntfs/attrib.h   |   2 +
+ fs/ntfs/compress.c | 398 ++++++++++++++++++++++++++++++++++++++++-------------
+ fs/ntfs/ea.c       |   9 ++
+ fs/ntfs/file.c     |  27 +++-
+ fs/ntfs/inode.c    |   1 +
+ fs/ntfs/inode.h    |   3 +
+ fs/ntfs/runlist.c  |   4 +-
+ fs/ntfs/runlist.h  |   2 +-
+ 9 files changed, 460 insertions(+), 145 deletions(-)
+---
+base-commit: ac9b790b8ed2d225382caa0d815b68bcdf4bac1e
+change-id: 20261121-b4-ntfs-compress-fix-2e6f17734027
 
 Best regards,
 --  
-Daroc Alden (they/them)
-Editor, LWN | https://lwn.net
+Ernest Borowski <ernest.borowski.git@proton.me>
 
