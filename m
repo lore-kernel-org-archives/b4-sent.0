@@ -1,89 +1,81 @@
 From: Weidong Wang <weidongw@illinois.edu>
-Date: Wed, 30 Dec 2026 21:59:15 -0600
-Subject: [PATCH net v2] mlxsw: pci: Fix MAP_FA error path in
- mlxsw_pci_fw_area_init()
+Subject: [PATCH net v3 0/3] net: xgene: Fix three MDIO bus and PHY
+ registration error paths
+Date: Wed, 30 Dec 2026 21:59:24 -0600
+Message-Id: <20261230-kbug-l2876-v3-0-7708486d51db@illinois.edu>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261230-kbug-l1294-v2-1-8d4a95134fc3@illinois.edu>
-X-B4-Tracking: v=1; b=H4sIABLTNWsC/02NwQ6CMBBEf4Xs2Zp2LSqe/A/DAegWVkkxLRAN6
- b9b0IPHmbx5s0AgzxTgki3gaebAg0sBdxk0XeVaEmxSBpR4VIhn8ainVvQKCy2s0vJEaGs8aEi
- DpyfLr012A0cjlN8yTPWdmnHVrFjHYRz8e7uc1Qb/7MW/fVZCCa1NQVWVa5PLK/c9u4HDnswEZ
- YzxAx2uFCW+AAAA
-X-Change-ID: 20261228-kbug-l1294-f1407e2fb234
-To: Ido Schimmel <idosch@nvidia.com>, Petr Machata <petrm@nvidia.com>
-Cc: Andrew Lunn <andrew+netdev@lunn.ch>, 
+X-B4-Tracking: v=1; b=H4sIABzTNWsC/22NQQ6CMBREr0K6toa2QK0r72FcFPqBr6SYFhoN4
+ e6WulHjcibz3izEg0Pw5JgtxEFAj6ONQewy0vTadkDRxEx4zivGmaS3eu7owA+yolyLvKmlFNI
+ AicDdQYuPJDsTCxO5vEs/11dopk2zzXr00+ie6TKwNP5nD4zm1KhCF0qLUrHyhMOAdkS/BzMnd
+ +AfNGdfNI80ayNrWlXnoH7odV1f+CQLcvwAAAA=
+X-Change-ID: 20261217-kbug-l2876-2a30cb7737de
+To: Iyappan Subramanian <iyappan@os.amperecomputing.com>, 
+ Keyur Chudgar <keyur@os.amperecomputing.com>, 
+ Quan Nguyen <quan@os.amperecomputing.com>, Andrew Lunn <andrew@lunn.ch>, 
  "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
  Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Jiri Pirko <jiri@resnulli.us>, netdev@vger.kernel.org, 
+ Heiner Kallweit <hkallweit1@gmail.com>
+Cc: Russell King <linux@armlinux.org.uk>, netdev@vger.kernel.org, 
  Weidong Wang <weidongw@illinois.edu>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798689554; l=2214;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798689564; l=2077;
  i=weidongw@illinois.edu; s=20261108; h=from:subject:message-id;
- bh=GK4qnNGKundg3sSgeS+TPt9vXtPznMFfukcA9YOUIZA=;
- b=k3gKLD4xyUoU0eh7S9mtcnTXqUza/PnvSVYQgI2UtZD8O6bMrRjIE97e8CkQFSff73w6tY/Gz
- BCKLL8pxzuaAqXcGCHw6K3MEhBTeF9KJwn5rocORbQ03A8ENuRkSeXq
+ bh=5qk55wycTuId7x6d5XzRkjw/ONMHbkaqAcmRbwbVL9k=;
+ b=v5LAFiryuZ/HXimg+1Q32BZc1gL2IYUl7B/xtk84iBdE63si5M2eaa/DcM8mHUqVv5KfO52QJ
+ XAWNKsyZ862BzqnPMdMcyRX2TiqEvWDT5qnB/k33ImSJdlnhonH9E5a
 X-Developer-Key: i=weidongw@illinois.edu; a=ed25519;
  pk=DR2S1xPEa5sELrWPfOpvUphJQ2VHC+MDc/wJavE/ifg=
 X-Endpoint-Received: by B4 Relay for weidongw@illinois.edu/20261108 with auth_id=1449
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-If mlxsw_cmd_map_fa() fails inside the loop, page i is leaked, and the
-pages already mapped are freed without UNMAP_FA while the device may
-still use them. Free page i as well and call UNMAP_FA before freeing
-the pages. According to Ido Schimmel, who tested it, UNMAP_FA is safe
-even when MAP_FA was not called.
+The probe error path of the X-Gene ethernet driver calls
+xgene_enet_mdio_remove() when the MDIO bus was never set up, with a
+NULL bus pointer (patch 1). xgene_mdiobus_register() leaves the bus
+registered on the two error returns that follow mdiobus_register(),
+while its caller only calls mdiobus_free() (patch 2).
+xgene_enet_phy_register() returns a freed phy_device when
+phy_device_register() fails (patch 3).
 
-Found by a static analysis tool.
+Patch 3 turns a failed PHY registration into an error return of
+xgene_mdiobus_register() and xgene_enet_mdio_config(), so the fixes
+for those two error paths come first.
 
-Fixes: 3e2206da73e3 ("mlxsw: pci: Limit number of entries being sent in single MAP_FA cmd")
-Suggested-by: Ido Schimmel <idosch@nvidia.com>
-Signed-off-by: Weidong Wang <weidongw@illinois.edu>
----
+Changes in v3:
+- Rebased on net (context change from commit 093f2c353462); no
+  functional change.
+- v2: https://lore.kernel.org/all/20261221-kbug-l2876-v2-0-1f49adf9b0e9@illinois.edu/
+
 Changes in v2:
-- Call UNMAP_FA before freeing the pages, as asked by Ido Schimmel;
-  subject and message adjusted.
-- v1: https://lore.kernel.org/all/20261229-kbug-l1294-v1-1-44d9eaa54d50@illinois.edu/
+- 1/3: fix the probe error labels instead of a NULL check (Andrew)
+- 2/3: read the PHY address before mdiobus_register() (Andrew)
+- 3/3: add Andrew's Reviewed-by
+- v1: https://lore.kernel.org/all/20261217-kbug-l2876-v1-0-d94a49a35915@illinois.edu/
 
 The fix and the changelog were drafted with AI assistance (Claude Code),
 then reviewed by the submitter.
 
 Testing:
 - Compile-tested on x86_64 (allmodconfig, W=1):
-  drivers/net/ethernet/mellanox/mlxsw/pci.o; no new warnings.
+  drivers/net/ethernet/apm/xgene/xgene_enet_hw.o
+  drivers/net/ethernet/apm/xgene/xgene_enet_main.o
+  drivers/net/mdio/mdio-xgene.o; no new warnings.
 - checkpatch.pl --strict: no errors or warnings.
----
- drivers/net/ethernet/mellanox/mlxsw/pci.c | 5 ++++-
- 1 file changed, 4 insertions(+), 1 deletion(-)
-
-diff --git a/drivers/net/ethernet/mellanox/mlxsw/pci.c b/drivers/net/ethernet/mellanox/mlxsw/pci.c
-index dc6cad5637d6..e877945af8ee 100644
---- a/drivers/net/ethernet/mellanox/mlxsw/pci.c
-+++ b/drivers/net/ethernet/mellanox/mlxsw/pci.c
-@@ -1730,8 +1730,10 @@ static int mlxsw_pci_fw_area_init(struct mlxsw_pci *mlxsw_pci, char *mbox,
- 		mlxsw_cmd_mbox_map_fa_log2size_set(mbox, nent, 0); /* 1 page */
- 		if (++nent == MLXSW_CMD_MAP_FA_VPM_ENTRIES_MAX) {
- 			err = mlxsw_cmd_map_fa(mlxsw_pci->core, mbox, nent);
--			if (err)
-+			if (err) {
-+				i++;
- 				goto err_cmd_map_fa;
-+			}
- 			nent = 0;
- 			mlxsw_cmd_mbox_zero(mbox);
- 		}
-@@ -1747,6 +1749,7 @@ static int mlxsw_pci_fw_area_init(struct mlxsw_pci *mlxsw_pci, char *mbox,
- 
- err_cmd_map_fa:
- err_alloc:
-+	mlxsw_cmd_unmap_fa(mlxsw_pci->core);
- 	for (i--; i >= 0; i--) {
- 		mem_item = &mlxsw_pci->fw_area.items[i];
- 
 
 ---
-base-commit: ad79671d21a84fd27629175d1b19eca6758363bb
-change-id: 20261228-kbug-l1294-f1407e2fb234
+Weidong Wang (3):
+      net: xgene: Remove the MDIO bus in probe only after it was set up
+      net: xgene: Do not leave the MDIO bus registered on errors
+      net: mdio: xgene: Return NULL when PHY registration fails
+
+ drivers/net/ethernet/apm/xgene/xgene_enet_hw.c   | 14 ++++++++------
+ drivers/net/ethernet/apm/xgene/xgene_enet_main.c |  9 ++++++---
+ drivers/net/mdio/mdio-xgene.c                    |  4 +++-
+ 3 files changed, 17 insertions(+), 10 deletions(-)
+---
+base-commit: 146365b7a8ae10f9e6999e057e25fc890288c20b
+change-id: 20261217-kbug-l2876-2a30cb7737de
 
 Best regards,
 --  
