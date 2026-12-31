@@ -1,81 +1,81 @@
-From: Weidong Wang <weidongw@illinois.edu>
-Date: Wed, 30 Dec 2026 21:19:27 -0600
-Subject: [PATCH] ALSA: usx2y: Check p4out_sent from the shared memory for
- negative values
+From: Igor Velkov <iav@iav.lv>
+Date: Thu, 31 Dec 2026 03:42:19 +0000
+Subject: [PATCH] riscv: Fix loading of modules with assembly files when
+ built with Clang
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20261230-kbug-v161-v1-1-ebaac5f27801@illinois.edu>
-X-B4-Tracking: v=1; b=H4sIAL7JNWsC/yXM0QpAMBSA4VfRubZyRsKryMVmxxwKbUhp7264/
- Orvv8GTY/LQJDc4OtnzukRgmkA/qsWSYBMNMpMlyjwTsz6sOLFEUaDRqlZkcqwg9pujga/v1Xa
- //aEn6vd3ACE8Mf/N9G0AAAA=
-X-Change-ID: 20261230-kbug-v161-41dba9aed318
-To: Takashi Iwai <tiwai@suse.com>, Jaroslav Kysela <perex@perex.cz>
-Cc: linux-sound@vger.kernel.org, stable@vger.kernel.org, 
- Weidong Wang <weidongw@illinois.edu>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798687166; l=2093;
- i=weidongw@illinois.edu; s=20261108; h=from:subject:message-id;
- bh=zwmU8czOGR/K73JSW1Jrn1MAVxioZHQFXFKKkTvD8W0=;
- b=CHuYAjLNqmWlRxuhrH5wWNwMfGCc3hWvA01A+Micu1LgGIZUAk5EzBp0KZ45WSlYwcCflUezj
- l3ooaVaXvLDAXvEuEX5mGz1F+lfXFzQgM8r9TpQqelhA8KOqDZ7LuC7
-X-Developer-Key: i=weidongw@illinois.edu; a=ed25519;
- pk=DR2S1xPEa5sELrWPfOpvUphJQ2VHC+MDc/wJavE/ifg=
-X-Endpoint-Received: by B4 Relay for weidongw@illinois.edu/20261108 with auth_id=1449
+Message-Id: <20261231-b4-riscv-module-asm-norelax-v1-1-90d2f55393b3@iav.lv>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x3MQQqEMAwAwK9IzgZs7Qr1K+Kh2uwa0FYSFEH8u
+ 2WPc5kblIRJoa9uEDpZOacCU1cwLyH9CDkWg21sZ2xrcHIorPOJW47HShh0w5SF1nBhbBvvzaf
+ zzjsowy705eu/D+PzvJ3JJkBtAAAA
+X-Change-ID: 20261231-b4-riscv-module-asm-norelax-d30991569494
+To: Paul Walmsley <pjw@kernel.org>, Palmer Dabbelt <palmer@dabbelt.com>, 
+ Albert Ou <aou@eecs.berkeley.edu>, Alexandre Ghiti <alex@ghiti.fr>, 
+ Nathan Chancellor <nathan@kernel.org>, 
+ Nick Desaulniers <ndesaulniers@google.com>, 
+ Bill Wendling <morbo@google.com>, Justin Stitt <justinstitt@google.com>, 
+ Ben Dooks <ben.dooks@codethink.co.uk>, Bin Meng <bmeng.cn@gmail.com>
+Cc: linux-riscv@lists.infradead.org, llvm@lists.linux.dev, 
+ Palmer Dabbelt <palmer@rivosinc.com>, stable@vger.kernel.org, 
+ Igor Velkov <iav@iav.lv>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=openpgp-sha256; l=1976; i=iav@iav.lv;
+ h=from:subject:message-id; bh=g0f/FTBxkSfPrcokYFGfjRyptBPV1cobl1h1RT17QiI=;
+ b=owGbwMvMwCVmNH1q96v4SmbG02pJDNmm52VfVV14FLrl465w4Sf1TCyFzf9fsBRdevZPZq1C1
+ +tZdQJhHSUsDGJcDLJiiiwTDmncylhy9a+/h/kDmDmsTCBDGLg4BWAiqlIM//RYGVNbHj0qZl7h
+ WyFlvzwn5vm23xNnrGeem+T+ze1z33mG7yl1h5lnJt49qnxCPS9Wx7jgUTl7+c9/Ngm1uR8X3zD
+ nAgA=
+X-Developer-Key: i=iav@iav.lv; a=openpgp;
+ fpr=90C228DA68A4D5FD4F4837E03297958BEA5F7903
+X-Endpoint-Received: by B4 Relay for iav@iav.lv/default with auth_id=1060
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-i_usx2y_in04_int() reads the p4out ring index from p4out_sent, which
-user space maps writable, but bounds it only from above. A negative
-value indexes before the p4out array, leaking kernel memory to the
-device or oopsing.
+With its integrated assembler, Clang rejects -Wa,-mno-relax, so as-option
+drops it, and the assembly files of modules are built with linker
+relaxation enabled. The module loader then refuses the module:
 
-Read p4out_sent once and clamp a negative index to 0, as already done
-for ctl_snapshot_last.
+  xor: The unexpected relocation type 'R_RISCV_ALIGN' from PC = ...
 
-Found by a formal verification tool (CN) and AI-assisted code review.
+The vector crypto modules have been affected since 6.9. Since commit
+5265d55b2146 ("riscv: move the XOR code to lib/raid/") so is xor.ko, and
+with it btrfs.ko.
 
-Fixes: 1da177e4c3f41 ("Linux-2.6.12-rc2")
-Cc: stable@vger.kernel.org
-Signed-off-by: Weidong Wang <weidongw@illinois.edu>
+Fall back to plain -mno-relax, which Clang accepts. Keep -Wa,-mno-relax
+for GCC: before version 12 it does not pass -mno-relax to the assembler.
+
+Found when building the Armbian riscv64 kernel with Clang. Tested in QEMU
+with Clang 21: xor.ko and btrfs.ko load. With GCC 11 and 15, xor.o is
+built with the same option as before.
+
+Fixes: c1f6eff304e4 ("riscv: add as-options for modules with assembly compontents")
+Cc: stable@vger.kernel.org # 6.9+
+Signed-off-by: Igor Velkov <iav@iav.lv>
 ---
-The fix and the changelog were drafted with AI assistance (Claude Code),
-then reviewed by the submitter.
+ arch/riscv/Makefile | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
 
-Testing:
-- Compile-tested on x86_64 (allmodconfig, W=1):
-  sound/usb/usx2y/usbusx2y.o; no new warnings.
-- checkpatch.pl --strict: no errors or warnings.
-- Tested under KASAN in QEMU with an emulated US-428. Without the patch,
-  a negative p4out_sent written through the mmapped control page makes
-  i_usx2y_in04_int() read before the p4out array: KASAN reports an
-  out-of-bounds read, unrelated kernel memory is sent to the device, and
-  a large negative value page-faults. With the patch the index is clamped
-  to 0 and no report occurs.
----
- sound/usb/usx2y/usbusx2y.c | 4 ++--
- 1 file changed, 2 insertions(+), 2 deletions(-)
-
-diff --git a/sound/usb/usx2y/usbusx2y.c b/sound/usb/usx2y/usbusx2y.c
-index c33ee037557d..7f15c4954cbc 100644
---- a/sound/usb/usx2y/usbusx2y.c
-+++ b/sound/usb/usx2y/usbusx2y.c
-@@ -231,8 +231,8 @@ static void i_usx2y_in04_int(struct urb *urb)
- 		       us428ctls->p4out_last != us428ctls->p4out_sent) {
- 			for (j = 0; j < URBS_ASYNC_SEQ && !err; ++j) {
- 				if (!usx2y->as04.urb[j]->status) {
--					send = us428ctls->p4out_sent + 1;
--					if (send >= N_US428_P4OUT_BUFS)
-+					send = READ_ONCE(us428ctls->p4out_sent) + 1;
-+					if (send >= N_US428_P4OUT_BUFS || send < 0)
- 						send = 0;
+diff --git a/arch/riscv/Makefile b/arch/riscv/Makefile
+index 44f5a439741a..61af85afe03b 100644
+--- a/arch/riscv/Makefile
++++ b/arch/riscv/Makefile
+@@ -107,7 +107,9 @@ KBUILD_CFLAGS += $(call as-option,-Wa$(comma)-mno-arch-attr)
+ KBUILD_AFLAGS += $(call as-option,-Wa$(comma)-mno-arch-attr)
  
- 					p4out = us428ctls->p4out + send;
+ KBUILD_CFLAGS_MODULE += $(call cc-option,-mno-relax)
+-KBUILD_AFLAGS_MODULE += $(call as-option,-Wa$(comma)-mno-relax)
++# Clang's integrated assembler rejects -Wa,-mno-relax, GCC before 12 does not
++# pass -mno-relax to the assembler.
++KBUILD_AFLAGS_MODULE += $(call as-option,-Wa$(comma)-mno-relax,-mno-relax)
+ 
+ # GCC versions that support the "-mstrict-align" option default to allowing
+ # unaligned accesses.  While unaligned accesses are explicitly allowed in the
 
 ---
-base-commit: e98de5351ed1f153c653cd434b09554201607764
-change-id: 20261230-kbug-v161-41dba9aed318
+base-commit: f6288ceeb7ead6bd9f528a9e4c7523ece423cd50
+change-id: 20261231-b4-riscv-module-asm-norelax-d30991569494
 
 Best regards,
---  
-Weidong Wang <weidongw@illinois.edu>
+-- 
+Igor Velkov <iav@iav.lv>
 
