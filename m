@@ -1,437 +1,347 @@
-From: Jiatao Shen <qq2524715857@gmail.com>
-Date: Fri, 01 Jan 2027 04:00:15 +0800
-Subject: [PATCH v2 3/3] platform/x86: bitland-mifs-wmi: add EC keyboard
- backlight support on TM2107
+From: Hugo Sales <hugo@hsal.es>
+Date: Thu, 31 Dec 2026 21:18:51 +0000
+Subject: [PATCH] PCI: pciehp: Don't add devices while the port is being
+ suspended
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270101-b4-tm2107-v2-v2-3-61f924defe97@gmail.com>
-References: <20270101-b4-tm2107-v2-v2-0-61f924defe97@gmail.com>
-In-Reply-To: <20270101-b4-tm2107-v2-v2-0-61f924defe97@gmail.com>
-To: Mingyou Chen <qby140326@gmail.com>, 
- Ilya Gladyshev <ilya.gladyshev@linux.dev>, Hans de Goede <hansg@kernel.org>, 
- =?utf-8?q?Ilpo_J=C3=A4rvinen?= <ilpo.jarvinen@linux.intel.com>
-Cc: Matias Civadda <matias.civadda2342001@gmail.com>, 
- platform-driver-x86@vger.kernel.org, Jiatao Shen <qq2524715857@gmail.com>
+Message-Id: <20261231-pciehp-no-hotadd-in-suspend-v1-1-f177211a5855@hsal.es>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMwQrCMAwA0F8ZORuwVTrwV8RD16Q2HtrSbEMY+
+ /d1enyXt4FyE1Z4DBs0XkWl5A5zGSAkn9+MQt1gr9YZezNYg3CqmAumMnsilIy6aOVMOLopjtZ
+ 58vEOfaiNo3x/+/P1ty7Th8N8lrDvB3LDG+9/AAAA
+X-Change-ID: 20261231-pciehp-no-hotadd-in-suspend-76bf726adaf4
+To: Bjorn Helgaas <bhelgaas@google.com>, Lukas Wunner <lukas@wunner.de>
+Cc: "Rafael J. Wysocki" <rafael@kernel.org>, 
+ Mika Westerberg <westeri@kernel.org>, 
+ Mario Limonciello <superm1@kernel.org>, Marco Sousa <marcomsousa@gmail.com>, 
+ linux-pci@vger.kernel.org, linux-pm@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, Hugo Sales <hugo@hsal.es>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798747212; l=14071;
- i=qq2524715857@gmail.com; s=20261231; h=from:subject:message-id;
- bh=gWsas/repWS9w/cJBQePS2TsBVJK/hv8Kb0CAgE5TWE=;
- b=cgabRurzISWoiHWcLhXG+6kha+76l/gxnQCZiQ3iABkcfsOZmMHC/p59wqCYh8U3ucP80CMDp
- nAfHb1j4KsdDaSuAQ/M46SDmKMxamS1aZaop26TcU11gOXaEcVZss/C
-X-Developer-Key: i=qq2524715857@gmail.com; a=ed25519;
- pk=k8NTtf5jd3wGCxmLoIfVpRGejbu2lFbrCMZrMtodEDY=
-X-Endpoint-Received: by B4 Relay for qq2524715857@gmail.com/20261231 with auth_id=2067
+X-Developer-Signature: v=1; a=openpgp-sha256; l=11300; i=hugo@hsal.es;
+ h=from:subject:message-id; bh=yil0fAqMdQQxdNvfjElDUDpsPKNYASQuXbQDWKI7VKA=;
+ b=owJ4nJvAy8zAJVbLU7f+5A3TBYyn1ZIYss2O7Uqdue5hTF2G9N1pz96JCP1YZsg+e9FZJTPDN
+ 9fk5hWUuFR0lLIwiHExyIopsuje8GRgmTh5Zk7R8yUwc1iZQIYwcHEKwEQ0tjEy7Hy7flnLpLk3
+ 7ZLVbjH/0Uld7GQdJsb7eel5TTsz3o1J5owMTYfPilw7v/8W17VA+YdV2a9nvrmz76vyE74CifQ
+ fk17HMQAAhsBLsA==
+X-Developer-Key: i=hugo@hsal.es; a=openpgp;
+ fpr=193D095149CF7E8737B39064D912B0DB205A91C1
+X-Endpoint-Received: by B4 Relay for hugo@hsal.es/default with auth_id=1417
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On the AMD TIMI Redmi Book Pro 14 2022 (TM2107, BIOS RMARB4B0P*), MIFS
-WMI function 0x1200 (WMI_FN_RGB_KB_BRIGHTNESS) is not implemented by
-the firmware, so no keyboard backlight LED is registered, and the F10
-backlight key only produces WMI event 0x05.
+If a card shows up while the system is going to sleep, pciehp can add it
+below a port that is already being suspended. Nothing saves the new
+device's config space, so if the port goes to D3cold, its BARs are zero
+after resume and its driver fails to probe
 
-The backlight level lives in the low nibble of EC RAM offset 0x12,
-declared in the DSDT EC0 ERAM OperationRegion as KBBL (4 bits, followed
-by KBPM, KBRV and KBMD in the same byte). Disassembly of the EC firmware
-(A28S_P_111) shows:
-- KBBL (bits 0..3) drives the backlight PWM:
-  - 0x08: off
-  - 0x02: low (50% duty)
-  - 0x04: high (100% duty)
-  - 0x01: auto (EC follows the ambient light sensor)
-- F10 cycles auto -> low -> high -> off in KBBL (preserving bits 4..7)
-  and raises WMI event 0x05, whose payload SSDT7 derives from KBBL
-  (0x80, 0x05, 0x0a, 0x00).
-- KBPM (bit 4) and KBRV (bits 5..6) are unused in both DSDT and EC
-  firmware; KBMD (bit 7) is only read at runtime by the EC (to skip the
-  backlight idle timeout while on AC) and never modified by the EC
-  after initialization, so preserving bits 4..7 on ec_read()/ec_write()
-  does not race with runtime EC updates.
+This happens on an ASUS ROG Flow X13, where the internal GPU and an
+external one share a slot. When the external one is unplugged, the
+firmware connects the internal one again:
 
-Expose it the way thinkpad_acpi exposes its keyboard backlight since
-commit 98cb5733b225 ("platform/x86: thinkpad_acpi: Add a keyboard
-backlight auto-mode trigger"):
-- an LED class device with max_brightness 2 (off, low, high);
-- the auto mode as a private hardware-control trigger,
-  "bitland-kbd-auto": while it is active, reading brightness returns
-  -ENODATA, and writing a brightness leaves auto mode;
-- on WMI event 0x05, read KBBL back, report the new level through
-  brightness_hw_changed and, with CONFIG_LEDS_TRIGGERS_HW_CHANGED,
-  switch the trigger in or out when F10 enters or leaves auto mode;
-- if the EC is already in auto mode at probe, make the trigger the
-  default one.
+  pcieport 0000:00:01.1: pciehp: Slot(0): Card present
+  pcieport 0000:00:01.1: pciehp: Slot(0): Link Up
+  pci 0000:01:00.0: PM: parent 0000:00:01.1 should not be sleeping
 
-Only the ACPI-declared EC region is accessed, through ec_read() and
-ec_write(), and bits 4..7 are preserved. The backend is used only with
-the RMARB4B0P DMI entry, and only after a probe-time consistency check
-verifies that \_SB.PCI0.LPC0.EC0.KBBL exists, matches
-ec_read(0x12) & 0x0f, and holds one of the four known levels; otherwise
-the WMI path is kept.
+Add ->prepare() and ->complete() callbacks for port services. In
+->prepare(), pciehp stops adding devices and waits for one that is
+already being added. It adds an ignored card on resume, or in
+->complete() if the transition was aborted before the port suspended
 
-Do not set LED_CORE_SUSPENDRESUME for this backend: the LED core would
-write brightness 0 on suspend and the cached brightness on resume,
-silently leaving auto mode while the trigger stays attached. Restore the
-cached EC level on resume instead, as thinkpad_acpi does.
+The PM core holds the port's device_lock during ->prepare(). Error
+recovery can wait for that lock while it blocks the device from being
+added, so return -EAGAIN after 5 seconds to have the PM core drop the
+lock and try again. Abort the transition after 20 seconds
 
-Select LEDS_TRIGGERS in Kconfig for the auto-mode trigger.
-
-Tested on TIMI Redmi Book Pro 14 2022 (Ryzen 7 6800H, TM2107, BIOS
-RMARB4B0P1111, EC 1.17):
-- probe-time ACPI KBBL vs ec_read(0x12) consistency check succeeds;
-- brightness 0/1/2 writes KBBL 0x08/0x02/0x04, the upper bits (0x80)
-  stay intact; larger values are clamped to 2 by the LED core;
-- writing "bitland-kbd-auto" to trigger writes KBBL 0x01 and brightness
-  reads return -ENODATA; writing a brightness or "none" leaves auto mode;
-- F10 cycling: brightness_hw_changed follows (1, 2, 0), and the trigger
-  switches to bitland-kbd-auto when the EC enters auto mode and back to
-  none when it leaves it (CONFIG_LEDS_TRIGGERS_HW_CHANGED=y);
-- loading the driver with the EC already in auto mode selects the
-  trigger by default;
-- s2idle suspend/resume (rtcwake -m mem): both manual brightness 2
-  (KBBL 0x04) and auto mode (KBBL 0x01, trigger [bitland-kbd-auto])
-  are preserved intact across suspend and resume;
-- platform_profile and the WMI hotkeys are unaffected.
-
-Note: Developed with Google Antigravity (Gemini) assistance (ACPI/EC
-firmware analysis, patch drafting, and review); all changes were
-reviewed, built, and tested on hardware by the submitter.
-
-Signed-off-by: Jiatao Shen <qq2524715857@gmail.com>
+Signed-off-by: Hugo Sales <hugo@hsal.es>
 ---
- drivers/platform/x86/Kconfig            |   1 +
- drivers/platform/x86/bitland-mifs-wmi.c | 250 +++++++++++++++++++++++++++++++-
- 2 files changed, 249 insertions(+), 2 deletions(-)
+Documentation/driver-api/pm/devices.rst makes drivers responsible for not
+adding children after ->prepare(), so I did this in pciehp and not in the
+PM core
 
-diff --git a/drivers/platform/x86/Kconfig b/drivers/platform/x86/Kconfig
-index e30ef9a..1f3ddf4 100644
---- a/drivers/platform/x86/Kconfig
-+++ b/drivers/platform/x86/Kconfig
-@@ -118,6 +118,7 @@ config BITLAND_MIFS_WMI
- 	depends on LEDS_CLASS
- 	depends on POWER_SUPPLY
- 	default REDMI_WMI if REDMI_WMI
-+	select LEDS_TRIGGERS
- 	select PLATFORM_PROFILE
- 	select INPUT_SPARSEKMAP
- 	help
-diff --git a/drivers/platform/x86/bitland-mifs-wmi.c b/drivers/platform/x86/bitland-mifs-wmi.c
-index af8b738..686672e 100644
---- a/drivers/platform/x86/bitland-mifs-wmi.c
-+++ b/drivers/platform/x86/bitland-mifs-wmi.c
-@@ -25,6 +25,7 @@
- #include <linux/kernel.h>
- #include <linux/leds.h>
- #include <linux/limits.h>
-+#include <linux/lockdep.h>
- #include <linux/module.h>
- #include <linux/notifier.h>
- #include <linux/platform_profile.h>
-@@ -47,7 +48,18 @@
- #define BITLAND_MIFS_GUID	"B60BFB48-3E5B-49E4-A0E9-8CFFE1B3434B"
- #define BITLAND_EVENT_GUID	"46C93E13-EE9B-4262-8488-563BCA757FEF"
+Marco Sousa reported the same "should not be sleeping" message on an ASUS
+Zenbook S 16 with a Thunderbolt dock, where s2idle then hangs. I don't
+have one, so I don't know if this fixes it:
+https://lore.kernel.org/all/CAHRsBfbYF3wocif+a0FRyBBkhcL+FtKF2qm=ne0jgLCzL8cH9w@mail.gmail.com/
+
+Tested in a VM with pm_test, on suspend, aborted suspend and hibernation.
+Without the patch, the card is added mid-transition. With it, the card is
+added afterwards
+
+On the Flow X13, I ran an earlier, unposted version on 7.4 through 6
+unplugs around sleep and 10 while awake. There was no hang, and the
+internal GPU came back and worked after all 16
+---
+ drivers/pci/hotplug/pciehp.h      |  8 ++++
+ drivers/pci/hotplug/pciehp_core.c | 84 ++++++++++++++++++++++++++++++++++++++-
+ drivers/pci/hotplug/pciehp_ctrl.c | 20 ++++++++++
+ drivers/pci/pcie/portdrv.c        | 24 +++++++++++
+ drivers/pci/pcie/portdrv.h        |  2 +
+ 5 files changed, 136 insertions(+), 2 deletions(-)
+
+diff --git a/drivers/pci/hotplug/pciehp.h b/drivers/pci/hotplug/pciehp.h
+index debc79b0adfb2..e4410d0d1c65d 100644
+--- a/drivers/pci/hotplug/pciehp.h
++++ b/drivers/pci/hotplug/pciehp.h
+@@ -72,6 +72,11 @@ extern int pciehp_poll_time;
+  * @state: current state machine position
+  * @state_lock: protects reads and writes of @state;
+  *	protects scheduling, execution and cancellation of @button_work
++ * @no_hotadd: whether to ignore new cards until the system has resumed;
++ *	protected by @state_lock
++ * @missed_hotadd: whether a card was ignored because of @no_hotadd;
++ *	protected by @state_lock
++ * @prepare_tries: how many times in a row pciehp_prepare() timed out
+  * @button_work: work item to turn the slot on or off after 5 seconds
+  *	in response to an Attention Button press
+  * @hotplug_slot: structure registered with the PCI hotplug core
+@@ -108,6 +113,9 @@ struct controller {
  
-+#define TM2107_EC_KBBL_REG	0x12
- #define TM2107_EC_STNM_REG	0x7e
+ 	u8 state;				/* state machine */
+ 	struct mutex state_lock;
++	bool no_hotadd;
++	bool missed_hotadd;
++	unsigned int prepare_tries;
+ 	struct delayed_work button_work;
+ 
+ 	struct hotplug_slot hotplug_slot;	/* hotplug core interface */
+diff --git a/drivers/pci/hotplug/pciehp_core.c b/drivers/pci/hotplug/pciehp_core.c
+index a25fbd9954247..3eb3794b749c0 100644
+--- a/drivers/pci/hotplug/pciehp_core.c
++++ b/drivers/pci/hotplug/pciehp_core.c
+@@ -315,7 +315,7 @@ static int pciehp_resume_noirq(struct pcie_device *dev)
+ }
+ #endif
+ 
+-static int pciehp_resume(struct pcie_device *dev)
++static void pciehp_enable_and_check(struct pcie_device *dev)
+ {
+ 	struct controller *ctrl = get_service_data(dev);
+ 
+@@ -323,10 +323,86 @@ static int pciehp_resume(struct pcie_device *dev)
+ 		pcie_enable_interrupt(ctrl);
+ 
+ 	pciehp_check_presence(ctrl);
++}
 +
-+/* Keyboard backlight levels in the low nibble of ERAM.KBBL */
-+#define TM2107_KBBL_MASK	GENMASK(3, 0)
-+#define TM2107_KBBL_AUTO	0x01
-+#define TM2107_KBBL_LOW		0x02
-+#define TM2107_KBBL_HIGH	0x04
-+#define TM2107_KBBL_OFF		0x08
++#ifdef CONFIG_PM_SLEEP
++static int pciehp_resume(struct pcie_device *dev)
++{
++	struct controller *ctrl = get_service_data(dev);
 +
-+#define TM2107_KBD_AUTO_TRIGGER	"bitland-kbd-auto"
-+#define TM2107_ACPI_KBBL	"\\_SB.PCI0.LPC0.EC0.KBBL"
- #define TM2107_FUNR_STNM	0x16
- #define TM2107_STNM_DEFAULT	0
- #define TM2107_STNM_BALANCED	1
-@@ -112,6 +124,7 @@ struct bitland_mifs_quirks {
- 	bool return_code_at_end;
- 	bool skip_ac_type_check;
- 	bool ec_acpi_profile;
-+	bool ec_kbd_backlight;
- };
++	/* Not in pciehp_runtime_resume(), which can run after ->prepare() */
++	mutex_lock(&ctrl->state_lock);
++	ctrl->no_hotadd = false;
++	ctrl->missed_hotadd = false;
++	mutex_unlock(&ctrl->state_lock);
++
++	pciehp_enable_and_check(dev);
++
++	return 0;
++}
++
++/*
++ * pciehp_resume() doesn't run if the transition was aborted before the port
++ * suspended, so check for an ignored card here
++ */
++static int pciehp_complete(struct pcie_device *dev)
++{
++	struct controller *ctrl = get_service_data(dev);
++	bool missed;
++
++	mutex_lock(&ctrl->state_lock);
++	missed = ctrl->missed_hotadd;
++	ctrl->no_hotadd = false;
++	ctrl->missed_hotadd = false;
++	mutex_unlock(&ctrl->state_lock);
++
++	if (missed)
++		pciehp_check_presence(ctrl);
  
- static const struct bitland_profile_entry default_profile_entries[] = {
-@@ -152,6 +165,7 @@ static const struct bitland_mifs_quirks tm2107_amd_quirks = {
- 	.return_code_at_end = true,
- 	.skip_ac_type_check = true,
- 	.ec_acpi_profile = true,
-+	.ec_kbd_backlight = true,
- };
- 
- static const struct bitland_profile_entry tm2135_profile_entries[] = {
-@@ -346,6 +360,9 @@ struct bitland_mifs_wmi_data {
- 	bool has_kb_mode;
- 	bool has_fan_boost;
- 	bool use_ec_profile;
-+	bool use_ec_kbd_led;
-+	u8 kbd_ec_level;		/* Cached KBBL level, protected by lock */
-+	struct led_trigger kbd_auto_trigger;
- };
- 
- static int bitland_mifs_wmi_call(struct bitland_mifs_wmi_data *data,
-@@ -490,6 +507,218 @@ static int tm2107_ec_profile_set(struct bitland_mifs_wmi_data *data, u8 val)
  	return 0;
  }
  
-+static bool tm2107_kbbl_level_valid(u8 level)
++/*
++ * Nothing may be added below the port after ->prepare(). Wait for a card that
++ * is already being added, so that the PM core suspends it too
++ */
++static int pciehp_prepare(struct pcie_device *dev)
 +{
-+	switch (level) {
-+	case TM2107_KBBL_AUTO:
-+	case TM2107_KBBL_LOW:
-+	case TM2107_KBBL_HIGH:
-+	case TM2107_KBBL_OFF:
-+		return true;
-+	default:
-+		return false;
++	struct controller *ctrl = get_service_data(dev);
++
++	mutex_lock(&ctrl->state_lock);
++	ctrl->no_hotadd = true;
++	mutex_unlock(&ctrl->state_lock);
++
++	if (wait_event_timeout(ctrl->requester,
++			       READ_ONCE(ctrl->state) != POWERON_STATE,
++			       5 * HZ)) {
++		ctrl->prepare_tries = 0;
++		return 0;
 +	}
-+}
 +
-+static int tm2107_ec_kbd_get_level(u8 *level)
-+{
-+	u8 val;
-+	int ret;
-+
-+	ret = ec_read(TM2107_EC_KBBL_REG, &val);
-+	if (ret)
-+		return ret;
-+
-+	val &= TM2107_KBBL_MASK;
-+	if (!tm2107_kbbl_level_valid(val))
-+		return -EPROTO;
-+
-+	*level = val;
-+	return 0;
-+}
-+
-+static bool tm2107_ec_kbd_supported(u8 *level)
-+{
-+	unsigned long long acpi_val;
-+	acpi_handle handle;
-+	u8 ec_val;
-+
-+	if (ACPI_FAILURE(acpi_get_handle(NULL, TM2107_ACPI_KBBL, &handle)))
-+		return false;
-+
-+	if (ACPI_FAILURE(acpi_evaluate_integer(handle, NULL, NULL, &acpi_val)))
-+		return false;
-+
-+	if (tm2107_ec_kbd_get_level(&ec_val))
-+		return false;
-+
-+	if (acpi_val != ec_val)
-+		return false;
-+
-+	*level = ec_val;
-+	return true;
-+}
-+
-+static int tm2107_ec_kbd_set_level(struct bitland_mifs_wmi_data *data, u8 level)
-+{
-+	u8 val;
-+	int ret;
-+
-+	lockdep_assert_held(&data->lock);
-+
-+	/* KBBL shares its byte with KBPM, KBRV and KBMD; preserve them */
-+	ret = ec_read(TM2107_EC_KBBL_REG, &val);
-+	if (ret)
-+		return ret;
-+
-+	ret = ec_write(TM2107_EC_KBBL_REG, (val & ~TM2107_KBBL_MASK) | level);
-+	if (ret)
-+		return ret;
-+
-+	data->kbd_ec_level = level;
-+	return 0;
-+}
-+
-+/* LED brightness 0, 1, 2 -> KBBL level */
-+static const u8 tm2107_kbbl_levels[] = {
-+	TM2107_KBBL_OFF,
-+	TM2107_KBBL_LOW,
-+	TM2107_KBBL_HIGH,
-+};
-+
-+static enum led_brightness tm2107_kbbl_to_brightness(u8 level)
-+{
-+	switch (level) {
-+	case TM2107_KBBL_LOW:
-+		return 1;
-+	case TM2107_KBBL_HIGH:
-+		return 2;
-+	default:
-+		/* Auto mode is not a brightness level; report it as off. */
-+		return LED_OFF;
-+	}
-+}
-+
-+static int tm2107_kbd_led_set(struct led_classdev *led_cdev,
-+			      enum led_brightness value)
-+{
-+	struct bitland_mifs_wmi_data *data =
-+		container_of(led_cdev, struct bitland_mifs_wmi_data, kbd_led);
-+	unsigned int idx = value;
-+
-+	if (idx >= ARRAY_SIZE(tm2107_kbbl_levels))
-+		return -EINVAL;
-+
-+	guard(mutex)(&data->lock);
-+
-+	return tm2107_ec_kbd_set_level(data, tm2107_kbbl_levels[idx]);
-+}
-+
-+static enum led_brightness tm2107_kbd_led_get(struct led_classdev *led_cdev)
-+{
-+	struct bitland_mifs_wmi_data *data =
-+		container_of(led_cdev, struct bitland_mifs_wmi_data, kbd_led);
-+	u8 level;
-+
-+	guard(mutex)(&data->lock);
-+
-+	if (tm2107_ec_kbd_get_level(&level))
-+		return LED_OFF;
-+
-+	return tm2107_kbbl_to_brightness(level);
-+}
-+
-+static struct led_hw_trigger_type tm2107_kbd_auto_trigger_type;
-+
-+static int tm2107_kbd_auto_trigger_activate(struct led_classdev *led_cdev)
-+{
-+	struct bitland_mifs_wmi_data *data =
-+		container_of(led_cdev, struct bitland_mifs_wmi_data, kbd_led);
-+
-+	guard(mutex)(&data->lock);
-+
-+	return tm2107_ec_kbd_set_level(data, TM2107_KBBL_AUTO);
-+}
-+
-+static bool tm2107_kbd_auto_trigger_hw_offloaded(struct led_classdev *led_cdev)
-+{
-+	struct bitland_mifs_wmi_data *data =
-+		container_of(led_cdev, struct bitland_mifs_wmi_data, kbd_led);
-+
-+	guard(mutex)(&data->lock);
-+
-+	return data->kbd_ec_level == TM2107_KBBL_AUTO;
-+}
-+
-+/* Called on WMI_EVENT_KBD_BRIGHTNESS, after the EC has changed KBBL */
-+static void tm2107_kbd_notify_change(struct bitland_mifs_wmi_data *data)
-+{
-+	struct led_classdev *led_cdev = &data->kbd_led;
-+	bool was_auto, is_auto;
-+	u8 level;
-+
-+	guard(mutex)(&data->lock);
-+
-+	if (tm2107_ec_kbd_get_level(&level))
-+		return;
-+
-+	/* Ignore events that do not change the level */
-+	if (level == data->kbd_ec_level)
-+		return;
-+
-+	was_auto = data->kbd_ec_level == TM2107_KBBL_AUTO;
-+	is_auto = level == TM2107_KBBL_AUTO;
-+	data->kbd_ec_level = level;
-+
-+	if (is_auto != was_auto && led_cdev->hw_control_trigger)
-+		led_trigger_notify_hw_control_changed(led_cdev, is_auto);
-+
-+	led_classdev_notify_brightness_hw_changed(led_cdev,
-+						  tm2107_kbbl_to_brightness(level));
-+}
-+
-+static int tm2107_kbd_led_register(struct bitland_mifs_wmi_data *data,
-+				   struct led_init_data *init_data)
-+{
-+	struct led_classdev *led_cdev = &data->kbd_led;
-+	struct device *dev = &data->wdev->dev;
-+	int ret;
-+
-+	led_cdev->max_brightness = ARRAY_SIZE(tm2107_kbbl_levels) - 1;
-+	led_cdev->brightness_set_blocking = tm2107_kbd_led_set;
-+	led_cdev->brightness_get = tm2107_kbd_led_get;
-+	led_cdev->brightness = tm2107_kbbl_to_brightness(data->kbd_ec_level);
 +	/*
-+	 * No LED_CORE_SUSPENDRESUME: the LED core would write brightness 0
-+	 * on suspend and the cached brightness on resume, silently leaving
-+	 * auto mode with the trigger still attached. The cached EC level is
-+	 * restored on resume instead.
++	 * Undo the above, the PM core only calls ->complete() if ->prepare()
++	 * succeeds
 +	 */
-+	led_cdev->flags = LED_BRIGHT_HW_CHANGED | LED_REJECT_NAME_CONFLICT;
++	pciehp_complete(dev);
 +
-+	data->kbd_auto_trigger.name = TM2107_KBD_AUTO_TRIGGER;
-+	data->kbd_auto_trigger.trigger_type = &tm2107_kbd_auto_trigger_type;
-+	data->kbd_auto_trigger.activate = tm2107_kbd_auto_trigger_activate;
-+	data->kbd_auto_trigger.hw_offloaded = tm2107_kbd_auto_trigger_hw_offloaded;
++	/*
++	 * Error recovery can block adding the card with pci_bus_sem while it waits
++	 * for the port's device_lock, which the PM core holds here. On -EAGAIN,
++	 * the PM core drops the lock and tries again. Give up after 20 seconds,
++	 * because the card's driver may be waiting for frozen user space
++	 */
++	if (++ctrl->prepare_tries < 4)
++		return -EAGAIN;
 +
-+	ret = devm_led_trigger_register(dev, &data->kbd_auto_trigger);
-+	if (ret) {
-+		/* Basic backlight control keeps working without auto mode */
-+		dev_warn(dev, "keyboard backlight auto-mode trigger unavailable: %d\n",
-+			 ret);
-+	} else {
-+		led_cdev->flags |= LED_TRIG_HW_CHANGED;
-+		led_cdev->trigger_type = &tm2107_kbd_auto_trigger_type;
-+		led_cdev->hw_control_trigger = data->kbd_auto_trigger.name;
-+
-+		/* F10 also works before the driver is loaded */
-+		if (data->kbd_ec_level == TM2107_KBBL_AUTO)
-+			led_cdev->default_trigger = data->kbd_auto_trigger.name;
-+	}
-+
-+	return devm_led_classdev_register_ext(dev, led_cdev, init_data);
++	ctrl->prepare_tries = 0;
++	ctrl_warn(ctrl, "Slot(%s): Card is still being added, aborting suspend\n",
++		  slot_name(ctrl));
++	return -EBUSY;
 +}
++#endif
 +
- static int laptop_profile_get(struct device *dev,
- 			      enum platform_profile_option *profile)
+ static int pciehp_runtime_suspend(struct pcie_device *dev)
  {
-@@ -703,6 +932,14 @@ static int bitland_mifs_wmi_resume(struct device *dev)
- 	struct bitland_mifs_wmi_data *data = dev_get_drvdata(dev);
- 	int ret;
+ 	pciehp_disable_interrupt(dev);
+@@ -346,7 +422,9 @@ static int pciehp_runtime_resume(struct pcie_device *dev)
+ 	     pme_is_native(dev))
+ 		pcie_clear_hotplug_events(ctrl);
  
-+	if (data->use_ec_kbd_led) {
-+		guard(mutex)(&data->lock);
+-	return pciehp_resume(dev);
++	pciehp_enable_and_check(dev);
 +
-+		ret = tm2107_ec_kbd_set_level(data, data->kbd_ec_level);
-+		if (ret)
-+			dev_warn(dev, "Failed to restore keyboard backlight: %d\n", ret);
-+	}
-+
- 	/* Skip event device, or nothing was saved on suspend */
- 	if (!data->pp_dev || !data->profile_saved)
- 		return 0;
-@@ -1100,7 +1337,9 @@ static int bitland_notifier_callback(struct notifier_block *nb,
++	return 0;
+ }
+ #endif /* PM */
  
- 	switch (action) {
- 	case BITLAND_NOTIFY_KBD_BRIGHTNESS:
--		if (data_ctx->kbd_led.dev) {
-+		if (data_ctx->use_ec_kbd_led) {
-+			tm2107_kbd_notify_change(data_ctx);
-+		} else if (data_ctx->kbd_led.dev) {
- 			brightness = data;
- 			led_classdev_notify_brightness_hw_changed(&data_ctx->kbd_led,
- 								  *brightness);
-@@ -1235,7 +1474,14 @@ static int bitland_mifs_wmi_probe(struct wmi_device *wdev, const void *context)
+@@ -360,9 +438,11 @@ static struct pcie_port_service_driver hpdriver_portdrv = {
+ 
+ #ifdef	CONFIG_PM
+ #ifdef	CONFIG_PM_SLEEP
++	.prepare	= pciehp_prepare,
+ 	.suspend	= pciehp_suspend,
+ 	.resume_noirq	= pciehp_resume_noirq,
+ 	.resume		= pciehp_resume,
++	.complete	= pciehp_complete,
+ #endif
+ 	.runtime_suspend = pciehp_runtime_suspend,
+ 	.runtime_resume	= pciehp_runtime_resume,
+diff --git a/drivers/pci/hotplug/pciehp_ctrl.c b/drivers/pci/hotplug/pciehp_ctrl.c
+index 7805f697a02ce..5b35bd4fe5d7b 100644
+--- a/drivers/pci/hotplug/pciehp_ctrl.c
++++ b/drivers/pci/hotplug/pciehp_ctrl.c
+@@ -200,6 +200,7 @@ void pciehp_handle_button_press(struct controller *ctrl)
+ 				  slot_name(ctrl));
+ 		} else {
+ 			ctrl->state = OFF_STATE;
++			ctrl->missed_hotadd = false;
+ 			pciehp_set_indicators(ctrl, PCI_EXP_SLTCTL_PWR_IND_OFF,
+ 					      PCI_EXP_SLTCTL_ATTN_IND_OFF);
+ 			ctrl_info(ctrl, "Slot(%s): Button press: canceling request to power on\n",
+@@ -286,6 +287,25 @@ void pciehp_handle_presence_or_link_change(struct controller *ctrl, u32 events)
+ 		return;
  	}
  
- 	/* Register keyboard LED only when supported by firmware */
--	if (bitland_mifs_fn_supported(drv_data, WMI_FN_RGB_KB_BRIGHTNESS)) {
-+	if (drv_data->quirks->ec_kbd_backlight &&
-+	    tm2107_ec_kbd_supported(&drv_data->kbd_ec_level)) {
-+		ret = tm2107_kbd_led_register(drv_data, &init_data);
-+		if (ret)
-+			return ret;
++	/*
++	 * The port may already be suspending. A card added now wouldn't suspend
++	 * with it and would lose its config space in D3cold. pciehp_resume() or
++	 * pciehp_complete() checks the slot again
++	 */
++	if (ctrl->no_hotadd) {
++		ctrl_dbg(ctrl, "Slot(%s): Ignoring card until resume\n",
++			 slot_name(ctrl));
++		if (ctrl->state == BLINKINGON_STATE) {
++			ctrl->state = OFF_STATE;
++			cancel_delayed_work(&ctrl->button_work);
++			pciehp_set_indicators(ctrl, PCI_EXP_SLTCTL_PWR_IND_OFF,
++					      INDICATOR_NOOP);
++		}
++		ctrl->missed_hotadd = true;
++		mutex_unlock(&ctrl->state_lock);
++		return;
++	}
 +
-+		drv_data->use_ec_kbd_led = true;
-+	} else if (bitland_mifs_fn_supported(drv_data, WMI_FN_RGB_KB_BRIGHTNESS)) {
- 		drv_data->kbd_led.max_brightness = 3;
- 		drv_data->kbd_led.brightness_set_blocking = laptop_kbd_led_set;
- 		drv_data->kbd_led.brightness_get = laptop_kbd_led_get;
+ 	switch (ctrl->state) {
+ 	case BLINKINGON_STATE:
+ 		cancel_delayed_work(&ctrl->button_work);
+diff --git a/drivers/pci/pcie/portdrv.c b/drivers/pci/pcie/portdrv.c
+index f1beb440a3dce..5c82615fc44ee 100644
+--- a/drivers/pci/pcie/portdrv.c
++++ b/drivers/pci/pcie/portdrv.c
+@@ -393,6 +393,17 @@ static int pcie_port_device_iter(struct device *dev, void *data)
+ }
+ 
+ #ifdef CONFIG_PM
++/**
++ * pcie_port_device_prepare - prepare port services for a system PM transition
++ * @dev: PCI Express port to handle
++ */
++static int pcie_port_device_prepare(struct device *dev)
++{
++	size_t off = offsetof(struct pcie_port_service_driver, prepare);
++
++	return device_for_each_child(dev, &off, pcie_port_device_iter);
++}
++
+ /**
+  * pcie_port_device_suspend - suspend port services associated with a PCIe port
+  * @dev: PCI Express port to handle
+@@ -419,6 +430,17 @@ static int pcie_port_device_resume(struct device *dev)
+ 	return device_for_each_child(dev, &off, pcie_port_device_iter);
+ }
+ 
++/**
++ * pcie_port_device_complete - end a system PM transition for port services
++ * @dev: PCI Express port to handle
++ */
++static void pcie_port_device_complete(struct device *dev)
++{
++	size_t off = offsetof(struct pcie_port_service_driver, complete);
++
++	device_for_each_child(dev, &off, pcie_port_device_iter);
++}
++
+ /**
+  * pcie_port_device_runtime_suspend - runtime suspend port services
+  * @dev: PCI Express port to handle
+@@ -649,6 +671,7 @@ static int pcie_port_runtime_idle(struct device *dev)
+ }
+ 
+ static const struct dev_pm_ops pcie_portdrv_pm_ops = {
++	.prepare	= pcie_port_device_prepare,
+ 	.suspend	= pcie_port_device_suspend,
+ 	.resume_noirq	= pcie_port_device_resume_noirq,
+ 	.resume		= pcie_port_device_resume,
+@@ -657,6 +680,7 @@ static const struct dev_pm_ops pcie_portdrv_pm_ops = {
+ 	.poweroff	= pcie_port_device_suspend,
+ 	.restore_noirq	= pcie_port_device_resume_noirq,
+ 	.restore	= pcie_port_device_resume,
++	.complete	= pcie_port_device_complete,
+ 	.runtime_suspend = pcie_port_runtime_suspend,
+ 	.runtime_resume	= pcie_port_device_runtime_resume,
+ 	.runtime_idle	= pcie_port_runtime_idle,
+diff --git a/drivers/pci/pcie/portdrv.h b/drivers/pci/pcie/portdrv.h
+index e1b6a8af6f712..47e657dbab8ae 100644
+--- a/drivers/pci/pcie/portdrv.h
++++ b/drivers/pci/pcie/portdrv.h
+@@ -77,9 +77,11 @@ struct pcie_port_service_driver {
+ 	const char *name;
+ 	int (*probe)(struct pcie_device *dev);
+ 	void (*remove)(struct pcie_device *dev);
++	int (*prepare)(struct pcie_device *dev);
+ 	int (*suspend)(struct pcie_device *dev);
+ 	int (*resume_noirq)(struct pcie_device *dev);
+ 	int (*resume)(struct pcie_device *dev);
++	int (*complete)(struct pcie_device *dev);
+ 	int (*runtime_suspend)(struct pcie_device *dev);
+ 	int (*runtime_resume)(struct pcie_device *dev);
+ 
 
--- 
-2.98.0
+---
+base-commit: 82b2a2eebcde98efd5791b269cb9b037b57da4f9
+change-id: 20261231-pciehp-no-hotadd-in-suspend-76bf726adaf4
+
+Best regards,
+--  
+Hugo Sales <hugo@hsal.es>
 
