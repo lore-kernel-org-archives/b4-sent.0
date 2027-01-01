@@ -1,104 +1,107 @@
-From: Chanwoo Park <pcw1658@gmail.com>
-Date: Fri, 01 Jan 2027 20:06:48 +0900
-Subject: [PATCH v2] ACPI: battery: fix signed 16-bit mA*mV power rate
- overflow
+From: Liangchuan Mi <dev@miliangchuan.cn>
+Date: Fri, 01 Jan 2027 20:40:18 +0800
+Subject: [PATCH net] net: ethernet: mtk_eth_soc: fix multi-frag XDP frame
+ leak on full ring
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270101-acpi-battery-s16-mw-v2-1-82858d88cc8b@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/32Nyw6CMBBFf8XM2jGdQhVd+R+GRRkLjJFH2ooSw
- r8LuHd5knPPnSA4Ly7AZTeBd4ME6doF9H4HXNu2cij3hUErfVKkCC33goWN0fkRAx2xeaM5K0p
- 1mRlVaFiWvXelfLbqLf9xeBUPx3FNrUYtIXZ+3G4HWr3/DwMhoWY2Ji2zhJPkWjVWngfuGsjne
- f4CvPCyR8gAAAA=
-X-Change-ID: 20270101-acpi-battery-s16-mw-590142f850b2
-To: "Rafael J. Wysocki" <rafael@kernel.org>, Len Brown <lenb@kernel.org>
-Cc: linux-acpi@vger.kernel.org, Chanwoo Park <pcw1658@gmail.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798801609; l=2982;
- i=pcw1658@gmail.com; s=20261231; h=from:subject:message-id;
- bh=xLDXXWbs+VXSHzT7uHxaMYSrLyaMyCV2uM+l+fb7KW0=;
- b=FuzXWr9Bisvk1oQiC3Yav17toXFDR5ljlxKrez5Uxo+Eip17tM4+siqh+imCpF5UzNNE51LA3
- bRtU3ATx2oFCg7+cXb5Qy7ScuB20V/+ug3DUKLQZSpJkAJN6tb5vHec
-X-Developer-Key: i=pcw1658@gmail.com; a=ed25519;
- pk=nhPk1g8Olo1Anc9sKGQp99ThZKX06Z4+sUzzZslmvmU=
-X-Endpoint-Received: by B4 Relay for pcw1658@gmail.com/20261231 with auth_id=2066
+Message-Id: <20270101-xdp-leak-v1-1-d9cfe4068cc8@miliangchuan.cn>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yWMQQqDMBQFryJv3UASKKm9inShybP+tqSSaBHEu
+ xvtcoZhVmQmYca9WpH4kyzfWMBcKvihjU8qCYVhtXXaaKOWMKoP27e69d01OFrja4eSj4m9LOe
+ qQeSEx1/muXvRT8cE27YDNLqAS3EAAAA=
+X-Change-ID: 20270101-xdp-leak-8fb5d7e21c97
+To: Felix Fietkau <nbd@nbd.name>, Lorenzo Bianconi <lorenzo@kernel.org>, 
+ Andrew Lunn <andrew+netdev@lunn.ch>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
+ Matthias Brugger <matthias.bgg@gmail.com>, 
+ AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
+ Alexei Starovoitov <ast@kernel.org>, Daniel Borkmann <daniel@iogearbox.net>, 
+ Jesper Dangaard Brouer <hawk@kernel.org>, 
+ John Fastabend <john.fastabend@gmail.com>, 
+ Stanislav Fomichev <sdf@fomichev.me>
+Cc: netdev@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ linux-arm-kernel@lists.infradead.org, linux-mediatek@lists.infradead.org, 
+ bpf@vger.kernel.org, Liangchuan Mi <dev@miliangchuan.cn>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798807279; l=3187;
+ i=dev@miliangchuan.cn; s=20270101; h=from:subject:message-id;
+ bh=H/s+pJz+FexI2cmXDpq6gXFrTO619+Chx/Qt/OfhPfk=;
+ b=dFr4u6nTqXDLKJdg+n3J+iXPUMnKsPbY9nYQbUyx8HEuo6JhN0CvA9QAWwhjIyDaO67ylmZIq
+ fFPKWHi/EHBA+3PNCBTWhTElZ63IVmmavUKbUzo5Zwt9/a3N/N8Srgb
+X-Developer-Key: i=dev@miliangchuan.cn; a=ed25519;
+ pk=+9Yjm0wuDRgNIPif15kZBhzWU2hx206ikhmnzqqKqYI=
+X-Endpoint-Received: by B4 Relay for dev@miliangchuan.cn/20270101 with auth_id=2073
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ACPI battery already corrects buggy DSDTs that expose a negative signed
-16-bit current as a large positive value when reporting in mA
-(ACPI_BATTERY_POWER_UNIT_MA).
+Unlike the regular transmit path, mtk_xdp_submit_frame() checks for free
+TX descriptors before it takes page_lock. Suppose CPU A and CPU B both
+pass the check when there is only room for one complete frame. CPU A
+takes the lock first and uses up most of the free descriptors. CPU B is
+waiting for the lock and does not check again once it gets it, so it
+starts filling descriptors although its frame no longer fits.
 
-However, some firmware (observed on HP OmniBook 5 Laptop 14-mh0xxx/9022,
-BIOS F.03) reports power in mW (power_unit == 0) after multiplying a raw
-16-bit two's-complement current by voltage, resulting in transient ~765 W
-readings whenever the underlying s16 current is negative.
+While mapping the fragments, CPU B reaches last_free and jumps to the
+unmap label. err is still 0 at that point, because the earlier parts of
+the frame were mapped successfully and nothing sets err to an error when
+the descriptors run out.
 
-When reporting in mW with an implausibly large rate (> 500 W), recover the
-implied raw mA value; if it is negative as s16, recompute the rate using
-abs((s16)raw_ma) and log a one-time FW_BUG warning.
+As a result, the frame is unmapped but reported as sent. The caller does
+not free it because the return value is 0, and the driver has no record
+of it because it was never fully queued, so its pages are leaked.
 
-Tested on HP OmniBook 5 14-mh0xxx: reliably catches and corrects the
-transient ~765 W spikes in daily use.
+Return -ENOMEM instead, as the check for the first descriptor already
+does.
 
-Signed-off-by: Chanwoo Park <pcw1658@gmail.com>
+I was trying to use XDP to make traffic between USB and the Ethernet
+controller more efficient. This bug was found during that work. While
+searching for related information, I saw that the netdev review bot had
+also reported it, see the link below.
+
+The bug was reproduced in an arm64 QEMU guest with an emulated MT7988
+Ethernet controller. A loadable kernel module called ndo_xdp_xmit() from
+two and three CPUs, with two or three fragments per frame. It also slowed
+down the reclaim of completed frames to simulate high load and keep the
+ring nearly full. The driver itself was not modified to reproduce it.
+
+Before the fix, 433 of the 1.67 million frames reported as sent were
+leaked. With the fix, no leak was seen in 1.61 million frames. This was
+not tested on real hardware, and the kernel selftests were not run.
+
+An AI coding assistant found the bug and drafted the fix and the tests.
+I reviewed the fix line by line. I wrote this commit message in Chinese.
+An AI assistant translated it into English, and I checked every line of
+the translation.
+
+Fixes: 155738a4f319 ("net: ethernet: mtk_eth_soc: introduce xdp multi-frag support")
+Link: https://lore.kernel.org/179825201933.179043.249855429178679129@kernel.org
+Signed-off-by: Liangchuan Mi <dev@miliangchuan.cn>
 ---
-Changes in v2:
-- Use !battery->power_unit instead of undeclared ACPI_BATTERY_POWER_UNIT_MW
-  (reported by kernel test robot <lkp@intel.com>).
-- Explicitly include <linux/math64.h> for div_u64().
-- Link to v1: https://patch.msgid.link/20270101-acpi-battery-s16-mw-v1-1-2cc554f83c33@gmail.com
+ drivers/net/ethernet/mediatek/mtk_eth_soc.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
 
-To: "Rafael J. Wysocki" <rafael@kernel.org>
-To: Len Brown <lenb@kernel.org>
-Cc: linux-acpi@vger.kernel.org
----
- drivers/acpi/battery.c | 20 ++++++++++++++++++++
- 1 file changed, 20 insertions(+)
-
-diff --git a/drivers/acpi/battery.c b/drivers/acpi/battery.c
-index ab1a7a0db..e37ddbb44 100644
---- a/drivers/acpi/battery.c
-+++ b/drivers/acpi/battery.c
-@@ -18,6 +18,7 @@
- #include <linux/kfifo.h>
- #include <linux/list.h>
- #include <linux/lockdep.h>
-+#include <linux/math64.h>
- #include <linux/module.h>
- #include <linux/mutex.h>
- #include <linux/platform_device.h>
-@@ -735,6 +736,25 @@ static int acpi_battery_get_state(struct acpi_battery *battery)
- 		pr_warn_once(FW_BUG "(dis)charge rate invalid.\n");
- 	}
+diff --git a/drivers/net/ethernet/mediatek/mtk_eth_soc.c b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
+index 2acadebb0..38746c184 100644
+--- a/drivers/net/ethernet/mediatek/mtk_eth_soc.c
++++ b/drivers/net/ethernet/mediatek/mtk_eth_soc.c
+@@ -2057,8 +2057,10 @@ static int mtk_xdp_submit_frame(struct mtk_eth *eth, struct xdp_frame *xdpf,
  
-+	/* Some ECs (e.g. HP OmniBook 5 14-mh0xxx) report power in mW but
-+	 * compute mA * mV from an unsigned 16-bit two's-complement mA reading,
-+	 * producing bogus ~765 W spikes when the underlying signed 16-bit
-+	 * current is negative.
-+	 */
-+	if (!battery->power_unit &&
-+	    battery->rate_now != ACPI_BATTERY_VALUE_UNKNOWN &&
-+	    battery->voltage_now > 0 && battery->rate_now > 500000) {
-+		u32 raw_ma = div_u64((u64)battery->rate_now * 1000 +
-+				     battery->voltage_now / 2,
-+				     battery->voltage_now);
-+		if ((s16)raw_ma < 0) {
-+			battery->rate_now = div_u64((u64)abs((s16)raw_ma) *
-+						    battery->voltage_now,
-+						    1000);
-+			pr_warn_once(FW_BUG "(dis)charge power rate invalid (signed16 mA*mV).\n");
-+		}
-+	}
-+
- 	if (test_bit(ACPI_BATTERY_QUIRK_PERCENTAGE_CAPACITY, &battery->flags)
- 	    && battery->capacity_now >= 0 && battery->capacity_now <= 100)
- 		battery->capacity_now = (battery->capacity_now *
+ 		if (MTK_HAS_CAPS(soc->caps, MTK_QDMA) || (index & 0x1)) {
+ 			txd = mtk_qdma_phys_to_virt(ring, txd->txd2);
+-			if (txd == ring->last_free)
++			if (txd == ring->last_free) {
++				err = -ENOMEM;
+ 				goto unmap;
++			}
+ 
+ 			tx_buf = mtk_desc_to_tx_buf(ring, txd,
+ 						    soc->tx.desc_size);
 
 ---
-base-commit: f69035c81d74357401522b7e4275fa6d7f482a85
-change-id: 20270101-acpi-battery-s16-mw-590142f850b2
+base-commit: a3aa9c4fb37098bc972a552399045aedb911300c
+change-id: 20270101-xdp-leak-8fb5d7e21c97
 
 Best regards,
 --  
-Chanwoo Park <pcw1658@gmail.com>
+Liangchuan Mi <dev@miliangchuan.cn>
 
