@@ -1,67 +1,102 @@
-From: Alex Ainscow <aainscow@uk.ibm.com>
-Date: Fri, 01 Jan 2027 18:19:57 +0000
-Subject: [PATCH v4 30/30] libceph: advertise SERVER_PACIFIC and
- SERVER_QUINCY
+From: Vitaly Babiy <vbabiy86@gmail.com>
+Subject: [PATCH v2 0/3] ALSA: usb-audio: fix clicks from bogus feedback on
+ the Topping D90 III
+Date: Fri, 01 Jan 2027 13:43:50 -0500
+Message-Id: <20270101-d90-feedback-v2-0-72a424a36c8a@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270101-libceph-ec-direct-reads-pool-migration-v4-30-21712ffd582b@uk.ibm.com>
-References: <20270101-libceph-ec-direct-reads-pool-migration-v4-0-21712ffd582b@uk.ibm.com>
-In-Reply-To: <20270101-libceph-ec-direct-reads-pool-migration-v4-0-21712ffd582b@uk.ibm.com>
-To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
- Xiubo Li <xiubo.li@clyso.com>, Viacheslav Dubeyko <slava@dubeyko.com>
-Cc: Jeff Layton <jlayton@kernel.org>, Kees Cook <kees@kernel.org>, 
- "Gustavo A. R. Silva" <gustavoars@kernel.org>, 
- Alejandro Pacheco <ale@alepacheco.dev>, 
- Daolong Zhang <dlzhangak@isoftstone.com>, ceph-devel@vger.kernel.org, 
- linux-kernel@vger.kernel.org, linux-hardening@vger.kernel.org, 
- Alex Ainscow <aainscow@uk.ibm.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WNyw6CMBBFf4XM2pq2WBBW/odh0ccAo0JNi0RD+
+ u8Crl2e5NxzF4gYCCPU2QIBZ4rkxxXkIQPb67FDRm5lkFwWQsqKuYqzFtEZbe9MqNNZVdqhkgb
+ WyTNgS+89d21+HF/mhnbaGpvRU5x8+Ox/s9i8P+lZMM5UmeeWF7oUprh0g6bH0foBmpTSFxu4K
+ Ca6AAAA
+X-Change-ID: 20261229-d90-feedback-154859ade52b
+To: Takashi Iwai <tiwai@suse.com>, Jaroslav Kysela <perex@perex.cz>
+Cc: linux-sound@vger.kernel.org, Dimitri Wegner <d@zerovolt.org>, 
+ linux-kernel@vger.kernel.org, Vitaly Babiy <vbabiy86@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798827589; l=1542;
- i=aainscow@uk.ibm.com; s=20261119; h=from:subject:message-id;
- bh=euFO/nNV+7lTZT+ffMRYJVsgG4KuQ7x86ipox6L+49Q=;
- b=QCM5zhwoyMVxA5drBXjfzyJY20ZKQhUt73AcYI/t1NyYNbFuHlS6Ym3cbyFQ9GY+4s53SbMZ+
- GI1EQD52jGNDnEToiYgCAwKgFscuz4F4L5qpCMMV3+BZk8LVO79+Yt6
-X-Developer-Key: i=aainscow@uk.ibm.com; a=ed25519;
- pk=VlrkYHn/ahAgYEx7wjI3JQeBO/6/uCw4k8oYcEnn6dE=
-X-Endpoint-Received: by B4 Relay for aainscow@uk.ibm.com/20261119 with auth_id=1568
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798829032; l=3706;
+ i=vbabiy86@gmail.com; s=d90; h=from:subject:message-id;
+ bh=fSiSOc7BIrGyNyB+iej5JvzvRaB5EK5oUAGq3805acM=;
+ b=yyo20qFHseGdNwvkg/7+z2A/NB69NI1hzprWOH4UdGMtpu6F2xNS1m8Kg5pCo5Yl37AvWfqHr
+ Yds1poekkiyC9CriYYS8QXdziHQLMsrF5swBPbyrCqMb2Zm5s86YxvH
+X-Developer-Key: i=vbabiy86@gmail.com; a=ed25519;
+ pk=C5vwS2dqUOSYoYcu+sm5CIMKNJCGxzm+SJ9z8Y/Ecno=
+X-Endpoint-Received: by B4 Relay for vbabiy86@gmail.com/d90 with auth_id=2050
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Neither release changes anything a client decodes or sends.  The OSDMap
-is encoded for a client with no more than OSDMap::SIGNIFICANT_FEATURES,
-which has neither bit, so the maps libceph gets are the same with them
-as without; SERVER_PACIFIC otherwise gates manager and monitor paths.
-Nor do they change how the cluster sees the client: ceph_release_features()
-asks the same of a Luminous through a Quincy client, so
-"ceph osd set-require-min-compat-client quincy" accepts libceph either
-way.
+The Topping D90 III Discrete returns bogus explicit-feedback values for
+about 12 ms after every HID output report (its PEQ control).  Linux
+follows them and plays up to ~9% fast for a moment, so every EQ change
+clicks; Windows and macOS ignore them.
 
-Advertise both: they claim nothing that libceph doesn't do, and the
-release bits libceph advertises no longer skip Pacific and Quincy.
+v7.4 already has snap_fb_quirk (from the Mayflower ARC AMP), which
+catches these values.  Patch 3 enables it for the D90 III.  Patches 1
+and 2 make the quirk itself more robust; both came out of testing it
+with this DAC:
 
-Written with the help of Claude Code, an AI coding assistant.
+1. Keep the last accepted rate, not nominal.  Snapping to nominal still
+   left the odd click during long bursts of EQ writes (dragging a
+   band), because the DAC's real clock is not exactly nominal.
 
-Reviewed-by: Xiubo Li <xiubo.li@clyso.com>
-Tested-by: Xiubo Li <xiubo.li@clyso.com>
-Signed-off-by: Alex Ainscow <aainscow@uk.ibm.com>
+2. Check the feedback range before the quirk.  Otherwise a bogus first
+   value can leave a wrong format shift in place for the whole stream,
+   because the quirk catches every later value before the existing
+   re-detect check can run.
+
+Patches 1 and 2 also change behaviour for the Mayflower ARC AMP:
+implausible values there now keep its last accepted rate rather than
+nominal, and the range check runs first.
+Dimitri, I have no way to test that device; does it look right to you?
+
+Tested on 7.4 (CachyOS, clang build) with the D90 III on fw 0.57.
+v1 at 48 kHz: a tone with 20 EQ writes went from 3-5 audible clicks
+(up to 20/20 on some ports) to none, and continuous band drags are
+clean.  v2 has been in use at 48 and 192 kHz: a usbmon capture of band
+drags at 192 kHz had 3453 bogus feedback values (3179 within 25 ms of
+a HID write), all ignored, and the OUT packets stayed at 24 frames
+apart from normal +/-1 clock tracking.  At 192 kHz the DAC still makes
+a faint static while a band is being dragged; the USB stream is steady
+then, so I believe that comes from the DAC applying new filter
+coefficients, not from the driver.
+Patch 2 was checked against a model of snd_usb_handle_sync_urb() fed
+the case from the v1 review and 4000 random bursts of bogus values;
+the case it fixes (a bogus first value) has not been reproduced on the
+device itself.  I can share the model and the usbmon captures (Linux, and Windows in a VM).
+
+Tool use: I worked on this with an AI coding assistant (Claude Code,
+Claude Opus 5.5).  It analysed the usbmon captures, traced the clicks to
+snd_usb_handle_sync_urb(), and wrote the three patches and their
+changelogs.  I ran the listening and capture tests (Linux, macOS, and
+Windows in a VM), have reviewed the changes, and can answer questions
+about them.
+
+Signed-off-by: Vitaly Babiy <vbabiy86@gmail.com>
 ---
- include/linux/ceph/ceph_features.h | 2 ++
- 1 file changed, 2 insertions(+)
+Changes in v2:
+- Patch 1: return early on implausible feedback instead of writing
+  ep->freqm back to itself (Sashiko review).
+- Patch 2: replaced.  v1 reset freqshift only when the rejected value was
+  the one the shift was just guessed from, which missed a bogus first
+  value that lands inside the snap window once shifted (Sashiko review).
+  v2 runs the existing out-of-range/re-detect check before the quirk.
+- Patch 3: unchanged apart from the comment wording.
+- Link to v1: https://patch.msgid.link/20261229-d90-feedback-v1-0-5733c06a71b6@gmail.com
 
-diff --git a/include/linux/ceph/ceph_features.h b/include/linux/ceph/ceph_features.h
-index 4aa0bffa0be4..9b6285b034f3 100644
---- a/include/linux/ceph/ceph_features.h
-+++ b/include/linux/ceph/ceph_features.h
-@@ -211,6 +211,8 @@ DEFINE_CEPH_FEATURE_DEPRECATED(63, 1, RESERVED_BROKEN, LUMINOUS) // client-facin
- 	 CEPH_FEATURE_OSDENC |			\
- 	 CEPH_FEATURE_MONENC |			\
- 	 CEPH_FEATURE_SERVER_OCTOPUS |		\
-+	 CEPH_FEATURE_SERVER_PACIFIC |		\
-+	 CEPH_FEATURE_SERVER_QUINCY |		\
- 	 CEPH_FEATURE_CRUSH_TUNABLES |		\
- 	 CEPH_FEATURE_SERVER_LUMINOUS |		\
- 	 CEPH_FEATURE_RESEND_ON_SPLIT |		\
+---
+Vitaly Babiy (3):
+      ALSA: usb-audio: keep the last accepted rate on implausible feedback
+      ALSA: usb-audio: check the feedback range before snap_fb_quirk
+      ALSA: usb-audio: add snap_fb_quirk for the Topping D90 III Discrete
 
--- 
-Git-155)
+ sound/usb/endpoint.c | 34 ++++++++++++++++++----------------
+ sound/usb/quirks.c   | 11 ++++++++---
+ 2 files changed, 26 insertions(+), 19 deletions(-)
+---
+base-commit: 87b69755cfd30f028f8f8822a7f1ea88036f7d88
+change-id: 20261229-d90-feedback-154859ade52b
+
+Best regards,
+--  
+Vitaly Babiy <vbabiy86@gmail.com>
 
