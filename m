@@ -1,128 +1,101 @@
-From: Han Gao <gaohan@iscas.ac.cn>
-Date: Sat, 02 Jan 2027 03:12:30 +0800
-Subject: [PATCH v2] riscv: cpufeature: Disable Ssqosid when srmcfg is not
- accessible
+From: Edward Jessen <edwardjessen@gmail.com>
+Date: Fri, 01 Jan 2027 13:20:54 -0600
+Subject: [PATCH] arm64: dts: qcom: sdm630: fix anoc2_smmu context bank IRQ
+ trigger flags
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270102-riscv-ssqosid-probe-v2-1-81cede590a87@iscas.ac.cn>
-X-B4-Tracking: v=1; b=H4sIAJ36N2sC/32NQQ6DMAwEv4J8rhFOFQQ99R8VhxBM8YXQGEWtU
- P7elAf0OKvd2QOUo7DCrTogchKVsBYwlwr84tYno0yFwTSmJXMljKI+oeorqEy4xTAy2nH0nZl
- bS2yhLLfIs7xP62MovIjuIX7Ok0S/9L8vERI2E7dEXd9bZ+6l5LR2vvYrDDnnL9I7c/y4AAAA
-X-Change-ID: 20261231-riscv-ssqosid-probe-5bbc82f651e5
-To: Paul Walmsley <pjw@kernel.org>, Palmer Dabbelt <palmer@dabbelt.com>, 
- Albert Ou <aou@eecs.berkeley.edu>, Alexandre Ghiti <alex@ghiti.fr>, 
- Drew Fustini <fustini@kernel.org>, 
- =?utf-8?q?Kornel_Dul=C4=99ba?= <mindal@semihalf.com>
-Cc: Han Gao <rabenda.cn@gmail.com>, linux-riscv@lists.infradead.org, 
- linux-kernel@vger.kernel.org, Han Gao <gaohan@iscas.ac.cn>
-X-Mailer: b4 0.14.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798830750; l=3695;
- i=gaohan@iscas.ac.cn; s=20261021; h=from:subject:message-id;
- bh=8Kq7aXpJLVOAuHjTY2t/evUlfvbdK6lcrYn5sg9LIVQ=;
- b=zmDK3qsvXQkATMe05reKny/FrDHtCmE3Vw+uBbd2Qm/9KrzTp5f/reKVNVlFJ79eUCWEKVLTx
- a7yF2eC0ooWCeMLWyGt+Pv/UrfaRmLiThizCJ3zxPuTHhVQAZ9pO6od
-X-Developer-Key: i=gaohan@iscas.ac.cn; a=ed25519;
- pk=J8WHEK3filS86QaCaIHDGafqhxKyQ4K7+vFgRirTIiY=
-X-Endpoint-Received: by B4 Relay for gaohan@iscas.ac.cn/20261021 with auth_id=1262
+Message-Id: <20270101-sdm630-anoc2-smmu-irq-v1-1-c87f86fd5742@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQ6CMBBA0auQWTtJWyK1XsWwoO2gY9KiHSAmh
+ LtbZfkW/28gVJgErs0GhVYWnnKFPjUQHkO+E3KsBqOMVVpplJi6VuGQp2BQUlqQyxvt2V6c835
+ sXYTavgqN/Pl/b/1hWfyTwvybwb5/Ad+W7Ut5AAAA
+X-Change-ID: 20270101-sdm630-anoc2-smmu-irq-757899bbf39d
+To: Bjorn Andersson <andersson@kernel.org>, 
+ Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>
+Cc: Konrad Dybcio <konradybcio@gmail.com>, linux-arm-msm@vger.kernel.org, 
+ devicetree@vger.kernel.org, Edward Jessen <edwardjessen@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798831253; l=3202;
+ i=edwardjessen@gmail.com; h=from:subject:message-id;
+ bh=cCOIDXKY74AQon45vp5xlIR1RLKwfltIMGF95jA8Jb4=;
+ b=phY38RsafMpjvk2CELq6ANhv2SJrtB0TNgclmNCr2vdn+4+1ocOrEpgAOp311aiol69LlpY7Q
+ ovmp/xuYX+kCSWORlmwTfH4PQyQThU/MyX+UTJ2lyZqzhHiUASccVUW
+X-Developer-Key: i=edwardjessen@gmail.com; a=ed25519;
+ pk=i/CaLjB/3M5LmIrYjEEcl4NadtmQXb5CS2fgn8A5PkQ=
+X-Endpoint-Received: by B4 Relay for edwardjessen@gmail.com/default with auth_id=2081
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-If the firmware lists Ssqosid but S-mode cannot access srmcfg, the first
-context switch panics:
+ARM GICv3 SPIs only support IRQ_TYPE_LEVEL_HIGH or IRQ_TYPE_EDGE_RISING
+trigger modes. Five context bank interrupts on anoc2_smmu (GIC_SPI
+374..378) are currently declared as IRQ_TYPE_LEVEL_LOW, causing
+gic_set_type() to reject the request with -EINVAL when a device (such as
+IPA v2.6L on motorola-payton) attaches to CB 1:
 
-  Oops - illegal instruction [#1]
-  epc : __schedule+0x680/0x10a8
-  badaddr: 0000000018169073 cause: 0000000000000002
+  genirq: Setting trigger mode 8 for irq 25 failed (gic_set_type+0x0/0x1d0)
+  arm-smmu 16c0000.iommu: error -EINVAL: request_irq(25)
+  arm_smmu_context_fault
 
-Probe srmcfg on the boot hart and disable Ssqosid if the access traps.
-The probe relies on exception fixups, so make RISCV_ISA_SSQOSID depend
-on MMU.
+Downstream msm-arm-smmu-660.dtsi carried the same IRQ_TYPE_LEVEL_LOW typo
+on GIC_SPI 374..378 (copied into mainline b190fb010664), while all other
+context bank interrupts on anoc2_smmu use IRQ_TYPE_LEVEL_HIGH.
 
-Fixes: 326ba66db949 ("riscv: Add support for srmcfg CSR from Ssqosid extension")
-Signed-off-by: Han Gao <gaohan@iscas.ac.cn>
+Change GIC_SPI 374..378 to IRQ_TYPE_LEVEL_HIGH. Verified live on
+Motorola Moto X4 (sdm630-motorola-payton, 7.4.0-sdm660+ with IPA v2.6L):
+the -EINVAL warning is gone and /proc/interrupts reports both CB 0 and
+CB 1 registered cleanly as active-high level interrupts (GICv3 405 Level
+and GICv3 406 Level).
+
+Fixes: b190fb010664 ("arm64: dts: qcom: sdm630: Add sdm630 dts file")
+Signed-off-by: Edward Jessen <edwardjessen@gmail.com>
 ---
-Tested on Lanxin LX500, and in QEMU with ssqosid added to riscv,isa-extensions.
+Tool-Generated Content Disclosure:
+- Tools used: Google Antigravity (patch and commit message drafting),
+  scripts/checkpatch.pl --strict, and dtc / CHECK_DTBS=y.
+- Scope: The 5-line DTS fix and commit message were drafted with AI
+  assistance after live hardware root-cause diagnosis on Motorola Moto X4
+  (sdm630-motorola-payton).
+- Verification: Live boot-tested on sdm630-motorola-payton
+  (7.4.0-sdm660+ with IPA v2.6L): the -EINVAL warning is gone and both
+  GICv3 405 Level and GICv3 406 Level register cleanly in
+  /proc/interrupts. Passed scripts/checkpatch.pl --strict (0 errors,
+  0 warnings, 0 checks) and CHECK_DTBS=y on
+  sdm630-sony-xperia-nile-pioneer.dtb (0 errors, 0 warnings).
+- Not tested: Other SDM630/SDM660 boards beyond motorola-payton, and
+  anoc2_smmu context banks 2..5 which currently have no active consumers
+  on motorola-payton.
 ---
-Changes in v2:
-- Make RISCV_ISA_SSQOSID depend on MMU and only probe when it is enabled,
-  fixes the !MMU build (kernel test robot)
-- Link to v1: https://lore.kernel.org/r/20261231-riscv-ssqosid-probe-v1-1-0de6118995a2@iscas.ac.cn
----
- arch/riscv/Kconfig             |  2 +-
- arch/riscv/kernel/cpufeature.c | 27 ++++++++++++++++++++++++++-
- 2 files changed, 27 insertions(+), 2 deletions(-)
+ arch/arm64/boot/dts/qcom/sdm630.dtsi | 10 +++++-----
+ 1 file changed, 5 insertions(+), 5 deletions(-)
 
-diff --git a/arch/riscv/Kconfig b/arch/riscv/Kconfig
-index 5d1bab5ff33166ce49de0b78e212315255757a77..cf6e39cd26898fd24e58daa40720aede274ecedc 100644
---- a/arch/riscv/Kconfig
-+++ b/arch/riscv/Kconfig
-@@ -592,7 +592,7 @@ config RISCV_ISA_SVNAPOT
+diff --git a/arch/arm64/boot/dts/qcom/sdm630.dtsi b/arch/arm64/boot/dts/qcom/sdm630.dtsi
+index 3a1014804fb0..fedbd7f94d2a 100644
+--- a/arch/arm64/boot/dts/qcom/sdm630.dtsi
++++ b/arch/arm64/boot/dts/qcom/sdm630.dtsi
+@@ -647,11 +647,11 @@ anoc2_smmu: iommu@16c0000 {
+ 				<GIC_SPI 231 IRQ_TYPE_LEVEL_HIGH>,
  
- config RISCV_ISA_SSQOSID
- 	bool "Ssqosid extension support for supervisor mode Quality of Service ID"
--	depends on 64BIT
-+	depends on 64BIT && MMU
- 	default n
- 	help
- 	  Adds support for the Ssqosid ISA extension (Supervisor-mode
-diff --git a/arch/riscv/kernel/cpufeature.c b/arch/riscv/kernel/cpufeature.c
-index 42abd59c2cca5e49209949fe8108c61636a0bc64..33018a11a39f37479f66222547123553fe8909b4 100644
---- a/arch/riscv/kernel/cpufeature.c
-+++ b/arch/riscv/kernel/cpufeature.c
-@@ -17,6 +17,7 @@
- #include <linux/of.h>
- #include <asm/acpi.h>
- #include <asm/alternative.h>
-+#include <asm/asm-extable.h>
- #include <asm/bugs.h>
- #include <asm/cacheflush.h>
- #include <asm/cpufeature.h>
-@@ -384,6 +385,30 @@ static int riscv_ext_ssccfg_validate(const struct riscv_isa_ext_data *data,
- 	return -EPROBE_DEFER;
- }
- 
-+#ifdef CONFIG_RISCV_ISA_SSQOSID
-+static int riscv_ext_ssqosid_validate(const struct riscv_isa_ext_data *data,
-+				      const unsigned long *isa_bitmap)
-+{
-+	/* Firmware may list Ssqosid without setting mstateen0.SRMCFG */
-+	asm goto("1:	csrr	t0, " __stringify(CSR_SRMCFG) "\n"
-+		 "2:	csrw	" __stringify(CSR_SRMCFG) ", t0\n"
-+		 _ASM_EXTABLE(1b, %l[fault])
-+		 _ASM_EXTABLE(2b, %l[fault])
-+		 : : : "t0" : fault);
-+
-+	return 0;
-+fault:
-+	pr_warn_once("Ssqosid detected in ISA string, disabling as srmcfg is not accessible\n");
-+	return -EINVAL;
-+}
-+#else
-+static int riscv_ext_ssqosid_validate(const struct riscv_isa_ext_data *data,
-+				      const unsigned long *isa_bitmap)
-+{
-+	return 0;
-+}
-+#endif
-+
- static const unsigned int riscv_zk_sub_exts[] = {
- 	RISCV_ISA_EXT_ZBKB,
- 	RISCV_ISA_EXT_ZBKC,
-@@ -689,7 +714,7 @@ const struct riscv_isa_ext_data riscv_isa_ext[] = {
- 	__RISCV_ISA_EXT_DATA(sscofpmf, RISCV_ISA_EXT_SSCOFPMF),
- 	__RISCV_ISA_EXT_DATA(sscsrind, RISCV_ISA_EXT_SSCSRIND),
- 	__RISCV_ISA_EXT_SUPERSET(ssnpm, RISCV_ISA_EXT_SSNPM, riscv_xlinuxenvcfg_exts),
--	__RISCV_ISA_EXT_DATA(ssqosid, RISCV_ISA_EXT_SSQOSID),
-+	__RISCV_ISA_EXT_DATA_VALIDATE(ssqosid, RISCV_ISA_EXT_SSQOSID, riscv_ext_ssqosid_validate),
- 	__RISCV_ISA_EXT_DATA(sstc, RISCV_ISA_EXT_SSTC),
- 	__RISCV_ISA_EXT_DATA(svade, RISCV_ISA_EXT_SVADE),
- 	__RISCV_ISA_EXT_DATA_VALIDATE(svadu, RISCV_ISA_EXT_SVADU, riscv_ext_svadu_validate),
+ 				<GIC_SPI 373 IRQ_TYPE_LEVEL_HIGH>,
+-				<GIC_SPI 374 IRQ_TYPE_LEVEL_LOW>,
+-				<GIC_SPI 375 IRQ_TYPE_LEVEL_LOW>,
+-				<GIC_SPI 376 IRQ_TYPE_LEVEL_LOW>,
+-				<GIC_SPI 377 IRQ_TYPE_LEVEL_LOW>,
+-				<GIC_SPI 378 IRQ_TYPE_LEVEL_LOW>,
++				<GIC_SPI 374 IRQ_TYPE_LEVEL_HIGH>,
++				<GIC_SPI 375 IRQ_TYPE_LEVEL_HIGH>,
++				<GIC_SPI 376 IRQ_TYPE_LEVEL_HIGH>,
++				<GIC_SPI 377 IRQ_TYPE_LEVEL_HIGH>,
++				<GIC_SPI 378 IRQ_TYPE_LEVEL_HIGH>,
+ 				<GIC_SPI 462 IRQ_TYPE_LEVEL_HIGH>,
+ 				<GIC_SPI 463 IRQ_TYPE_LEVEL_HIGH>,
+ 				<GIC_SPI 464 IRQ_TYPE_LEVEL_HIGH>,
 
 ---
-base-commit: f69035c81d74357401522b7e4275fa6d7f482a85
-change-id: 20261231-riscv-ssqosid-probe-5bbc82f651e5
+base-commit: 87b69755cfd30f028f8f8822a7f1ea88036f7d88
+change-id: 20270101-sdm630-anoc2-smmu-irq-757899bbf39d
 
 Best regards,
--- 
-Han Gao <gaohan@iscas.ac.cn>
+--  
+Edward Jessen <edwardjessen@gmail.com>
 
