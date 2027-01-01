@@ -1,145 +1,71 @@
-From: Mikhail Nezhinsky <mikhail.nezhinsky@gmail.com>
-Date: Fri, 01 Jan 2027 01:18:01 +0100
-Subject: [PATCH 2/2] hwmon: (ntc_thermistor) Fix the ncpXXwm474 sensor
- table
+From: James Sawyer <james@jamessawyer.co.uk>
+Subject: [PATCH net v2 0/2] net/sched: fix reading of the VLAN tag in
+ classifiers
+Date: Fri, 01 Jan 2027 01:04:20 +0000
+Message-Id: <20270101-tc-vlan-ingress-v2-0-5f32b2606252@jamessawyer.co.uk>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270101-ntc-wm474-v1-2-fee10c8b1ae1@gmail.com>
-References: <20270101-ntc-wm474-v1-0-fee10c8b1ae1@gmail.com>
-In-Reply-To: <20270101-ntc-wm474-v1-0-fee10c8b1ae1@gmail.com>
-To: Guenter Roeck <linux@roeck-us.net>, 
- Dmitry Torokhov <dmitry.torokhov@gmail.com>, 
- Sebastian Reichel <sre@kernel.org>
-Cc: Linus Walleij <linusw@kernel.org>, 
- Emil Dahl Juhl <juhl.emildahl@gmail.com>, 
- Sascha Hauer <s.hauer@pengutronix.de>, linux-hwmon@vger.kernel.org, 
- linux-pm@vger.kernel.org, linux-input@vger.kernel.org, 
- linux-kernel@vger.kernel.org, stable@vger.kernel.org, 
- Mikhail Nezhinsky <mikhail.nezhinsky@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/3WNSw6CMBCGr2Jm7ZB2IAZdeQ/Doq0jFLWYtlQJ4
+ e4WXLv8n98Mgb3lAKfdDJ6TDXZwWdB+B6ZTrmW016yBBB0klQKjwfRQDq1rPYeAVNW10IJqI0v
+ Iq5fnm/1sjxdwHKH5mWHUPZu4fq21zoY4+GnjJrmV/yKSRIEZoo+mrJh0de7VMwfqPbEvzFCMd
+ 2iWZfkCh2C2Ss0AAAA=
+X-Change-ID: 20261230-tc-vlan-ingress-24880b028c13
+To: Jamal Hadi Salim <jhs@mojatatu.com>, Jiri Pirko <jiri@resnulli.us>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
+ Willem de Bruijn <willemb@google.com>
+Cc: Simon Horman <horms@kernel.org>, 
+ Vineet Thakran <vineet789thakran@gmail.com>, 
+ Stephen Hemminger <stephen@networkplumber.org>, netdev@vger.kernel.org, 
+ stable@vger.kernel.org, James Sawyer <james@jamessawyer.co.uk>, 
+ syzbot+433fcdf30a7bbd08fe2f@syzkaller.appspotmail.com
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798762680; l=4621;
- i=mikhail.nezhinsky@gmail.com; s=20261230; h=from:subject:message-id;
- bh=dvux4eMyOaTh1iHIfrlfhrVnj6mI3q8MzMLee6MLZBg=;
- b=T/Bg3b9ckleDpk9AiyXl6xbJn3Q6fLvRCSEjg9ef5s2lYJSo5O8N51vKdbqVKgXUv09xwJpD4
- KVWy9gPz5jeDL4bFCDklLoCoCwid8sZFUYT+BbswvmMOxpaNZyfSW92
-X-Developer-Key: i=mikhail.nezhinsky@gmail.com; a=ed25519;
- pk=GPXxywd0/I6QsnzylsA6w4lYLXfW18h5IFahcmpO55w=
-X-Endpoint-Received: by B4 Relay for mikhail.nezhinsky@gmail.com/20261230 with auth_id=2051
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798765464; l=1469;
+ i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
+ bh=eZ1fAS6YtticauvFNWJ8eid47y4/MqYgUhYqXb2Mjr8=;
+ b=2NuyXoAYsHHRXM+ytngVTr7vxOV/eHfUryJ/DqK+wvDOWCGBFWg8G8bEotfTkrb23yF0sL36p
+ BJS75izArQqCqT0ERETWerWcUBFknSDiqxiCjyrV9Iz/oVM7ixGYo8N
+X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
+ pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
+X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The table for the Murata NCP18WM474 was read off a graph at a few points,
-with straight lines between them. The resistance of a thermistor falls
-roughly exponentially with temperature, so most values between those
-points are too high, and the entries at -20 degrees C and below are too
-low. As a result a true -15 degrees C is reported as -12.4, 10 as 15.3
-and 35 as 38.7. The error grows to 11 degrees near -28.6, and below that
-there is no reading at all, because the first entry of the table is too
-small.
+em_meta and cls_flow read the VLAN tag with helpers that are meant for
+the transmit path. On ingress these helpers read the network header.
 
-Use the nominal resistances that Murata publishes for this part. They
-give B-constants of 4500 K (25/50), 4571 K (25/80), 4582 K (25/85) and
-4614 K (25/100), the same as on Murata's product page.
+syzbot reported a missing length check in cls_flow. A length check alone
+would stop that report, but the wrong header would still be read.
 
-Below 5 degrees C the new entries are more than 429 kOhm apart, so this
-change needs "fixp-arith: Fix overflow in fixp_linear_interpolate()".
+Patch 1 adds a helper for classifiers and uses it in em_meta. Patch 2
+uses it in cls_flow.
 
-AI agents found the problem and prepared the table and this text.
-I have read both changes and take responsibility for them.
-Only the numbers in the table change. The temperatures above were
-computed with the driver's own functions, after the previous change.
-With the new table they are exact at the entries and within 0.3 degrees
-between them, compared with Murata's values in steps of 1 degree. The
-driver was compiled for x86_64 and 32-bit arm. Not tested on hardware.
+A reproducer is available to maintainers on request.
 
-Link: https://pim.murata.com/asset/pim4/ntcForTemperatureSensor/NTHCG204_TXT_NTCFORTEMPERATURESENSOR
-Link: https://www.murata.com/en-eu/products/productdetail?partno=NCP18WM474E03RB
-Fixes: 13e6612fd333 ("hwmon: (ntc-thermistor) Add Murata ncp18wm474")
-Cc: stable@vger.kernel.org
-Signed-off-by: Mikhail Nezhinsky <mikhail.nezhinsky@gmail.com>
 ---
- drivers/hwmon/ntc_thermistor.c | 66 +++++++++++++++++++++---------------------
- 1 file changed, 33 insertions(+), 33 deletions(-)
+Changes in v2:
+- Do not look at skb->protocol. In v1, a frame with a tag in the payload and
+  the protocol of the inner packet was treated as untagged. This happens on
+  egress, for example with packet sockets (netdev-bot+sashiko).
+- Do not read a tag on devices without an Ethernet header (netdev-bot+sashiko).
+- Correct the commit messages.
+- Not carried over: Vineet's tags, because the code changed.
+- Link to v1: https://patch.msgid.link/20261230-tc-vlan-ingress-v1-0-80bb9c34e2b4@jamessawyer.co.uk
 
-diff --git a/drivers/hwmon/ntc_thermistor.c b/drivers/hwmon/ntc_thermistor.c
-index 3ed5048..204a123 100644
---- a/drivers/hwmon/ntc_thermistor.c
-+++ b/drivers/hwmon/ntc_thermistor.c
-@@ -220,40 +220,40 @@ static const struct ntc_compensation ncpXXxh103[] = {
- };
- 
- static const struct ntc_compensation ncpXXwm474[] = {
--	{ .temp_c	= -40, .ohm	= 10900000 },
--	{ .temp_c	= -35, .ohm	= 9600000 },
--	{ .temp_c	= -30, .ohm	= 8300000 },
--	{ .temp_c	= -25, .ohm	= 7000000 },
--	{ .temp_c	= -20, .ohm	= 5980000 },
--	{ .temp_c	= -15, .ohm	= 4960000 },
--	{ .temp_c	= -10, .ohm	= 3940000 },
--	{ .temp_c	= -5, .ohm	= 2920000 },
--	{ .temp_c	= 0, .ohm	= 1900000 },
--	{ .temp_c	= 5, .ohm	= 1614000 },
--	{ .temp_c	= 10, .ohm	= 1328000 },
--	{ .temp_c	= 15, .ohm	= 1042000 },
--	{ .temp_c	= 20, .ohm	= 756000 },
-+	{ .temp_c	= -40, .ohm	= 24751661 },
-+	{ .temp_c	= -35, .ohm	= 17127169 },
-+	{ .temp_c	= -30, .ohm	= 12014762 },
-+	{ .temp_c	= -25, .ohm	= 8524305 },
-+	{ .temp_c	= -20, .ohm	= 6113811 },
-+	{ .temp_c	= -15, .ohm	= 4435437 },
-+	{ .temp_c	= -10, .ohm	= 3249216 },
-+	{ .temp_c	= -5, .ohm	= 2403515 },
-+	{ .temp_c	= 0, .ohm	= 1794358 },
-+	{ .temp_c	= 5, .ohm	= 1351294 },
-+	{ .temp_c	= 10, .ohm	= 1025870 },
-+	{ .temp_c	= 15, .ohm	= 785018 },
-+	{ .temp_c	= 20, .ohm	= 605252 },
- 	{ .temp_c	= 25, .ohm	= 470000 },
--	{ .temp_c	= 30, .ohm	= 404000 },
--	{ .temp_c	= 35, .ohm	= 338000 },
--	{ .temp_c	= 40, .ohm	= 272000 },
--	{ .temp_c	= 45, .ohm	= 206000 },
--	{ .temp_c	= 50, .ohm	= 140000 },
--	{ .temp_c	= 55, .ohm	= 122000 },
--	{ .temp_c	= 60, .ohm	= 104000 },
--	{ .temp_c	= 65, .ohm	= 86000 },
--	{ .temp_c	= 70, .ohm	= 68000 },
--	{ .temp_c	= 75, .ohm	= 50000 },
--	{ .temp_c	= 80, .ohm	= 44200 },
--	{ .temp_c	= 85, .ohm	= 38400 },
--	{ .temp_c	= 90, .ohm	= 32600 },
--	{ .temp_c	= 95, .ohm	= 26800 },
--	{ .temp_c	= 100, .ohm	= 21000 },
--	{ .temp_c	= 105, .ohm	= 18600 },
--	{ .temp_c	= 110, .ohm	= 16200 },
--	{ .temp_c	= 115, .ohm	= 13800 },
--	{ .temp_c	= 120, .ohm	= 11400 },
--	{ .temp_c	= 125, .ohm	= 9000 },
-+	{ .temp_c	= 30, .ohm	= 367480 },
-+	{ .temp_c	= 35, .ohm	= 289186 },
-+	{ .temp_c	= 40, .ohm	= 229014 },
-+	{ .temp_c	= 45, .ohm	= 182485 },
-+	{ .temp_c	= 50, .ohm	= 146215 },
-+	{ .temp_c	= 55, .ohm	= 117828 },
-+	{ .temp_c	= 60, .ohm	= 95420 },
-+	{ .temp_c	= 65, .ohm	= 77718 },
-+	{ .temp_c	= 70, .ohm	= 63584 },
-+	{ .temp_c	= 75, .ohm	= 52260 },
-+	{ .temp_c	= 80, .ohm	= 43166 },
-+	{ .temp_c	= 85, .ohm	= 35808 },
-+	{ .temp_c	= 90, .ohm	= 29828 },
-+	{ .temp_c	= 95, .ohm	= 24961 },
-+	{ .temp_c	= 100, .ohm	= 20955 },
-+	{ .temp_c	= 105, .ohm	= 17668 },
-+	{ .temp_c	= 110, .ohm	= 14951 },
-+	{ .temp_c	= 115, .ohm	= 12695 },
-+	{ .temp_c	= 120, .ohm	= 10824 },
-+	{ .temp_c	= 125, .ohm	= 9259 },
- };
- 
- /*
+---
+James Sawyer (2):
+      net/sched: em_meta: do not read the VLAN tag from the network header
+      net/sched: cls_flow: fix reading of the VLAN tag
 
--- 
-2.56.0
+ include/net/pkt_cls.h | 31 +++++++++++++++++++++++++++++++
+ net/sched/cls_flow.c  |  2 +-
+ net/sched/em_meta.c   |  6 ++----
+ 3 files changed, 34 insertions(+), 5 deletions(-)
+---
+base-commit: 32e1a480465c3651c2afcf064910df15726ba5c6
+change-id: 20261230-tc-vlan-ingress-24880b028c13
+
+Best regards,
+--  
+James Sawyer <james@jamessawyer.co.uk>
 
