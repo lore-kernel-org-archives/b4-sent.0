@@ -1,65 +1,89 @@
-From: Lewis Lakerink <lewis@retsim.com>
-Date: Fri, 01 Jan 2027 18:20:20 +1100
-Subject: [PATCH 2/2] ASoC: mediatek: mt8196: Turn off the AFE in system
- sleep
+From: Albert Wong <nanami@yosoro.hk>
+Subject: [PATCH 0/3] iio: adc: Add Canaan Kendryte K230 SAR ADC driver
+Date: Fri, 01 Jan 2027 18:14:22 +0800
+Message-Id: <20270101-k230-adc-v1-v1-0-44bda47fdd35@yosoro.hk>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270101-upstream-mt8196-afe-v1-2-77616eb9d3d5@retsim.com>
-References: <20270101-upstream-mt8196-afe-v1-0-77616eb9d3d5@retsim.com>
-In-Reply-To: <20270101-upstream-mt8196-afe-v1-0-77616eb9d3d5@retsim.com>
-To: Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
- Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>, 
- Matthias Brugger <matthias.bgg@gmail.com>, 
- AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>
-Cc: linux-sound@vger.kernel.org, linux-kernel@vger.kernel.org, 
- linux-arm-kernel@lists.infradead.org, linux-mediatek@lists.infradead.org, 
- Darren Ye <darren.ye@mediatek.com>, Cyril Chao <Cyril.Chao@mediatek.com>, 
- Venkat Yadlapati <venkat.yadlapati@yahoo.com>, 
- Lewis Lakerink <lewis@retsim.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798788023; l=1503;
- i=lewis@retsim.com; s=default; h=from:subject:message-id;
- bh=5ML8w6mzsCLxxmWcAhxaFBvXptfWi2v9tiXzWr6W8tE=;
- b=frLy+g+T9JKnD0TLNRePh9reNDvdB2kEUHnjNeDQmxnSifCK/TKrDI/95aY3ziWT455LRA0+r
- +SfOzBaREZ+Bi3+6/K68xMYhX9Z34TaB81uF9kReZZ/+KhbD8EZqRdj
-X-Developer-Key: i=lewis@retsim.com; a=ed25519;
- pk=CexlkDNYh7/WrDMRbcGAlwteGmxj/CqQNuMsW1iGNOs=
-X-Endpoint-Received: by B4 Relay for lewis@retsim.com/default with auth_id=2048
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/x3MUQqDMAwG4KuE/9lAUtFhrzJ8KDXVMNDRggji3
+ Qf7DvDdaFbdGiLdqHZ682NHJO0IeUv7auwLIiFIeImK8if0wmnJfCpPYygly6BlSOgI32rFr//
+ 2np/nB9ykjHhdAAAA
+X-Change-ID: 20270101-k230-adc-v1-962ffc051f5a
+To: Albert Wong <nanami@yosoro.hk>, Jonathan Cameron <jic23@kernel.org>, 
+ David Lechner <dlechner@baylibre.com>, 
+ =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
+ Andy Shevchenko <andy@kernel.org>, Rob Herring <robh@kernel.org>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Philipp Zabel <p.zabel@pengutronix.de>, 
+ Conor Dooley <conor@kernel.org>, Paul Walmsley <pjw@kernel.org>, 
+ Palmer Dabbelt <palmer@dabbelt.com>, Albert Ou <aou@eecs.berkeley.edu>, 
+ Alexandre Ghiti <alex@ghiti.fr>
+Cc: linux-iio@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, linux-riscv@lists.infradead.org
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798798472; l=2643;
+ i=nanami@yosoro.hk; h=from:subject:message-id;
+ bh=ckiH5wKL4VGxr5/sEqkp1PahWmfCMFZ45StfXl+US10=;
+ b=xk0ak4oN0MjBHQvxtDQuGSodS9p0mF2we/XkxVBLSYlTLcxeeXwagl2oPHhW8MQFjDe34reGT
+ efyFFkY4y+KCRBINbsk2PUpQR2AlGrkbtBrFX1+el6AezXgDU5y6SUU
+X-Developer-Key: i=nanami@yosoro.hk; a=ed25519;
+ pk=547Q2jsqEWm9bjQGtAn/OBVUeMr6sXvlFoaDP8VMPnc=
+X-Endpoint-Received: by B4 Relay for nanami@yosoro.hk/default with auth_id=1742
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-An open stream holds a runtime PM reference on the AFE, and the PM core
-skips the AFE in system sleep because it's a syscore device. So if a
-stream is open when the system suspends, the AFE stays on and keeps
-requesting the 26 MHz clock. The SoC then can't turn that clock off in
-s2idle.
+This series adds the Device Tree binding, IIO driver, and SoC DT node
+for the 6-channel 12-bit low-speed SAR ADC (LSADC) in the Canaan
+Kendryte K230 SoC.
 
-Use mtk_afe_suspend() and mtk_afe_resume(), like mt8173 and mt2701 do.
-On MT8196 they leave the AFE's power domain on, which matters because
-some of the registers that hold a stream's settings are volatile, like
-AFE_DL_24CH_CON0. Turning the domain off loses those settings, and
-nothing restores them after the sleep.
+Mainline has no Canaan/Kendryte IIO ADC driver, and the K230 LSADC is a
+Canaan in-house IP block with its own register layout and calibration
+sequence, so it is added as a standalone driver. This v1 intentionally
+supports single-shot direct mode only (raw and scale from avdd-supply);
+continuous/DMA modes, threshold interrupts, and runtime PM are left for
+follow-up work.
 
-Fixes: 57513aabfe5b ("ASoC: mediatek: mt8196: add platform driver")
-Signed-off-by: Lewis Lakerink <lewis@retsim.com>
+Two observed hardware behaviors differ from TRM V0.3.1:
+- TRIM_REG.OSCAL_DONE (BIT(24)) was not observed to assert on tested
+  hardware (consistent with vendor SDK and RT-Smart drivers), so probe
+  waits the documented 2064-cycle calibration window (+ 100 us margin)
+  via fsleep() before clearing OSCAL_EN.
+- CFG_REG status flags (OUTEN, EOC, BUSY) are latched read-to-clear and
+  not cleared by writes; the driver flushes stale flags with a dummy
+  read before asserting SOC and polls OUTEN alone.
+
+Tested on a 01Studio CanMV-K230 board (AVDD1P8_ADC wired to VDD_1V8)
+using an out-of-tree board DTS; mainline k230-canmv.dts is left
+untouched as that board was not available for testing. Verified probe
+with clk-k230 (16 MHz adc / 100 MHz apb), reset-k230, and 1.8 V
+avdd-supply, rmmod/insmod reload, 60 alternating reads across all
+6 channels without errors, in_voltage_scale = 0.439453125 mV, and raw
+readings at GND (0) and 3.3 V via a 1:2 board divider (3768..3774,
+~1.65 V nominal at the chip pin).
+
+All referenced clock and reset IDs in canaan,k230-clk.h and
+canaan,k230-rst.h are already upstream, so there are no cross-tree
+build dependencies. Checked on this base with checkpatch.pl --strict,
+dt_binding_check, CHECK_DTBS on canaan/k230-canmv.dtb, and ARCH=riscv
+W=1 C=1.
+
 ---
- sound/soc/mediatek/mt8196/mt8196-afe-pcm.c | 2 ++
- 1 file changed, 2 insertions(+)
+Albert Wong (3):
+      dt-bindings: iio: adc: Add Canaan Kendryte K230 SAR ADC
+      iio: adc: canaan-k230: Add Canaan Kendryte K230 SAR ADC driver
+      riscv: dts: canaan: k230: Add SAR ADC node
 
-diff --git a/sound/soc/mediatek/mt8196/mt8196-afe-pcm.c b/sound/soc/mediatek/mt8196/mt8196-afe-pcm.c
-index 1194f0557e..e29aa46f2d 100644
---- a/sound/soc/mediatek/mt8196/mt8196-afe-pcm.c
-+++ b/sound/soc/mediatek/mt8196/mt8196-afe-pcm.c
-@@ -2283,6 +2283,8 @@ static void mt8196_afe_pcm_free(struct snd_soc_component *component, struct snd_
- static const struct snd_soc_component_driver mt8196_afe_component = {
- 	.name = AFE_PCM_NAME,
- 	.probe = mt8196_afe_component_probe,
-+	.suspend = mtk_afe_suspend,
-+	.resume = mtk_afe_resume,
- 	.pcm_new = mtk_afe_pcm_new,
- 	.pcm_free = mt8196_afe_pcm_free,
- 	.open = mt8196_afe_pcm_open,
+ .../bindings/iio/adc/canaan,k230-adc.yaml          |  84 ++++++
+ MAINTAINERS                                        |   7 +
+ arch/riscv/boot/dts/canaan/k230.dtsi               |  14 +
+ drivers/iio/adc/Kconfig                            |  13 +
+ drivers/iio/adc/Makefile                           |   1 +
+ drivers/iio/adc/canaan-k230-adc.c                  | 311 +++++++++++++++++++++
+ 6 files changed, 430 insertions(+)
+---
+base-commit: 7fb701e686ca2395cb196a473617499557d0e56c
+change-id: 20270101-k230-adc-v1-962ffc051f5a
 
+Best regards,
 -- 
-2.53.0.697.g625c4fb2daa
+Albert Wong <nanami@yosoro.hk>
 
