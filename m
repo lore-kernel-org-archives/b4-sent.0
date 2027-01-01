@@ -1,10 +1,10 @@
 From: Chenrui Zhang <zzhou5797@gmail.com>
-Date: Fri, 01 Jan 2027 22:46:01 +0100
-Subject: [PATCH 1/2] KVM: nVMX: Expose Pause-Loop Exiting to L1 hypervisors
+Date: Fri, 01 Jan 2027 22:46:02 +0100
+Subject: [PATCH 2/2] KVM: selftests: Add nested VMX Pause-Loop Exiting test
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270101-s2-send-v1-1-2622d92a7641@gmail.com>
+Message-Id: <20270101-s2-send-v1-2-2622d92a7641@gmail.com>
 References: <20270101-s2-send-v1-0-2622d92a7641@gmail.com>
 In-Reply-To: <20270101-s2-send-v1-0-2622d92a7641@gmail.com>
 To: Sean Christopherson <seanjc@google.com>, 
@@ -15,148 +15,195 @@ To: Sean Christopherson <seanjc@google.com>,
 Cc: kvm@vger.kernel.org, linux-kernel@vger.kernel.org, 
  linux-kselftest@vger.kernel.org, Chenrui Zhang <zzhou5797@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798839960; l=5862;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798839960; l=6504;
  i=zzhou5797@gmail.com; h=from:subject:message-id;
- bh=34muJMqFGvt2X02Rl06gSJSSbp9CrkcKg3wPOvG0q88=;
- b=zxbZXx+K6D3r8mwQtacBInW42HtTqtW2YOJ2y2UnrRHnUyJJfHZWeVnUd6A4nBRbXuX1Fovwz
- qxITjUfIpM/A/fzYhfnxgbvZ1s12ySYew1ZJ7tPdNKUfqeEEjmm9Uf2
+ bh=9cS9/EFVHUr4XInxa5o2Y1eaYBzqML3sEkTcHSkTkd0=;
+ b=7J68XSkLET6MZJLOYxALsqQLIyndOAE0Rk+G99S/IO4pAm17h9/iMJHrrO5D/Knzy27VFfmw6
+ hp/dPwFrAcYCQcoyEw0u4pwiS3uBIhOyRlbAQZIj6rg9Bi9M9kAcvGG
 X-Developer-Key: i=zzhou5797@gmail.com; a=ed25519;
  pk=lYObAy4s7Qrka8qQxVL+lip89k4vbt2ppKqA+L3XZYg=
 X-Endpoint-Received: by B4 Relay for zzhou5797@gmail.com/default with auth_id=2022
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Expose SECONDARY_EXEC_PAUSE_LOOP_EXITING and the PLE_GAP / PLE_WINDOW
-vmcs12 fields to L1 hypervisors when hardware PLE is available, so that
-L1 hypervisors (e.g. KVM, or any hypervisor not using eVMCS) can detect
-and yield spinning L2 vCPUs under overcommit.
-
-Place ple_gap and ple_window in existing padding32 slots of struct
-vmcs12 (offsets 932 and 936) so that the structure layout, and thus the
-nested state ABI, remains unchanged, and gate both fields in
-cpu_has_vmcs12_field() on cpu_has_vmx_ple() so that KVM doesn't
-advertise or accept them on CPUs without PLE.  The fields' VMCS
-indices (0x10 and 0x11) are below KVM's existing maximum, i.e.
-MSR_IA32_VMX_VMCS_ENUM is unaffected.
-
-Take SECONDARY_EXEC_PAUSE_LOOP_EXITING solely from vmcs12 and write
-PLE_GAP / PLE_WINDOW to vmcs02 only when L1 enables PLE.  Note, this
-changes behavior for L2 when L1 does NOT enable PLE.  Previously,
-vmcs02 inherited the PLE control from vmcs01, but KVM never initialized
-PLE_GAP in vmcs02, i.e. ran L2 with PLE enabled and PLE_GAP=0.  With a
-zero gap, every PAUSE is considered the start of a new loop, so L0's
-PLE never generated VM-Exits for L2 and no L0 PLE VM-Exits are lost by
-this change.  However, simply having the PLE control enabled can affect
-PAUSE latency: on an i9-13950HX, 50M PAUSE iterations took ~880ms in L2
-with the PLE control enabled (PLE_GAP=0) versus ~3040ms with it
-disabled, the latter matching bare metal.  With this change, PAUSE in
-such L2 guests executes with its native latency, as it would without
-nested virtualization.
-
-Restrict the vmx->ple_window_dirty writeback in vmx_vcpu_run() to
-!is_guest_mode() so that L0's adaptive window updates neither clobber
-L1's PLE_WINDOW in vmcs02 nor get consumed while running vmcs02 and
-thus lost for vmcs01.
+Add a nested VMX selftest verifying:
+- PLE_GAP / PLE_WINDOW VMWRITE/VMREAD and hardware PLE VM-exits
+  (EXIT_REASON_PAUSE_INSTRUCTION) from an L2 PAUSE loop with
+  CPU_BASED_PAUSE_EXITING cleared.
+- Preservation across KVM_GET_NESTED_STATE / KVM_SET_NESTED_STATE both
+  in L1 root mode and while L2 is active in non-root mode (rebuilding
+  vmcs02 PLE state from restored vmcs12).
+- No spurious PAUSE VM-exits reflected to L1 once L1 disables
+  SECONDARY_EXEC_PAUSE_LOOP_EXITING, allowing L2 to complete the loop
+  and exit cleanly on VMCALL.
 
 Signed-off-by: Chenrui Zhang <zzhou5797@gmail.com>
 ---
- arch/x86/kvm/vmx/nested.c | 7 +++++++
- arch/x86/kvm/vmx/vmcs12.c | 5 +++++
- arch/x86/kvm/vmx/vmcs12.h | 6 +++++-
- arch/x86/kvm/vmx/vmx.c    | 2 +-
- 4 files changed, 18 insertions(+), 2 deletions(-)
+ tools/testing/selftests/kvm/Makefile.kvm           |   1 +
+ .../selftests/kvm/x86/vmx_nested_ple_test.c        | 144 +++++++++++++++++++++
+ 2 files changed, 145 insertions(+)
 
-diff --git a/arch/x86/kvm/vmx/nested.c b/arch/x86/kvm/vmx/nested.c
-index d0e09d59c..9187f92a3 100644
---- a/arch/x86/kvm/vmx/nested.c
-+++ b/arch/x86/kvm/vmx/nested.c
-@@ -2457,6 +2457,7 @@ static void prepare_vmcs02_early(struct vcpu_vmx *vmx, struct loaded_vmcs *vmcs0
- 				  SECONDARY_EXEC_ENABLE_RDTSCP |
- 				  SECONDARY_EXEC_ENABLE_XSAVES |
- 				  SECONDARY_EXEC_ENABLE_USR_WAIT_PAUSE |
-+				  SECONDARY_EXEC_PAUSE_LOOP_EXITING |
- 				  SECONDARY_EXEC_VIRTUAL_INTR_DELIVERY |
- 				  SECONDARY_EXEC_APIC_REGISTER_VIRT |
- 				  SECONDARY_EXEC_ENABLE_VMFUNC |
-@@ -2473,6 +2474,11 @@ static void prepare_vmcs02_early(struct vcpu_vmx *vmx, struct loaded_vmcs *vmcs0
- 		/* VMCS shadowing for L2 is emulated for now */
- 		exec_control &= ~SECONDARY_EXEC_SHADOW_VMCS;
- 
-+		if (exec_control & SECONDARY_EXEC_PAUSE_LOOP_EXITING) {
-+			vmcs_write32(PLE_GAP, vmcs12->ple_gap);
-+			vmcs_write32(PLE_WINDOW, vmcs12->ple_window);
-+		}
+diff --git a/tools/testing/selftests/kvm/Makefile.kvm b/tools/testing/selftests/kvm/Makefile.kvm
+index 68da5c6cd..0daee4157 100644
+--- a/tools/testing/selftests/kvm/Makefile.kvm
++++ b/tools/testing/selftests/kvm/Makefile.kvm
+@@ -148,6 +148,7 @@ TEST_GEN_PROGS_x86 += x86/vmx_exception_with_invalid_guest_state
+ TEST_GEN_PROGS_x86 += x86/vmx_msrs_test
+ TEST_GEN_PROGS_x86 += x86/vmx_invalid_nested_guest_state
+ TEST_GEN_PROGS_x86 += x86/vmx_nested_la57_state_test
++TEST_GEN_PROGS_x86 += x86/vmx_nested_ple_test
+ TEST_GEN_PROGS_x86 += x86/apic_bus_clock_test
+ TEST_GEN_PROGS_x86 += x86/apic_id_routing_test
+ TEST_GEN_PROGS_x86 += x86/xapic_ipi_test
+diff --git a/tools/testing/selftests/kvm/x86/vmx_nested_ple_test.c b/tools/testing/selftests/kvm/x86/vmx_nested_ple_test.c
+new file mode 100644
+index 000000000..adc7f15ca
+--- /dev/null
++++ b/tools/testing/selftests/kvm/x86/vmx_nested_ple_test.c
+@@ -0,0 +1,144 @@
++// SPDX-License-Identifier: GPL-2.0-only
++/*
++ * Test nested VMX Pause-Loop Exiting (PLE):
++ * - PLE_GAP / PLE_WINDOW VMWRITE/VMREAD and hardware PLE VM-exits with
++ *   CPU_BASED_PAUSE_EXITING cleared.
++ * - Preservation across KVM_GET_NESTED_STATE / KVM_SET_NESTED_STATE both
++ *   in L1 root mode and while L2 is active in non-root mode.
++ * - Clean completion of an L2 PAUSE loop to VMCALL when L1 disables PLE.
++ */
++#include "kvm_util.h"
++#include "processor.h"
++#include "test_util.h"
++#include "vmx.h"
 +
- 		/*
- 		 * Preset *DT exiting when emulating UMIP, so that vmx_set_cr4()
- 		 * will not have to rewrite the controls just for this bit.
-@@ -7205,6 +7211,7 @@ static void nested_vmx_setup_secondary_ctls(u32 ept_caps,
- 		SECONDARY_EXEC_RDRAND_EXITING |
- 		SECONDARY_EXEC_ENABLE_INVPCID |
- 		SECONDARY_EXEC_ENABLE_VMFUNC |
-+		SECONDARY_EXEC_PAUSE_LOOP_EXITING |
- 		SECONDARY_EXEC_RDSEED_EXITING |
- 		SECONDARY_EXEC_ENABLE_XSAVES |
- 		SECONDARY_EXEC_TSC_SCALING |
-diff --git a/arch/x86/kvm/vmx/vmcs12.c b/arch/x86/kvm/vmx/vmcs12.c
-index 1ebe67c38..0b6b51929 100644
---- a/arch/x86/kvm/vmx/vmcs12.c
-+++ b/arch/x86/kvm/vmx/vmcs12.c
-@@ -82,6 +82,8 @@ static const u16 kvm_supported_vmcs12_field_offsets[] __initconst = {
- 	FIELD(VM_ENTRY_INSTRUCTION_LEN, vm_entry_instruction_len),
- 	FIELD(TPR_THRESHOLD, tpr_threshold),
- 	FIELD(SECONDARY_VM_EXEC_CONTROL, secondary_vm_exec_control),
-+	FIELD(PLE_GAP, ple_gap),
-+	FIELD(PLE_WINDOW, ple_window),
- 	FIELD(VM_INSTRUCTION_ERROR, vm_instruction_error),
- 	FIELD(VM_EXIT_REASON, vm_exit_reason),
- 	FIELD(VM_EXIT_INTR_INFO, vm_exit_intr_info),
-@@ -196,6 +198,9 @@ static __init bool cpu_has_vmcs12_field(unsigned int idx)
- 		return cpu_has_load_perf_global_ctrl();
- 	case SECONDARY_VM_EXEC_CONTROL:
- 		return cpu_has_secondary_exec_ctrls();
-+	case PLE_GAP:
-+	case PLE_WINDOW:
-+		return cpu_has_vmx_ple();
- 	case GUEST_S_CET:
- 	case GUEST_SSP:
- 	case GUEST_INTR_SSP_TABLE:
-diff --git a/arch/x86/kvm/vmx/vmcs12.h b/arch/x86/kvm/vmx/vmcs12.h
-index 21cd1b75e..62b8fcc7b 100644
---- a/arch/x86/kvm/vmx/vmcs12.h
-+++ b/arch/x86/kvm/vmx/vmcs12.h
-@@ -171,7 +171,9 @@ struct __packed vmcs12 {
- 	u32 guest_sysenter_cs;
- 	u32 host_ia32_sysenter_cs;
- 	u32 vmx_preemption_timer_value;
--	u32 padding32[7]; /* room for future expansion */
-+	u32 ple_gap;
-+	u32 ple_window;
-+	u32 padding32[5]; /* room for future expansion */
- 	u16 virtual_processor_id;
- 	u16 posted_intr_nv;
- 	u16 guest_es_selector;
-@@ -353,6 +355,8 @@ static inline void vmx_check_vmcs12_offsets(void)
- 	CHECK_OFFSET(guest_sysenter_cs, 920);
- 	CHECK_OFFSET(host_ia32_sysenter_cs, 924);
- 	CHECK_OFFSET(vmx_preemption_timer_value, 928);
-+	CHECK_OFFSET(ple_gap, 932);
-+	CHECK_OFFSET(ple_window, 936);
- 	CHECK_OFFSET(virtual_processor_id, 960);
- 	CHECK_OFFSET(posted_intr_nv, 962);
- 	CHECK_OFFSET(guest_es_selector, 964);
-diff --git a/arch/x86/kvm/vmx/vmx.c b/arch/x86/kvm/vmx/vmx.c
-index 47608d6f0..b1ef60aa1 100644
---- a/arch/x86/kvm/vmx/vmx.c
-+++ b/arch/x86/kvm/vmx/vmx.c
-@@ -7387,7 +7387,7 @@ fastpath_t vmx_vcpu_run(struct kvm_vcpu *vcpu, u64 run_flags)
- 
- 	trace_kvm_entry(vcpu, force_immediate_exit);
- 
--	if (vmx->ple_window_dirty) {
-+	if (vmx->ple_window_dirty && !is_guest_mode(vcpu)) {
- 		vmx->ple_window_dirty = false;
- 		vmcs_write32(PLE_WINDOW, vmx->ple_window);
- 	}
++/*
++ * Use a gap well above the latency of a single PAUSE (which is ~140 cycles
++ * on some CPUs, e.g. Skylake) so that back-to-back PAUSEs are always
++ * considered part of the same loop, and a tiny window so that PLE triggers
++ * almost immediately whenever L1 enables it.
++ */
++#define TEST_PLE_GAP		4096u
++#define TEST_PLE_WINDOW		16u
++#define PAUSE_LOOP_ITERS	100000
++
++static void l2_guest_code(void)
++{
++	int i;
++
++	/* Stages 1-3: PLE enabled, L1 save/restore, then PLE disabled. */
++	for (i = 0; i < PAUSE_LOOP_ITERS; i++)
++		cpu_relax();
++	vmcall();
++
++	/* Stage 4: save/restore while L2 is active, then trigger PLE. */
++	GUEST_SYNC(2);
++	for (i = 0; i < PAUSE_LOOP_ITERS; i++)
++		cpu_relax();
++	vmcall();
++}
++
++static void l1_guest_code(struct vmx_pages *vmx_pages)
++{
++	u32 cpu_ctrl, sec_ctrl;
++
++	prepare_for_vmx_operation(vmx_pages);
++	load_vmcs(vmx_pages);
++	prepare_vmcs(vmx_pages, l2_guest_code);
++
++	/* Ensure unconditional PAUSE exiting is off so PLE must fire. */
++	cpu_ctrl = vmread(CPU_BASED_VM_EXEC_CONTROL) & ~CPU_BASED_PAUSE_EXITING;
++	cpu_ctrl |= CPU_BASED_ACTIVATE_SECONDARY_CONTROLS;
++	sec_ctrl = vmread(SECONDARY_VM_EXEC_CONTROL) |
++		   SECONDARY_EXEC_PAUSE_LOOP_EXITING;
++
++	vmwrite(CPU_BASED_VM_EXEC_CONTROL, cpu_ctrl);
++	vmwrite(SECONDARY_VM_EXEC_CONTROL, sec_ctrl);
++
++	/* Verify full 32-bit round-trip (including bit 31) without sign extension. */
++	vmwrite(PLE_GAP, 0x87654321u);
++	vmwrite(PLE_WINDOW, 0x12345678u);
++	GUEST_ASSERT_EQ(vmread(PLE_GAP), 0x87654321u);
++	GUEST_ASSERT_EQ(vmread(PLE_WINDOW), 0x12345678u);
++
++	vmwrite(PLE_GAP, TEST_PLE_GAP);
++	vmwrite(PLE_WINDOW, TEST_PLE_WINDOW);
++
++	GUEST_ASSERT_EQ(vmread(PLE_GAP), TEST_PLE_GAP);
++	GUEST_ASSERT_EQ(vmread(PLE_WINDOW), TEST_PLE_WINDOW);
++
++	/* Stage 1: L1 enables PLE -> L2 PAUSE loop traps to L1. */
++	vmlaunch();
++	GUEST_ASSERT_EQ(vmread(VM_EXIT_REASON), EXIT_REASON_PAUSE_INSTRUCTION);
++	vmwrite(GUEST_RIP, vmread(GUEST_RIP) + vmread(VM_EXIT_INSTRUCTION_LEN));
++
++	/* Stage 2: L1 root-mode save/restore, verify PLE fields & PLE exit. */
++	GUEST_SYNC(1);
++	GUEST_ASSERT_EQ(vmread(PLE_GAP), TEST_PLE_GAP);
++	GUEST_ASSERT_EQ(vmread(PLE_WINDOW), TEST_PLE_WINDOW);
++
++	vmresume();
++	GUEST_ASSERT_EQ(vmread(VM_EXIT_REASON), EXIT_REASON_PAUSE_INSTRUCTION);
++	vmwrite(GUEST_RIP, vmread(GUEST_RIP) + vmread(VM_EXIT_INSTRUCTION_LEN));
++
++	/* Stage 3: L1 disables PLE -> L2 finishes loop and hits VMCALL. */
++	vmwrite(SECONDARY_VM_EXEC_CONTROL,
++		sec_ctrl & ~SECONDARY_EXEC_PAUSE_LOOP_EXITING);
++	vmresume();
++	GUEST_ASSERT_EQ(vmread(VM_EXIT_REASON), EXIT_REASON_VMCALL);
++	vmwrite(GUEST_RIP, vmread(GUEST_RIP) + vmread(VM_EXIT_INSTRUCTION_LEN));
++
++	/* Stage 4: Re-enable PLE; L2 triggers save/restore in non-root mode. */
++	vmwrite(SECONDARY_VM_EXEC_CONTROL, sec_ctrl);
++	vmresume();
++	GUEST_ASSERT_EQ(vmread(VM_EXIT_REASON), EXIT_REASON_PAUSE_INSTRUCTION);
++	GUEST_ASSERT_EQ(vmread(PLE_GAP), TEST_PLE_GAP);
++	GUEST_ASSERT_EQ(vmread(PLE_WINDOW), TEST_PLE_WINDOW);
++	GUEST_DONE();
++}
++
++int main(int argc, char *argv[])
++{
++	struct kvm_x86_state *state;
++	struct kvm_vcpu *vcpu;
++	struct kvm_vm *vm;
++	gva_t vmx_pages_gva;
++	struct ucall uc;
++	int expected_stage = 1;
++
++	TEST_REQUIRE(kvm_cpu_has(X86_FEATURE_VMX));
++	TEST_REQUIRE(kvm_has_cap(KVM_CAP_NESTED_STATE));
++	TEST_REQUIRE(kvm_cpu_has_secondary_exec_control(SECONDARY_EXEC_PAUSE_LOOP_EXITING));
++
++	vm = vm_create_with_one_vcpu(&vcpu, l1_guest_code);
++	vcpu_alloc_vmx(vm, &vmx_pages_gva);
++	vcpu_args_set(vcpu, 1, vmx_pages_gva);
++
++	for (;;) {
++		vcpu_run(vcpu);
++		TEST_ASSERT_KVM_EXIT_REASON(vcpu, KVM_EXIT_IO);
++
++		switch (get_ucall(vcpu, &uc)) {
++		case UCALL_ABORT:
++			REPORT_GUEST_ASSERT(uc);
++			/* NOT REACHED */
++		case UCALL_SYNC:
++			TEST_ASSERT_EQ(uc.args[1], expected_stage++);
++			state = vcpu_save_state(vcpu);
++			kvm_vm_release(vm);
++			vcpu = vm_recreate_with_one_vcpu(vm);
++			vcpu_load_state(vcpu, state);
++			kvm_x86_state_cleanup(state);
++			break;
++		case UCALL_DONE:
++			TEST_ASSERT_EQ(expected_stage, 3);
++			goto done;
++		default:
++			TEST_FAIL("Unexpected ucall %lu", uc.cmd);
++		}
++	}
++
++done:
++	kvm_vm_free(vm);
++	return 0;
++}
 
 -- 
 2.56.1
