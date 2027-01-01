@@ -1,16 +1,12 @@
 From: Maoyi Xie <maoyixie.tju@gmail.com>
-Subject: [PATCH v3 0/2] Input: stmpe-keypad - fix out-of-bounds keymap
- accesses
-Date: Fri, 01 Jan 2027 14:09:23 +0800
-Message-Id: <20270101-stmpe-keypad-keymap-v3-0-62ca78e3e65d@gmail.com>
+Date: Fri, 01 Jan 2027 14:09:24 +0800
+Subject: [PATCH v3 1/2] Input: stmpe-keypad - size the keymap for 12 rows
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIABNDN2sC/33Oyw6CMBAF0F8xXTumDE9d+R/GRR8DVC2QFomE8
- O9S3GhCXDW3uXNyJ+bJGfLstJuYo8F40zZLiPc7pmrRVARGL5khxyxCPILvbUdwp7ETOjxWdIB
- FTjxNeJyjYstl56g0r1W9XD/ZP+WNVB+o0JDCE0gnGlWHry00VEK1Nr5v3bguHKJA/h8zRBBBr
- lWcygxlgdm5ssI8Dqq1LIwZ8MuI+baBwCErS60SnSdc/xjzPL8BgW249jcBAAA=
-X-Change-ID: 20261229-stmpe-keypad-keymap-287e0540372c
+Message-Id: <20270101-stmpe-keypad-keymap-v3-1-62ca78e3e65d@gmail.com>
+References: <20270101-stmpe-keypad-keymap-v3-0-62ca78e3e65d@gmail.com>
+In-Reply-To: <20270101-stmpe-keypad-keymap-v3-0-62ca78e3e65d@gmail.com>
 To: Dmitry Torokhov <dmitry.torokhov@gmail.com>
 Cc: linux-input@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
  linux-stm32@st-md-mailman.stormreply.com, 
@@ -18,46 +14,65 @@ Cc: linux-input@vger.kernel.org, linux-arm-kernel@lists.infradead.org,
  Maxime Coquelin <mcoquelin.stm32@gmail.com>, 
  Maoyi Xie <maoyixie.tju@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798783763; l=1317;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798783763; l=1822;
  i=maoyixie.tju@gmail.com; s=20261205; h=from:subject:message-id;
- bh=B1sgzBxvDagGDx/CV/xGv4y8dTREDTxGdx4SQ985lgU=;
- b=r7/1eS6ZTwV5BOSDXYHdftKVrtZqfkVCcBCBdV39zNBypyBM4b3bkoaMqfO6al7zELVNcmMqD
- 6sykSVkdmtiBI5Nnf0dzK0P7itmE46Iwry6OMGHYvDdISCtril8G3TI
+ bh=hLcXd4SQWtaS0Bfd8Wl23L4wi58bZWngytMgJIK4jo4=;
+ b=vkMMbAShLOqlW6Fv0VgQ56UDlPP7HXjvqmCX9OZ9YwK6ZH7yQDpWWT3wo8qPi/LX9vvh2hKIi
+ YqDadlYMMHGAmax9TtpYgLezugQbKMiWQVYT1WBfZoC3YaY0Fh2oEQO
 X-Developer-Key: i=maoyixie.tju@gmail.com; a=ed25519;
  pk=ydzJ0f1uQvj5L6EhJ06HNQgqdJc9AbK3VpVFt+TW8R8=
 X-Endpoint-Received: by B4 Relay for maoyixie.tju@gmail.com/20261205 with auth_id=1755
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The keymap of this driver has room for 8 rows, but STMPE2401 and
-STMPE2403 support 12. Patch 1 sizes the keymap for 12 rows and rejects
-a matrix larger than the chip supports. The code of patch 2 is
-unchanged from v1. With patch 1 it ignores only rows 12 to 14.
+STMPE2401 and STMPE2403 support 12 rows, but keypad->keymap[] has room
+for 8. If the device tree has keys in rows 8 to 11,
+matrix_keypad_build_keymap() writes them past the end of the array at
+probe.
 
-Patch 2 fixes a bug found with a CodeQL-based static analysis tool that
-we are developing. Each case was reproduced in a userspace harness
-under AddressSanitizer. Not tested on hardware. Compile-tested with
-W=1.
+Size the keymap for 12 rows, and reject a matrix larger than the chip
+supports. STMPE1801 has no entry in stmpe_keypad_variants[], so its
+keypad is now rejected at probe.
 
-I used an LLM to help write the harness and these patches.
+Reproduced in a userspace harness under AddressSanitizer. Not tested
+on hardware.
 
-Changes in v3, from the Sashiko review of v2:
-- Patch 1 checks the matrix size against the limits of the variant
-  instead of 12x8. STMPE1601 supports 8 rows.
-
-v2: https://lore.kernel.org/all/20261230-stmpe-keypad-keymap-v2-0-6ffdc4d740d6@gmail.com/
-v1: https://lore.kernel.org/all/20261229-stmpe-keypad-keymap-v1-1-7dc35b62b826@gmail.com/
+Fixes: a4164863e150 ("Input: stmpe - enforce device tree only mode")
+Reported-by: Sashiko <sashiko-bot@kernel.org>
+Closes: https://lore.kernel.org/all/20260804151530.8D0881F000E9@smtp.kernel.org/
+Signed-off-by: Maoyi Xie <maoyixie.tju@gmail.com>
 ---
-Maoyi Xie (2):
-      Input: stmpe-keypad - size the keymap for 12 rows
-      Input: stmpe-keypad - ignore key data outside the keymap
-
- drivers/input/keyboard/stmpe-keypad.c | 11 ++++++++++-
- 1 file changed, 10 insertions(+), 1 deletion(-)
+I used an LLM to help write the harness and this patch.
 ---
-base-commit: 295899b6fd1b6aac9399e15c3b5d8265c9282389
-change-id: 20261229-stmpe-keypad-keymap-287e0540372c
+ drivers/input/keyboard/stmpe-keypad.c | 8 +++++++-
+ 1 file changed, 7 insertions(+), 1 deletion(-)
 
-Best regards,
+diff --git a/drivers/input/keyboard/stmpe-keypad.c b/drivers/input/keyboard/stmpe-keypad.c
+index c295caeecfe0..f58438bc77ec 100644
+--- a/drivers/input/keyboard/stmpe-keypad.c
++++ b/drivers/input/keyboard/stmpe-keypad.c
+@@ -43,7 +43,7 @@
+ #define STMPE_KEYPAD_MAX_DEBOUNCE	127
+ #define STMPE_KEYPAD_MAX_SCAN_COUNT	15
+ 
+-#define STMPE_KEYPAD_MAX_ROWS		8
++#define STMPE_KEYPAD_MAX_ROWS		12
+ #define STMPE_KEYPAD_MAX_COLS		8
+ #define STMPE_KEYPAD_ROW_SHIFT		3
+ #define STMPE_KEYPAD_KEYMAP_MAX_SIZE \
+@@ -365,6 +365,12 @@ static int stmpe_keypad_probe(struct platform_device *pdev)
+ 	if (error)
+ 		return error;
+ 
++	if (rows > keypad->variant->max_rows ||
++	    cols > keypad->variant->max_cols) {
++		dev_err(&pdev->dev, "invalid matrix size %ux%u\n", rows, cols);
++		return -EINVAL;
++	}
++
+ 	error = matrix_keypad_build_keymap(NULL, NULL, rows, cols,
+ 					   keypad->keymap, input);
+ 	if (error)
+
 -- 
-Maoyi Xie <maoyixie.tju@gmail.com>
+2.34.1
 
