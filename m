@@ -1,109 +1,147 @@
-From: James Sawyer <james@jamessawyer.co.uk>
-Date: Fri, 01 Jan 2027 22:22:11 +0000
-Subject: [PATCH net] afs: fix NULL dereference on a challenge with a
- fileserver service ID
+From: Akshai M <akshai.m@analog.com>
+Date: Sat, 02 Jan 2027 00:04:56 +0100
+Subject: [PATCH] xen/xenbus: fix lost wake-up in late Xenstore init
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270101-afs-challenge-v1-1-c056c7909b8c@jamessawyer.co.uk>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQqDMBREryKzNpAoKPQqpQuNE/1F0pKvUhDv3
- qjLN495O5RJqHgUOxI3UfnEDK4s4KcujjQyZEZlq9Y660wX1GQzzzwlXWBrm6Fm7ZE/38Qgv6v
- 3ROSC1z3q2r/pl7OE4/gDOyqXq3YAAAA=
-X-Change-ID: 20270101-afs-challenge-e1fe706d3e3c
-To: David Howells <dhowells@redhat.com>, 
- Marc Dionne <marc.dionne@auristor.com>
-Cc: linux-afs@lists.infradead.org, netdev@vger.kernel.org, 
- stable@vger.kernel.org, James Sawyer <james@jamessawyer.co.uk>
+Message-Id: <20270102-xenbus-late-init-wakeup-v1-1-2b1345470203@analog.com>
+X-B4-Tracking: v=1; b=H4sIABcxOGsC/yXMwQrCMBCE4Vcpe3YhiYdaX0U8pHGiqxJLNtFC6
+ bs36vFjmH8hRRYoHbuFMt6i8koNdtdRuPl0BculmZxxvbHG8ow0VuWnL21KUvjjH6gTHwbs4RD
+ DECO195QRZf6VT+e/tY53hPLN0bpubKPtG3sAAAA=
+X-Change-ID: 20270101-xenbus-late-init-wakeup-89e3e2efc9ff
+To: Juergen Gross <jgross@suse.com>, 
+ Stefano Stabellini <sstabellini@kernel.org>, 
+ Oleksandr Tyshchenko <oleksandr_tyshchenko@epam.com>
+Cc: Boris Ostrovsky <boris.ostrovsky@oracle.com>, 
+ Luca Miccio <lucmiccio@gmail.com>, xen-devel@lists.xenproject.org, 
+ linux-kernel@vger.kernel.org, stable@vger.kernel.org, 
+ Akshai M <akshai.m@analog.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798842135; l=3441;
- i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
- bh=qVfRrj5N8nK/qUwKjOLD+VA6IEFY0fzkRfPTj6HyLGo=;
- b=tqvo+RkLH+fMWQwViVIwqIdiTrIONSYrM7eCPiGLuWYmamqb7Dd0U+BHWu2ZPjoQb21eX0ZxH
- MopF68p+BHgAvklI0dU9z/rSsaU2B/r/uEww/MZ47D8YHzTkHIWgUun
-X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
- pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
-X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798844699; l=5006;
+ i=akshai.m@analog.com; s=20270101; h=from:subject:message-id;
+ bh=6tSlLs8NNEIF8AWKXtwzDyPbGKL91D7RIrGRcdDnigE=;
+ b=5u28MSDYkGUiExxAXyCgxVVo4+BVpB9llXAsfTEXnzTuMPXe0R7oXcw5+qsgfJDrG+JSdlJrr
+ RxmXX2XcbgvCE2dASnMUlvWzKNpdfDfzWD9KZNq31eAfTlRtK9kjLCK
+X-Developer-Key: i=akshai.m@analog.com; a=ed25519;
+ pk=/8FMQRm6MZnE7pZdhW+1ftGbcZoGuhNf6NRXR7ZdKJE=
+X-Endpoint-Received: by B4 Relay for akshai.m@analog.com/20270101 with auth_id=2079
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-afs_respond_to_challenge() picks the server record by the service ID in the
-CHALLENGE packet. For a fileserver ID it takes the peer's app data as an
-afs_server and reads server->cm_rxgk_appdata. But the service ID comes from
-the packet, and the peer need not be a fileserver. A volume location server
-has no afs_server record, so its app data is NULL.
+A dom0less guest gets its Xenstore after boot: the domain running the
+Xenstore server connects it and notifies the guest through the Xenstore
+event channel. xenbus_init() binds xenbus_late_init() to that channel,
+and xenbus_probe_initcall() starts xenbus_probe_thread(), which sleeps
+on xb_waitq and calls xenbus_probe() once it is woken, normally by
+xenbus_late_init().
 
-The first call to a volume location server is a service upgrade probe, and
-rxrpc_input_packet_on_conn() accepts a different service ID in the reply to
-it. One CHALLENGE for yfs-rxgk with service ID 1 is then enough:
+The thread sleeps without testing a condition, and it is started (device
+initcall) after the handler has been bound (postcore initcall). If the
+notification arrives before the thread has called prepare_to_wait(), the
+wake-up is lost. The thread then sleeps until something else wakes
+xb_waitq, here the first request from user space through
+/dev/xen/xenbus.
 
-  KASAN: null-ptr-deref in range [0x00000000000000d8-0x00000000000000df]
-  Workqueue: afs afs_process_oob_queue
-  pc : afs_process_oob_queue+0x1ac/0xf64
-  Call trace:
-   afs_process_oob_queue+0x1ac/0xf64 (P)
-   process_one_work+0x5ec/0xcac
-   worker_thread+0x3ac/0xaa0
+xenbus_probe() and xs_init() then run with user space already talking
+to Xenstore. xs_init() ends with xs_reset_watches(), and a Xenstore
+server that offers XS_RESET_WATCHES then drops all watches of the
+domain, including the one user space has just set.
 
-The worker dies without finishing its work item, so no later challenge is
-answered, for any cell or user, until the machine is rebooted.
+This was seen in a dom0less driver domain (Linux 6.12.25, Xen
+4.19-unstable, Raspberry Pi 5): "xl devd" lost its watch on the backend
+directory, and a guest created later got neither disk nor network.
 
-The packet can come from the volume location server of a cell that the
-client uses with a yfs-rxgk key, or from somebody who can see the client's
-packet and forge the reply. With a dynamic root mount, an unprivileged user
-can add such a key and look up a cell of their own.
+Record in xenbus_late_init() that the notification has been seen, and
+do not sleep in xenbus_probe_thread() if it has. The XS_LOCAL case is
+not affected, as the flag is never set there.
 
-If there is no server record, answer the challenge without the callback
-token, as is done for a volume location service ID.
-
-Fixes: d98c317fd9aa ("afs: Use rxgk RESPONSE to pass token for callback channel")
+Fixes: 5b3353949e89 ("xen: add support for initializing xenstore later as HVM domain")
 Cc: stable@vger.kernel.org
-Signed-off-by: James Sawyer <james@jamessawyer.co.uk>
+Signed-off-by: Akshai M <akshai.m@analog.com>
 ---
-Tested on mainline 4282ca8931bb (arm64, KASAN) with fake servers; net has
-the same code. Without the patch the worker crashed in 5 of 5 runs, three
-with the packet from the volume location server and two with a forged one.
-Afterwards a correct challenge from another cell, for another user, was not
-answered. The same packets with the service ID that the client asked for
-did no harm. The crash also happens on Ubuntu's 7.0.0-56.
+Without the patch, in all 4 boots in which the notification came before
+the thread was waiting, xenbus_probe() ran only when "xl devd" started,
+about 6.4 s into the boot, and "xl devd" lost its watch. The 7 boots in
+which the thread was waiting first were fine. The control domain here
+connects Xenstore within the first half second of the guest's boot.
 
-With the patch there was no crash in 4 attack runs, two of each kind, and
-the challenge from the other cell was answered.
+Tested on Linux 6.12.25 (Raspberry Pi kernel), where this applies with
+line offsets only. In 3 boots in which the notification came before the
+thread was waiting, xenbus_probe() ran about 0.4 s into the boot instead
+of about 6.4 s, "xl devd" kept its watch, and a guest created afterwards
+got its disk from the driver domain and booted.
 
-Not tested: a real server, or a real fileserver that uses the callback
-token.
+The race can be forced with an msleep(2000) before kthread_run() in
+xenbus_probe_initcall(). With only that delay, "xl devd" lost its watch
+in 3 boots of 3. With the delay and this patch it kept its watch in 3
+boots of 3, and xenbus_probe() ran right after the delay.
 
-David's series of August ("rxrpc: Remove OOB challenge/response code")
-deletes this function. I found no sign that it was merged, so this is a
-small fix for the code as it is now.
+On this tree the patch is compile-tested for arm64 and x86_64
+(defconfig + xen.config, W=1).
 
-I found this bug and wrote the patch and this text with an AI assistant
-(Claude), which also ran the tests. I have a reproducer and can send it to
-the maintainers off-list.
+This setup is not the usual one: the control domain is Zephyr, with
+the Xenstore server of xen-troops zephyr-xenlib, and that is why
+Xenstore is connected so early.
+
+With a Linux dom0, xenstored and init-dom0less the race is in the code
+as well, but I expect it to stay hidden there: dom0 connects the guests
+only once it has booted, and the guest's thread is waiting by then.
+
+The race was found during bring-up of a Xen platform on the Raspberry
+Pi 5. LLM tools (Claude) were used to track it down, to draft the patch
+and its description, and to run the tests. I have reviewed the change
+and the results.
 ---
- fs/afs/cm_security.c | 5 +++++
- 1 file changed, 5 insertions(+)
+ drivers/xen/xenbus/xenbus_probe.c | 15 ++++++++++++++-
+ 1 file changed, 14 insertions(+), 1 deletion(-)
 
-diff --git a/fs/afs/cm_security.c b/fs/afs/cm_security.c
-index 103168c70dd4d..3542672800f4e 100644
---- a/fs/afs/cm_security.c
-+++ b/fs/afs/cm_security.c
-@@ -73,6 +73,11 @@ static int afs_respond_to_challenge(struct sk_buff *challenge)
- 		case FS_SERVICE:
- 		case YFS_FS_SERVICE:
- 			server = (struct afs_server *)peer_data;
-+			/* The service ID comes from the packet, so the peer
-+			 * might not be a fileserver that we know about.
-+			 */
-+			if (!server)
-+				break;
- 			if (!server->cm_rxgk_appdata.data) {
- 				mutex_lock(&server->cm_token_lock);
- 				if (!server->cm_rxgk_appdata.data)
+diff --git a/drivers/xen/xenbus/xenbus_probe.c b/drivers/xen/xenbus/xenbus_probe.c
+index 9a8c83326f91..c80b97b6c23a 100644
+--- a/drivers/xen/xenbus/xenbus_probe.c
++++ b/drivers/xen/xenbus/xenbus_probe.c
+@@ -66,6 +66,8 @@
+ 
+ 
+ static int xs_init_irq = -1;
++/* Set by xenbus_late_init() once it has seen a valid Xenstore page. */
++static bool xs_late_init_seen;
+ int xen_store_evtchn;
+ EXPORT_SYMBOL_GPL(xen_store_evtchn);
+ 
+@@ -848,9 +850,15 @@ static int xenbus_probe_thread(void *unused)
+ 	/*
+ 	 * We actually just want to wait for *any* trigger of xb_waitq,
+ 	 * and run xenbus_probe() the moment it occurs.
++	 *
++	 * The trigger from xenbus_late_init() may have come before this
++	 * thread was ready to wait. That wake-up found no waiter and is
++	 * lost, so do not sleep in that case.
+ 	 */
+ 	prepare_to_wait(&xb_waitq, &w, TASK_INTERRUPTIBLE);
+-	schedule();
++	/* Pairs with smp_store_release() in xenbus_late_init(). */
++	if (!smp_load_acquire(&xs_late_init_seen))
++		schedule();
+ 	finish_wait(&xb_waitq, &w);
+ 
+ 	DPRINTK("probing");
+@@ -986,6 +994,11 @@ static irqreturn_t xenbus_late_init(int irq, void *unused)
+ 		return IRQ_HANDLED;
+ 	xen_store_gfn = (unsigned long)v;
+ 
++	/*
++	 * Pairs with smp_load_acquire() in xenbus_probe_thread(): a thread
++	 * that sees the flag set also sees xen_store_gfn.
++	 */
++	smp_store_release(&xs_late_init_seen, true);
+ 	wake_up(&xb_waitq);
+ 	return IRQ_HANDLED;
+ }
 
 ---
-base-commit: a3aa9c4fb37098bc972a552399045aedb911300c
-change-id: 20270101-afs-challenge-e1fe706d3e3c
+base-commit: 937f44def44a11fe79880dffaf2e2f88011178a1
+change-id: 20270101-xenbus-late-init-wakeup-89e3e2efc9ff
 
 Best regards,
 --  
-James Sawyer <james@jamessawyer.co.uk>
+Akshai M <akshai.m@analog.com>
 
