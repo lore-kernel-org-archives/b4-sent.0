@@ -1,66 +1,160 @@
-From: Han Gao <gaohan@iscas.ac.cn>
-Date: Fri, 01 Jan 2027 23:41:45 +0800
-Subject: [PATCH] riscv: dts: spacemit: k3: Fix the GPIO register range
+From: Joseph Morse <still_@mailum.com>
+Date: Fri, 01 Jan 2027 11:36:49 -0500
+Subject: [PATCH] iio: common: ms_sensors: use guard(mutex) for locking
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270101-spacemit-k3-gpio-reg-v1-1-cf20c53e24c0@iscas.ac.cn>
-X-B4-Tracking: v=1; b=H4sIADjJN2sC/x3MTQqAIBBA4avErBtQ+6OuEi3EJhsiE40IxLsnL
- b/FewkiBaYIU5Ug0MORL1cg6wrMrp0l5LUYlFCDkEJi9NrQyTceDVrPFway2HZakhHdqsYeSuo
- Dbfz+23nJ+QOFvkU5ZgAAAA==
-X-Change-ID: 20270101-spacemit-k3-gpio-reg-45a1ec05d296
-To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Paul Walmsley <pjw@kernel.org>, 
- Palmer Dabbelt <palmer@dabbelt.com>, Albert Ou <aou@eecs.berkeley.edu>, 
- Alexandre Ghiti <alex@ghiti.fr>, Yixun Lan <dlan@kernel.org>, 
- Troy Mitchell <troy.mitchell@linux.spacemit.com>
-Cc: Han Gao <rabenda.cn@gmail.com>, devicetree@vger.kernel.org, 
- linux-riscv@lists.infradead.org, spacemit@lists.linux.dev, 
- linux-kernel@vger.kernel.org, Han Gao <gaohan@iscas.ac.cn>
+Message-Id: <20270101-iio-ms-sensors-guard-v1-1-67379e4b7600@mailum.com>
+X-B4-Tracking: v=1; b=H4sIACDWN2sC/x3MPQqAMAxA4atIZgON4O9VxKHYqBlsJUERxLtbH
+ L/hvQeMVdhgKB5QvsQkxQwqC5g3H1dGCdlQuap15AhFEu6GxtGSGq6n14D9Qt5RPfvQdJDTQ3m
+ R+9+O0/t+tETZBWYAAAA=
+X-Change-ID: 20270101-iio-ms-sensors-guard-9f1a015cad68
+To: Jonathan Cameron <jic23@kernel.org>, 
+ David Lechner <dlechner@baylibre.com>, 
+ =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
+ Andy Shevchenko <andy@kernel.org>
+Cc: linux-iio@vger.kernel.org, Joseph Morse <still_@mailum.com>
 X-Mailer: b4 0.14.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798818105; l=1382;
- i=gaohan@iscas.ac.cn; s=20261021; h=from:subject:message-id;
- bh=tEcHp7HFr1KXC2iClM46kalJvfeWBP1ElyJ+HHNv09Q=;
- b=2nsJAriAGmuXub3DrPHmiDgf/6LsQuhuqXWp26mje3EhdB6KZkeu3kIxbCeMT/71WBkhcuzrz
- 1C6/s6h8vc0AhntxsackdclzhBWwOwQYGU5+RhS2+edZEt7Mm3MQeky
-X-Developer-Key: i=gaohan@iscas.ac.cn; a=ed25519;
- pk=J8WHEK3filS86QaCaIHDGafqhxKyQ4K7+vFgRirTIiY=
-X-Endpoint-Received: by B4 Relay for gaohan@iscas.ac.cn/20261021 with auth_id=1262
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798821467; l=4140;
+ i=still_@mailum.com; h=from:subject:message-id;
+ bh=j4ijox2EqSQpt2XwIo2ZjbQv1Mtru+/4dmrr8fw/OvM=;
+ b=mrpExBObLwX5VVVsr6RsTacg85+UWHRQNuK4hx40537eNOYl2D1aveTapOZT5zULOwGWfQ3zE
+ 55eqyOdFor8Dmlt3VzQO4R0FxaYxo82eVylzliYp/zi74k2GO0kEK2i
+X-Developer-Key: i=still_@mailum.com; a=ed25519;
+ pk=d7bcGc+qnTDxWd1aJoR3V3NFdLQI+2CPCFcfY0+641o=
+X-Endpoint-Received: by B4 Relay for still_@mailum.com/default with auth_id=2077
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The GPIO controller occupies 0x800 bytes, but reg covers only 0x100 and
-leaves out bank 3 at offset 0x100.
+Use guard(mutex) instead of manual mutex_lock() and mutex_unlock() calls
+to clean up the error paths.
 
-Fixes: 20b779268642 ("riscv: dts: spacemit: k3: add GPIO support")
-Link: https://github.com/spacemit-com/docs-chip/blob/ac1d1b2c32f9aa82131684c261f76d834a5ca408/en/key_stone/k3/k3_docs/k3_usermanual/06_address_map.md#L96-L97
-Signed-off-by: Han Gao <gaohan@iscas.ac.cn>
+Signed-off-by: Joseph Morse <still_@mailum.com>
 ---
-Boot-tested on K3 CoM260 IFX and Pico-ITX.
+ drivers/iio/common/ms_sensors/ms_sensors_i2c.c | 27 +++++++++-----------------
+ 1 file changed, 9 insertions(+), 18 deletions(-)
 
-K1 fix: https://lore.kernel.org/r/20261219-fix-k1-gpio-reg-9addt5p1-v1-1-26595e1fa49a@gmail.com
----
- arch/riscv/boot/dts/spacemit/k3.dtsi | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
-
-diff --git a/arch/riscv/boot/dts/spacemit/k3.dtsi b/arch/riscv/boot/dts/spacemit/k3.dtsi
-index e89d2cc5ca8cc28a77e0024ea24bcc536e6a3188..596530ade346a78a68c861a5c37e235f6a16fb68 100644
---- a/arch/riscv/boot/dts/spacemit/k3.dtsi
-+++ b/arch/riscv/boot/dts/spacemit/k3.dtsi
-@@ -910,7 +910,7 @@ i2c6: i2c@d4018800 {
+diff --git a/drivers/iio/common/ms_sensors/ms_sensors_i2c.c b/drivers/iio/common/ms_sensors/ms_sensors_i2c.c
+index 1960a2ce82a8ba4895738a6cda67a6950077d272..076a8f12eb23bd0cdc66f9aec2a8f5ec9cae144b 100644
+--- a/drivers/iio/common/ms_sensors/ms_sensors_i2c.c
++++ b/drivers/iio/common/ms_sensors/ms_sensors_i2c.c
+@@ -5,6 +5,7 @@
+  * Copyright (c) 2015 Measurement-Specialties
+  */
  
- 		gpio: gpio@d4019000 {
- 			compatible = "spacemit,k3-gpio";
--			reg = <0x0 0xd4019000 0x0 0x100>;
-+			reg = <0x0 0xd4019000 0x0 0x800>;
- 			clocks = <&syscon_apbc CLK_APBC_GPIO>,
- 				 <&syscon_apbc CLK_APBC_GPIO_BUS>;
- 			clock-names = "core", "bus";
++#include <linux/cleanup.h>
+ #include <linux/module.h>
+ #include <linux/iio/iio.h>
+ #include <linux/device.h>
+@@ -318,9 +319,8 @@ ssize_t ms_sensors_show_battery_low(struct ms_ht_dev *dev_data,
+ 	int ret;
+ 	u8 config_reg;
+ 
+-	mutex_lock(&dev_data->lock);
++	guard(mutex)(&dev_data->lock);
+ 	ret = ms_sensors_read_config_reg(dev_data->client, &config_reg);
+-	mutex_unlock(&dev_data->lock);
+ 	if (ret)
+ 		return ret;
+ 
+@@ -345,9 +345,8 @@ ssize_t ms_sensors_show_heater(struct ms_ht_dev *dev_data,
+ 	u8 config_reg;
+ 	int ret;
+ 
+-	mutex_lock(&dev_data->lock);
++	guard(mutex)(&dev_data->lock);
+ 	ret = ms_sensors_read_config_reg(dev_data->client, &config_reg);
+-	mutex_unlock(&dev_data->lock);
+ 	if (ret)
+ 		return ret;
+ 
+@@ -380,12 +379,10 @@ ssize_t ms_sensors_write_heater(struct ms_ht_dev *dev_data,
+ 	if (val > 1)
+ 		return -EINVAL;
+ 
+-	mutex_lock(&dev_data->lock);
++	guard(mutex)(&dev_data->lock);
+ 	ret = ms_sensors_read_config_reg(dev_data->client, &config_reg);
+-	if (ret) {
+-		mutex_unlock(&dev_data->lock);
++	if (ret)
+ 		return ret;
+-	}
+ 
+ 	config_reg &= 0xFB;
+ 	config_reg |= val << 2;
+@@ -393,7 +390,6 @@ ssize_t ms_sensors_write_heater(struct ms_ht_dev *dev_data,
+ 	ret = i2c_smbus_write_byte_data(dev_data->client,
+ 					MS_SENSORS_CONFIG_REG_WRITE,
+ 					config_reg);
+-	mutex_unlock(&dev_data->lock);
+ 	if (ret) {
+ 		dev_err(&dev_data->client->dev, "Unable to write config register\n");
+ 		return ret;
+@@ -421,13 +417,12 @@ int ms_sensors_ht_read_temperature(struct ms_ht_dev *dev_data,
+ 	u32 adc;
+ 	u16 delay;
+ 
+-	mutex_lock(&dev_data->lock);
++	guard(mutex)(&dev_data->lock);
+ 	delay = ms_sensors_ht_t_conversion_time[dev_data->res_index];
+ 	ret = ms_sensors_convert_and_read(dev_data->client,
+ 					  MS_SENSORS_HT_T_CONVERSION_START,
+ 					  MS_SENSORS_NO_READ_CMD,
+ 					  delay, &adc);
+-	mutex_unlock(&dev_data->lock);
+ 	if (ret)
+ 		return ret;
+ 
+@@ -462,13 +457,12 @@ int ms_sensors_ht_read_humidity(struct ms_ht_dev *dev_data,
+ 	u32 adc;
+ 	u16 delay;
+ 
+-	mutex_lock(&dev_data->lock);
++	guard(mutex)(&dev_data->lock);
+ 	delay = ms_sensors_ht_h_conversion_time[dev_data->res_index];
+ 	ret = ms_sensors_convert_and_read(dev_data->client,
+ 					  MS_SENSORS_HT_H_CONVERSION_START,
+ 					  MS_SENSORS_NO_READ_CMD,
+ 					  delay, &adc);
+-	mutex_unlock(&dev_data->lock);
+ 	if (ret)
+ 		return ret;
+ 
+@@ -625,7 +619,7 @@ int ms_sensors_read_temp_and_pressure(struct ms_tp_dev *dev_data,
+ 	s64 off, sens, t2, off2, sens2;
+ 	u16 *prom = dev_data->prom, delay;
+ 
+-	mutex_lock(&dev_data->lock);
++	guard(mutex)(&dev_data->lock);
+ 	delay = ms_sensors_tp_conversion_time[dev_data->res_index];
+ 
+ 	ret = ms_sensors_convert_and_read(
+@@ -634,10 +628,8 @@ int ms_sensors_read_temp_and_pressure(struct ms_tp_dev *dev_data,
+ 						dev_data->res_index * 2,
+ 					MS_SENSORS_TP_ADC_READ,
+ 					delay, &t_adc);
+-	if (ret) {
+-		mutex_unlock(&dev_data->lock);
++	if (ret)
+ 		return ret;
+-	}
+ 
+ 	ret = ms_sensors_convert_and_read(
+ 					dev_data->client,
+@@ -645,7 +637,6 @@ int ms_sensors_read_temp_and_pressure(struct ms_tp_dev *dev_data,
+ 						dev_data->res_index * 2,
+ 					MS_SENSORS_TP_ADC_READ,
+ 					delay, &p_adc);
+-	mutex_unlock(&dev_data->lock);
+ 	if (ret)
+ 		return ret;
+ 
 
 ---
-base-commit: f69035c81d74357401522b7e4275fa6d7f482a85
-change-id: 20270101-spacemit-k3-gpio-reg-45a1ec05d296
+base-commit: 7fb701e686ca2395cb196a473617499557d0e56c
+change-id: 20270101-iio-ms-sensors-guard-9f1a015cad68
 
 Best regards,
 -- 
-Han Gao <gaohan@iscas.ac.cn>
+Joseph Morse <still_@mailum.com>
 
