@@ -1,10 +1,11 @@
 From: James Sawyer <james@jamessawyer.co.uk>
-Date: Fri, 01 Jan 2027 19:39:37 +0000
-Subject: [PATCH 1/2] NFSv4: Give TLS mounts their own lease
+Date: Fri, 01 Jan 2027 19:39:38 +0000
+Subject: [PATCH 2/2] NFSv4: Do not merge clients with different transport
+ security
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270101-nfs-xprtsec-merge-v1-1-fbbeaa262370@jamessawyer.co.uk>
+Message-Id: <20270101-nfs-xprtsec-merge-v1-2-fbbeaa262370@jamessawyer.co.uk>
 References: <20270101-nfs-xprtsec-merge-v1-0-fbbeaa262370@jamessawyer.co.uk>
 In-Reply-To: <20270101-nfs-xprtsec-merge-v1-0-fbbeaa262370@jamessawyer.co.uk>
 To: Trond Myklebust <trondmy@kernel.org>, Anna Schumaker <anna@kernel.org>
@@ -12,146 +13,137 @@ Cc: Benjamin Coddington <bcodding@hammerspace.com>,
  Chuck Lever <cel@kernel.org>, linux-nfs@vger.kernel.org, 
  stable@vger.kernel.org, James Sawyer <james@jamessawyer.co.uk>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798832388; l=4713;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798832388; l=4259;
  i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
- bh=gJlixieK8uJPdyyxrszevjHQh9c0TynuAuJfmtx6hHk=;
- b=BBQKyfHEpBk99WvMR7CaR26a6fkfCtxgsZf1Ou0SXOVodqB6lN+5G/nZzw3RayLnLwh36PRwL
- +5Tweun+NCXDqwi0MIBau7JqE9ga76ee51i0n4nyApEanWDcVOl6YjE
+ bh=Hi338OzOWvgFhP4CtZQCthKnZ0H7P/6IY26mn5OF5PM=;
+ b=aeWrPLDW+knnM0XDiEIfSkQJv2MuPWFb4hdHDLnfw91D+pUJOug9+5CKMIZnUkDASokcyeady
+ ehD7+58Oa7XCupSyGt1B39mf+NpTEYRrZGOylyEjmNPG2Z1WYUXDalf
 X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
  pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
 X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A plain mount and an xprtsec=tls or xprtsec=mtls mount of the same server
-send the same client owner string. The server then returns the same client
-ID for both, and trunking discovery takes the two for one client. It drops
-the new nfs_client with its TLS transport and uses the older, plain one.
-The mount succeeds, but its traffic is not encrypted:
+nfs_match_client() compares the xprtsec policy and the certificates, but
+trunking discovery runs later and does not. Two xprtsec=mtls mounts of one
+server with different cert_serial= values end up on one nfs_client, and
+the second mount silently uses the certificate of the first.
 
-  mount -o vers=4.2 server:/a /mnt/a
-  mount -o vers=4.2,xprtsec=tls server:/b /mnt/b
+Move the comparison to a helper and use it in the trunking walk as well.
+On a mismatch fail the mount with -EPERM. Keep the client ID in that case,
+because the older nfs_client is using it.
 
-/mnt/b has no xprtsec= in /proc/mounts and file data is readable on the
-wire. NFSv4.0 does the same. nfs(5) says that such a mount must fail if it
-cannot have TLS.
+Two such mounts of one server now fail instead of sharing an identity.
+Making them work together would need an owner string for each certificate.
 
-The server need not be the same one either. If the plain mount is of a
-server that forwards EXCHANGE_ID to the second one, the mount with
-xprtsec=tls is served by the first server, without TLS. An automounter
-with a wildcard map lets an unprivileged user cause that first mount.
-
-Add the transport security to the owner string, so that the server gives
-each kind of mount its own lease.
-
-This does not stop one server from posing as another if both mounts have
-the same transport security. That needs the client to verify the claim.
-
-Plain mounts keep their string. A TLS client that boots into a kernel with
-this change looks new to the server, so state it held before is released
-when the old lease expires.
-
-Fixes: c8407f2e560c ("NFS: Add an "xprtsec=" NFS mount option")
+Fixes: fb2cba0854a7 ("NFS: Check the TLS certificate fields in nfs_match_client()")
 Cc: stable@vger.kernel.org
 Assisted-by: Claude:claude-opus-5-6
 Signed-off-by: James Sawyer <james@jamessawyer.co.uk>
 ---
- fs/nfs/nfs4proc.c | 37 ++++++++++++++++++++++++++++---------
- 1 file changed, 28 insertions(+), 9 deletions(-)
+ fs/nfs/client.c      | 10 +---------
+ fs/nfs/internal.h    | 11 +++++++++++
+ fs/nfs/nfs40client.c |  8 ++++++++
+ fs/nfs/nfs4client.c  | 11 +++++++++++
+ fs/nfs/nfs4state.c   |  1 +
+ 5 files changed, 32 insertions(+), 9 deletions(-)
 
-diff --git a/fs/nfs/nfs4proc.c b/fs/nfs/nfs4proc.c
-index d09ca0a925526..58f21b1301395 100644
---- a/fs/nfs/nfs4proc.c
-+++ b/fs/nfs/nfs4proc.c
-@@ -6492,9 +6492,26 @@ nfs4_get_uniquifier(struct nfs_client *clp, char *buf, size_t buflen)
- 	return strlen(buf);
- }
+diff --git a/fs/nfs/client.c b/fs/nfs/client.c
+index 400539cdb0ecb..33315339a238f 100644
+--- a/fs/nfs/client.c
++++ b/fs/nfs/client.c
+@@ -355,16 +355,8 @@ static struct nfs_client *nfs_match_client(const struct nfs_client_initdata *dat
+ 				continue;
  
-+/*
-+ * Mounts with different transport security must not share a lease, so they
-+ * have to look like different clients to the server.
-+ */
-+static const char *nfs4_xprtsec_client_string(const struct nfs_client *clp)
+ 		/* Match the xprt security policy */
+-		if (clp->cl_xprtsec.policy != data->xprtsec.policy)
++		if (!nfs_match_xprtsec(&clp->cl_xprtsec, &data->xprtsec))
+ 			continue;
+-		if (clp->cl_xprtsec.policy == RPC_XPRTSEC_TLS_X509) {
+-			if (clp->cl_xprtsec.cert_serial !=
+-			    data->xprtsec.cert_serial)
+-				continue;
+-			if (clp->cl_xprtsec.privkey_serial !=
+-			    data->xprtsec.privkey_serial)
+-				continue;
+-		}
+ 
+ 		refcount_inc(&clp->cl_count);
+ 		return clp;
+diff --git a/fs/nfs/internal.h b/fs/nfs/internal.h
+index b1f7ed6730732..e9351d02f6c79 100644
+--- a/fs/nfs/internal.h
++++ b/fs/nfs/internal.h
+@@ -92,6 +92,17 @@ struct nfs_client_initdata {
+ 	rpc_authflavor_t authflavor;		/* Auth flavor to use for DS connection */
+ };
+ 
++static inline bool nfs_match_xprtsec(const struct xprtsec_parms *a,
++				     const struct xprtsec_parms *b)
 +{
-+	switch (clp->cl_xprtsec.policy) {
-+	case RPC_XPRTSEC_TLS_ANON:
-+		return " tls";
-+	case RPC_XPRTSEC_TLS_X509:
-+		return " mtls";
-+	default:
-+		return "";
-+	}
++	if (a->policy != b->policy)
++		return false;
++	if (a->policy != RPC_XPRTSEC_TLS_X509)
++		return true;
++	return a->cert_serial == b->cert_serial &&
++	       a->privkey_serial == b->privkey_serial;
 +}
 +
- static int
- nfs4_init_nonuniform_client_string(struct nfs_client *clp)
- {
-+	const char *sec = nfs4_xprtsec_client_string(clp);
- 	char buf[NFS4_CLIENT_ID_UNIQ_LEN];
- 	size_t buflen;
- 	size_t len;
-@@ -6508,6 +6525,7 @@ nfs4_init_nonuniform_client_string(struct nfs_client *clp)
- 		strlen(clp->cl_rpcclient->cl_nodename) +
- 		1 +
- 		strlen(rpc_peeraddr2str(clp->cl_rpcclient, RPC_DISPLAY_ADDR)) +
-+		strlen(sec) +
- 		1;
- 	rcu_read_unlock();
+ /*
+  * In-kernel mount arguments
+  */
+diff --git a/fs/nfs/nfs40client.c b/fs/nfs/nfs40client.c
+index f44d68faea937..0a249642242e6 100644
+--- a/fs/nfs/nfs40client.c
++++ b/fs/nfs/nfs40client.c
+@@ -149,6 +149,14 @@ static int nfs40_walk_client_list(struct nfs_client *new,
+ 		if ((new != pos) && nfs4_same_verifier(&pos->cl_confirm,
+ 						       &new->cl_confirm))
+ 			continue;
++		/*
++		 * "pos" does not have the transport security that "new"
++		 * asked for. Fail the mount instead of using it.
++		 */
++		if (!nfs_match_xprtsec(&pos->cl_xprtsec, &new->cl_xprtsec)) {
++			status = -EPERM;
++			goto out_unlock;
++		}
+ 		/*
+ 		 * But if the cl_confirm's are different, then the only
+ 		 * way that a SETCLIENTID_CONFIRM to pos can succeed is
+diff --git a/fs/nfs/nfs4client.c b/fs/nfs/nfs4client.c
+index 440f8496b7176..0cfbe0c2783b3 100644
+--- a/fs/nfs/nfs4client.c
++++ b/fs/nfs/nfs4client.c
+@@ -623,6 +623,17 @@ int nfs41_walk_client_list(struct nfs_client *new,
+ 						     new->cl_serverowner))
+ 			continue;
  
-@@ -6529,15 +6547,15 @@ nfs4_init_nonuniform_client_string(struct nfs_client *clp)
- 
- 	rcu_read_lock();
- 	if (buflen)
--		scnprintf(str, len, "Linux NFSv4.0 %s/%s/%s",
-+		scnprintf(str, len, "Linux NFSv4.0 %s/%s/%s%s",
- 			  clp->cl_rpcclient->cl_nodename, buf,
- 			  rpc_peeraddr2str(clp->cl_rpcclient,
--					   RPC_DISPLAY_ADDR));
-+					   RPC_DISPLAY_ADDR), sec);
- 	else
--		scnprintf(str, len, "Linux NFSv4.0 %s/%s",
-+		scnprintf(str, len, "Linux NFSv4.0 %s/%s%s",
- 			  clp->cl_rpcclient->cl_nodename,
- 			  rpc_peeraddr2str(clp->cl_rpcclient,
--					   RPC_DISPLAY_ADDR));
-+					   RPC_DISPLAY_ADDR), sec);
- 	rcu_read_unlock();
- 
- 	clp->cl_owner_id = str;
-@@ -6547,6 +6565,7 @@ nfs4_init_nonuniform_client_string(struct nfs_client *clp)
- static int
- nfs4_init_uniform_client_string(struct nfs_client *clp)
- {
-+	const char *sec = nfs4_xprtsec_client_string(clp);
- 	char buf[NFS4_CLIENT_ID_UNIQ_LEN];
- 	size_t buflen;
- 	size_t len;
-@@ -6556,7 +6575,7 @@ nfs4_init_uniform_client_string(struct nfs_client *clp)
- 		return 0;
- 
- 	len = 10 + 10 + 1 + 10 + 1 +
--		strlen(clp->cl_rpcclient->cl_nodename) + 1;
-+		strlen(clp->cl_rpcclient->cl_nodename) + strlen(sec) + 1;
- 
- 	buflen = nfs4_get_uniquifier(clp, buf, sizeof(buf));
- 	if (buflen)
-@@ -6575,13 +6594,13 @@ nfs4_init_uniform_client_string(struct nfs_client *clp)
- 		return -ENOMEM;
- 
- 	if (buflen)
--		scnprintf(str, len, "Linux NFSv%u.%u %s/%s",
-+		scnprintf(str, len, "Linux NFSv%u.%u %s/%s%s",
- 			  clp->rpc_ops->version, clp->cl_minorversion,
--			  buf, clp->cl_rpcclient->cl_nodename);
-+			  buf, clp->cl_rpcclient->cl_nodename, sec);
- 	else
--		scnprintf(str, len, "Linux NFSv%u.%u %s",
-+		scnprintf(str, len, "Linux NFSv%u.%u %s%s",
- 			  clp->rpc_ops->version, clp->cl_minorversion,
--			  clp->cl_rpcclient->cl_nodename);
-+			  clp->cl_rpcclient->cl_nodename, sec);
- 	clp->cl_owner_id = str;
- 	return 0;
- }
++		/*
++		 * The server takes both for the same client, but "pos" does
++		 * not have the transport security that "new" asked for. Fail
++		 * the mount, and leave the client ID alone: "pos" is using it.
++		 */
++		if (!nfs_match_xprtsec(&pos->cl_xprtsec, &new->cl_xprtsec)) {
++			new->cl_preserve_clid = true;
++			status = -EPERM;
++			goto out;
++		}
++
+ found:
+ 		refcount_inc(&pos->cl_count);
+ 		*result = pos;
+diff --git a/fs/nfs/nfs4state.c b/fs/nfs/nfs4state.c
+index 8cd178f1da4c0..a3ea9fbee33ee 100644
+--- a/fs/nfs/nfs4state.c
++++ b/fs/nfs/nfs4state.c
+@@ -2299,6 +2299,7 @@ int nfs4_discover_server_trunking(struct nfs_client *clp,
+ 	case 0:
+ 	case -EINTR:
+ 	case -ERESTARTSYS:
++	case -EPERM:
+ 		break;
+ 	case -ETIMEDOUT:
+ 		if (clnt->cl_softrtry)
 
 -- 
 2.98.0
