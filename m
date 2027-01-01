@@ -1,62 +1,63 @@
-From: Lewis Lakerink <lewis@retsim.com>
-Date: Fri, 01 Jan 2027 15:14:58 +1100
-Subject: [PATCH 3/3] ASoC: codecs: rt5682s: Fix a NULL dereference if
- calibration fails
+From: Maoyi Xie <maoyixie.tju@gmail.com>
+Subject: [PATCH v3 0/2] Input: stmpe-keypad - fix out-of-bounds keymap
+ accesses
+Date: Fri, 01 Jan 2027 14:09:23 +0800
+Message-Id: <20270101-stmpe-keypad-keymap-v3-0-62ca78e3e65d@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270101-upstream-rt5682s-card-rebind-v1-3-795f0f015a4a@retsim.com>
-References: <20270101-upstream-rt5682s-card-rebind-v1-0-795f0f015a4a@retsim.com>
-In-Reply-To: <20270101-upstream-rt5682s-card-rebind-v1-0-795f0f015a4a@retsim.com>
-To: Oder Chiou <oder_chiou@realtek.com>, 
- Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
- Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>
-Cc: Derek Fang <derek.fang@realtek.com>, linux-sound@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Lewis Lakerink <lewis@retsim.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798776907; l=1329;
- i=lewis@retsim.com; s=default; h=from:subject:message-id;
- bh=YBBGeHoEpG+OSCQsUJSiPRzc5d2phQBxENydM4U/dzU=;
- b=2mYKqTEzrX05nNqzhWlgq3GuEln7JNS9Vik+mr3op8Ymp65RO1UHRiaQC+sSDg/DNKCO5BO90
- 5gKWk8XpXHVDIcTHp0iyguipCDWaGm4ho6e+WQx1DTWrohYXALQK3v+
-X-Developer-Key: i=lewis@retsim.com; a=ed25519;
- pk=CexlkDNYh7/WrDMRbcGAlwteGmxj/CqQNuMsW1iGNOs=
-X-Endpoint-Received: by B4 Relay for lewis@retsim.com/default with auth_id=2048
+X-B4-Tracking: v=1; b=H4sIABNDN2sC/33Oyw6CMBAF0F8xXTumDE9d+R/GRR8DVC2QFomE8
+ O9S3GhCXDW3uXNyJ+bJGfLstJuYo8F40zZLiPc7pmrRVARGL5khxyxCPILvbUdwp7ETOjxWdIB
+ FTjxNeJyjYstl56g0r1W9XD/ZP+WNVB+o0JDCE0gnGlWHry00VEK1Nr5v3bguHKJA/h8zRBBBr
+ lWcygxlgdm5ssI8Dqq1LIwZ8MuI+baBwCErS60SnSdc/xjzPL8BgW249jcBAAA=
+X-Change-ID: 20261229-stmpe-keypad-keymap-287e0540372c
+To: Dmitry Torokhov <dmitry.torokhov@gmail.com>
+Cc: linux-input@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ linux-stm32@st-md-mailman.stormreply.com, 
+ Alexandre Torgue <alexandre.torgue@foss.st.com>, 
+ Maxime Coquelin <mcoquelin.stm32@gmail.com>, 
+ Maoyi Xie <maoyixie.tju@gmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798783763; l=1317;
+ i=maoyixie.tju@gmail.com; s=20261205; h=from:subject:message-id;
+ bh=B1sgzBxvDagGDx/CV/xGv4y8dTREDTxGdx4SQ985lgU=;
+ b=r7/1eS6ZTwV5BOSDXYHdftKVrtZqfkVCcBCBdV39zNBypyBM4b3bkoaMqfO6al7zELVNcmMqD
+ 6sykSVkdmtiBI5Nnf0dzK0P7itmE46Iwry6OMGHYvDdISCtril8G3TI
+X-Developer-Key: i=maoyixie.tju@gmail.com; a=ed25519;
+ pk=ydzJ0f1uQvj5L6EhJ06HNQgqdJc9AbK3VpVFt+TW8R8=
+X-Endpoint-Received: by B4 Relay for maoyixie.tju@gmail.com/20261205 with auth_id=1755
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-rt5682s_calibrate() runs in the i2c probe, before there's a component,
-but it uses rt5682s->component->dev to print the error if the
-calibration times out. Use the regmap's device instead.
+The keymap of this driver has room for 8 rows, but STMPE2401 and
+STMPE2403 support 12. Patch 1 sizes the keymap for 12 rows and rejects
+a matrix larger than the chip supports. The code of patch 2 is
+unchanged from v1. With patch 1 it ignores only rows 12 to 14.
 
-I haven't seen the calibration fail by itself. To test this I used a
-kretprobe to make HP_CALIB_ST_1 always read as busy. Without this patch
-the probe crashes:
+Patch 2 fixes a bug found with a CodeQL-based static analysis tool that
+we are developing. Each case was reproduced in a userspace harness
+under AddressSanitizer. Not tested on hardware. Compile-tested with
+W=1.
 
-  Unable to handle kernel NULL pointer dereference at virtual address 0000000000000010
-  pc : rt5682s_i2c_probe+0x474/0x91c [snd_soc_rt5682s]
+I used an LLM to help write the harness and these patches.
 
-With it the error is printed, and the card still binds.
+Changes in v3, from the Sashiko review of v2:
+- Patch 1 checks the matrix size against the limits of the variant
+  instead of 12x8. STMPE1601 supports 8 rows.
 
-Fixes: bdd229ab26be ("ASoC: rt5682s: Add driver for ALC5682I-VS codec")
-Signed-off-by: Lewis Lakerink <lewis@retsim.com>
+v2: https://lore.kernel.org/all/20261230-stmpe-keypad-keymap-v2-0-6ffdc4d740d6@gmail.com/
+v1: https://lore.kernel.org/all/20261229-stmpe-keypad-keymap-v1-1-7dc35b62b826@gmail.com/
 ---
- sound/soc/codecs/rt5682s.c | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
+Maoyi Xie (2):
+      Input: stmpe-keypad - size the keymap for 12 rows
+      Input: stmpe-keypad - ignore key data outside the keymap
 
-diff --git a/sound/soc/codecs/rt5682s.c b/sound/soc/codecs/rt5682s.c
-index ace7451030..7d668b370c 100644
---- a/sound/soc/codecs/rt5682s.c
-+++ b/sound/soc/codecs/rt5682s.c
-@@ -3054,7 +3054,7 @@ static void rt5682s_calibrate(struct rt5682s_priv *rt5682s)
- 	}
- 
- 	if (count >= 60)
--		dev_err(rt5682s->component->dev, "HP Calibration Failure\n");
-+		dev_err(regmap_get_device(rt5682s->regmap), "HP Calibration Failure\n");
- 
- 	/* restore settings */
- 	regmap_write(rt5682s->regmap, RT5682S_MICBIAS_2, 0x0180);
+ drivers/input/keyboard/stmpe-keypad.c | 11 ++++++++++-
+ 1 file changed, 10 insertions(+), 1 deletion(-)
+---
+base-commit: 295899b6fd1b6aac9399e15c3b5d8265c9282389
+change-id: 20261229-stmpe-keypad-keymap-287e0540372c
 
+Best regards,
 -- 
-2.53.0.697.g625c4fb2daa
+Maoyi Xie <maoyixie.tju@gmail.com>
 
