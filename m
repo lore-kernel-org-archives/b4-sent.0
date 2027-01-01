@@ -1,169 +1,147 @@
-From: Peter Favrholdt <linux@how.dk>
-Date: Fri, 01 Jan 2027 22:58:23 +0100
-Subject: [PATCH] ACPI: TAD: Clear expired timer wake status on resume and
- shutdown
+From: Anatoliy Oleinikov <admin@wizle.tech>
+Subject: [PATCH v7 0/2] watchdog: gpio: Support reset-enable GPIOs
+Date: Fri, 01 Jan 2027 22:04:55 +0000
+Message-Id: <20270101-gpio-wdt-enable-gpios-v7-0-9c1e3c7b6673@wizle.tech>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270101-acpi-tad-clear-wake-status-v1-1-af0d583f4f80@how.dk>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMwQqDMAwA0F+RnBdoA+Lcr8gOWc1ctqHS1CmI/
- 76qx3d5K5hEFYNbsUKUn5oOfYa/FBBe3HeC2mYDOaqcdx45jIqJWwxf4YgzfwQtcZoMSyKqKyp
- rd2XIwRjlqcuRN/fTNj3eEtI+wrb9ATDdnf5+AAAA
-X-Change-ID: 20270101-acpi-tad-clear-wake-status-52229725908a
-To: "Rafael J. Wysocki" <rafael@kernel.org>, Len Brown <lenb@kernel.org>
-Cc: linux-acpi@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Peter Favrholdt <linux@how.dk>
+X-B4-Tracking: v=1; b=H4sIAAcjOGsC/43OyU7DMBQF0F+pssbI89AV/4FYeHhujKqkik1Sq
+ PLvOGETFEXg3bX9zruPJsOQIDfn06MZYEw59V0N6unU+NZ2F0Ap1NxQTCWhhKDLLfVoCgVBZ90
+ V1pxRxJhw6onWHDd19jZATPfVfX37yfnDvYMvC7b8cDYDcoPtfLtcTbb4NvQX1MG9LO9tyqUfP
+ tdiI1mcvzqMBGEknYhRiCgcDi9T+rrCc4G6Yikx0n8xtDIESwpEknrEjmFbhh0xrDIOAhbRaGu
+ 43zF8y4gjhldGSx48E0xawneM2DBUHTGiMsFYHA3RFJTeMXLLmCNGVkZZFpxQihrFfjHzPH8DW
+ jQMt1ACAAA=
+X-Change-ID: 20261211-gpio-wdt-enable-gpios-f00142c18840
+To: Wim Van Sebroeck <wim@linux-watchdog.org>, 
+ Guenter Roeck <linux@roeck-us.net>, Rob Herring <robh@kernel.org>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Robert Marko <robert.marko@sartura.hr>
+Cc: linux-watchdog@vger.kernel.org, devicetree@vger.kernel.org, 
+ Bartosz Golaszewski <brgl@kernel.org>, 
+ Krzysztof Kozlowski <krzysztof.kozlowski@oss.qualcomm.com>, 
+ Anatoliy Oleinikov <admin@wizle.tech>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798840703; l=4730;
- i=linux@how.dk; s=20261224; h=from:subject:message-id;
- bh=P62FcdzOrd0zM+F4w/jPV0aPg4Af5HCMpcW+eHkNWek=;
- b=YFwT7LPX31zlpPp+6YPEeHvRVSdnPydPJHDLl7XNZITVMKNS1M3tCFNut+ETMplKm3ZC8GNGB
- mmZFc9TiUW1AymMCphMIMKIt4gVZuGW/7vOl0ZgYGs8MEggm7HBwcJT
-X-Developer-Key: i=linux@how.dk; a=ed25519;
- pk=cbkfs6tFdODedO7bUx/BY9J8nSjRKU9ajNzIcwblsC8=
-X-Endpoint-Received: by B4 Relay for linux@how.dk/20261224 with auth_id=1987
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798841164; l=5819;
+ i=admin@wizle.tech; s=20261202; h=from:subject:message-id;
+ bh=tqmKi8BJfF2rWdFqBXTurJbbbeVVk17PzQ939JrIzVc=;
+ b=JNesIyC6KddnfF2UV27fvfBl9Ur5SR+7RoLNScJjArlB29kJaOeD453cL+NfMZMr5fVopkE6j
+ P4fEUqo3FU9B+GnF1LhDdOxBGxA5N+cK5iHgwCn0EFip+Lj0jJPsUF1
+X-Developer-Key: i=admin@wizle.tech; a=ed25519;
+ pk=hbyYTn3b70/Mc+SQK74Eisxf7NdLpEDQYKQqi8345mA=
+X-Endpoint-Received: by B4 Relay for admin@wizle.tech/20261202 with auth_id=1720
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Per ACPI 6.6 Section 9.17.8-9.17.9, the platform sets wake status bits
-in _GWS when an AC or DC TAD timer expires or wakes the system, and
-OSPM is responsible for clearing them via _CWS.
+Some boards gate the reset output of a GPIO-fed watchdog with GPIOs: the
+watchdog resets the system only while those lines are asserted. They must
+stay deasserted until the watchdog is fed, which rules out a gpio-hog.
 
-Currently acpi-tad only calls _CWS during driver removal or explicit
-sysfs writes. After an RTC wake from suspend-to-idle (where
-DPM_FLAG_MAY_SKIP_RESUME may also skip .resume) or when an alarm
-expires in S0, the uncleared _GWS wake latch can cause embedded
-controllers (such as on the Lenovo Yoga Pro 9 15N1X11) to immediately
-wake the system back up upon entering S5 for hibernation
-(HIBERNATION_SHUTDOWN) or poweroff.
+This series adds reset-enable-gpios to linux,wdt-gpio. The driver asserts
+them once the watchdog is fed and deasserts them before it stops. An
+enable GPIO was proposed for this binding in 2015 [1], without a
+follow-up.
 
-Clear non-zero _GWS status via _CWS in .complete and .shutdown
-(leaving any unexpired future alarm with _GWS == 0 intact), and clear
-stale _CWS status when programming or disabling alarms in
-acpi_tad_rtc_set_alarm().
+The board that needs it is the TP-Link SG2218 switch (RTL8382M): its
+TPV706 resets the board only while two active-low lines are asserted. The
+OpenWrt support for the board carries these patches [2].
 
-Signed-off-by: Peter Favrholdt <linux@how.dk>
----
- drivers/acpi/acpi_tad.c | 59 ++++++++++++++++++++++++++++++++++++++++++++-----
- 1 file changed, 54 insertions(+), 5 deletions(-)
+v4 was tested on the SG2218, on a 6.18 backport: booting, rebooting,
+unbinding the driver and a kernel panic with always-running, and opening
+and closing the device without it (including a 1 s timeout where only
+user space feeds the watchdog).
 
-diff --git a/drivers/acpi/acpi_tad.c b/drivers/acpi/acpi_tad.c
-index 72ede7f59..16cc5e38c 100644
---- a/drivers/acpi/acpi_tad.c
-+++ b/drivers/acpi/acpi_tad.c
-@@ -403,7 +403,7 @@ static ssize_t acpi_tad_policy_read(struct device *dev, char *buf, u32 timer_id)
- 	return acpi_tad_wake_read(dev, buf, "_TIP", timer_id, policy_specval);
- }
- 
--static int acpi_tad_clear_status(struct device *dev, u32 timer_id)
-+static int __acpi_tad_clear_status(struct device *dev, u32 timer_id)
- {
- 	acpi_handle handle = ACPI_HANDLE(dev);
- 	union acpi_object args[] = {
-@@ -418,10 +418,6 @@ static int acpi_tad_clear_status(struct device *dev, u32 timer_id)
- 
- 	args[0].integer.value = timer_id;
- 
--	PM_RUNTIME_ACQUIRE(dev, pm);
--	if (PM_RUNTIME_ACQUIRE_ERR(&pm))
--		return -ENXIO;
--
- 	guard(mutex)(&acpi_tad_aml_lock);
- 
- 	status = acpi_evaluate_integer(handle, "_CWS", &arg_list, &retval);
-@@ -431,6 +427,15 @@ static int acpi_tad_clear_status(struct device *dev, u32 timer_id)
- 	return 0;
- }
- 
-+static int acpi_tad_clear_status(struct device *dev, u32 timer_id)
-+{
-+	PM_RUNTIME_ACQUIRE(dev, pm);
-+	if (PM_RUNTIME_ACQUIRE_ERR(&pm))
-+		return -ENXIO;
-+
-+	return __acpi_tad_clear_status(dev, timer_id);
-+}
-+
- static int acpi_tad_status_write(struct device *dev, const char *buf, u32 timer_id)
- {
- 	int ret, value;
-@@ -738,6 +743,7 @@ static int acpi_tad_rtc_set_alarm(struct device *dev, struct rtc_wkalrm *t)
- 			return -EINVAL;
- 	}
- 
-+	__acpi_tad_clear_status(dev, ACPI_TAD_AC_TIMER);
- 	ret = __acpi_tad_wake_set(dev, "_STV", ACPI_TAD_AC_TIMER, value);
- 	if (ret && t->enabled)
- 		return ret;
-@@ -747,6 +753,7 @@ static int acpi_tad_rtc_set_alarm(struct device *dev, struct rtc_wkalrm *t)
- 	 * as the AC alarm timer.
- 	 */
- 	if (dd->capabilities & ACPI_TAD_DC_WAKE) {
-+		__acpi_tad_clear_status(dev, ACPI_TAD_DC_TIMER);
- 		ret = __acpi_tad_wake_set(dev, "_STV", ACPI_TAD_DC_TIMER, value);
- 		if (ret && t->enabled) {
- 			__acpi_tad_wake_set(dev, "_STV", ACPI_TAD_AC_TIMER,
-@@ -938,13 +945,55 @@ static int acpi_tad_probe(struct platform_device *pdev)
- 	return 0;
- }
- 
-+static void acpi_tad_clear_timer_status(struct device *dev, u32 timer_id)
-+{
-+	unsigned long long retval;
-+
-+	if (!__acpi_tad_wake_read(dev, "_GWS", timer_id, &retval) && retval)
-+		__acpi_tad_clear_status(dev, timer_id);
-+}
-+
-+static void acpi_tad_clear_wakeup_status(struct device *dev)
-+{
-+	struct acpi_tad_driver_data *dd = dev_get_drvdata(dev);
-+
-+	if (!(dd->capabilities & (ACPI_TAD_AC_WAKE | ACPI_TAD_DC_WAKE)))
-+		return;
-+
-+	PM_RUNTIME_ACQUIRE(dev, pm);
-+	if (PM_RUNTIME_ACQUIRE_ERR(&pm))
-+		return;
-+
-+	if (dd->capabilities & ACPI_TAD_AC_WAKE)
-+		acpi_tad_clear_timer_status(dev, ACPI_TAD_AC_TIMER);
-+
-+	if (dd->capabilities & ACPI_TAD_DC_WAKE)
-+		acpi_tad_clear_timer_status(dev, ACPI_TAD_DC_TIMER);
-+}
-+
-+static void acpi_tad_shutdown(struct platform_device *pdev)
-+{
-+	acpi_tad_clear_wakeup_status(&pdev->dev);
-+}
-+
-+static void __maybe_unused acpi_tad_complete(struct device *dev)
-+{
-+	acpi_tad_clear_wakeup_status(dev);
-+}
-+
-+static const struct dev_pm_ops __maybe_unused acpi_tad_pm_ops = {
-+	.complete = acpi_tad_complete,
-+};
-+
- static struct platform_driver acpi_tad_driver = {
- 	.driver = {
- 		.name = "acpi-tad",
- 		.acpi_match_table = acpi_tad_ids,
- 		.dev_groups = acpi_tad_groups,
-+		.pm = pm_sleep_ptr(&acpi_tad_pm_ops),
- 	},
- 	.probe = acpi_tad_probe,
-+	.shutdown = acpi_tad_shutdown,
- };
- MODULE_DEVICE_TABLE(acpi, acpi_tad_ids);
- 
+[1] https://patchwork.ozlabs.org/patch/501465/
+[2] https://github.com/openwrt/openwrt/pull/27401
+
+Changes in v7:
+- If stop() cannot deassert all reset-enable lines, leave the next feed to
+  the worker of the core. The direct feed of v6 ignored the minimum
+  interval between two feeds (Sashiko)
+- Let stop() do nothing if the watchdog is already stopped, as the reboot
+  notifier may race with closing the device (Sashiko)
+- If the registration fails, deassert the reset-enable lines if they were
+  asserted, and also disable a watchdog that user space has started
+  (Sashiko)
+- Add the Reviewed-by of Krzysztof Kozlowski to patch 1, given for v5 and
+  missed in v6
+- Link to v6: https://lore.kernel.org/linux-watchdog/20261229-gpio-wdt-enable-gpios-v6-0-7a3db5772973@wizle.tech/
+
+Changes in v6:
+- If stop() cannot deassert all reset-enable lines, log the error, feed
+  the watchdog, set WDOG_HW_RUNNING and return 0 instead of the error.
+  watchdog_stop() clears WDOG_HW_RUNNING before it calls stop(), and
+  clears WDOG_ACTIVE and updates its worker only if stop() returns 0, so
+  with v5 the core fed the watchdog only until its timeout expired, and
+  the system was reset. Found in the review of the OpenWrt backport [2]
+- Link to v5: https://lore.kernel.org/linux-watchdog/20261227-gpio-wdt-enable-gpios-v5-0-d9a0f9182e78@wizle.tech/
+
+Changes in v5:
+- Rename enable-gpios to reset-enable-gpios, as its meaning differs from
+  the common enable-gpios, and drop the change to
+  gpio-consumer-common.yaml (Rob Herring)
+- Drop the Assisted-by trailers (Guenter Roeck)
+- If start() cannot assert all reset-enable lines, deassert those already
+  asserted, disable the watchdog and leave it stopped. Set WDOG_HW_RUNNING
+  only in probe(), so that a failed start() does not leave it set
+  (Sashiko, Guenter Roeck)
+- If stop() cannot deassert all reset-enable lines, let the next ping
+  assert all of them again (Sashiko, Guenter Roeck)
+- Check the errors of the GPIO calls that feed the watchdog: a failed feed
+  is returned from start(), ping() and probe(), does not assert the
+  reset-enable lines and does not flip the saved level (Sashiko, Guenter
+  Roeck)
+- Disable a watchdog started in probe() if its registration fails
+- Mark a watchdog taken over from the bootloader as running, once its GPIO
+  is an output; otherwise ping() would skip it
+- Link to v4: https://lore.kernel.org/linux-watchdog/20261215-gpio-wdt-enable-gpios-v4-0-864dc3536a14@wizle.tech/
+
+Changes in v4:
+- gpio_wdt: assert the enable lines in start(), after the first feed,
+  so a watchdog that user space starts is armed even when the core does
+  not ping it, as with a timeout of 1 s (Sashiko)
+- gpio_wdt: keep enabling a watchdog that runs from probe on with the
+  first ping of the core, as its registration may be deferred; with
+  handle_boot_enabled=0 that happens when user space opens it
+- gpio_wdt: track the enable state, so that pings stop driving the
+  lines once they are asserted (Sashiko)
+- gpio_wdt: get the enable lines as they are for an always-running
+  watchdog (Sashiko)
+- Tested again on the SG2218 on a 6.18 backport: with always-running,
+  and with a test devicetree that leaves only user space to feed the
+  watchdog, with a timeout of 1 s
+- Link to v3: https://patch.msgid.link/20261213-gpio-wdt-enable-gpios-v3-0-bed05f98a94c@wizle.tech
+
+Changes in v3:
+- gpio_wdt: enable the watchdog from the pings of the core only, so not
+  before the core feeds it, e.g. ahead of a deferred registration
+- gpio_wdt: serialise the operations with a lock, and neither feed nor
+  enable the watchdog after a stop, which the reboot notifier runs
+  without the lock of the core
+- gpio_wdt: keep the enable state of a watchdog taken over from the
+  bootloader
+- gpio_wdt: fail stop() if the enable lines cannot be deasserted
+- Tested on a 6.18 backport on the SG2218, with and without
+  always-running; taking over a running watchdog is build-tested only,
+  6.18 has no such path
+- Link to v2: https://patch.msgid.link/20261211-gpio-wdt-enable-gpios-v2-0-1062e1611115@wizle.tech
+
+Changes in v2:
+- dt-bindings: allow two enable-gpios for linux,wdt-gpio in the common
+  GPIO consumer schema, which allows one, and use them in the example
+- Link to v1: https://patch.msgid.link/20261211-gpio-wdt-enable-gpios-v1-0-6b5ff55f5b0d@wizle.tech
 
 ---
-base-commit: 7161004595a766697526af856704f9cebad77ff6
-change-id: 20270101-acpi-tad-clear-wake-status-52229725908a
+Anatoliy Oleinikov (2):
+      dt-bindings: watchdog: gpio: Describe reset-enable GPIOs
+      watchdog: gpio: Support reset-enable GPIOs
+
+ .../bindings/watchdog/linux,wdt-gpio.yaml          |   9 ++
+ drivers/watchdog/gpio_wdt.c                        | 180 +++++++++++++++++++--
+ 2 files changed, 173 insertions(+), 16 deletions(-)
+---
+base-commit: 679a863b3e2f20e25e510d628fc27b610d618517
+change-id: 20261211-gpio-wdt-enable-gpios-f00142c18840
 
 Best regards,
 --  
-Peter Favrholdt <linux@how.dk>
+Anatoliy Oleinikov <admin@wizle.tech>
 
