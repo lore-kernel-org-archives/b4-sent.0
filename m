@@ -1,80 +1,96 @@
 From: Vitaly Babiy <vbabiy86@gmail.com>
-Date: Fri, 01 Jan 2027 13:43:51 -0500
-Subject: [PATCH v2 1/3] ALSA: usb-audio: keep the last accepted rate on
- implausible feedback
+Date: Fri, 01 Jan 2027 13:43:52 -0500
+Subject: [PATCH v2 2/3] ALSA: usb-audio: check the feedback range before
+ snap_fb_quirk
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270101-d90-feedback-v2-1-72a424a36c8a@gmail.com>
+Message-Id: <20270101-d90-feedback-v2-2-72a424a36c8a@gmail.com>
 References: <20270101-d90-feedback-v2-0-72a424a36c8a@gmail.com>
 In-Reply-To: <20270101-d90-feedback-v2-0-72a424a36c8a@gmail.com>
 To: Takashi Iwai <tiwai@suse.com>, Jaroslav Kysela <perex@perex.cz>
 Cc: linux-sound@vger.kernel.org, Dimitri Wegner <d@zerovolt.org>, 
  linux-kernel@vger.kernel.org, Vitaly Babiy <vbabiy86@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798829032; l=2392;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798829032; l=2536;
  i=vbabiy86@gmail.com; s=d90; h=from:subject:message-id;
- bh=MRKjgNoWxBIc/aUlWp9BciqQizSbMDKXfkbQ25Q9UWA=;
- b=KTmHaCMqXwy/p25Lhvrqi1WxNr9GEiduq1IDoAMpOaD0WJ+sNv5NQtf2Sy/PWNu8GfMBgMawd
- xJcf8r0TJgsCaByS7G3ADgH/tBr3WSAnwsjTea0XkwU0rmZ6P75xyMl
+ bh=71RqALNbK/tAwehrRPmGOEcpfeRylMg31Xbr/63UJtM=;
+ b=aEICltATrgqOLkA+Zl6OhCeW8rKHt6D2W30jlTTJu46+LIhBq4xWLxmQVn9brEEcKJFVZrS//
+ FhCDX0HR04yAhw9FQyQxFeiZ3tgv+r72ooFiIvos4hmEEVm9CNDY8kV
 X-Developer-Key: i=vbabiy86@gmail.com; a=ed25519;
  pk=C5vwS2dqUOSYoYcu+sm5CIMKNJCGxzm+SJ9z8Y/Ecno=
 X-Endpoint-Received: by B4 Relay for vbabiy86@gmail.com/d90 with auth_id=2050
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-snap_fb_quirk replaces implausible feedback with the nominal rate.  A
-device whose real clock differs slightly from nominal then plays at the
-wrong rate for as long as the bogus values last, and with frequent or
-long bursts of them the device's buffer drifts until it glitches.
+The feedback format (ep->freqshift) is guessed from the first feedback
+value of a stream.  If that value is bogus, the guessed shift is wrong,
+and the "out of range, re-detect" check is what normally corrects it on
+the next value.
 
-Return early instead, like the f == 0 case does: ep->freqm keeps the
-last accepted value.  It is initialised to the nominal rate when the
-endpoint is set up, so a device that sends bogus feedback before any
-valid value still gets nominal.
+With snap_fb_quirk that check is never reached for a wrong shift: valid
+values shifted the wrong way are far from nominal, so the quirk catches
+them first and replaces them with an in-range rate.  If the bogus first
+value itself lands within 1/128 of nominal once shifted (for example
+0x0.c100 << 3 = 0x6.0800 at 48 kHz), it is accepted, and the stream then
+runs at that rate until it is restarted.
+
+Do the range check first.  A power-of-two error in the shift always puts
+a valid value outside [7/8, 3/2] of nominal, so the next valid value now
+resets freqshift and the one after it is decoded correctly; the quirk
+then only sees values in the right format.
 
 Fixes: 0572664718e2 ("ALSA: usb-audio: Add feedback snap quirk for Mayflower ARC AMP")
 Signed-off-by: Vitaly Babiy <vbabiy86@gmail.com>
 ---
- sound/usb/endpoint.c | 5 +++--
- sound/usb/quirks.c   | 4 ++--
- 2 files changed, 5 insertions(+), 4 deletions(-)
+ sound/usb/endpoint.c | 29 +++++++++++++++--------------
+ 1 file changed, 15 insertions(+), 14 deletions(-)
 
 diff --git a/sound/usb/endpoint.c b/sound/usb/endpoint.c
-index 02f0049ca..db052dcf5 100644
+index db052dcf5..5c57b0a75 100644
 --- a/sound/usb/endpoint.c
 +++ b/sound/usb/endpoint.c
-@@ -1918,13 +1918,14 @@ static void snd_usb_handle_sync_urb(struct snd_usb_endpoint *ep,
- 		 * Feedback deviates from nominal far beyond what real
- 		 * clock differences can explain.  This firmware can get
- 		 * stuck at nominal+1 sample per frame, causing audible
--		 * pops.  Trust the nominal rate instead.
-+		 * pops.  Ignore the value and keep the last accepted rate
-+		 * (nominal until one is accepted).
- 		 */
- 		dev_warn_ratelimited(&ep->chip->dev->dev,
- 				     "EP 0x%x: ignoring implausible feedback 0x%x.%04x (nominal 0x%x.%04x)\n",
- 				     ep->ep_num, f >> 16, f & 0xffff,
- 				     ep->freqn >> 16, ep->freqn & 0xffff);
--		f = ep->freqn;
+@@ -1911,6 +1911,15 @@ static void snd_usb_handle_sync_urb(struct snd_usb_endpoint *ep,
+ 	else
+ 		f >>= -ep->freqshift;
+ 
++	if (unlikely(f < ep->freqn - ep->freqn / 8 || f > ep->freqmax)) {
++		/*
++		 * Out of range; maybe the shift value is wrong.
++		 * Reset it so that we autodetect again the next time.
++		 */
++		ep->freqshift = INT_MIN;
 +		return;
++	}
++
+ 	if (unlikely(sender->snap_fb_quirk) &&
+ 	    (f < ep->freqn - ep->freqn / 128 ||
+ 	     f > ep->freqn + ep->freqn / 128)) {
+@@ -1928,19 +1937,11 @@ static void snd_usb_handle_sync_urb(struct snd_usb_endpoint *ep,
+ 		return;
  	}
  
- 	if (likely(f >= ep->freqn - ep->freqn / 8 && f <= ep->freqmax)) {
-diff --git a/sound/usb/quirks.c b/sound/usb/quirks.c
-index 0b325ea56..580db7c9f 100644
---- a/sound/usb/quirks.c
-+++ b/sound/usb/quirks.c
-@@ -2209,8 +2209,8 @@ void snd_usb_endpoint_start_quirk(struct snd_usb_endpoint *ep)
- 	/*
- 	 * Mayflower ARC AMP DAC (MAG Technology USB front-end): the
- 	 * feedback can get stuck at nominal+1 sample per frame, causing
--	 * pops every 1-2 sec until stream restart.  Snap implausible
--	 * feedback to nominal.
-+	 * pops every 1-2 sec until stream restart.  Ignore implausible
-+	 * feedback and keep the last accepted rate.
- 	 */
- 	if (ep->chip->usb_id == USB_ID(0x0493, 0x4170) &&
- 	    ep->type == SND_USB_ENDPOINT_TYPE_SYNC)
+-	if (likely(f >= ep->freqn - ep->freqn / 8 && f <= ep->freqmax)) {
+-		/*
+-		 * If the frequency looks valid, set it.
+-		 * This value is referred to in prepare_playback_urb().
+-		 */
+-		guard(spinlock_irqsave)(&ep->lock);
+-		ep->freqm = f;
+-	} else {
+-		/*
+-		 * Out of range; maybe the shift value is wrong.
+-		 * Reset it so that we autodetect again the next time.
+-		 */
+-		ep->freqshift = INT_MIN;
+-	}
++	/*
++	 * The frequency looks valid: set it.
++	 * This value is referred to in prepare_playback_urb().
++	 */
++	guard(spinlock_irqsave)(&ep->lock);
++	ep->freqm = f;
+ }
+ 
 
 -- 
 2.98.0
