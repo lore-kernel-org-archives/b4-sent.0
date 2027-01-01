@@ -1,119 +1,138 @@
-From: Rahul Kumar Rai <learn.rahul.rai@gmail.com>
-Date: Fri, 01 Jan 2027 12:19:08 +0530
-Subject: [PATCH net] vsock/virtio: don't wait for more data than the peer
- can send
+From: Harpreet Saini <sainiharpreet29@yahoo.com>
+Subject: [PATCH v9 0/2] input: misc: Add PixArt PAJ7620 gesture sensor
+Date: Fri, 01 Jan 2027 01:58:35 -0500
+Message-Id: <20270101-paj7620-v9-0-9fa842085045@yahoo.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270101-gift-53-0101-121718-v1-1-3484b5297c75@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMwQ6CMBCE4Vchc3aT7hoEfRXjodQF10M1bTEmh
- Hen4vGbZP4FWZNpxqVZkPRj2V6xgg8NwsPHScnu1RAnnWPHNNlYqD3SDhbuuKfgRPuzDN6fFPX
- 5Tjrad69eEbXg9h/zPDw1lF8P67oBpzK+v3wAAAA=
-X-Change-ID: 20270101-gift-53-0101-121718-c02e892baa6e
-To: Stefan Hajnoczi <stefanha@redhat.com>, 
- Stefano Garzarella <sgarzare@osdev.it>, 
- Bobby Eshleman <bobbyeshleman@meta.com>, 
- "Michael S. Tsirkin" <mst@redhat.com>, Jason Wang <jasowangio@gmail.com>, 
- =?utf-8?q?Eugenio_P=C3=A9rez?= <eperezma@redhat.com>, 
- Xuan Zhuo <xuanzhuo@linux.alibaba.com>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Willem de Bruijn <willemb@google.com>, Simon Horman <horms@kernel.org>
-Cc: kvm@vger.kernel.org, virtualization@lists.linux.dev, 
- netdev@vger.kernel.org, stable@vger.kernel.org, 
- Rahul Kumar Rai <learn.rahul.rai@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798786149; l=3065;
- i=learn.rahul.rai@gmail.com; s=20260822; h=from:subject:message-id;
- bh=jhd4S3di8y0dil6smV7DjWoiOgifhe3GEsmWvZ/tP+g=;
- b=pslgvXnipK63NbRARTsbNfcoPda71J//F9CVr8dk+04kf6QYKk4pF8PwrvQcXGvNObarNnxsa
- 3Ac0/23UxtjCb1EFdu7A9LoWt5MaJ3gx7rNT9DvwsrHY+GigpNkUbMG
-X-Developer-Key: i=learn.rahul.rai@gmail.com; a=ed25519;
- pk=FKMDyIZj21KmruJbeSaCjxqun1AusvFUl0dM21tRMF4=
-X-Endpoint-Received: by B4 Relay for learn.rahul.rai@gmail.com/20260822 with auth_id=970
+X-B4-Tracking: v=1; b=H4sIAJxON2sC/2XNQQ6DIBQE0KsY1qVBwA921Xs0XQhixaRixJIa4
+ 90LdqFpl5PMm1mQN6M1Hl2yBY0mWG9dH0N5ypBuq/5hsK1jRpRQyCkVeKg6AZRg0pSqqEERziW
+ K7WE0jX1vS7f7N/uX6oyeEk+N1vrJjfN2FSD1/lcDYIILarTioBkofp2r1rmzdk+UVoM4unJ3I
+ jrGQckaDFOS/Tp5cIzsTkbHyzonQuaKiebo1nX9AM0PxuMgAQAA
+X-Change-ID: 20261227-paj7620-0f9b5d6b0448
+To: Dmitry Torokhov <dmitry.torokhov@gmail.com>, 
+ Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>
+Cc: linux-input@vger.kernel.org, devicetree@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, Harpreet Saini <sainiharpreet29@yahoo.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798786719; l=5186;
+ i=sainiharpreet29@yahoo.com; s=20260427; h=from:subject:message-id;
+ bh=QR21apQtxplWbAG7dZoqIFYJYoU47d/0/3P937rNlEY=;
+ b=sz79My/eNNo02eRAAuBRqJV5Ru7hD7F3oPyGKCw0UF4cOdJU2CCVV+sOnzYhXHBum56CIyf/K
+ 8lk2H45CGUABb0gpmTdQfH83W3BQPWfoTn8aPtQS9SIXzXtDlmTp0Jj
+X-Developer-Key: i=sainiharpreet29@yahoo.com; a=ed25519;
+ pk=xht+vKyGRLShWSTBYoH2qBaDzKUL90zr77TVwj1ra9s=
+X-Endpoint-Received: by B4 Relay for sainiharpreet29@yahoo.com/20260427 with auth_id=754
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Since commit 8ee784fdf006 ("vsock/virtio: cap TX credit to local buffer
-size"), the sender stops at its own buffer size. If SO_RCVLOWAT of the
-receiver is larger than that, both sides get stuck: the receiver waits for
-data in poll(), the sender waits for credit.
+This series adds support for the PixArt PAJ7620 hand gesture sensor.
+The sensor is connected via I2C and supports 9 different gestures. 
+The first patch adds the DT bindings, and the second patch adds the 
+driver itself.
 
-Fix this by treating the socket as readable when the peer can't send more
-without a credit update, as tcp_epollin_ready() does.
+Changes in v9:
+  - Removed spurious spi-peripheral-props.yaml reference and fixed
+    property ordering and continuation indentation in pixart,paj7620.yaml
+    (dropped Krzysztof Kozlowski's Reviewed-by tag due to binding update).
+  - Fixed directional gesture bit mapping in paj7620_report_keys() to
+    match the PAJ7620 register map (Right, Left, Up, Down) and protected
+    keymap reads with idev->event_lock.
+  - Switched wake-up polling to read_poll_timeout() so transient I2C
+    NACKs during oscillator wake-up are retried cleanly.
+  - Tracked active power state with a powered flag under idev->mutex to
+    prevent unbalanced IRQ/regulator disables after a failed resume.
+  - Powered off the sensor cleanly after probe() ID detection and on
+    power-on register write failure, and checked regmap_read() errors
+    when clearing latched gesture flags.
 
-Reproduced on v6.18.71 and v7.4, but not on v6.18, over vsock_loopback with
-a 1M buffer and SO_RCVLOWAT 512K on the receiver and the default buffer on
-the sender. With this patch the receiver wakes up. vsock_test passes.
+Changes in v8:
+  - Added Reviewed-by tag from Krzysztof Kozlowski to the DT bindings patch.
+  - Rebased onto current input/next and fixed whitespace alignment in
+    drivers/input/misc/Makefile.
+  - Removed Runtime PM and data->lock; toggle regulator power and chip
+    init/sleep directly in input open/close and system sleep callbacks
+    using DEFINE_SIMPLE_DEV_PM_OPS() with pm_sleep_ptr().
+  - Added regulator stabilization delay and switched part ID polling to
+    regmap_read_poll_timeout().
+  - Verified the full 16-bit part ID (0x7620) during probe() before
+    powering down and registering the input device.
+  - Checked input_register_device() return value and explicitly returned 0
+    in probe().
+  - Link to v8: https://lore.kernel.org/all/20261230-paj7620-v8-0-49d10781b37f@yahoo.com/
 
-Found and written with an AI assistant (Claude Code).
+Changes in v7:
+  - Listed the 9 gesture items explicitly under linux,keycodes in
+    pixart,paj7620.yaml per Krzysztof Kozlowski's review (dropped his
+    Reviewed-by tag due to the binding update).
+  - Protected register bank selection with mutex across IRQ and PM paths.
+  - Requested IRQ with IRQF_NO_AUTOEN, validated client->irq in probe,
+    and registered the input device last.
+  - Switched PM ops to DEFINE_RUNTIME_DEV_PM_OPS() with pm_ptr().
+  - Cleared stale latched gesture flags during initialization and
+    checked for malformed linux,keycodes properties.
+  - Link to v7: https://lore.kernel.org/all/20261229-paj7620-v7-0-346b8d6e3b83@yahoo.com/
 
-Fixes: 8ee784fdf006 ("vsock/virtio: cap TX credit to local buffer size")
-Cc: stable@vger.kernel.org
-Signed-off-by: Rahul Kumar Rai <learn.rahul.rai@gmail.com>
+Changes in v6:
+  - Rebased onto current tree (no functional changes since v5).
+  - Resending as v5 went unreviewed.
+  - Link to v6: https://lore.kernel.org/all/20261227-paj7620-v6-0-d1b08137fcf7@yahoo.com/
+
+Changes in v5:
+  - Added this missing cover letter.
+  - Linked to previous v4 discussion.
+  - No functional changes since v4.
+  - Link to v5: https://lore.kernel.org/all/20260427-paj7620-v5-v5-0-6f9bbe7b4ce3@yahoo.com/
+
+Changes in v4:
+  - In pixart,paj7620.yaml dt-binding file added allOf: with $ref and 
+    unevaluatedProperties
+  - No changes in other files
+  - Link to v4: https://lore.kernel.org/all/20260421041505.4548-2-sainiharpreet29@yahoo.com
+
+Changes in v3:
+  - Moved sensor power-up and paj7620_init() to input open/close callbacks
+  - Implemented dynamic keymap support via 'linux,keycodes' DT property
+  and enabled userspace adjustment via EVIOCSKEYCODE.
+  - Updated YAML bindings to include mandatory vdd, vbus, and vled
+  supplies.
+  - Added gpio-controller properties to YAML for hardware completeness.
+  - Link to v3: https://lore.kernel.org/all/20260418062241.104697-1-sainiharpreet29@yahoo.com
+
+Changes in v2:
+  - Moved driver from drivers/iio/light to drivers/input/misc
+  - Updated DT bindings to include mandatory vdd, vbus, and vled supplies
+  - Added Runtime PM support with autosuspend logic
+  - Combined bindings and driver into a single series
+  - Link to v2: https://lore.kernel.org/all/20260417052527.62535-1-sainiharpreet29@yahoo.com
+
+Changes in v1:
+  - Initial patch for dt-binding and driver was added to iio/light
+    subsystem.
+  - Link to v1: https://lore.kernel.org/all/20260413000308.7618-1-sainiharpreet29@yahoo.com 
+
+Testing:
+  - Hardware: Raspberry Pi 3
+  - Method: Verified all hand gestures using 'evtest' to confirm correct
+    input event reporting.
+
+Signed-off-by: Harpreet Saini <sainiharpreet29@yahoo.com>
 ---
-This is separate from the SEQPACKET regression I reported on 31 December.
+Harpreet Saini (2):
+      dt-bindings: input: Add PixArt PAJ7620 gesture sensor
+      input: misc: Add PixArt PAJ7620 gesture sensor driver
 
-I can share the reproducer, or turn it into a vsock_test case.
-
-"vsock: wait for EOM before reporting SEQPACKET readable" touches the same
-lines. I can rebase on top of it.
+ .../devicetree/bindings/input/pixart,paj7620.yaml  |  91 +++++
+ .../devicetree/bindings/vendor-prefixes.yaml       |   2 +
+ drivers/input/misc/Kconfig                         |  12 +
+ drivers/input/misc/Makefile                        |   1 +
+ drivers/input/misc/paj7620.c                       | 427 +++++++++++++++++++++
+ 5 files changed, 533 insertions(+)
 ---
- net/vmw_vsock/virtio_transport_common.c | 22 ++++++++++++++++++++--
- 1 file changed, 20 insertions(+), 2 deletions(-)
-
-diff --git a/net/vmw_vsock/virtio_transport_common.c b/net/vmw_vsock/virtio_transport_common.c
-index bd2d43ff1213..9e0aa6abc9e2 100644
---- a/net/vmw_vsock/virtio_transport_common.c
-+++ b/net/vmw_vsock/virtio_transport_common.c
-@@ -974,6 +974,22 @@ static u32 virtio_transport_tx_buf_size(struct virtio_vsock_sock *vvs)
- 	return min(vvs->peer_buf_alloc, vvs->buf_alloc);
- }
- 
-+/* The peer may have a smaller buffer and stop before SO_RCVLOWAT is reached.
-+ * Don't wait for more than it can send without a credit update.
-+ */
-+static bool virtio_transport_is_readable(struct vsock_sock *vsk, size_t target)
-+{
-+	struct virtio_vsock_sock *vvs = vsk->trans;
-+	s64 data = vsock_stream_has_data(vsk);
-+	size_t window;
-+
-+	spin_lock_bh(&vvs->tx_lock);
-+	window = virtio_transport_tx_buf_size(vvs);
-+	spin_unlock_bh(&vvs->tx_lock);
-+
-+	return data > 0 && data >= min(target, window);
-+}
-+
- int
- virtio_transport_seqpacket_enqueue(struct vsock_sock *vsk,
- 				   struct msghdr *msg,
-@@ -1107,7 +1123,7 @@ virtio_transport_notify_poll_in(struct vsock_sock *vsk,
- 				size_t target,
- 				bool *data_ready_now)
- {
--	*data_ready_now = vsock_stream_has_data(vsk) >= target;
-+	*data_ready_now = virtio_transport_is_readable(vsk, target);
- 
- 	return 0;
- }
-@@ -1602,7 +1618,9 @@ virtio_transport_recv_connected(struct sock *sk,
- 			vsock_remove_sock(vsk);
- 			break;
- 		}
--		vsock_data_ready(sk);
-+		if (virtio_transport_is_readable(vsk, sk->sk_rcvlowat) ||
-+		    sock_flag(sk, SOCK_DONE))
-+			sk->sk_data_ready(sk);
- 		return err;
- 	case VIRTIO_VSOCK_OP_CREDIT_REQUEST:
- 		virtio_transport_send_credit_update(vsk);
-
----
-base-commit: a3aa9c4fb37098bc972a552399045aedb911300c
-change-id: 20270101-gift-53-0101-121718-c02e892baa6e
+base-commit: 295899b6fd1b6aac9399e15c3b5d8265c9282389
+change-id: 20261227-paj7620-0f9b5d6b0448
 
 Best regards,
 --  
-Rahul Kumar Rai <learn.rahul.rai@gmail.com>
+Harpreet Saini <sainiharpreet29@yahoo.com>
 
