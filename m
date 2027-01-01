@@ -1,76 +1,59 @@
-From: David Heidelberg <david@ixit.cz>
-Date: Fri, 01 Jan 2027 00:45:52 +0100
-Subject: [PATCH 3/3] arm64: dts: qcom: sm8150-kumano: Complete NFC
- compatible
+From: Mikhail Nezhinsky <mikhail.nezhinsky@gmail.com>
+Subject: [PATCH 0/2] Fix an interpolation overflow and the ncpXXwm474 table
+Date: Fri, 01 Jan 2027 01:17:59 +0100
+Message-Id: <20270101-ntc-wm474-v1-0-fee10c8b1ae1@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270101-full-compatible-v1-3-346f70ac4091@ixit.cz>
-References: <20270101-full-compatible-v1-0-346f70ac4091@ixit.cz>
-In-Reply-To: <20270101-full-compatible-v1-0-346f70ac4091@ixit.cz>
-To: Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, 
- Jami Kettunen <jami.kettunen@somainline.org>, 
- Casey Connolly <casey.connolly@linaro.org>, 
- Marijn Suijten <marijn.suijten@somainline.org>
-Cc: linux-arm-msm@vger.kernel.org, devicetree@vger.kernel.org, 
- David Heidelberg <david@ixit.cz>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDIzNDI2MD3bySZN3yXBNzE11LMzMLUyMLo1TTREMloPqCotS0zAqwWdGxEH5
+ xaVJWanIJyACl2loAjsCkgm0AAAA=
+X-Change-ID: 20261230-ntc-wm474-96685282e5a1
+To: Guenter Roeck <linux@roeck-us.net>, 
+ Dmitry Torokhov <dmitry.torokhov@gmail.com>, 
+ Sebastian Reichel <sre@kernel.org>
+Cc: Linus Walleij <linusw@kernel.org>, 
+ Emil Dahl Juhl <juhl.emildahl@gmail.com>, 
+ Sascha Hauer <s.hauer@pengutronix.de>, linux-hwmon@vger.kernel.org, 
+ linux-pm@vger.kernel.org, linux-input@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, stable@vger.kernel.org, 
+ Mikhail Nezhinsky <mikhail.nezhinsky@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=openpgp-sha256; l=1158; i=david@ixit.cz;
- h=from:subject:message-id; bh=DFW+JsZaQ+DnPSreuocdkCBMS82fXPEXQ1iug8V6+dI=;
- b=owEBbQKS/ZANAwAIAWACP8TTSSByAcsmYgBrNuk26miTABBjBvOv2zJS4KmxY1RNSfwGQd6yf
- rugD7zNE0KJAjMEAAEIAB0WIQTXegnP7twrvVOnBHRgAj/E00kgcgUCazbpNgAKCRBgAj/E00kg
- co1/D/9XPgE39v6sRegn1XghVEL6S00tcKVYrz0RZ9rxqnT6cqRtYp6Fp56b2unTAfb5EuhcYAb
- Gc1q5l5uSWLC9jHR/CXBAz/YEDea57PdZWNXKk02JUdPaiOJV4U8Wyeh7RTvea6oN1phoW/04EE
- eNFrUQpqJancqKbZFnVwdqOkFowprLnvfVgHEAHIXe3XcUzApFrRQIdvfChSb123PGibvBw942h
- 0eJYTGUhEeRbgPjDfXM4sMRjmWNsYH258wj9NjdBcHgdtmpqFFltwE0479mnxHW6iiB8IIHtcQo
- 1r+2m4yA5lhnESlvTho2FNwTIl4bFZ0mbcGC9flxbxJVNG+cALDnyemk3+gl+1KoR+A5oAfmXat
- w4AxmazkSAdJxBY8p7/qwfNZG0YmuHVjlTbzsxW0PTnnfKmIeH52B+WDiEvSSPK9KGxZIuxwg41
- ZRby88JHW779eR1rHGh0iaS05xk5YcA6oMXSvw9HlMdAtSFROG/whlxic0F/iZGrI7p9+gNI6oi
- 6k1SZ+FOVEa0kZ9ARjTAUTDIm+IknU+JsW0WhjjX7uXy/85iMHkJJMN9XwJ+46PUjao+WtxVC3z
- SMR0uqXiywVFi+cZtoBGF/uRKRNoySsS5QwbLmg/8RxdvGcTdIDeHRaovoS5mb5fjBPJIxPea1t
- IRCzXUxBKZ9dVAQ==
-X-Developer-Key: i=david@ixit.cz; a=openpgp;
- fpr=D77A09CFEEDC2BBD53A7047460023FC4D3492072
-X-Endpoint-Received: by B4 Relay for david@ixit.cz/default with auth_id=355
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798762680; l=1064;
+ i=mikhail.nezhinsky@gmail.com; s=20261230; h=from:subject:message-id;
+ bh=ZYsKhZLmRC6TrVH876qlAfm6dJF2MV3cc4Y+GjusVso=;
+ b=y96amNHEiyR8eZOWhEKuoyg/kOFgpVga2riUklEGF9Mb0utHxWnfGVcq/Vzc8W5K6ZYReCUWq
+ rdh9HRpJZaUCXyJ5ZiFLFPpUi76TC/yS8fS8CL3y61TQXYXLqCXLAK6
+X-Developer-Key: i=mikhail.nezhinsky@gmail.com; a=ed25519;
+ pk=GPXxywd0/I6QsnzylsA6w4lYLXfW18h5IFahcmpO55w=
+X-Endpoint-Received: by B4 Relay for mikhail.nezhinsky@gmail.com/20261230 with auth_id=2051
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add missing PN557 device compatible.
+fixp_linear_interpolate() overflows with tables of ntc_thermistor and of
+the Samsung batteries. Patch 1 fixes the helper. Patch 2 corrects the
+NCP18WM474 table, whose new values need patch 1.
 
-Link: https://github.com/sonyxperiadev/device-sony-kumano/pull/30
-Fixes: 6cef82a8a7d9 ("arm64: dts: qcom: sm8150-kumano: Add NXP PN553 NFC")
-Signed-off-by: David Heidelberg <david@ixit.cz>
+The series crosses trees: fixp-arith.h has no MAINTAINERS entry of its
+own, and its last changes went through Dmitry Torokhov. Guenter, could
+you take both through hwmon, if Dmitry and Sebastian agree? Otherwise
+patch 1 has to go in first.
+
+AI agents found the problems and prepared the patches and this text.
+Compile-tested only, not run on hardware.
+
 ---
- arch/arm64/boot/dts/qcom/sm8150-sony-xperia-kumano.dtsi | 3 ++-
- 1 file changed, 2 insertions(+), 1 deletion(-)
+Mikhail Nezhinsky (2):
+      fixp-arith: Fix overflow in fixp_linear_interpolate()
+      hwmon: (ntc_thermistor) Fix the ncpXXwm474 sensor table
 
-diff --git a/arch/arm64/boot/dts/qcom/sm8150-sony-xperia-kumano.dtsi b/arch/arm64/boot/dts/qcom/sm8150-sony-xperia-kumano.dtsi
-index 6c2e2bf869d0d..002911c7ab0bb 100644
---- a/arch/arm64/boot/dts/qcom/sm8150-sony-xperia-kumano.dtsi
-+++ b/arch/arm64/boot/dts/qcom/sm8150-sony-xperia-kumano.dtsi
-@@ -488,17 +488,18 @@ vreg_l11c_3p3: ldo11 {
- &i2c4 {
- 	status = "okay";
- 
- 	/* Qcom SMB1355 @ c */
- 	/* Qcom SMB1390 @ 10 */
- 	/* Qcom FSA4480 USB-C audio switch @ 43 */
- 
- 	nfc@28 {
--		compatible = "nxp,nxp-nci-i2c";
-+		compatible = "nxp,pn557",
-+			     "nxp,nxp-nci-i2c";
- 		reg = <0x28>;
- 
- 		interrupt-parent = <&tlmm>;
- 		interrupts = <47 IRQ_TYPE_EDGE_RISING>;
- 
- 		enable-gpios = <&tlmm 41 GPIO_ACTIVE_HIGH>;
- 		firmware-gpios = <&tlmm 48 GPIO_ACTIVE_HIGH>;
- 	};
+ drivers/hwmon/ntc_thermistor.c | 66 +++++++++++++++++++++---------------------
+ include/linux/fixp-arith.h     |  3 +-
+ 2 files changed, 35 insertions(+), 34 deletions(-)
+---
+base-commit: 4282ca8931bb8199f569bb2bb46752b22b6b31f4
+change-id: 20261230-ntc-wm474-96685282e5a1
 
--- 
-2.55.0
+Best regards,
+--  
+Mikhail Nezhinsky <mikhail.nezhinsky@gmail.com>
 
