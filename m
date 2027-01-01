@@ -1,66 +1,79 @@
-From: Maoyi Xie <maoyixie.tju@gmail.com>
-Date: Fri, 01 Jan 2027 14:09:25 +0800
-Subject: [PATCH v3 2/2] Input: stmpe-keypad - ignore key data outside the
- keymap
+From: Rahul Kumar Rai <learn.rahul.rai@gmail.com>
+Date: Fri, 01 Jan 2027 11:42:47 +0530
+Subject: [PATCH] cgroup/dmem: Respect protection if only the root cgroup is
+ shared
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270101-stmpe-keypad-keymap-v3-2-62ca78e3e65d@gmail.com>
-References: <20270101-stmpe-keypad-keymap-v3-0-62ca78e3e65d@gmail.com>
-In-Reply-To: <20270101-stmpe-keypad-keymap-v3-0-62ca78e3e65d@gmail.com>
-To: Dmitry Torokhov <dmitry.torokhov@gmail.com>
-Cc: linux-input@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- linux-stm32@st-md-mailman.stormreply.com, 
- Alexandre Torgue <alexandre.torgue@foss.st.com>, 
- Maxime Coquelin <mcoquelin.stm32@gmail.com>, 
- Maoyi Xie <maoyixie.tju@gmail.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798783763; l=1379;
- i=maoyixie.tju@gmail.com; s=20261205; h=from:subject:message-id;
- bh=VYy6FKGzxJQm+gBZBv/7rVJe3kLN1e+tJDgjEaOxz4E=;
- b=9mm7dBfJbqVQCuKFDvmnU4QnkxtnPoqncUYP5QH61Ri8GozgY40N+8EL4hhIi2u+Q174ekwl5
- T4PYlzRzt84A8iHwU2/d9ei3ymBuQnui0HDxtYD366NZrRdWHDK3JIv
-X-Developer-Key: i=maoyixie.tju@gmail.com; a=ed25519;
- pk=ydzJ0f1uQvj5L6EhJ06HNQgqdJc9AbK3VpVFt+TW8R8=
-X-Endpoint-Received: by B4 Relay for maoyixie.tju@gmail.com/20261205 with auth_id=1755
+Message-Id: <20270101-gift-61-0101-113931-v1-1-c70e2a329dc1@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMwQ5EMBCA4VeROe8kHd0QXkX2YHQwDkiLSBrvr
+ svxO/x/hCBeJUCdRfByaNBlTqBPBt3YzoOgumTITV4aMoSD9hsWhA+IbGUJmSourTC7r4NUrl5
+ 6PZ9r83sddp6k2/4ruK4bNl9Jk3cAAAA=
+X-Change-ID: 20270101-gift-61-0101-113931-b19b73ebbd4d
+To: Maarten Lankhorst <dev@lankhorst.se>, 
+ Maxime Ripard <mripard@kernel.org>, Natalie Vock <nat@pixelcluster.dev>, 
+ Tejun Heo <tj@kernel.org>, Johannes Weiner <hannes@cmpxchg.org>, 
+ =?utf-8?q?Michal_Koutn=C3=BD?= <mkoutny@suse.com>
+Cc: cgroups@vger.kernel.org, dri-devel@lists.freedesktop.org, 
+ linux-kernel@vger.kernel.org, stable@vger.kernel.org, 
+ Rahul Kumar Rai <learn.rahul.rai@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798783967; l=1742;
+ i=learn.rahul.rai@gmail.com; s=20260822; h=from:subject:message-id;
+ bh=VgAvhbCt+b3tIh6yYz3XoTGk3VSPfkUsbHdz63z6a0U=;
+ b=XDsg7+W26UpkJw1uNCw0okynrO5uCesRvz53TASllHAZIYlq649HuEWt04+pX/B/YHttk5kzD
+ zyX5hMIcQz7DIMKY8KiVKuyKhSdLoMa55tpwNROArh097SqeFONlHlj
+X-Developer-Key: i=learn.rahul.rai@gmail.com; a=ed25519;
+ pk=FKMDyIZj21KmruJbeSaCjxqun1AusvFUl0dM21tRMF4=
+X-Endpoint-Received: by B4 Relay for learn.rahul.rai@gmail.com/20260822 with auth_id=970
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-If the keypad controller reports a key in row 12, 13 or 14, the
-interrupt handler reads past the end of keypad->keymap[]. The value
-read there can show up as a key event that did not happen. A faulty
-chip or a corrupted bus read can give such a row.
+dmem_cgroup_state_evict_valuable() ignores dmem.min and dmem.low if the
+limit pool belongs to the root cgroup. Since commit 3d33e9c726d6 ("drm/ttm:
+Use common ancestor of evictor and evictee as limit pool") that is the case
+whenever evictor and evictee are in different top-level cgroups.
 
-The handler skips only row 15 (no key). Rows 12 to 14 give scan codes
-96 to 119, and the keymap has 96 entries.
+On Renoir with 512M of VRAM, a cgroup with dmem.min = 384M uses 307M. After
+a process in another top-level cgroup allocates 409M, it has left:
 
-Skip key data whose scan code is outside the keymap.
+  7.0-rc4                     307M
+  v7.4                        0M to 59M (3 runs)
+  v7.4 with this change       307M (livepatch)
 
-Found with a CodeQL-based static analysis tool. Reproduced in a
-userspace harness under AddressSanitizer. Not tested on hardware.
+Remove the check. The code below it handles the root cgroup as well.
 
-Fixes: 76f10845318b ("input: Add STMPE keypad driver")
-Signed-off-by: Maoyi Xie <maoyixie.tju@gmail.com>
+Found, tested and written with the help of Claude Code.
+
+Fixes: 3d33e9c726d6 ("drm/ttm: Use common ancestor of evictor and evictee as limit pool")
+Cc: stable@vger.kernel.org # v7.3+
+Signed-off-by: Rahul Kumar Rai <learn.rahul.rai@gmail.com>
 ---
-I used an LLM to help write the harness and this patch.
+Parallel evictions can still overwrite each other's emin and elow. I have a
+separate fix for that. I can also send the test program.
 ---
- drivers/input/keyboard/stmpe-keypad.c | 3 +++
- 1 file changed, 3 insertions(+)
+ kernel/cgroup/dmem.c | 3 ---
+ 1 file changed, 3 deletions(-)
 
-diff --git a/drivers/input/keyboard/stmpe-keypad.c b/drivers/input/keyboard/stmpe-keypad.c
-index f58438bc77ec..3ed53ff85dee 100644
---- a/drivers/input/keyboard/stmpe-keypad.c
-+++ b/drivers/input/keyboard/stmpe-keypad.c
-@@ -184,6 +184,9 @@ static irqreturn_t stmpe_keypad_irq(int irq, void *dev)
- 			== STMPE_KPC_DATA_NOKEY_MASK)
- 			continue;
+diff --git a/kernel/cgroup/dmem.c b/kernel/cgroup/dmem.c
+index d49ed5d4a923..ad143f45da42 100644
+--- a/kernel/cgroup/dmem.c
++++ b/kernel/cgroup/dmem.c
+@@ -365,9 +365,6 @@ bool dmem_cgroup_state_evict_valuable(struct dmem_cgroup_pool_state *limit_pool,
+ 		return true;
  
-+		if (code >= STMPE_KEYPAD_KEYMAP_MAX_SIZE)
-+			continue;
-+
- 		input_event(input, EV_MSC, MSC_SCAN, code);
- 		input_report_key(input, keypad->keymap[code], !up);
- 		input_sync(input);
+ 	if (limit_pool) {
+-		if (!parent_dmemcs(limit_pool->cs))
+-			return true;
+-
+ 		for (pool = test_pool; pool && limit_pool != pool; pool = pool_parent(pool))
+ 			{}
+ 
 
--- 
-2.34.1
+---
+base-commit: 956b03b2ecdd6305e204079df5d78236c049da40
+change-id: 20270101-gift-61-0101-113931-b19b73ebbd4d
+
+Best regards,
+--  
+Rahul Kumar Rai <learn.rahul.rai@gmail.com>
 
