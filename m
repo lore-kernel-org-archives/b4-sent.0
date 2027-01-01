@@ -1,150 +1,155 @@
-From: James Sawyer <james@jamessawyer.co.uk>
-Date: Fri, 01 Jan 2027 19:39:38 +0000
-Subject: [PATCH 2/2] NFSv4: Do not merge clients with different transport
- security
+From: Cristian <cristian.albert@protonmail.com>
+Date: Fri, 01 Jan 2027 20:27:04 +0000
+Subject: [PATCH] selftests/fuse: skip tests requiring unavailable libfuse3
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270101-nfs-xprtsec-merge-v1-2-fbbeaa262370@jamessawyer.co.uk>
-References: <20270101-nfs-xprtsec-merge-v1-0-fbbeaa262370@jamessawyer.co.uk>
-In-Reply-To: <20270101-nfs-xprtsec-merge-v1-0-fbbeaa262370@jamessawyer.co.uk>
-To: Trond Myklebust <trondmy@kernel.org>, Anna Schumaker <anna@kernel.org>
-Cc: Benjamin Coddington <bcodding@hammerspace.com>, 
- Chuck Lever <cel@kernel.org>, linux-nfs@vger.kernel.org, 
- stable@vger.kernel.org, James Sawyer <james@jamessawyer.co.uk>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798832388; l=4259;
- i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
- bh=Hi338OzOWvgFhP4CtZQCthKnZ0H7P/6IY26mn5OF5PM=;
- b=aeWrPLDW+knnM0XDiEIfSkQJv2MuPWFb4hdHDLnfw91D+pUJOug9+5CKMIZnUkDASokcyeady
- ehD7+58Oa7XCupSyGt1B39mf+NpTEYRrZGOylyEjmNPG2Z1WYUXDalf
-X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
- pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
-X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
+Message-Id: <20270101-lab-fuse-proton-v1-1-9460031e93d9@protonmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/x3MQQqAIBBA0avErBtQwYSuEi2sxhoIFa0IxLsnL
+ d/i/wKZElOGsSuQ6OHMwTfIvoP1sH4n5K0ZlFBGSCHxtAu6OxPGFK7gUSurrTLOCDdAq2Iix+9
+ /nOZaPz1EdfdhAAAA
+X-Change-ID: 20270101-lab-fuse-proton-52a5a27f70f6
+To: Miklos Szeredi <miklos@szeredi.hu>, Shuah Khan <shuah@kernel.org>, 
+ Amir Goldstein <amir73il@gmail.com>, Luis Henriques <luis@igalia.com>
+Cc: Miklos Szeredi <mszeredi@redhat.com>, fuse-devel@lists.linux.dev, 
+ linux-kselftest@vger.kernel.org, kernel test robot <lkp@intel.com>, 
+ Cristian <cristian.albert@protonmail.com>
+X-Mailer: b4 0.14.3
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798835238; l=5000;
+ i=cristian.albert@protonmail.com; s=20270101; h=from:subject:message-id;
+ bh=/hrKZCHSUY8fdvKSvnjUxldo8lnqMyuAK8PsZTKGpU4=;
+ b=RbcdlST5geFfCDzXWVpSMAkUn1e6s3KIrZX+CFDG2rLya4HJXDGO3bnOYquiTh2Na1e7y+MZO
+ GpoEM4Oz0i1Aaqcm+5Um0aWkLvQBhrWc5f8OPPdyRfw8aURSQKlg6Yv
+X-Developer-Key: i=cristian.albert@protonmail.com; a=ed25519;
+ pk=RduYVGN0F18pntNlNbagePmLvugqbTQKX4m0OtHz0wY=
+X-Endpoint-Received: by B4 Relay for cristian.albert@protonmail.com/20270101 with auth_id=2087
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-nfs_match_client() compares the xprtsec policy and the certificates, but
-trunking discovery runs later and does not. Two xprtsec=mtls mounts of one
-server with different cert_serial= values end up on one nfs_client, and
-the second mount silently uses the certificate of the first.
+The FUSE selftests currently apply libfuse3 compiler and linker
+flags globally, including to tests that do not use the library.
 
-Move the comparison to a helper and use it in the trunking walk as well.
-On a mismatch fail the mount with -EPERM. Keep the client ID in that case,
-because the older nfs_client is using it.
+This causes build failures when libfuse3 is unavailable for the
+target architecture or when incompatible FUSE headers are found.
 
-Two such mounts of one server now fail instead of sharing an identity.
-Making them work together would need an owner string for each certificate.
+Restrict the library flags to the targets that require libfuse3.
+Use a compile and link check to determine whether those targets
+can be built, while keeping independent tests enabled.
 
-Fixes: fb2cba0854a7 ("NFS: Check the TLS certificate fields in nfs_match_client()")
-Cc: stable@vger.kernel.org
-Assisted-by: Claude:claude-opus-5-6
-Signed-off-by: James Sawyer <james@jamessawyer.co.uk>
+Allow overriding pkg-config for cross-compilation environments
+and preserve the existing fallback flags.
+
+Build-tested on x86_64 with libfuse3 3.18.2, with incompatible
+header selection, and with an s390x cross-compiler without target
+libfuse3. Runtime tests were not performed.
+
+ChatGPT assisted with analyzing the reported build failures,
+designing the Makefile changes and suggesting validation steps.
+The changes were applied and build-tested locally by the submitter.
+
+Fixes: 1ee5d3698ee6 ("selftests/fuse: convert fusectl test to fuse3")
+Fixes: c7d054ac8ee9 ("selftests/fuse: factor-out test fixture setup/teardown")
+Reported-by: kernel test robot <lkp@intel.com>
+Closes: https://lore.kernel.org/r/20261231031535.ehKgHylD-lkp@intel.com/
+Closes: https://lore.kernel.org/r/20261231030050.Lpz3bZM4-lkp@intel.com/
+Signed-off-by: Cristian <cristian.albert@protonmail.com>
 ---
- fs/nfs/client.c      | 10 +---------
- fs/nfs/internal.h    | 11 +++++++++++
- fs/nfs/nfs40client.c |  8 ++++++++
- fs/nfs/nfs4client.c  | 11 +++++++++++
- fs/nfs/nfs4state.c   |  1 +
- 5 files changed, 32 insertions(+), 9 deletions(-)
+ tools/testing/selftests/filesystems/fuse/Makefile | 50 ++++++++++++++++-------
+ 1 file changed, 36 insertions(+), 14 deletions(-)
 
-diff --git a/fs/nfs/client.c b/fs/nfs/client.c
-index 400539cdb0ecb..33315339a238f 100644
---- a/fs/nfs/client.c
-+++ b/fs/nfs/client.c
-@@ -355,16 +355,8 @@ static struct nfs_client *nfs_match_client(const struct nfs_client_initdata *dat
- 				continue;
+diff --git a/tools/testing/selftests/filesystems/fuse/Makefile b/tools/testing/selftests/filesystems/fuse/Makefile
+index f35a46204..0d00759b6 100644
+--- a/tools/testing/selftests/filesystems/fuse/Makefile
++++ b/tools/testing/selftests/filesystems/fuse/Makefile
+@@ -2,47 +2,69 @@
  
- 		/* Match the xprt security policy */
--		if (clp->cl_xprtsec.policy != data->xprtsec.policy)
-+		if (!nfs_match_xprtsec(&clp->cl_xprtsec, &data->xprtsec))
- 			continue;
--		if (clp->cl_xprtsec.policy == RPC_XPRTSEC_TLS_X509) {
--			if (clp->cl_xprtsec.cert_serial !=
--			    data->xprtsec.cert_serial)
--				continue;
--			if (clp->cl_xprtsec.privkey_serial !=
--			    data->xprtsec.privkey_serial)
--				continue;
--		}
+ CFLAGS += -Wall -O2 -g $(KHDR_INCLUDES)
  
- 		refcount_inc(&clp->cl_count);
- 		return clp;
-diff --git a/fs/nfs/internal.h b/fs/nfs/internal.h
-index b1f7ed6730732..e9351d02f6c79 100644
---- a/fs/nfs/internal.h
-+++ b/fs/nfs/internal.h
-@@ -92,6 +92,17 @@ struct nfs_client_initdata {
- 	rpc_authflavor_t authflavor;		/* Auth flavor to use for DS connection */
- };
+-TEST_GEN_PROGS := fusectl_test test_syncfs
++TEST_GEN_PROGS := test_syncfs
+ TEST_GEN_PROGS += write_extend_eof_test
+ TEST_GEN_PROGS += unlink_reval_test
+ TEST_GEN_PROGS += revive_removed_dir_test
+ TEST_GEN_PROGS += invalidate_reval_test
+ TEST_GEN_PROGS += atomic_open_test
+ TEST_GEN_PROGS += writeback_short_write_test
+-TEST_GEN_PROGS += fuse_acl_cache_test
+-TEST_GEN_PROGS += fuse_symlink_cache_test
+-TEST_GEN_PROGS += fuse_readdir_cache_test
+-TEST_GEN_PROGS += fuse_readdir_long_name_test
+-TEST_GEN_FILES := fuse_mnt
  
-+static inline bool nfs_match_xprtsec(const struct xprtsec_parms *a,
-+				     const struct xprtsec_parms *b)
-+{
-+	if (a->policy != b->policy)
-+		return false;
-+	if (a->policy != RPC_XPRTSEC_TLS_X509)
-+		return true;
-+	return a->cert_serial == b->cert_serial &&
-+	       a->privkey_serial == b->privkey_serial;
-+}
+ include ../../lib.mk
+-$(OUTPUT)/atomic_open_test: LDLIBS += -lpthread
+ 
++$(OUTPUT)/atomic_open_test: LDLIBS += -lpthread
+ $(OUTPUT)/write_extend_eof_test: LDLIBS += -lpthread
+ $(OUTPUT)/unlink_reval_test: LDLIBS += -lpthread
+ $(OUTPUT)/revive_removed_dir_test: LDLIBS += -lpthread
+ $(OUTPUT)/invalidate_reval_test: LDLIBS += -lpthread
+ $(OUTPUT)/writeback_short_write_test: LDLIBS += -lpthread
+ 
+-VAR_CFLAGS := $(shell pkg-config fuse3 --cflags 2>/dev/null)
++PKG_CONFIG ?= pkg-config
 +
- /*
-  * In-kernel mount arguments
-  */
-diff --git a/fs/nfs/nfs40client.c b/fs/nfs/nfs40client.c
-index f44d68faea937..0a249642242e6 100644
---- a/fs/nfs/nfs40client.c
-+++ b/fs/nfs/nfs40client.c
-@@ -149,6 +149,14 @@ static int nfs40_walk_client_list(struct nfs_client *new,
- 		if ((new != pos) && nfs4_same_verifier(&pos->cl_confirm,
- 						       &new->cl_confirm))
- 			continue;
-+		/*
-+		 * "pos" does not have the transport security that "new"
-+		 * asked for. Fail the mount instead of using it.
-+		 */
-+		if (!nfs_match_xprtsec(&pos->cl_xprtsec, &new->cl_xprtsec)) {
-+			status = -EPERM;
-+			goto out_unlock;
-+		}
- 		/*
- 		 * But if the cl_confirm's are different, then the only
- 		 * way that a SETCLIENTID_CONFIRM to pos can succeed is
-diff --git a/fs/nfs/nfs4client.c b/fs/nfs/nfs4client.c
-index 440f8496b7176..0cfbe0c2783b3 100644
---- a/fs/nfs/nfs4client.c
-+++ b/fs/nfs/nfs4client.c
-@@ -623,6 +623,17 @@ int nfs41_walk_client_list(struct nfs_client *new,
- 						     new->cl_serverowner))
- 			continue;
++VAR_CFLAGS := $(shell $(PKG_CONFIG) fuse3 --cflags 2>/dev/null)
+ ifeq ($(VAR_CFLAGS),)
+ VAR_CFLAGS := -D_FILE_OFFSET_BITS=64 -I/usr/include/fuse3
+ endif
  
-+		/*
-+		 * The server takes both for the same client, but "pos" does
-+		 * not have the transport security that "new" asked for. Fail
-+		 * the mount, and leave the client ID alone: "pos" is using it.
-+		 */
-+		if (!nfs_match_xprtsec(&pos->cl_xprtsec, &new->cl_xprtsec)) {
-+			new->cl_preserve_clid = true;
-+			status = -EPERM;
-+			goto out;
-+		}
+-VAR_LDLIBS := $(shell pkg-config fuse3 --libs 2>/dev/null)
++VAR_LDLIBS := $(shell $(PKG_CONFIG) fuse3 --libs 2>/dev/null)
+ ifeq ($(VAR_LDLIBS),)
+ VAR_LDLIBS := -lfuse3 -pthread
+ endif
+ 
+-CFLAGS += $(VAR_CFLAGS)
+-LDLIBS += $(VAR_LDLIBS)
++# These tests require a usable libfuse3 for the target compiler.
++FUSE3_PROGS := $(addprefix $(OUTPUT)/,fusectl_test fuse_acl_cache_test \
++		fuse_symlink_cache_test fuse_readdir_cache_test \
++		fuse_readdir_long_name_test)
++FUSE3_FILES := $(OUTPUT)/fuse_mnt
++FUSE3_TARGETS := $(FUSE3_PROGS) $(FUSE3_FILES)
 +
- found:
- 		refcount_inc(&pos->cl_count);
- 		*result = pos;
-diff --git a/fs/nfs/nfs4state.c b/fs/nfs/nfs4state.c
-index 8cd178f1da4c0..a3ea9fbee33ee 100644
---- a/fs/nfs/nfs4state.c
-+++ b/fs/nfs/nfs4state.c
-@@ -2299,6 +2299,7 @@ int nfs4_discover_server_trunking(struct nfs_client *clp,
- 	case 0:
- 	case -EINTR:
- 	case -ERESTARTSYS:
-+	case -EPERM:
- 		break;
- 	case -ETIMEDOUT:
- 		if (clnt->cl_softrtry)
++HAVE_LIBFUSE3 := $(shell printf '%s\n' \
++	'_Static_assert(FUSE_MAJOR_VERSION == 3, "requires libfuse3");' \
++	'int main(int argc, char **argv) {' \
++	'  struct fuse_operations ops = { 0 };' \
++	'  return fuse_main(argc, argv, &ops, 0); }' | \
++	$(CC) $(CFLAGS) $(CPPFLAGS) $(VAR_CFLAGS) $(LDFLAGS) \
++	-DFUSE_USE_VERSION=31 -include fuse.h -x c - \
++	$(VAR_LDLIBS) -o /dev/null >/dev/null 2>&1 && echo y)
++
++ifeq ($(HAVE_LIBFUSE3),y)
++TEST_GEN_PROGS += $(FUSE3_PROGS)
++TEST_GEN_FILES += $(FUSE3_FILES)
++all: $(FUSE3_TARGETS)
++else
++all: skip-libfuse3
++
++.PHONY: skip-libfuse3
++skip-libfuse3:
++@echo "fuse: skipping tests that require libfuse3"
++endif
+ 
+-$(OUTPUT)/fuse_mnt: CFLAGS += $(VAR_CFLAGS)
+-$(OUTPUT)/fuse_mnt: LDLIBS += $(VAR_LDLIBS)
++$(FUSE3_TARGETS): CFLAGS += $(VAR_CFLAGS)
++$(FUSE3_TARGETS): LDLIBS += $(VAR_LDLIBS)
+ 
+ $(OUTPUT)/fuse_acl_cache_test: fuse_common.c fuse_acl_cache_test.c
+ $(OUTPUT)/fuse_symlink_cache_test: fuse_common.c fuse_symlink_cache_test.c
+ $(OUTPUT)/fuse_readdir_cache_test: fuse_common.c fuse_readdir_cache_test.c
+ $(OUTPUT)/fuse_readdir_long_name_test: fuse_common.c fuse_readdir_long_name_test.c
+ 
+-EXTRA_CLEAN := fuse_common.o
++EXTRA_CLEAN := fuse_common.o $(FUSE3_TARGETS)
 
+---
+base-commit: f69035c81d74357401522b7e4275fa6d7f482a85
+change-id: 20270101-lab-fuse-proton-52a5a27f70f6
+
+Best regards,
 -- 
-2.98.0
+Cristian <cristian.albert@protonmail.com>
 
