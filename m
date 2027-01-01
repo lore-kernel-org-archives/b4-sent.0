@@ -1,136 +1,119 @@
-From: James Sawyer <james@jamessawyer.co.uk>
-Date: Fri, 01 Jan 2027 10:24:31 +0000
-Subject: [PATCH net] net: fix drop of forwarded IPv6 TCP GSO packets with
- extension headers
+From: Zhe Zhang <me@zzlab.ing>
+Date: Fri, 01 Jan 2027 21:27:45 +1030
+Subject: [PATCH] ALSA: usb-audio: Add native DSD support for Fostex HP-A4BL
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270101-gso-exthdr-v1-1-0ad6aeec0ce8@jamessawyer.co.uk>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQqDMBQFryJv3UBiCrW9SulC41O/i1jyowji3
- Zu2yxmYOaBMQsWjOpC4icoSC7hLhTC1caSRvjBqW9+ss86MuhjueeqTGZpr6Dy98/aOErwTB9l
- /syciM15/qWs3M+TvBuf5AfgP2KNzAAAA
-X-Change-ID: 20270101-gso-exthdr-f84cb3e31309
-To: "David S. Miller" <davem@davemloft.net>, 
- Eric Dumazet <edumazet@kernel.org>, Jakub Kicinski <kuba@kernel.org>, 
- Paolo Abeni <pabeni@redhat.com>, Willem de Bruijn <willemb@google.com>, 
- Simon Horman <horms@kernel.org>, Joe Damato <joe@dama.to>
-Cc: netdev@vger.kernel.org, stable@vger.kernel.org, 
- James Sawyer <james@jamessawyer.co.uk>
+Message-Id: <20270101-fostex-hp-a4bl-dsd-v1-1-7be6f78524d3@zzlab.ing>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yXMQQqDQAxA0atI1gZmRFF6leIiTqJGRGWiIoh37
+ 7RdvsX/N5hEFYNXdkOUU03XJcHnGYSRlkFQORkKV9TOO4/9artcOG5IZTcjG2PwVBE3TFXDkMI
+ tSq/Xb/pu/7ajmyTs3xM8zwfSgvRXdgAAAA==
+X-Change-ID: 20270101-fostex-hp-a4bl-dsd-c1a5ad8da58d
+To: Takashi Iwai <tiwai@suse.com>, Jaroslav Kysela <perex@perex.cz>
+Cc: linux-sound@vger.kernel.org, linux-kernel@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798799076; l=3997;
- i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
- bh=zJY63SLXhkGtEwm6YnbVAmOx/flDHcyv/wP07f/YLcE=;
- b=QuaAPhlHyM6njrsTxjdZ4iV2RP1gRZftbJ6Cvzpf3aC9k0YP5TL49Uokq7nPnu1/c/q8xmQ0U
- xlVIitOVpvqDaKWUUjK/Xer2XL14BDJotLZkXsi+Fel+1OpFNm0xmqS
-X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
- pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
-X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798801093; l=3409;
+ i=me@zzlab.ing; s=20270101; h=from:subject:message-id;
+ bh=0k5NM+Pt0X3J5HlP9bB9coDYDGQUns2O7jHWu5vU/gY=;
+ b=8hH7Gu5iqH5mbcfhLsOVLf+7WO9L1I5fEDQTY0+542wTsERsQT8JfcP15tdosYWlj8gLjatj5
+ EXEycYpgehrCL5EbQURN3JSO2/HR95iMICLwvqL0WYg2WU+Ek8B5QyE
+X-Developer-Key: i=me@zzlab.ing; a=ed25519;
+ pk=e41K5bPv/tz6d7NgjN0+CXo/bVvehYkX1dE9OlsWFgs=
+X-Endpoint-Received: by B4 Relay for me@zzlab.ing/20270101 with auth_id=2072
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When GRO merges IPv6 TCP packets that have extension headers, and the
-result is forwarded, qdisc_pkt_len_segs_init() can drop it with
-SKB_DROP_REASON_SKB_BAD_GSO.
+Enable native DSD_U32_BE playback on Fostex HP-A4BL (1019:0013) by
+restricting native DSD to alternate setting 3 and filtering its
+rate table to 88.2/176.4/352.8 kHz, since it shares the UAC2 clock
+entity with the PCM/DoP settings. Preserve PCM and DoP on alternate
+settings 1 and 2, skip probe-time interface setup, and always
+reprogram the clock so same-rate mode switches latch.
 
-It expects the transport header to point to the TCP header. But
-ip6_rcv_core() sets it to what follows the IPv6 header, which is the first
-extension header. br_nf_pre_routing_ipv6() does the same for
-bridged packets. The TCP header length is then read from byte 12 of the
-extension header, and if that gives less than 20 bytes, the packet is
-dropped. Packets that GRO didn't merge are not affected.
-
-Before the commit below, a wrong length only made the estimated packet
-length less precise.
-
-Set the transport header to the TCP header before using it. Do the same for
-the inner transport header, because a tunnel copies the wrong one when a
-forwarded packet is encapsulated.
-
-With destination options or a segment routing header, no data of the merged
-packets arrives when they are routed, bridged with br_netfilter, or routed
-into a Geneve tunnel. With this patch, all of it arrives.
-
-Found while testing another GRO patch. An AI assistant (Claude) was used
-for the analysis, the patch, the tests and this description.
-
-Fixes: 7fb4c1967011 ("net: pull headers in qdisc_pkt_len_segs_init()")
-Cc: stable@vger.kernel.org
-Signed-off-by: James Sawyer <james@jamessawyer.co.uk>
+Signed-off-by: Zhe Zhang <me@zzlab.ing>
 ---
-Tested on net (a3aa9c4fb370) on arm64 with KASAN and crafted packets over
-veth and tap, with and without TSO on the output device, and with normal and
-fraglist GRO. Not tested on real NICs.
-
-I put the fix here because it covers routing, bridging and tunnels at once.
-The alternative is to restore the transport header in ip6_forward() and in
-br_netfilter. That would also help skb_gso_validate_network_len(), which
-from reading the code leaves out the extension headers for the same reason
-when it checks the MTU. I can do it that way if you prefer.
+Tested on real Fostex HP-A4BL (1019:0013) hardware:
+- 7.4.0-rc6 (VM USB passthrough): cold/hot plug enumeration, 17-case
+  USB control/payload capture, and 44-transition PCM/DSD/DoP matrix
+  all pass.
+- Bare-metal Linux listening: PCM (44.1-192 kHz), native DSD
+  (DSD64/128/256), and DoP (DSD64/128) playback and panel LED states
+  all verified clean.
+- Boundary note: during back-to-back zero-gap DoP128 reopen stress
+  testing, brief ticks aligned with a transient 0x81 feedback dip
+  were observed while 0x01 OUT audio bytes remained bit-exact; normal
+  DoP128 playback and mode transitions are unaffected.
 ---
- net/core/dev.c | 38 ++++++++++++++++++++++++++++++++++++++
- 1 file changed, 38 insertions(+)
+ sound/usb/format.c | 20 ++++++++++++++++++++
+ sound/usb/quirks.c | 12 ++++++++++++
+ 2 files changed, 32 insertions(+)
 
-diff --git a/net/core/dev.c b/net/core/dev.c
-index 307c78b6cd80d..c013c6b516e2f 100644
---- a/net/core/dev.c
-+++ b/net/core/dev.c
-@@ -4316,6 +4316,41 @@ struct sk_buff *validate_xmit_skb_list(struct sk_buff *skb, struct net_device *d
+diff --git a/sound/usb/format.c b/sound/usb/format.c
+index e2219aeb9..91bc56b82 100644
+--- a/sound/usb/format.c
++++ b/sound/usb/format.c
+@@ -805,6 +805,26 @@ static int parse_audio_format_i(struct snd_usb_audio *chip,
+ 		return -EINVAL;
+ 	}
+ 
++	/* The HP-A4BL shares its clock with the PCM and DoP settings. */
++	if (!ret && chip->usb_id == USB_ID(0x1019, 0x0013) &&
++	    fp->altsetting == 3 && fp->formats == SNDRV_PCM_FMTBIT_DSD_U32_BE) {
++		unsigned int i, n = 0;
++
++		if (!fp->rate_table || (fp->rates & SNDRV_PCM_RATE_CONTINUOUS))
++			return -EINVAL;
++
++		for (i = 0; i < fp->nr_rates; i++) {
++			unsigned int rate = fp->rate_table[i];
++
++			if (rate == 88200 || rate == 176400 || rate == 352800)
++				fp->rate_table[n++] = rate;
++		}
++		fp->nr_rates = n;
++		if (!n)
++			return -EINVAL;
++		set_rate_table_min_max(fp);
++	}
++
+ 	return ret;
  }
- EXPORT_SYMBOL_GPL(validate_xmit_skb_list);
  
-+/* ip6_rcv() and br_netfilter leave the transport header at the first
-+ * IPv6 extension header. Move it to the TCP header.
-+ */
-+static void skb_gso_fix_tcpv6_header(struct sk_buff *skb)
-+{
-+	const struct ipv6hdr *ip6h;
-+	struct ipv6hdr _ip6h;
-+	__be16 frag_off;
-+	u8 nexthdr;
-+	int offset;
-+
-+	if (!skb->encapsulation)
-+		offset = skb_network_offset(skb);
-+	else if (skb_inner_network_header_was_set(skb))
-+		offset = skb_inner_network_offset(skb);
-+	else
-+		return;
-+
-+	ip6h = skb_header_pointer(skb, offset, sizeof(_ip6h), &_ip6h);
-+	if (!ip6h || ip6h->version != 6 || likely(ip6h->nexthdr == IPPROTO_TCP))
-+		return;
-+
-+	nexthdr = ip6h->nexthdr;
-+	offset = ipv6_skip_exthdr(skb, offset + sizeof(*ip6h), &nexthdr,
-+				  &frag_off);
-+	if (offset < 0 || nexthdr != IPPROTO_TCP ||
-+	    skb_headroom(skb) + offset > U16_MAX)
-+		return;
-+
-+	if (!skb->encapsulation)
-+		skb_set_transport_header(skb, offset);
-+	else
-+		skb_set_inner_transport_header(skb, offset);
-+}
-+
- static enum skb_drop_reason qdisc_pkt_len_segs_init(struct sk_buff *skb)
- {
- 	struct skb_shared_info *shinfo = skb_shinfo(skb);
-@@ -4330,6 +4365,9 @@ static enum skb_drop_reason qdisc_pkt_len_segs_init(struct sk_buff *skb)
+diff --git a/sound/usb/quirks.c b/sound/usb/quirks.c
+index c6dbe5457..40682df80 100644
+--- a/sound/usb/quirks.c
++++ b/sound/usb/quirks.c
+@@ -2337,6 +2337,14 @@ u64 snd_usb_interface_dsd_format_quirks(struct snd_usb_audio *chip,
+ 			return SNDRV_PCM_FMTBIT_DSD_U32_BE;
+ 		break;
  
- 	qdisc_skb_cb(skb)->pkt_segs = gso_segs = shinfo->gso_segs;
- 
-+	if (shinfo->gso_type & SKB_GSO_TCPV6)
-+		skb_gso_fix_tcpv6_header(skb);
++	case USB_ID(0x1019, 0x0013): /* Fostex HP-A4BL */
++		if (fp->protocol == UAC_VERSION_2 && fp->iface == 1 &&
++		    !(fp->endpoint & USB_DIR_IN) && fp->channels == 2 &&
++		    sample_bytes == 4 && fp->fmt_bits == 32 &&
++		    fp->altsetting == 3)
++			return SNDRV_PCM_FMTBIT_DSD_U32_BE;
++		return 0;
 +
- 	/* To get more precise estimation of bytes sent on wire,
- 	 * we add to pkt_len the headers size of all segments
- 	 */
+ 	default:
+ 		break;
+ 	}
+@@ -2707,6 +2715,10 @@ static const struct usb_audio_quirk_flags_table quirk_flags_table[] = {
+ 		   QUIRK_FLAG_GENERIC_IMPLICIT_FB),
+ 	DEVICE_FLG(0x0fd9, 0x00a6, /* Elgato XLR Dock */
+ 		   QUIRK_FLAG_GENERIC_IMPLICIT_FB),
++	DEVICE_FLG(0x1019, 0x0013, /* Fostex HP-A4BL */
++		   QUIRK_FLAG_ITF_USB_DSD_DAC |
++		   QUIRK_FLAG_SKIP_IFACE_SETUP |
++		   QUIRK_FLAG_ALWAYS_SET_RATE),
+ 	DEVICE_FLG(0x1038, 0x1294, /* SteelSeries Arctis Pro Wireless */
+ 		   QUIRK_FLAG_MIXER_PLAYBACK_MIN_MUTE),
+ 	DEVICE_FLG(0x1101, 0x0003, /* Audioengine D1 */
 
 ---
-base-commit: a3aa9c4fb37098bc972a552399045aedb911300c
-change-id: 20270101-gso-exthdr-f84cb3e31309
+base-commit: e98de5351ed1f153c653cd434b09554201607764
+change-id: 20270101-fostex-hp-a4bl-dsd-c1a5ad8da58d
 
 Best regards,
 --  
-James Sawyer <james@jamessawyer.co.uk>
+Zhe Zhang <me@zzlab.ing>
 
