@@ -1,119 +1,104 @@
-From: Zhe Zhang <me@zzlab.ing>
-Date: Fri, 01 Jan 2027 21:27:45 +1030
-Subject: [PATCH] ALSA: usb-audio: Add native DSD support for Fostex HP-A4BL
+From: Chanwoo Park <pcw1658@gmail.com>
+Date: Fri, 01 Jan 2027 20:06:48 +0900
+Subject: [PATCH v2] ACPI: battery: fix signed 16-bit mA*mV power rate
+ overflow
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270101-fostex-hp-a4bl-dsd-v1-1-7be6f78524d3@zzlab.ing>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAA/yXMQQqDQAxA0atI1gZmRFF6leIiTqJGRGWiIoh37
- 7RdvsX/N5hEFYNXdkOUU03XJcHnGYSRlkFQORkKV9TOO4/9artcOG5IZTcjG2PwVBE3TFXDkMI
- tSq/Xb/pu/7ajmyTs3xM8zwfSgvRXdgAAAA==
-X-Change-ID: 20270101-fostex-hp-a4bl-dsd-c1a5ad8da58d
-To: Takashi Iwai <tiwai@suse.com>, Jaroslav Kysela <perex@perex.cz>
-Cc: linux-sound@vger.kernel.org, linux-kernel@vger.kernel.org
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798801093; l=3409;
- i=me@zzlab.ing; s=20270101; h=from:subject:message-id;
- bh=0k5NM+Pt0X3J5HlP9bB9coDYDGQUns2O7jHWu5vU/gY=;
- b=8hH7Gu5iqH5mbcfhLsOVLf+7WO9L1I5fEDQTY0+542wTsERsQT8JfcP15tdosYWlj8gLjatj5
- EXEycYpgehrCL5EbQURN3JSO2/HR95iMICLwvqL0WYg2WU+Ek8B5QyE
-X-Developer-Key: i=me@zzlab.ing; a=ed25519;
- pk=e41K5bPv/tz6d7NgjN0+CXo/bVvehYkX1dE9OlsWFgs=
-X-Endpoint-Received: by B4 Relay for me@zzlab.ing/20270101 with auth_id=2072
+Message-Id: <20270101-acpi-battery-s16-mw-v2-1-82858d88cc8b@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/32Nyw6CMBBFf8XM2jGdQhVd+R+GRRkLjJFH2ooSw
+ r8LuHd5knPPnSA4Ly7AZTeBd4ME6doF9H4HXNu2cij3hUErfVKkCC33goWN0fkRAx2xeaM5K0p
+ 1mRlVaFiWvXelfLbqLf9xeBUPx3FNrUYtIXZ+3G4HWr3/DwMhoWY2Ji2zhJPkWjVWngfuGsjne
+ f4CvPCyR8gAAAA=
+X-Change-ID: 20270101-acpi-battery-s16-mw-590142f850b2
+To: "Rafael J. Wysocki" <rafael@kernel.org>, Len Brown <lenb@kernel.org>
+Cc: linux-acpi@vger.kernel.org, Chanwoo Park <pcw1658@gmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798801609; l=2982;
+ i=pcw1658@gmail.com; s=20261231; h=from:subject:message-id;
+ bh=xLDXXWbs+VXSHzT7uHxaMYSrLyaMyCV2uM+l+fb7KW0=;
+ b=FuzXWr9Bisvk1oQiC3Yav17toXFDR5ljlxKrez5Uxo+Eip17tM4+siqh+imCpF5UzNNE51LA3
+ bRtU3ATx2oFCg7+cXb5Qy7ScuB20V/+ug3DUKLQZSpJkAJN6tb5vHec
+X-Developer-Key: i=pcw1658@gmail.com; a=ed25519;
+ pk=nhPk1g8Olo1Anc9sKGQp99ThZKX06Z4+sUzzZslmvmU=
+X-Endpoint-Received: by B4 Relay for pcw1658@gmail.com/20261231 with auth_id=2066
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Enable native DSD_U32_BE playback on Fostex HP-A4BL (1019:0013) by
-restricting native DSD to alternate setting 3 and filtering its
-rate table to 88.2/176.4/352.8 kHz, since it shares the UAC2 clock
-entity with the PCM/DoP settings. Preserve PCM and DoP on alternate
-settings 1 and 2, skip probe-time interface setup, and always
-reprogram the clock so same-rate mode switches latch.
+ACPI battery already corrects buggy DSDTs that expose a negative signed
+16-bit current as a large positive value when reporting in mA
+(ACPI_BATTERY_POWER_UNIT_MA).
 
-Signed-off-by: Zhe Zhang <me@zzlab.ing>
----
-Tested on real Fostex HP-A4BL (1019:0013) hardware:
-- 7.4.0-rc6 (VM USB passthrough): cold/hot plug enumeration, 17-case
-  USB control/payload capture, and 44-transition PCM/DSD/DoP matrix
-  all pass.
-- Bare-metal Linux listening: PCM (44.1-192 kHz), native DSD
-  (DSD64/128/256), and DoP (DSD64/128) playback and panel LED states
-  all verified clean.
-- Boundary note: during back-to-back zero-gap DoP128 reopen stress
-  testing, brief ticks aligned with a transient 0x81 feedback dip
-  were observed while 0x01 OUT audio bytes remained bit-exact; normal
-  DoP128 playback and mode transitions are unaffected.
----
- sound/usb/format.c | 20 ++++++++++++++++++++
- sound/usb/quirks.c | 12 ++++++++++++
- 2 files changed, 32 insertions(+)
+However, some firmware (observed on HP OmniBook 5 Laptop 14-mh0xxx/9022,
+BIOS F.03) reports power in mW (power_unit == 0) after multiplying a raw
+16-bit two's-complement current by voltage, resulting in transient ~765 W
+readings whenever the underlying s16 current is negative.
 
-diff --git a/sound/usb/format.c b/sound/usb/format.c
-index e2219aeb9..91bc56b82 100644
---- a/sound/usb/format.c
-+++ b/sound/usb/format.c
-@@ -805,6 +805,26 @@ static int parse_audio_format_i(struct snd_usb_audio *chip,
- 		return -EINVAL;
+When reporting in mW with an implausibly large rate (> 500 W), recover the
+implied raw mA value; if it is negative as s16, recompute the rate using
+abs((s16)raw_ma) and log a one-time FW_BUG warning.
+
+Tested on HP OmniBook 5 14-mh0xxx: reliably catches and corrects the
+transient ~765 W spikes in daily use.
+
+Signed-off-by: Chanwoo Park <pcw1658@gmail.com>
+---
+Changes in v2:
+- Use !battery->power_unit instead of undeclared ACPI_BATTERY_POWER_UNIT_MW
+  (reported by kernel test robot <lkp@intel.com>).
+- Explicitly include <linux/math64.h> for div_u64().
+- Link to v1: https://patch.msgid.link/20270101-acpi-battery-s16-mw-v1-1-2cc554f83c33@gmail.com
+
+To: "Rafael J. Wysocki" <rafael@kernel.org>
+To: Len Brown <lenb@kernel.org>
+Cc: linux-acpi@vger.kernel.org
+---
+ drivers/acpi/battery.c | 20 ++++++++++++++++++++
+ 1 file changed, 20 insertions(+)
+
+diff --git a/drivers/acpi/battery.c b/drivers/acpi/battery.c
+index ab1a7a0db..e37ddbb44 100644
+--- a/drivers/acpi/battery.c
++++ b/drivers/acpi/battery.c
+@@ -18,6 +18,7 @@
+ #include <linux/kfifo.h>
+ #include <linux/list.h>
+ #include <linux/lockdep.h>
++#include <linux/math64.h>
+ #include <linux/module.h>
+ #include <linux/mutex.h>
+ #include <linux/platform_device.h>
+@@ -735,6 +736,25 @@ static int acpi_battery_get_state(struct acpi_battery *battery)
+ 		pr_warn_once(FW_BUG "(dis)charge rate invalid.\n");
  	}
  
-+	/* The HP-A4BL shares its clock with the PCM and DoP settings. */
-+	if (!ret && chip->usb_id == USB_ID(0x1019, 0x0013) &&
-+	    fp->altsetting == 3 && fp->formats == SNDRV_PCM_FMTBIT_DSD_U32_BE) {
-+		unsigned int i, n = 0;
-+
-+		if (!fp->rate_table || (fp->rates & SNDRV_PCM_RATE_CONTINUOUS))
-+			return -EINVAL;
-+
-+		for (i = 0; i < fp->nr_rates; i++) {
-+			unsigned int rate = fp->rate_table[i];
-+
-+			if (rate == 88200 || rate == 176400 || rate == 352800)
-+				fp->rate_table[n++] = rate;
++	/* Some ECs (e.g. HP OmniBook 5 14-mh0xxx) report power in mW but
++	 * compute mA * mV from an unsigned 16-bit two's-complement mA reading,
++	 * producing bogus ~765 W spikes when the underlying signed 16-bit
++	 * current is negative.
++	 */
++	if (!battery->power_unit &&
++	    battery->rate_now != ACPI_BATTERY_VALUE_UNKNOWN &&
++	    battery->voltage_now > 0 && battery->rate_now > 500000) {
++		u32 raw_ma = div_u64((u64)battery->rate_now * 1000 +
++				     battery->voltage_now / 2,
++				     battery->voltage_now);
++		if ((s16)raw_ma < 0) {
++			battery->rate_now = div_u64((u64)abs((s16)raw_ma) *
++						    battery->voltage_now,
++						    1000);
++			pr_warn_once(FW_BUG "(dis)charge power rate invalid (signed16 mA*mV).\n");
 +		}
-+		fp->nr_rates = n;
-+		if (!n)
-+			return -EINVAL;
-+		set_rate_table_min_max(fp);
 +	}
 +
- 	return ret;
- }
- 
-diff --git a/sound/usb/quirks.c b/sound/usb/quirks.c
-index c6dbe5457..40682df80 100644
---- a/sound/usb/quirks.c
-+++ b/sound/usb/quirks.c
-@@ -2337,6 +2337,14 @@ u64 snd_usb_interface_dsd_format_quirks(struct snd_usb_audio *chip,
- 			return SNDRV_PCM_FMTBIT_DSD_U32_BE;
- 		break;
- 
-+	case USB_ID(0x1019, 0x0013): /* Fostex HP-A4BL */
-+		if (fp->protocol == UAC_VERSION_2 && fp->iface == 1 &&
-+		    !(fp->endpoint & USB_DIR_IN) && fp->channels == 2 &&
-+		    sample_bytes == 4 && fp->fmt_bits == 32 &&
-+		    fp->altsetting == 3)
-+			return SNDRV_PCM_FMTBIT_DSD_U32_BE;
-+		return 0;
-+
- 	default:
- 		break;
- 	}
-@@ -2707,6 +2715,10 @@ static const struct usb_audio_quirk_flags_table quirk_flags_table[] = {
- 		   QUIRK_FLAG_GENERIC_IMPLICIT_FB),
- 	DEVICE_FLG(0x0fd9, 0x00a6, /* Elgato XLR Dock */
- 		   QUIRK_FLAG_GENERIC_IMPLICIT_FB),
-+	DEVICE_FLG(0x1019, 0x0013, /* Fostex HP-A4BL */
-+		   QUIRK_FLAG_ITF_USB_DSD_DAC |
-+		   QUIRK_FLAG_SKIP_IFACE_SETUP |
-+		   QUIRK_FLAG_ALWAYS_SET_RATE),
- 	DEVICE_FLG(0x1038, 0x1294, /* SteelSeries Arctis Pro Wireless */
- 		   QUIRK_FLAG_MIXER_PLAYBACK_MIN_MUTE),
- 	DEVICE_FLG(0x1101, 0x0003, /* Audioengine D1 */
+ 	if (test_bit(ACPI_BATTERY_QUIRK_PERCENTAGE_CAPACITY, &battery->flags)
+ 	    && battery->capacity_now >= 0 && battery->capacity_now <= 100)
+ 		battery->capacity_now = (battery->capacity_now *
 
 ---
-base-commit: e98de5351ed1f153c653cd434b09554201607764
-change-id: 20270101-fostex-hp-a4bl-dsd-c1a5ad8da58d
+base-commit: f69035c81d74357401522b7e4275fa6d7f482a85
+change-id: 20270101-acpi-battery-s16-mw-590142f850b2
 
 Best regards,
 --  
-Zhe Zhang <me@zzlab.ing>
+Chanwoo Park <pcw1658@gmail.com>
 
