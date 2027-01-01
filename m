@@ -1,109 +1,107 @@
 From: James Sawyer <james@jamessawyer.co.uk>
-Date: Fri, 01 Jan 2027 22:21:47 +0000
-Subject: [PATCH net] macsec: drop transmit frames shorter than an Ethernet
- header
+Date: Fri, 01 Jan 2027 22:22:11 +0000
+Subject: [PATCH net] afs: fix NULL dereference on a challenge with a
+ fileserver service ID
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270101-macsec-short-tx-v1-1-9f97a4b40706@jamessawyer.co.uk>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMwQrCMBAFf6W8swvZKhH9FfGQpqtdwVSyqRRK/
- 93YHmdgZoFJVjFcmwVZvmo6pgp8aBCHkJ5C2ldG69qzY8f0DtEkkg1jLlRmOnp/unAfuPMOtfp
- keei8HW9IUnDfpU3dS2L5v7CuP0D3Jpd4AAAA
-X-Change-ID: 20270101-macsec-short-tx-366491da1b60
-To: Sabrina Dubroca <sd@queasysnail.net>, 
- Andrew Lunn <andrew+netdev@lunn.ch>, 
- "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
- Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
- Hannes Frederic Sowa <hannes@stressinduktion.org>
-Cc: netdev@vger.kernel.org, stable@vger.kernel.org, 
- James Sawyer <james@jamessawyer.co.uk>
+Message-Id: <20270101-afs-challenge-v1-1-c056c7909b8c@jamessawyer.co.uk>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQqDMBREryKzNpAoKPQqpQuNE/1F0pKvUhDv3
+ qjLN495O5RJqHgUOxI3UfnEDK4s4KcujjQyZEZlq9Y660wX1GQzzzwlXWBrm6Fm7ZE/38Qgv6v
+ 3ROSC1z3q2r/pl7OE4/gDOyqXq3YAAAA=
+X-Change-ID: 20270101-afs-challenge-e1fe706d3e3c
+To: David Howells <dhowells@redhat.com>, 
+ Marc Dionne <marc.dionne@auristor.com>
+Cc: linux-afs@lists.infradead.org, netdev@vger.kernel.org, 
+ stable@vger.kernel.org, James Sawyer <james@jamessawyer.co.uk>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798842110; l=3179;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798842135; l=3441;
  i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
- bh=S0YuWW2wgXvtALSfQReiXIE8gw71CZk2lpW3B5cosm4=;
- b=nrQh7G+IWZOoywk+TqO0fnlW/eWWjGWq8O/13EJMziGa4kJefS9ysJmVeWIJ56Pes+lQGoRZD
- QOsN1Iip37wDdbr90qGfbE4xR4ESKTb2OSQy1ULP/22CMffHZCU55sU
+ bh=qVfRrj5N8nK/qUwKjOLD+VA6IEFY0fzkRfPTj6HyLGo=;
+ b=tqvo+RkLH+fMWQwViVIwqIdiTrIONSYrM7eCPiGLuWYmamqb7Dd0U+BHWu2ZPjoQb21eX0ZxH
+ MopF68p+BHgAvklI0dU9z/rSsaU2B/r/uEww/MZ47D8YHzTkHIWgUun
 X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
  pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
 X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-macsec_encrypt() works out the plaintext length by subtracting the SecTAG
-and ICV lengths from skb->len, and passes the result to the AEAD as an
-unsigned length. This assumes that the frame holds at least the two MAC
-addresses. If it has fewer than 12 bytes the result is negative, the AEAD
-is asked to encrypt almost 4 GiB, and it runs off the end of the
-scatterlist:
+afs_respond_to_challenge() picks the server record by the service ID in the
+CHALLENGE packet. For a fileserver ID it takes the peer's app data as an
+afs_server and reads server->cm_rxgk_appdata. But the service ID comes from
+the packet, and the peer need not be a fileserver. A volume location server
+has no afs_server record, so its app data is NULL.
 
-  KASAN: null-ptr-deref in range [0x0000000000000008-0x000000000000000f]
-  RIP: 0010:memcpy_from_scatterwalk+0x132/0x350
-  Call Trace:
-   <IRQ>
-   crypto_aes_gcm_encrypt_nonlinear.isra.0+0x8c7/0xf30
-   crypto_aes_gcm_encrypt+0x7a/0xc0
-   macsec_start_xmit+0xfe5/0x2100
-   dev_hard_start_xmit+0xc6/0x510
-   __dev_queue_xmit+0x146a/0x3650
-   tcf_mirred_to_dev+0x906/0x1220
-   ...
-  Kernel panic - not syncing: Fatal exception in interrupt
+The first call to a volume location server is a service upgrade probe, and
+rxrpc_input_packet_on_conn() accepts a different service ID in the reply to
+it. One CHALLENGE for yfs-rxgk with service ID 1 is then enough:
 
-Two senders are known to get such a frame to a macsec device with
-encryption on. AF_XDP in copy mode only refuses empty descriptors. A tc
-mirred redirect from a layer 3 device, such as a GRE tunnel, passes on
-packets that have no Ethernet header. In the second case the sender of
-the tunnel packet chooses the length, so a remote host can crash a
-machine that is set up this way.
+  KASAN: null-ptr-deref in range [0x00000000000000d8-0x00000000000000df]
+  Workqueue: afs afs_process_oob_queue
+  pc : afs_process_oob_queue+0x1ac/0xf64
+  Call trace:
+   afs_process_oob_queue+0x1ac/0xf64 (P)
+   process_one_work+0x5ec/0xcac
+   worker_thread+0x3ac/0xaa0
 
-Commit 1d5e2c57e9ff ("macsec: reject frames that decapsulate into runt
-Ethernet frames") added the ETH_HLEN check on receive. Add one on
-transmit, before the frame is encrypted. Use pskb_may_pull() because
-macsec_encrypt() moves the MAC addresses in the linear area.
+The worker dies without finishing its work item, so no later challenge is
+answered, for any cell or user, until the machine is rebooted.
 
-Frames of 12 and 13 bytes did not crash and are now dropped as well.
+The packet can come from the volume location server of a cell that the
+client uses with a yfs-rxgk key, or from somebody who can see the client's
+packet and forge the reply. With a dynamic root mount, an unprivileged user
+can add such a key and look up a cell of their own.
 
-Fixes: c09440f7dcb3 ("macsec: introduce IEEE 802.1AE driver")
+If there is no server record, answer the challenge without the callback
+token, as is done for a volume location service ID.
+
+Fixes: d98c317fd9aa ("afs: Use rxgk RESPONSE to pass token for callback channel")
 Cc: stable@vger.kernel.org
 Signed-off-by: James Sawyer <james@jamessawyer.co.uk>
 ---
-Tested in QEMU with KASAN on mainline 4282ca8931bb, which has the same
-macsec.c as net. Without the patch an 11-byte frame panicked the guest
-through AF_XDP (3 of 3 runs) and through the mirred redirect (2 of 2).
-With it, frames of 0, 1, 11, 12 and 13 bytes were dropped and counted in
-tx_dropped, and frames of 14, 15 and 60 bytes were encrypted as before.
-Short frames sent to 46 setups of other virtual devices gave no report.
+Tested on mainline 4282ca8931bb (arm64, KASAN) with fake servers; net has
+the same code. Without the patch the worker crashed in 5 of 5 runs, three
+with the packet from the volume location server and two with a forged one.
+Afterwards a correct challenge from another cell, for another user, was not
+answered. The same packets with the service ID that the client asked for
+did no harm. The crash also happens on Ubuntu's 7.0.0-56.
 
-Not tested: real hardware, MACsec offload, and the nft fwd action, which
-looks able to pass on the same frames.
+With the patch there was no crash in 4 attack runs, two of each kind, and
+the challenge from the other cell was answered.
+
+Not tested: a real server, or a real fileserver that uses the callback
+token.
+
+David's series of August ("rxrpc: Remove OOB challenge/response code")
+deletes this function. I found no sign that it was merged, so this is a
+small fix for the code as it is now.
 
 I found this bug and wrote the patch and this text with an AI assistant
 (Claude), which also ran the tests. I have a reproducer and can send it to
 the maintainers off-list.
 ---
- drivers/net/macsec.c | 6 ++++++
- 1 file changed, 6 insertions(+)
+ fs/afs/cm_security.c | 5 +++++
+ 1 file changed, 5 insertions(+)
 
-diff --git a/drivers/net/macsec.c b/drivers/net/macsec.c
-index 57a4e2be2af6f..3f6405a4a4d0c 100644
---- a/drivers/net/macsec.c
-+++ b/drivers/net/macsec.c
-@@ -3519,6 +3519,12 @@ static netdev_tx_t macsec_start_xmit(struct sk_buff *skb,
- 		return NETDEV_TX_OK;
- 	}
- 
-+	if (unlikely(!pskb_may_pull(skb, ETH_HLEN))) {
-+		kfree_skb(skb);
-+		DEV_STATS_INC(dev, tx_dropped);
-+		return NETDEV_TX_OK;
-+	}
-+
- 	len = skb->len;
- 	skb = macsec_encrypt(skb, dev);
- 	if (IS_ERR(skb)) {
+diff --git a/fs/afs/cm_security.c b/fs/afs/cm_security.c
+index 103168c70dd4d..3542672800f4e 100644
+--- a/fs/afs/cm_security.c
++++ b/fs/afs/cm_security.c
+@@ -73,6 +73,11 @@ static int afs_respond_to_challenge(struct sk_buff *challenge)
+ 		case FS_SERVICE:
+ 		case YFS_FS_SERVICE:
+ 			server = (struct afs_server *)peer_data;
++			/* The service ID comes from the packet, so the peer
++			 * might not be a fileserver that we know about.
++			 */
++			if (!server)
++				break;
+ 			if (!server->cm_rxgk_appdata.data) {
+ 				mutex_lock(&server->cm_token_lock);
+ 				if (!server->cm_rxgk_appdata.data)
 
 ---
 base-commit: a3aa9c4fb37098bc972a552399045aedb911300c
-change-id: 20270101-macsec-short-tx-366491da1b60
+change-id: 20270101-afs-challenge-e1fe706d3e3c
 
 Best regards,
 --  
