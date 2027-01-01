@@ -1,137 +1,89 @@
-From: Edward Jessen <edwardjessen@gmail.com>
-Date: Fri, 01 Jan 2027 13:25:50 -0600
-Subject: [PATCH 3/3] media: venus: handle untagged EOS FBD and queue
- V4L2_EVENT_EOS
+From: James Sawyer <james@jamessawyer.co.uk>
+Subject: [PATCH 0/2] NFSv4: keep TLS mounts separate from other mounts
+Date: Fri, 01 Jan 2027 19:39:36 +0000
+Message-Id: <20270101-nfs-xprtsec-merge-v1-0-fbbeaa262370@jamessawyer.co.uk>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270101-venus-hfi3xx-v1-3-9d1590128219@gmail.com>
-References: <20270101-venus-hfi3xx-v1-0-9d1590128219@gmail.com>
-In-Reply-To: <20270101-venus-hfi3xx-v1-0-9d1590128219@gmail.com>
-To: Vikash Garodia <vikash.garodia@oss.qualcomm.com>, 
- Dikshita Agarwal <dikshita.agarwal@oss.qualcomm.com>, 
- Bryan O'Donoghue <bod@kernel.org>, 
- Mauro Carvalho Chehab <mchehab@kernel.org>
-Cc: linux-media@vger.kernel.org, linux-arm-msm@vger.kernel.org, 
- Edward Jessen <edwardjessen@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMUQqDMBCE4avIPhtIgkX0KsUHjaOuYJRdWwTx7
+ qb18YOZ/ySFMJTq7CTBl5XXmODyjMLUxhGG+2Ty1pfWWWfioObYZFcEs0DS4NW7YFG2VdF5Sr9
+ NMPDxb76bx/rpZoT9F6LrugHW5klBdQAAAA==
+X-Change-ID: 20270101-nfs-xprtsec-merge-5d1c0e7a94b2
+To: Trond Myklebust <trondmy@kernel.org>, Anna Schumaker <anna@kernel.org>
+Cc: Benjamin Coddington <bcodding@hammerspace.com>, 
+ Chuck Lever <cel@kernel.org>, linux-nfs@vger.kernel.org, 
+ stable@vger.kernel.org, James Sawyer <james@jamessawyer.co.uk>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798831547; l=4387;
- i=edwardjessen@gmail.com; h=from:subject:message-id;
- bh=afsFlgU4tKBvRzv0W01sy3A3skQdt6BAo3l2AffQScQ=;
- b=jQkOFWzBmPxurO0qiiud9InnVvAQc7zWPZ0ol3S/mswf1cV8UHVRNVG5B++EFrNPYL/0wKTak
- SyZhcTCEphCBJd22x+CbYMjZpSb+drMURK2zDs2oTgH4qXwBGLnGrlF
-X-Developer-Key: i=edwardjessen@gmail.com; a=ed25519;
- pk=i/CaLjB/3M5LmIrYjEEcl4NadtmQXb5CS2fgn8A5PkQ=
-X-Endpoint-Received: by B4 Relay for edwardjessen@gmail.com/default with auth_id=2081
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798832388; l=2612;
+ i=james@jamessawyer.co.uk; s=20261203; h=from:subject:message-id;
+ bh=sSG0j5IOM67HQqNJ13fTzQAF3ORJvkoAqA0uR3J2ruU=;
+ b=0RJjCaEvOrp8J+n+KrntS+PtPl6BYMfJNGJQ0k9Vmerc2h6s1+45GZo0ULFUNOtoSohf3xEsB
+ 16YQJyO4eNQCxNSYfaQVb5vQWxrdyD+nIE9K3CY11dzhfg8NNsk8g3N
+X-Developer-Key: i=james@jamessawyer.co.uk; a=ed25519;
+ pk=97d0xHacZOmlJXs5Pj8Vv8mVWW2CBNhqBLMVT3VQjis=
+X-Endpoint-Received: by B4 Relay for james@jamessawyer.co.uk/20261203 with auth_id=1733
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When draining on HFI 3xx, firmware can return an EOS FBD packet with
-packet_buffer = 0 and output_tag = -1. venus_helper_find_buf() returns
-NULL for this packet, leaving the drain hanging and never signaling
-V4L2_EVENT_EOS to userspace.
+Trunking discovery ignores transport security. If a server already has a
+plain NFSv4 mount, a later mount of it with xprtsec=tls or xprtsec=mtls
+succeeds, but runs over the plain connection without encryption.
 
-Handle untagged V4L2_BUF_FLAG_LAST FBD packets in vdec_buf_done() and
-venc_buf_done() by popping an available CAPTURE buffer (or setting
-next_buf_last in vdec) and queueing V4L2_EVENT_EOS. Also ensure queued
-CAPTURE buffers in VENUS_ENC_STATE_STOPPED carry V4L2_BUF_FLAG_LAST and
-deliver next_buf_last in VENUS_DEC_STATE_STOPPED.
+- Patch 1 gives TLS mounts their own client owner string, so the server
+  gives them their own lease.
+- Patch 2 makes the trunking code compare the transport security too.
+  Without it, two xprtsec=mtls mounts with different certificates share
+  the identity of the first.
 
-Tested on Motorola Moto X4 (sdm630-motorola-payton, Venus 4.4 /
-VIDEO.VE.4.4-00060).
+Tested with a Linux server on mainline (arm64) and on the Ubuntu 7.0
+kernel (x86_64), by capturing the traffic:
 
-Signed-off-by: Edward Jessen <edwardjessen@gmail.com>
+- Before: file data is readable on the wire in every run.
+- After: it is not, for tls and mtls, NFSv4.2 and NFSv4.0. Patch 1 alone
+  is enough for this.
+- Locks on a plain and a TLS mount survive a server restart.
+- With 60 mounts of one server, every second one with xprtsec=tls, all 30
+  TLS mounts now use TLS. Before, none did. There is one more connection,
+  and mounting takes the same time.
+
+Two things change for users:
+
+- A plain and a TLS mount of the same export no longer share a superblock.
+  Each has its own cache, as with nosharecache, so a file created or
+  removed through one may take a few seconds to show in the other.
+- If a client crashes while holding locks on a TLS mount, and then goes from
+  a kernel without this change to one with it, or back, the old locks stay
+  until the lease expires. This took 73 s with a 90 s lease. A clean
+  unmount avoids it.
+
+NFSv4.0 and the case with two certificates were tested on mainline only.
+
+Not tested: servers other than Linux, pNFS, migration, and Kerberos.
+
+Patch 2 makes the second of two mounts with different certificates fail
+with -EPERM. Please say if you would prefer a separate owner string for
+each certificate, so that both work.
+
+I found these bugs and wrote the patches and this text with an AI
+assistant (Claude). I have a reproducer and can send it to you
+privately.
+
 ---
- drivers/media/platform/qcom/venus/vdec.c | 18 +++++++++++++++++-
- drivers/media/platform/qcom/venus/venc.c | 25 +++++++++++++++++++++----
- 2 files changed, 38 insertions(+), 5 deletions(-)
+James Sawyer (2):
+      NFSv4: Give TLS mounts their own lease
+      NFSv4: Do not merge clients with different transport security
 
-diff --git a/drivers/media/platform/qcom/venus/vdec.c b/drivers/media/platform/qcom/venus/vdec.c
-index 6a43ea191da1..3be99c1d15ff 100644
---- a/drivers/media/platform/qcom/venus/vdec.c
-+++ b/drivers/media/platform/qcom/venus/vdec.c
-@@ -1382,7 +1382,8 @@ static void vdec_vb2_buf_queue(struct vb2_buffer *vb)
- 	mutex_lock(&inst->lock);
- 
- 	if (inst->next_buf_last && V4L2_TYPE_IS_CAPTURE(vb->vb2_queue->type) &&
--	    inst->codec_state == VENUS_DEC_STATE_DRC) {
-+	    (inst->codec_state == VENUS_DEC_STATE_DRC ||
-+	     inst->codec_state == VENUS_DEC_STATE_STOPPED)) {
- 		vbuf->flags |= V4L2_BUF_FLAG_LAST;
- 		vbuf->sequence = inst->sequence_cap++;
- 		vbuf->field = V4L2_FIELD_NONE;
-@@ -1425,6 +1426,21 @@ static void vdec_buf_done(struct venus_inst *inst, unsigned int buf_type,
- 		type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
- 
- 	vbuf = venus_helper_find_buf(inst, type, tag);
-+	if (!vbuf && type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE &&
-+	    (flags & V4L2_BUF_FLAG_LAST)) {
-+		vbuf = v4l2_m2m_dst_buf_remove(inst->m2m_ctx);
-+		if (!vbuf) {
-+			const struct v4l2_event ev = { .type = V4L2_EVENT_EOS };
-+
-+			inst->next_buf_last = true;
-+			if (inst->codec_state == VENUS_DEC_STATE_DRAIN) {
-+				inst->drain_active = false;
-+				inst->codec_state = VENUS_DEC_STATE_STOPPED;
-+			}
-+			v4l2_event_queue_fh(&inst->fh, &ev);
-+			return;
-+		}
-+	}
- 	if (!vbuf) {
- 		venus_helper_change_dpb_owner(inst, vbuf, type, buf_type, tag);
- 		return;
-diff --git a/drivers/media/platform/qcom/venus/venc.c b/drivers/media/platform/qcom/venus/venc.c
-index 0ee76204d57e..67ada787b0ee 100644
---- a/drivers/media/platform/qcom/venus/venc.c
-+++ b/drivers/media/platform/qcom/venus/venc.c
-@@ -1345,7 +1345,9 @@ static void venc_vb2_buf_queue(struct vb2_buffer *vb)
- 
- 	mutex_lock(&inst->lock);
- 
--	if (inst->enc_state == VENUS_ENC_STATE_STOPPED) {
-+	if (inst->enc_state == VENUS_ENC_STATE_STOPPED &&
-+	    V4L2_TYPE_IS_CAPTURE(vb->vb2_queue->type)) {
-+		vbuf->flags |= V4L2_BUF_FLAG_LAST;
- 		vbuf->sequence = inst->sequence_cap++;
- 		vbuf->field = V4L2_FIELD_NONE;
- 		vb2_set_plane_payload(vb, 0, 0);
-@@ -1384,6 +1386,18 @@ static void venc_buf_done(struct venus_inst *inst, unsigned int buf_type,
- 		type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
- 
- 	vbuf = venus_helper_find_buf(inst, type, tag);
-+	if (!vbuf && type == V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE &&
-+	    (flags & V4L2_BUF_FLAG_LAST)) {
-+		vbuf = v4l2_m2m_dst_buf_remove(inst->m2m_ctx);
-+		if (!vbuf) {
-+			const struct v4l2_event ev = { .type = V4L2_EVENT_EOS };
-+
-+			if (inst->enc_state == VENUS_ENC_STATE_DRAIN)
-+				inst->enc_state = VENUS_ENC_STATE_STOPPED;
-+			v4l2_event_queue_fh(&inst->fh, &ev);
-+			return;
-+		}
-+	}
- 	if (!vbuf)
- 		return;
- 
-@@ -1395,9 +1409,12 @@ static void venc_buf_done(struct venus_inst *inst, unsigned int buf_type,
- 		vb->planes[0].data_offset = data_offset;
- 		vb->timestamp = timestamp_us * NSEC_PER_USEC;
- 		vbuf->sequence = inst->sequence_cap++;
--		if ((vbuf->flags & V4L2_BUF_FLAG_LAST) &&
--		    inst->enc_state == VENUS_ENC_STATE_DRAIN) {
--			inst->enc_state = VENUS_ENC_STATE_STOPPED;
-+		if (vbuf->flags & V4L2_BUF_FLAG_LAST) {
-+			const struct v4l2_event ev = { .type = V4L2_EVENT_EOS };
-+
-+			if (inst->enc_state == VENUS_ENC_STATE_DRAIN)
-+				inst->enc_state = VENUS_ENC_STATE_STOPPED;
-+			v4l2_event_queue_fh(&inst->fh, &ev);
- 		}
- 	} else {
- 		vbuf->sequence = inst->sequence_out++;
+ fs/nfs/client.c      | 10 +---------
+ fs/nfs/internal.h    | 11 +++++++++++
+ fs/nfs/nfs40client.c |  8 ++++++++
+ fs/nfs/nfs4client.c  | 11 +++++++++++
+ fs/nfs/nfs4proc.c    | 37 ++++++++++++++++++++++++++++---------
+ fs/nfs/nfs4state.c   |  1 +
+ 6 files changed, 60 insertions(+), 18 deletions(-)
+---
+base-commit: 4282ca8931bb8199f569bb2bb46752b22b6b31f4
+change-id: 20270101-nfs-xprtsec-merge-5d1c0e7a94b2
 
--- 
-2.53.0
+Best regards,
+--  
+James Sawyer <james@jamessawyer.co.uk>
 
