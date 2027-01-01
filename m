@@ -1,75 +1,73 @@
-From: Yaqoub Dabyaza <24bit192khz@proton.me>
-Date: Fri, 01 Jan 2027 12:57:40 +0000
-Subject: [PATCH] ACPI: battery: Do not call a battery with unknown design
- capacity full
+From: Daejun Park <daejun7.park@samsung.com>
+Subject: [PATCH v4 0/2] xfs: fix pNFS layouts over delalloc and in-flight
+ direct I/O
+Date: Fri, 01 Jan 2027 23:05:35 +0900
+Message-Id: <20270101-xfs-pnfs-delalloc-eof-v4-0-60e8e2cb3dcf@samsung.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270101-battery-full-v1-1-11f53513a419@proton.me>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWM0QrCMAxFf2Xk2UAzlIG/Ij40Xeois0rTDWXs3
- 2318VzuORuYZBWDc7dBllVNn6kCHToIk083QR0rQ+/6wZEjZF+K5A/GZZ5RZDzSQCeOxFCVV5a
- o71/ucv2zLXyXUFqjPdibIGefwtSmh7dag33/AowRPFSJAAAA
-X-Change-ID: 20270101-battery-full-eed41715bf1b
-To: rafael@kernel.org
-Cc: linux-kernel@vger.kernel.org, lenb@kernel.org, 
- linux-acpi@vger.kernel.org, Yaqoub Dabyaza <24bit192khz@proton.me>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798808264; l=1999;
- i=24bit192khz@proton.me; s=24bit; h=from:subject:message-id;
- bh=lvFojRzSICBe9wxEH0fQte8UlI4zz9H2lZnkrvsZkKQ=;
- b=qwFQRIsc231/BIi15ArzISH0+7gT4dyKk6+W67uIV66eIABYwvkOhszT0DP6xpnv46xCfa6oy
- 3Mikpb6eo8FB+t5hBcIZI7mXHNpZ/8pinMPjEY6IGP+FNvBpdgcksg9
-X-Developer-Key: i=24bit192khz@proton.me; a=ed25519;
- pk=s2P2PdTm+lEwqqr+WIyy3Z8WFGguaY7NAOn0x8bVLy8=
-X-Endpoint-Received: by B4 Relay for 24bit192khz@proton.me/24bit with auth_id=2074
+X-B4-Tracking: v=1; b=H4sIAK+yN2sC/4XNzQrCMAzA8VcZPRtp0w+dJ99DPLRdpoW5jlXHZ
+ Ozd7byoiHgJ/AP5ZWKJ+kCJ7YqJ9TSEFGKbQ60K5s+2PRGEKjdDjkYINDDWCbo2j4oa2zTRA8U
+ aNtpJNNySd57l266nOoxP93DMfQ7pGvv7880glu0/cRAgQPOyIrcpLWq9T/aSbu1p7eOFLeaAL
+ wdR/HIwO9YotXUoyenq25FvjuS/HAkcPFdklHHcOvp05nl+ABMZn79MAQAA
+To: Carlos Maiolino <cem@kernel.org>, linux-xfs@vger.kernel.org
+Cc: "Darrick J. Wong" <djwong@kernel.org>, Dave Chinner <dgc@kernel.org>, 
+ Christoph Hellwig <hch@lst.de>, Josef Bacik <josef@bacik.io>, 
+ Chuck Lever <cel@kernel.org>, Jeff Layton <jlayton@kernel.org>, 
+ linux-nfs@vger.kernel.org, linux-kernel@vger.kernel.org, pdaejun@gmail.com, 
+ stable@vger.kernel.org, Daejun Park <daejun7.park@samsung.com>
+X-Mailer: b4 0.13.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798812335; l=1844;
+ i=daejun7.park@samsung.com; s=20261006; h=from:subject:message-id;
+ bh=NKumdMJP19tWc85hgjlJBHWVipxOQgaZqAwQCa1IKd0=;
+ b=Lj3N3RaOvLPuy4Po7JBmCS8rtVT46tnCHHSQYLifEY/j50tZ3agQ43s/sYnWkq3+coGJ26mL7
+ uhjVE8jthQqBi8c/eKPFWID9LEjWJ6jYIPsdX3c7bEjdOJo1Cr6XBbA
+X-Developer-Key: i=daejun7.park@samsung.com; a=ed25519;
+ pk=4yUfDqGRZTIj0Ik43z1GoMZRWCNm/rgX6uJuM9dtNIg=
+X-Endpoint-Received: by B4 Relay for daejun7.park@samsung.com/20261006 with auth_id=1122
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-If the charge is not equal to the last full charge, acpi_battery_is_full()
-falls back to "design capacity <= current capacity". A design capacity
-that the firmware does not know is 0xffffffff, which is -1 in the int it
-is stored in and thus less than any charge. A design capacity of 0 is
-less than any charge as well. The battery is then reported as "Full" at
-every charge level as soon as it is idle.
+LAYOUTCOMMIT can cut off the server's finished direct append. LAYOUTGET
+can miss blocks a direct write fills, and warns over delalloc past EOF.
 
-Use the fallback only with a valid design capacity.
+Tested with modified pynfs and generic/013, 075, 091, 112, 127, 263 over
+pNFS. Failing without the series too:
+ - BLOCK3, GETDLIST1 (skips GETDINFO1): test bugs.
+ - CSID7: wants files layouts.
+ - GETLAYOUT1 (skips LAYOUTRET1-3), our BLOCKMAX1: need "nfsd: stop a
+   block layout at the maximum file size". LAYOUTRET1 then hits a test
+   bug, LAYOUTRET3 NFS4ERR_NOFILEHANDLE.
+ - 075, 112, 127 over NFSv4.2: need client commit 1066b688443b
+   ("pnfs/blocklayout: don't let a READ layout hide written extents") and
+   v1 of "NFSv4/pNFS: prevent i_size regression while layoutcommit is
+   outstanding".
 
-Seen on a ThinkPad X380 Yoga with coreboot. Reproduced in QEMU with an
-SSDT that describes an idle battery at 49 %: if the design capacity is
-0xffffffff or 0, the status is "Full" without this patch and "Not
-charging" with it. The status of batteries with a valid design capacity
-does not change, also if the charge is over the design capacity.
+Context conflicts with fs-verity v23.
 
-The problem was found, and the fix, the test and this text were written,
-with the help of an AI coding assistant (Claude Code).
+Still open: LAYOUTCOMMIT can leave delalloc inside EOF, and folios
+cached with the old EOF can overwrite client appends, lose stores into
+holes, or expose older stores past EOF.
 
-Fixes: 2835f327bd12 ("ACPI: battery: Accept charges over the design capacity as full")
-Signed-off-by: Yaqoub Dabyaza <24bit192khz@proton.me>
----
-The patch is based on Linus' tree of 1 January 2027.
----
- drivers/acpi/battery.c | 3 ++-
- 1 file changed, 2 insertions(+), 1 deletion(-)
-
-diff --git a/drivers/acpi/battery.c b/drivers/acpi/battery.c
-index ab1a7a0db..cac9e7c53 100644
---- a/drivers/acpi/battery.c
-+++ b/drivers/acpi/battery.c
-@@ -175,7 +175,8 @@ static bool acpi_battery_is_full(struct acpi_battery *battery)
- 		return true;
- 
- 	/* fallback to using design values for broken batteries */
--	return battery->design_capacity <= battery->capacity_now;
-+	return ACPI_BATTERY_CAPACITY_VALID(battery->design_capacity) &&
-+	       battery->design_capacity <= battery->capacity_now;
- }
- 
- static int acpi_battery_is_charged(struct acpi_battery *battery)
+Changes in v4:
+ - Refuse the layout, like the base. v2 freed the blocks, losing an
+   append in 3/3 runs (1 KiB blocks, one-block free extents, error tag
+   bmap_alloc_minlen_extent). Refusing only helps while delalloc exists.
+ - Keep the eofblocks tag for blockgc. Christoph asked to clear it.
+ - Drop v3's LAYOUTCOMMIT changes except the wait. Its punch could lose
+   later stores through existing mappings.
 
 ---
-base-commit: 4282ca8931bb8199f569bb2bb46752b22b6b31f4
-change-id: 20270101-battery-full-eed41715bf1b
+Daejun Park (2):
+      xfs: wait for direct I/O in the pNFS layout operations
+      xfs: refuse a pNFS layout over delalloc past EOF without a warning
+
+ fs/xfs/xfs_pnfs.c | 25 +++++++++++++++++++++++--
+ 1 file changed, 23 insertions(+), 2 deletions(-)
+---
+base-commit: 22d6f14a698a1c2d5cc96be523c466e928016272
+change-id: 20261126-xfs-pnfs-delalloc-eof-75b3260aecbc
 
 Best regards,
---  
-Yaqoub Dabyaza <24bit192khz@proton.me>
+-- 
+Daejun Park <daejun7.park@samsung.com>
 
