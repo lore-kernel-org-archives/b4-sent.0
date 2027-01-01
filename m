@@ -1,99 +1,70 @@
 From: Edward Jessen <edwardjessen@gmail.com>
-Date: Fri, 01 Jan 2027 13:20:54 -0600
-Subject: [PATCH] arm64: dts: qcom: sdm630: fix anoc2_smmu context bank IRQ
- trigger flags
+Subject: [PATCH 0/2] media: i2c: ak7375: Add Asahi Kasei AK7371 VCM support
+Date: Fri, 01 Jan 2027 13:25:42 -0600
+Message-Id: <20270101-ak7371-vcm-v1-0-cbd2bfee7e70@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270101-sdm630-anoc2-smmu-irq-v1-1-c87f86fd5742@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQ6CMBBA0auQWTtJWyK1XsWwoO2gY9KiHSAmh
- LtbZfkW/28gVJgErs0GhVYWnnKFPjUQHkO+E3KsBqOMVVpplJi6VuGQp2BQUlqQyxvt2V6c835
- sXYTavgqN/Pl/b/1hWfyTwvybwb5/Ad+W7Ut5AAAA
-X-Change-ID: 20270101-sdm630-anoc2-smmu-irq-757899bbf39d
-To: Bjorn Andersson <andersson@kernel.org>, 
- Konrad Dybcio <konradybcio@kernel.org>, Abel Vesa <abelvesa@kernel.org>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>
-Cc: Konrad Dybcio <konradybcio@gmail.com>, linux-arm-msm@vger.kernel.org, 
- devicetree@vger.kernel.org, Edward Jessen <edwardjessen@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMyw5AMBBA0V+RWWvS8UjDr4hF1ZQhHmkRifh3x
+ fIs7r3Ak2PyUEYXODrY8zIHYByB6fXckeA2GBKZKIkShR5VqlAcZhJtkWFqsMitthCC1ZHl85t
+ V9W+/NwOZ7T3AfT+83/+sbgAAAA==
+X-Change-ID: 20270101-ak7371-vcm-d9413c195faf
+To: Sakari Ailus <sakari.ailus@linux.intel.com>, 
+ Mauro Carvalho Chehab <mchehab@kernel.org>, Rob Herring <robh@kernel.org>, 
+ Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Tianshu Qiu <tian.shu.qiu@intel.com>
+Cc: linux-media@vger.kernel.org, devicetree@vger.kernel.org, 
+ Edward Jessen <edwardjessen@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798831253; l=3202;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798831542; l=1973;
  i=edwardjessen@gmail.com; h=from:subject:message-id;
- bh=cCOIDXKY74AQon45vp5xlIR1RLKwfltIMGF95jA8Jb4=;
- b=phY38RsafMpjvk2CELq6ANhv2SJrtB0TNgclmNCr2vdn+4+1ocOrEpgAOp311aiol69LlpY7Q
- ovmp/xuYX+kCSWORlmwTfH4PQyQThU/MyX+UTJ2lyZqzhHiUASccVUW
+ bh=0NLEoZxbSqHjLyz3nmYHD7194g1k1iPiHnMBJy87e4s=;
+ b=Ssqk/nYUBQuXuomC2qo956Uvk6PHkzqIe1ekfAG3Ponz53IV1n7VZPRtIqL6twY3jAO59VEoA
+ LvcZfqMLMdCCE8muzzfKOipBJI1LQKjftBfswoxV81e9h1zrh/U20qJ
 X-Developer-Key: i=edwardjessen@gmail.com; a=ed25519;
  pk=i/CaLjB/3M5LmIrYjEEcl4NadtmQXb5CS2fgn8A5PkQ=
 X-Endpoint-Received: by B4 Relay for edwardjessen@gmail.com/default with auth_id=2081
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ARM GICv3 SPIs only support IRQ_TYPE_LEVEL_HIGH or IRQ_TYPE_EDGE_RISING
-trigger modes. Five context bank interrupts on anoc2_smmu (GIC_SPI
-374..378) are currently declared as IRQ_TYPE_LEVEL_LOW, causing
-gic_set_type() to reject the request with -EINVAL when a device (such as
-IPA v2.6L on motorola-payton) attaches to CB 1:
+This series adds support for the Asahi Kasei AK7371 10-bit voice coil
+motor (VCM) lens actuator to the existing ak7375 driver and DT binding.
 
-  genirq: Setting trigger mode 8 for irq 25 failed (gic_set_type+0x0/0x1d0)
-  arm-smmu 16c0000.iommu: error -EINVAL: request_irq(25)
-  arm_smmu_context_fault
+The AK7371 is used on the Motorola Moto X4 (sdm630-motorola-payton) rear
+main camera (paired with Samsung S5K2L7 via lens-focus) and shares the
+same I2C register layout and active/standby control register as AK7375
+with 10-bit position resolution (0..1023, left-shifted by 6).
 
-Downstream msm-arm-smmu-660.dtsi carried the same IRQ_TYPE_LEVEL_LOW typo
-on GIC_SPI 374..378 (copied into mainline b190fb010664), while all other
-context bank interrupts on anoc2_smmu use IRQ_TYPE_LEVEL_HIGH.
+Verification:
+- Tested live on Motorola Moto X4 (XT1900-1, 7.4.0-sdm660+): probes as
+  MEDIA_ENT_F_LENS, links to S5K2L7 via MEDIA_LNK_FL_ANCILLARY_LINK, and
+  passes a full focus_absolute sweep (0..1023) with zero I2C errors.
+- scripts/checkpatch.pl --strict: 0 errors, 0 warnings, 0 checks.
+- make dt_binding_check (dtschema 2026.12, yamllint 1.37.1): clean.
+- make CHECK_DTBS=y qcom/sdm630-motorola-payton-boe.dtb: 0 warnings on
+  ak7371.
+- AK7345 and AK7375 hardware variants were not tested (unchanged).
 
-Change GIC_SPI 374..378 to IRQ_TYPE_LEVEL_HIGH. Verified live on
-Motorola Moto X4 (sdm630-motorola-payton, 7.4.0-sdm660+ with IPA v2.6L):
-the -EINVAL warning is gone and /proc/interrupts reports both CB 0 and
-CB 1 registered cleanly as active-high level interrupts (GICv3 405 Level
-and GICv3 406 Level).
+Tool-Generated Content Disclosure:
+- Tools used: Google Antigravity (binding addition, ak7371_cdef table,
+  commit messages, and cover letter drafting), scripts/checkpatch.pl
+  --strict, dt-validate / dt_binding_check, and CHECK_DTBS=y.
+- Scope: Binding, driver table entry, commit messages, and cover letter
+  drafted with AI assistance and reviewed, hardware-tested, and signed
+  off by Edward Jessen.
+- Not tested: AK7345 and AK7375 hardware variants (unchanged).
 
-Fixes: b190fb010664 ("arm64: dts: qcom: sdm630: Add sdm630 dts file")
 Signed-off-by: Edward Jessen <edwardjessen@gmail.com>
 ---
-Tool-Generated Content Disclosure:
-- Tools used: Google Antigravity (patch and commit message drafting),
-  scripts/checkpatch.pl --strict, and dtc / CHECK_DTBS=y.
-- Scope: The 5-line DTS fix and commit message were drafted with AI
-  assistance after live hardware root-cause diagnosis on Motorola Moto X4
-  (sdm630-motorola-payton).
-- Verification: Live boot-tested on sdm630-motorola-payton
-  (7.4.0-sdm660+ with IPA v2.6L): the -EINVAL warning is gone and both
-  GICv3 405 Level and GICv3 406 Level register cleanly in
-  /proc/interrupts. Passed scripts/checkpatch.pl --strict (0 errors,
-  0 warnings, 0 checks) and CHECK_DTBS=y on
-  sdm630-sony-xperia-nile-pioneer.dtb (0 errors, 0 warnings).
-- Not tested: Other SDM630/SDM660 boards beyond motorola-payton, and
-  anoc2_smmu context banks 2..5 which currently have no active consumers
-  on motorola-payton.
----
- arch/arm64/boot/dts/qcom/sdm630.dtsi | 10 +++++-----
- 1 file changed, 5 insertions(+), 5 deletions(-)
+Edward Jessen (2):
+      dt-bindings: media: i2c: asahi-kasei,ak7375: Add AK7371
+      media: i2c: ak7375: Add AK7371 VCM support
 
-diff --git a/arch/arm64/boot/dts/qcom/sdm630.dtsi b/arch/arm64/boot/dts/qcom/sdm630.dtsi
-index 3a1014804fb0..fedbd7f94d2a 100644
---- a/arch/arm64/boot/dts/qcom/sdm630.dtsi
-+++ b/arch/arm64/boot/dts/qcom/sdm630.dtsi
-@@ -647,11 +647,11 @@ anoc2_smmu: iommu@16c0000 {
- 				<GIC_SPI 231 IRQ_TYPE_LEVEL_HIGH>,
- 
- 				<GIC_SPI 373 IRQ_TYPE_LEVEL_HIGH>,
--				<GIC_SPI 374 IRQ_TYPE_LEVEL_LOW>,
--				<GIC_SPI 375 IRQ_TYPE_LEVEL_LOW>,
--				<GIC_SPI 376 IRQ_TYPE_LEVEL_LOW>,
--				<GIC_SPI 377 IRQ_TYPE_LEVEL_LOW>,
--				<GIC_SPI 378 IRQ_TYPE_LEVEL_LOW>,
-+				<GIC_SPI 374 IRQ_TYPE_LEVEL_HIGH>,
-+				<GIC_SPI 375 IRQ_TYPE_LEVEL_HIGH>,
-+				<GIC_SPI 376 IRQ_TYPE_LEVEL_HIGH>,
-+				<GIC_SPI 377 IRQ_TYPE_LEVEL_HIGH>,
-+				<GIC_SPI 378 IRQ_TYPE_LEVEL_HIGH>,
- 				<GIC_SPI 462 IRQ_TYPE_LEVEL_HIGH>,
- 				<GIC_SPI 463 IRQ_TYPE_LEVEL_HIGH>,
- 				<GIC_SPI 464 IRQ_TYPE_LEVEL_HIGH>,
-
+ .../devicetree/bindings/media/i2c/asahi-kasei,ak7375.yaml |  1 +
+ drivers/media/i2c/ak7375.c                                | 15 +++++++++++++++
+ 2 files changed, 16 insertions(+)
 ---
 base-commit: 87b69755cfd30f028f8f8822a7f1ea88036f7d88
-change-id: 20270101-sdm630-anoc2-smmu-irq-757899bbf39d
+change-id: 20270101-ak7371-vcm-d9413c195faf
 
 Best regards,
 --  
