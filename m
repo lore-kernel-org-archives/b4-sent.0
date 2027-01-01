@@ -1,15 +1,13 @@
 From: Lewis Lakerink <lewis@retsim.com>
-Subject: [PATCH 0/3] ASoC: codecs: rt5682s: Fix the codec after the card is
- rebound
-Date: Fri, 01 Jan 2027 15:14:55 +1100
-Message-Id: <20270101-upstream-rt5682s-card-rebind-v1-0-795f0f015a4a@retsim.com>
+Date: Fri, 01 Jan 2027 15:14:56 +1100
+Subject: [PATCH 1/3] ASoC: codecs: rt5682s: Register the DAI clocks in the
+ i2c probe
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMzQrCMAwA4FcZORto6/yprzI8dGnUCNaRdCKMv
- btVj9/lW8BYhQ1O3QLKLzF5lga/6YBuqVwZJTdDcOHgvPM4T1aV0wO17vbHYEhJMyqPUjJyjH2
- kbch9ImjFpHyR968fzn/bPN6Z6veEdf0Aamvom4AAAAA=
-X-Change-ID: 20270101-upstream-rt5682s-card-rebind-e9949c32d4ac
+Message-Id: <20270101-upstream-rt5682s-card-rebind-v1-1-795f0f015a4a@retsim.com>
+References: <20270101-upstream-rt5682s-card-rebind-v1-0-795f0f015a4a@retsim.com>
+In-Reply-To: <20270101-upstream-rt5682s-card-rebind-v1-0-795f0f015a4a@retsim.com>
 To: Oder Chiou <oder_chiou@realtek.com>, 
  Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
  Jaroslav Kysela <perex@perex.cz>, Takashi Iwai <tiwai@suse.com>
@@ -17,81 +15,132 @@ Cc: Derek Fang <derek.fang@realtek.com>, linux-sound@vger.kernel.org,
  linux-kernel@vger.kernel.org, Lewis Lakerink <lewis@retsim.com>, 
  stable@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798776907; l=3031;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798776907; l=4654;
  i=lewis@retsim.com; s=default; h=from:subject:message-id;
- bh=Xj1jih5cUzkdq5vr8yjkJYlXMY9onrkIwUninHcY7j4=;
- b=UgqADoAf7HGmKbLiItLLy7AcSl7J+kafzl1DTgE9IDGlqJPEGYEfsh7WsoYc8IKygWM3jxiTz
- vBLa3RTY+uCDKsORWWsQAwSe5CdxrqG5JBkQ6w5f+9lN+QWXF0bEyiN
+ bh=x2CJsOav15kyAKF+eglsl1br9V9nwGoHj8BsesSDcww=;
+ b=fDdBLgAV6h6v8R6MfliImBNp2MKjEPZzYtpFsKb+tipoDRomO1QLoAumJoeHkfz0a0uASoKh5
+ aWJJkG0tZS3CrngOweJRiRgqH5X+H8ALlOwNvw1hC+CoD7T5Ij5RHyd
 X-Developer-Key: i=lewis@retsim.com; a=ed25519;
  pk=CexlkDNYh7/WrDMRbcGAlwteGmxj/CqQNuMsW1iGNOs=
 X-Endpoint-Received: by B4 Relay for lewis@retsim.com/default with auth_id=2048
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Hi all,
+The DAI clocks are registered each time the component is probed, but
+they're devm managed on the i2c device, so they stay registered when the
+card goes away. The next time a card binds, registering them again
+fails:
 
-I ran into this on a Lenovo Chromebook Plus 14 (MT8196) while unloading
-and loading the sound card driver. The card didn't come back, because
-the codec driver registers its DAI clocks on each bind but doesn't
-unregister them when the card goes away. After I unloaded the codec
-driver too, reading clk_summary crashed the kernel. Patch 1 fixes both.
+  rt5682s 3-001a: error -EEXIST: failed to register clk 'rt5682-dai-wclk' (...)
+  mt8196-nau8825 mt8196-sound: ASoC: failed to instantiate card -17
 
-With that fixed the card binds again, but the codec has lost some of its
-setup, since it's reset when the card goes away. On my laptop the
-headphone jack was then reported as plugged in with nothing in it. Patch
-2 fixes that.
+The failed attempt uses the same clk_hw, so it also clears the pointers
+to the clock that's still registered, and devm can't unregister that one
+any more. If the codec module is then unloaded, reading clk_summary
+crashes the kernel:
 
-Patch 3 isn't related to rebinding. It's a NULL dereference I noticed in
-the calibration code while looking at the other two.
+  Unable to handle kernel paging request at virtual address ffffc40469369d40
+  pc : clk_recalc+0x28/0x144
 
-rt5668 and rt5659 had a problem like the one in patch 2, and were fixed
-in November by syncing the register cache when a card binds. I tried
-that first and it fixed the jack detection, but it can't restore the
-volatile registers in the patch list, so I went with not resetting the
-codec. I'm happy to change it if you'd rather have them all work the
-same way.
+Register them once in the i2c probe, like rt5682 does. That calls
+recalc_rate() for both clocks before there's a component, so use the
+regmap for bclk's register read and for the device in
+rt5682s_clk_check()'s debug message. The clocks are registered before
+the IRQ is requested, because nothing cancels the jack detection work if
+the probe fails after that.
 
-To test patch 2 I unbound and bound the card, and compared the codec's
-registers before and after with the cache bypassed. This is how many of
-its 366 registers changed:
-
-                                  nothing      headphones
-                                  plugged in   plugged in
-  patch 1                         40           47
-  patch 1 and a cache sync        2            5
-  all three patches               0            3
-
-The 3 that still changed with all three patches were SAR_IL_CMD_2,
-SAR_IL_CMD_4 and SAR_IL_CMD_10. They only changed by one, and the first
-two also changed between two reads without rebinding the card.
-
-There's no device tree for this laptop in mainline yet, so all of this
-was on v7.4 with the cabochon/linux rauru-7.3 patches and some local
-ones. The clk_summary and calibration crashes were both with the plain
-v7.4 version of the codec driver. On the sound tree I've only compile
-tested the series.
-
-From reading the code, rt5682 looks like it has the problems that
-patches 2 and 3 fix. I don't have one to test on, so I've left it alone.
-
-I used an AI coding assistant to find the bugs, write the patches and
-the test scripts, and draft the commit messages and this cover letter
-(see Documentation/process/generated-content.rst). I've reviewed it all
-myself.
-
+Fixes: bdd229ab26be ("ASoC: rt5682s: Add driver for ALC5682I-VS codec")
+Cc: stable@vger.kernel.org # c580cd416b68: ASoC: codecs: rt5682s: Move mclk acquisition to the i2c probe
+Cc: stable@vger.kernel.org
 Signed-off-by: Lewis Lakerink <lewis@retsim.com>
 ---
-Lewis Lakerink (3):
-      ASoC: codecs: rt5682s: Register the DAI clocks in the i2c probe
-      ASoC: codecs: rt5682s: Don't reset the codec when the card goes away
-      ASoC: codecs: rt5682s: Fix a NULL dereference if calibration fails
+ sound/soc/codecs/rt5682s.c | 24 +++++++++++++-----------
+ 1 file changed, 13 insertions(+), 11 deletions(-)
 
- sound/soc/codecs/rt5682s.c | 38 +++++++++++++++++++++++++-------------
- 1 file changed, 25 insertions(+), 13 deletions(-)
----
-base-commit: d496a20e49f7b4fe3c376e9364d70e107600b9a4
-change-id: 20270101-upstream-rt5682s-card-rebind-e9949c32d4ac
+diff --git a/sound/soc/codecs/rt5682s.c b/sound/soc/codecs/rt5682s.c
+index 136a0bffc7..bace0ad463 100644
+--- a/sound/soc/codecs/rt5682s.c
++++ b/sound/soc/codecs/rt5682s.c
+@@ -2517,7 +2517,7 @@ static int rt5682s_set_bias_level(struct snd_soc_component *component,
+ static bool rt5682s_clk_check(struct rt5682s_priv *rt5682s)
+ {
+ 	if (!rt5682s->master[RT5682S_AIF1]) {
+-		dev_dbg(rt5682s->component->dev, "dai clk fmt not set correctly\n");
++		dev_dbg(regmap_get_device(rt5682s->regmap), "dai clk fmt not set correctly\n");
+ 		return false;
+ 	}
+ 	return true;
+@@ -2681,10 +2681,11 @@ static unsigned long rt5682s_bclk_recalc_rate(struct clk_hw *hw,
+ {
+ 	struct rt5682s_priv *rt5682s =
+ 		container_of(hw, struct rt5682s_priv, dai_clks_hw[RT5682S_DAI_BCLK_IDX]);
+-	struct snd_soc_component *component = rt5682s->component;
+ 	unsigned int bclks_per_wclk;
+ 
+-	bclks_per_wclk = snd_soc_component_read(component, RT5682S_TDM_TCON_CTRL_1);
++	/* This is called on registration, before there is a component */
++	if (regmap_read(rt5682s->regmap, RT5682S_TDM_TCON_CTRL_1, &bclks_per_wclk))
++		return 0;
+ 
+ 	switch (bclks_per_wclk & RT5682S_TDM_BCLK_MS1_MASK) {
+ 	case RT5682S_TDM_BCLK_MS1_256:
+@@ -2778,10 +2779,8 @@ static const struct clk_ops rt5682s_dai_clk_ops[RT5682S_DAI_NUM_CLKS] = {
+ 	},
+ };
+ 
+-static int rt5682s_register_dai_clks(struct snd_soc_component *component)
++static int rt5682s_register_dai_clks(struct rt5682s_priv *rt5682s, struct device *dev)
+ {
+-	struct device *dev = component->dev;
+-	struct rt5682s_priv *rt5682s = snd_soc_component_get_drvdata(component);
+ 	struct rt5682s_platform_data *pdata = &rt5682s->pdata;
+ 	struct clk_hw *dai_clk_hw;
+ 	int i, ret;
+@@ -2841,13 +2840,12 @@ static int rt5682s_register_dai_clks(struct snd_soc_component *component)
+ 	return 0;
+ }
+ 
+-static int rt5682s_dai_probe_clks(struct snd_soc_component *component)
++static int rt5682s_dai_probe_clks(struct rt5682s_priv *rt5682s, struct device *dev)
+ {
+-	struct rt5682s_priv *rt5682s = snd_soc_component_get_drvdata(component);
+ 	int ret;
+ 
+ 	/* Register CCF DAI clock control */
+-	ret = rt5682s_register_dai_clks(component);
++	ret = rt5682s_register_dai_clks(rt5682s, dev);
+ 	if (ret)
+ 		return ret;
+ 
+@@ -2857,7 +2855,7 @@ static int rt5682s_dai_probe_clks(struct snd_soc_component *component)
+ 	return 0;
+ }
+ #else
+-static inline int rt5682s_dai_probe_clks(struct snd_soc_component *component)
++static inline int rt5682s_dai_probe_clks(struct rt5682s_priv *rt5682s, struct device *dev)
+ {
+ 	return 0;
+ }
+@@ -2869,7 +2867,7 @@ static int rt5682s_probe(struct snd_soc_component *component)
+ 
+ 	rt5682s->component = component;
+ 
+-	return rt5682s_dai_probe_clks(component);
++	return 0;
+ }
+ 
+ static void rt5682s_remove(struct snd_soc_component *component)
+@@ -3306,6 +3304,10 @@ static int rt5682s_i2c_probe(struct i2c_client *i2c)
+ 		break;
+ 	}
+ 
++	ret = rt5682s_dai_probe_clks(rt5682s, &i2c->dev);
++	if (ret)
++		return ret;
++
+ 	INIT_DELAYED_WORK(&rt5682s->jack_detect_work, rt5682s_jack_detect_handler);
+ 	INIT_DELAYED_WORK(&rt5682s->jd_check_work, rt5682s_jd_check_handler);
+ 
 
-Best regards,
---  
-Lewis Lakerink <lewis@retsim.com>
+-- 
+2.53.0.697.g625c4fb2daa
 
