@@ -1,67 +1,58 @@
 From: Emir Faruk Topal <topalemirfaruk1@gmail.com>
-Date: Sat, 02 Jan 2027 14:45:24 +0300
-Subject: [PATCH v2 2/2] insert-sys-cert: match System.map symbol names
- exactly
+Subject: [PATCH v2 0/4] tools/mm/page_owner_sort: fix memory handling bugs
+Date: Sat, 02 Jan 2027 14:45:26 +0300
+Message-Id: <20270102-b4-page-owner-sort-fixes-v2-0-98ae62354c64@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270102-insert-sys-cert-fixes-v2-2-7dde0f044c1e@gmail.com>
-References: <20270102-insert-sys-cert-fixes-v2-0-7dde0f044c1e@gmail.com>
-In-Reply-To: <20270102-insert-sys-cert-fixes-v2-0-7dde0f044c1e@gmail.com>
-To: zohar@linux.ibm.com, dhowells@redhat.com, jarkko@kernel.org
-Cc: linux-kernel@vger.kernel.org, keyrings@vger.kernel.org
+X-B4-Tracking: v=1; b=H4sIAFbjOGsC/42NSw6CMBCGr0K6dkynkNa48h6GRalTqBFKOogaw
+ t0teAGX3/9cBFMKxOJcLCLRHDjEIYM6FMJ1dmgJwi2zUFIZiVJBU8FosxxfAyXgmCbw4U0MSN6
+ g11iiViLXx0S7kdvX+sf8bO7kpm1vS3SBp5g++/eMW+6PmxlBQmMrb5w+Ga3KS9vb8Di62It6X
+ dcvZUcFiNIAAAA=
+X-Change-ID: 20270102-b4-page-owner-sort-fixes-1ef71f613162
+To: vbabka@kernel.org, akpm@linux-foundation.org, hannes@cmpxchg.org, 
+ david@kernel.org
+Cc: caoyixuan2019@email.szu.edu.cn, linux-mm@kvack.org, audra@redhat.com, 
+ topalemirfaruk1@gmail.com, ziy@nvidia.com, surenb@google.com, 
+ mhocko@suse.com, brendan.jackman@linux.dev, liam@infradead.org, 
+ rppt@kernel.org, aquini@redhat.com
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798890323; l=1459;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798890327; l=1202;
  i=topalemirfaruk1@gmail.com; s=20270102; h=from:subject:message-id;
- bh=R43g6vaJXG3DFv835JOJpBWLft8EAeKkwGSRsdEjewY=;
- b=TOlqWr0rC8Xb2jl7Kf5NCC2h5C7Qml6qbFJkaIwUy/wrhxEcrAoDcn5CZwe+5B26A8m0/GJmY
- hjhTBJHEDXbCwx0Molt3FFb35n6cX1o/P1VR5qQ/PWDELyhNjEyEjNC
+ bh=ZVpYc7MjjtLI2szVDE4DQvwZ4E2+4RDN0QzOrneMgLc=;
+ b=CPr3bYd4FEyV15O5COU9tH07ixPCNpIH39xJYIrY+0PTwwqBwKbtpJpuP7AiSS4lnKN9aY2O8
+ 8N6jIhlRvVJA4CWnDN9B1+pAlu7JW5CDEU5n6EnHq0xlORr3vilWBsa
 X-Developer-Key: i=topalemirfaruk1@gmail.com; a=ed25519;
  pk=sJyGqxY2+7IhwfepHMbk+wkQRiIqWUk3jbsPfB4XWlc=
 X-Endpoint-Received: by B4 Relay for topalemirfaruk1@gmail.com/20270102 with auth_id=2091
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Emir Faruk Topal <linuxgundem@protonmail.com>
+This series contains four fixes for tools/mm/page_owner_sort.c found
+with AddressSanitizer: an out-of-bounds read of non-terminated record
+text, an overlapping copy when stripping timestamps, a read before the
+start of a record in get_allocator(), and the use of stale or
+uninitialized data from ext_buf.
 
-When the ELF symbol table is missing, get_symbol_from_map() finds a
-symbol by searching each System.map line with strstr().  strstr()
-matches a substring, so the name "system_extra_cert" also matches the
-line for "system_extra_cert_used".
-
-If "system_extra_cert_used" appears first, the certificate symbol is
-resolved to that other symbol.  The reserved size is then computed as
-zero, and insertion fails with "Certificate is larger than the reserved
-area!" even though the certificate fits.
-
-Compare the symbol name at the end of the line instead.  Terminate the
-line at the newline, take the text after the last space, and require an
-exact match.
-
-Fixes: c4c361059585 ("KEYS: Reserve an extra certificate symbol for inserting without recompiling")
 Signed-off-by: Emir Faruk Topal <linuxgundem@protonmail.com>
 ---
- scripts/insert-sys-cert.c | 6 ++++--
- 1 file changed, 4 insertions(+), 2 deletions(-)
+Changes in v2:
+- Update author and Signed-off-by email address; no code changes.
+v1: https://lore.kernel.org/linux-mm/20270102-b4-page-owner-sort-fixes-v1-0-ba4f7c687623@gmail.com/
 
-diff --git a/scripts/insert-sys-cert.c b/scripts/insert-sys-cert.c
-index 46c8b9b8d8..ebc4ca8f9c 100644
---- a/scripts/insert-sys-cert.c
-+++ b/scripts/insert-sys-cert.c
-@@ -109,9 +109,11 @@ static void get_symbol_from_map(Elf_Ehdr *hdr, FILE *f, char *name,
- 			err("Missing line ending.\n");
- 			return;
- 		}
--		n = strstr(l, name);
--		if (n)
-+		*p = '\0';
-+		n = strrchr(l, ' ');
-+		if (n && strcmp(n + 1, name) == 0)
- 			break;
-+		n = NULL;
- 	}
- 	if (!n) {
- 		err("Unable to find symbol: %s\n", name);
+---
+Emir Faruk Topal (4):
+      tools/mm/page_owner_sort: NUL-terminate record text before remove_pattern()
+      tools/mm/page_owner_sort: use memmove() to strip the timestamp
+      tools/mm/page_owner_sort: avoid reading before the record in get_allocator()
+      tools/mm/page_owner_sort: reset the PFN line before reading each record
 
--- 
-2.47.3
+ tools/mm/page_owner_sort.c | 17 ++++++++++++-----
+ 1 file changed, 12 insertions(+), 5 deletions(-)
+---
+base-commit: 4282ca8931bb8199f569bb2bb46752b22b6b31f4
+change-id: 20270102-b4-page-owner-sort-fixes-1ef71f613162
+
+Best regards,
+--  
+Emir Faruk Topal <topalemirfaruk1@gmail.com>
 
