@@ -1,147 +1,103 @@
 From: Fedor Truntsev <ftruncev@gmail.com>
-Date: Sat, 02 Jan 2027 05:57:29 -0600
-Subject: [PATCH] sched_ext: avoid non-atomic full-mask writes to idle_smts
+Date: Sat, 02 Jan 2027 05:57:34 -0600
+Subject: [PATCH] futex: avoid redundant hash allocations while resize is
+ pending
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270102-scx-idle-smt-atomic-v1-1-d868bc2dcf83@gmail.com>
-X-B4-Tracking: v=1; b=H4sIACjmOGsC/x2MQQqAMAzAviI9W9gKOvQr4kFn1YJTWUWE4d8dH
- hNIEihHYYW2SBD5FpVjz2DLAvw67AujTJmBDDljDaH6J6uNUcOFw3UE8WiZamcacjxWkMsz8iz
- Pf+369/0Aiaw2DmUAAAA=
-To: changwoo@igalia.com, tj@kernel.org, void@manifault.com, 
- arighi@nvidia.com
-Cc: mingo@redhat.com, sched-ext@lists.linux.dev, 
- linux-kernel@vger.kernel.org, peterz@infradead.org, 
+Message-Id: <20270102-futex-phash-skip-redundant-alloc-v1-1-d959c7e7ab07@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAC3mOGsC/x3NQQqDMBBA0avIrB2IgzWlVykuYjKaoRJDRosg3
+ r2hy7f5/wLlIqzwai4o/BWVLVV0bQM+urQwSqgGMmRNZwjnY+cTc3QaUT+SsXA4UnBpR7eum0c
+ 7PPonTVNvyUPN5MKznP/Fe7zvH4vCTOdyAAAA
+To: tglx@kernel.org, mingo@redhat.com, peterz@infradead.org
+Cc: andrealmeid@igalia.com, linux-kernel@vger.kernel.org, 
+ dvhart@infradead.org, bigeasy@linutronix.de, dave@stgolabs.net, 
  Fedor Truntsev <ftruncev@gmail.com>
 X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798891048; l=4396;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798891053; l=2999;
  i=ftruncev@gmail.com; s=20270101; h=from:subject:message-id;
- bh=l5rCys32AuSQM1myjN4bvgccNP189Pc6Fee/Mo7WiMM=;
- b=tWkrGl6CCyG79SOx2l6FlLJyjqUt1LV5PgzJwKAPJ1L0l4lQriRsKcdw/43MWnNUb0Mv7n1nf
- 2i/3gyMAtLNA1mcYC/P+TWn6ooZDiUAxeXGYtN3LHsZ2I1yu7qUoqQj
+ bh=79UBdn8jzPaRrVgxoTE4WgE/D2uq/s7aoUAdZyEvmnA=;
+ b=vE69/C8XpzquARYDjVVKmAtLZOcEgsz1E4j8Wo0ypI5BwZuCjY9Rr2AlKBQ6Cy4eQrgSe0rxc
+ l6qSJkQvs6KADJ7aewaDRLN5rxueKJa3pypwIHHAcqBHKLW3cHV5fLR
 X-Developer-Key: i=ftruncev@gmail.com; a=ed25519;
  pk=gOiF6ZDBg7UvEnd2gP8u7/MWbBAQrRWPdd7GOrA51t4=
 X-Endpoint-Received: by B4 Relay for ftruncev@gmail.com/20270101 with auth_id=2089
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Both update_builtin_idle() and scx_idle_test_and_clear_cpu() update the
-shared per-node idle_smts cpumask using non-atomic cpumask_or(),
-cpumask_andnot(), and __cpumask_clear_cpu() without holding any lock.
+During thread creation bursts (e.g. spawning a thread pool via
+pthread_create()), copy_process() calls futex_hash_allocate_default()
+on every clone().
 
-Because cpumask_or() and cpumask_andnot() run non-atomic
-read-modify-write loops across all BITS_TO_LONGS(nr_cpumask_bits) words
-of idle_smts -- including words where cpu_smt_mask(cpu) has no bits
-set -- this causes two issues on SMT systems:
+Once a resize is initiated, the replacement table stays parked in
+mm->futex.phash.hash_new until the old hash finishes its RCU grace
+period and reference count drain, while mm->futex.phash.hash still
+points to the smaller table. Every subsequent clone() during that grace
+period sees current_buckets < buckets in futex_hash_allocate_default(),
+enters futex_hash_allocate(), allocates a full futex_private_hash via
+kvzalloc_flex(), initializes all hash bucket spinlocks, acquires
+mm->futex.phash.lock, finds that hash_new is already at least as large
+(or custom), and immediately discards the newly allocated table via
+kvfree().
 
-1. Concurrent updates from unrelated physical cores race non-atomically
-   on shared words (and across words where smt[k] == 0), allowing one
-   CPU's non-atomic writeback of old | 0 or old & ~0 to silently lose
-   an unrelated core's idle_smts update and triggering KCSAN races.
-2. Every idle/busy transition dirties every cacheline of idle_smts
-   regardless of nr_cpu_ids, and update_builtin_idle(cpu, false)
-   rewrites the entire mask even when the first sibling already cleared
-   the core's bits.
+For automatic (!custom) resizes once a hash already exists, check
+mm->futex.phash.hash and mm->futex.phash.hash_new under
+mm->futex.phash.lock before calling kvzalloc_flex(). If an existing or
+already-pending hash already satisfies the requested slot count (or is
+custom / global-hash), attempt to complete the pending pivot via
+__futex_pivot_hash() and return 0 without allocating or freeing a
+throwaway table.
 
-Replace the non-atomic full-mask operations with per-sibling
-test-before-write atomic cpumask_set_cpu() / cpumask_clear_cpu()
-helpers, preserving the offline @cpu fallback in scx_idle_clear_smt().
-Unrelated cores' bits and cachelines are never written, lost updates
-across independent cores are eliminated, and waking a second SMT
-sibling becomes a read-only cache hit.
+Tested on Linux 7.4.0 x86_64 KVM (AMD Ryzen 9 7950X, 64 vCPU,
+CONFIG_FUTEX_PRIVATE_HASH=y, CONFIG_PROVE_LOCKING=y, 0 warnings)
+spawning 256 threads in a burst across 5 fresh processes (verified
+final hash size 256 via PR_FUTEX_HASH_GET_SLOTS):
 
-Compiled with W=1 (0 new warnings) on Linux 7.4.0 x86_64 with both
-CONFIG_SCHED_SMT=y and CONFIG_SCHED_SMT=n.
+  Pair 1: 157.85 ms -> 126.50 ms (-19.9%, 1.25x faster)
+  Pair 2: 130.53 ms -> 107.89 ms (-17.3%, 1.21x faster)
+
+Compiled with W=1 (0 warnings) for both CONFIG_FUTEX_PRIVATE_HASH=y
+and CONFIG_FUTEX_PRIVATE_HASH=n.
 
 Signed-off-by: Fedor Truntsev <ftruncev@gmail.com>
 ---
- kernel/sched/ext/idle.c | 55 ++++++++++++++++++++++++++++++-------------------
- 1 file changed, 34 insertions(+), 21 deletions(-)
+ kernel/futex/core.c | 20 ++++++++++++++++++++
+ 1 file changed, 20 insertions(+)
 
-diff --git a/kernel/sched/ext/idle.c b/kernel/sched/ext/idle.c
-index 1e7b26869..eaa3fe509 100644
---- a/kernel/sched/ext/idle.c
-+++ b/kernel/sched/ext/idle.c
-@@ -77,6 +77,35 @@ static int scx_cpu_node_if_enabled(int cpu)
- 	return cpu_to_node(cpu);
- }
- 
-+static void scx_idle_set_smt(struct cpumask *idle_smts,
-+			     const struct cpumask *smt)
-+{
-+	int i;
-+
-+	for_each_cpu(i, smt) {
-+		if (!cpumask_test_cpu(i, idle_smts))
-+			cpumask_set_cpu(i, idle_smts);
-+	}
-+}
-+
-+static void scx_idle_clear_smt(struct cpumask *idle_smts,
-+			       const struct cpumask *smt, int cpu)
-+{
-+	int i;
-+
-+	for_each_cpu(i, smt) {
-+		if (cpumask_test_cpu(i, idle_smts))
-+			cpumask_clear_cpu(i, idle_smts);
-+	}
-+	/*
-+	 * If offline, @cpu is not its own sibling and scx_pick_idle_cpu() can
-+	 * get caught in an infinite loop as @cpu is never cleared from the
-+	 * idle SMT mask. Ensure that @cpu is eventually cleared.
-+	 */
-+	if (cpumask_test_cpu(cpu, idle_smts))
-+		cpumask_clear_cpu(cpu, idle_smts);
-+}
-+
- static bool scx_idle_test_and_clear_cpu(int cpu)
- {
- 	int node = scx_cpu_node_if_enabled(cpu);
-@@ -87,25 +116,9 @@ static bool scx_idle_test_and_clear_cpu(int cpu)
- 	 * cluster is not wholly idle either way. This also prevents
- 	 * scx_pick_idle_cpu() from getting caught in an infinite loop.
- 	 */
--	if (sched_smt_active()) {
--		const struct cpumask *smt = cpu_smt_mask(cpu);
--		struct cpumask *idle_smts = idle_cpumask(node)->smt;
--
--		/*
--		 * If offline, @cpu is not its own sibling and
--		 * scx_pick_idle_cpu() can get caught in an infinite loop as
--		 * @cpu is never cleared from the idle SMT mask. Ensure that
--		 * @cpu is eventually cleared.
--		 *
--		 * NOTE: Use cpumask_intersects() and cpumask_test_cpu() to
--		 * reduce memory writes, which may help alleviate cache
--		 * coherence pressure.
--		 */
--		if (cpumask_intersects(smt, idle_smts))
--			cpumask_andnot(idle_smts, idle_smts, smt);
--		else if (cpumask_test_cpu(cpu, idle_smts))
--			__cpumask_clear_cpu(cpu, idle_smts);
--	}
-+	if (sched_smt_active())
-+		scx_idle_clear_smt(idle_cpumask(node)->smt,
-+				   cpu_smt_mask(cpu), cpu);
- 
- 	return cpumask_test_and_clear_cpu(cpu, idle_cpus);
- }
-@@ -736,9 +749,9 @@ static void update_builtin_idle(int cpu, bool idle)
- 			 */
- 			if (!cpumask_subset(smt, idle_cpus))
- 				return;
--			cpumask_or(idle_smts, idle_smts, smt);
-+			scx_idle_set_smt(idle_smts, smt);
- 		} else {
--			cpumask_andnot(idle_smts, idle_smts, smt);
-+			scx_idle_clear_smt(idle_smts, smt, cpu);
+diff --git a/kernel/futex/core.c b/kernel/futex/core.c
+index adf512aa9..5b76e36cc 100644
+--- a/kernel/futex/core.c
++++ b/kernel/futex/core.c
+@@ -1896,6 +1896,26 @@ static int futex_hash_allocate(unsigned int hash_slots, unsigned int flags)
  		}
  	}
- }
+ 
++	if (!custom && rcu_access_pointer(mm->futex.phash.hash)) {
++		scoped_guard(mutex, &mm->futex.phash.lock) {
++			struct futex_private_hash *cur, *new;
++
++			cur = rcu_dereference_protected(mm->futex.phash.hash,
++							lockdep_is_held(&mm->futex.phash.lock));
++			if (cur && (cur->custom || !cur->hash_mask ||
++				    cur->hash_mask + 1 >= hash_slots))
++				return 0;
++
++			new = mm->futex.phash.hash_new;
++			if (new && (new->custom || !new->hash_mask ||
++				    new->hash_mask + 1 >= hash_slots)) {
++				mm->futex.phash.hash_new = NULL;
++				__futex_pivot_hash(mm, new);
++				return 0;
++			}
++		}
++	}
++
+ 	if (!mm->futex.phash.ref) {
+ 		unsigned int __percpu *ref = alloc_percpu(unsigned int);
+ 
 
 ---
 base-commit: 4282ca8931bb8199f569bb2bb46752b22b6b31f4
-change-id: 20270102-scx-idle-smt-atomic-1e2670927eb5
+change-id: 20270102-futex-phash-skip-redundant-alloc-765482bb472c
 
 Best regards,
 -- 
