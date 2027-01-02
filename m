@@ -1,53 +1,60 @@
 From: Emir Faruk Topal <topalemirfaruk1@gmail.com>
-Subject: [PATCH v2 0/2] insert-sys-cert: fix certificate comparison and
- System.map lookup
-Date: Sat, 02 Jan 2027 14:45:22 +0300
-Message-Id: <20270102-insert-sys-cert-fixes-v2-0-7dde0f044c1e@gmail.com>
+Date: Sat, 02 Jan 2027 14:45:23 +0300
+Subject: [PATCH v2 1/2] insert-sys-cert: compare certificates with memcmp()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAFLjOGsC/4WNSw6CQBBEr0J6bZv5kICuvIdhMYwNtJFPppFIC
- Hd3Bg/grl+6XtUGQoFJ4JptEGhh4XGIYE4Z+M4NLSE/IoNRplBaGeQhGjPKKujT0fCHBG1ZXKi
- 2hvJGQ3SnQMcjqvfqx/Kun+TnVJYSHcs8hvUYXnTK/dtYNCq0tXE2V85Tmd/a3vHr7Mceqn3fv
- wzav97MAAAA
-X-Change-ID: 20270102-insert-sys-cert-fixes-3879eb32e4f1
+Message-Id: <20270102-insert-sys-cert-fixes-v2-1-7dde0f044c1e@gmail.com>
+References: <20270102-insert-sys-cert-fixes-v2-0-7dde0f044c1e@gmail.com>
+In-Reply-To: <20270102-insert-sys-cert-fixes-v2-0-7dde0f044c1e@gmail.com>
 To: zohar@linux.ibm.com, dhowells@redhat.com, jarkko@kernel.org
 Cc: linux-kernel@vger.kernel.org, keyrings@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798890323; l=924;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798890323; l=1450;
  i=topalemirfaruk1@gmail.com; s=20270102; h=from:subject:message-id;
- bh=OCrEjFZGezdsaJ0tadYvwhmwRZpccstPoWYol/PkoZQ=;
- b=VFnk7DZglqNOqOi0mk6xTIVqey0FC6vNK5ODAFHKJGWTz0vugPkz6xTL9eJZS5Gj2YVJtxn4t
- 0w5SIWGHx6gAxxczETBUEIeoaQQwfkxmRlBMuAgZdK6MXXpzqS40+jU
+ bh=97JwJHpMvkK8wXFcWPXbRNgL5ius9+48iJazigrFXPU=;
+ b=pJag2AASy3yNlcYUYA2U8hISu+aC9G5vIQil11Jdqlop2MBt/is2CBQoLDG2UbmEdGSmuxUPb
+ QB09WUvqUv9DChXnpjSfKi+dDt1bLiIWBgAC3GJOtbPU+u8SgZ+LfDU
 X-Developer-Key: i=topalemirfaruk1@gmail.com; a=ed25519;
  pk=sJyGqxY2+7IhwfepHMbk+wkQRiIqWUk3jbsPfB4XWlc=
 X-Endpoint-Received: by B4 Relay for topalemirfaruk1@gmail.com/20270102 with auth_id=2091
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Two fixes for scripts/insert-sys-cert.c:
+From: Emir Faruk Topal <linuxgundem@protonmail.com>
 
-- Compare stored and new certificates with memcmp() instead of strncmp(),
-  so DER data containing NUL bytes is compared in full.
-- Match System.map symbol names exactly instead of with strstr(), so
-  system_extra_cert is not confused with system_extra_cert_used.
+insert-sys-cert skips the write when the certificate already stored in
+vmlinux has the same size and contents as the new file.  The comparison
+uses strncmp(), which stops at the first NUL byte.
 
+X.509 certificates are DER encoded and normally contain NUL bytes.  If a
+new certificate has the same size as the stored one and the same bytes
+up to the first NUL, strncmp() reports a match even when later bytes
+differ.  The tool then prints "Certificate was already inserted.",
+exits successfully, and leaves vmlinux unchanged.
+
+Compare the certificate bytes with memcmp() instead.  A certificate
+that is actually identical is still reported as already inserted.
+
+Fixes: c4c361059585 ("KEYS: Reserve an extra certificate symbol for inserting without recompiling")
+Signed-off-by: Emir Faruk Topal <linuxgundem@protonmail.com>
 ---
-Changes in v2:
-- Update author and Signed-off-by email address; no code changes.
-v1: https://lore.kernel.org/all/20270102-insert-sys-cert-fixes-v1-0-3b2a340ace84@gmail.com/
+ scripts/insert-sys-cert.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
 
----
-Emir Faruk Topal (2):
-      insert-sys-cert: compare certificates with memcmp()
-      insert-sys-cert: match System.map symbol names exactly
+diff --git a/scripts/insert-sys-cert.c b/scripts/insert-sys-cert.c
+index 8902836c23..46c8b9b8d8 100644
+--- a/scripts/insert-sys-cert.c
++++ b/scripts/insert-sys-cert.c
+@@ -387,7 +387,7 @@ int main(int argc, char **argv)
+ 
+ 	/* If the existing cert is the same, don't overwrite */
+ 	if (cert_size == *used &&
+-	    strncmp(cert_sym.content, cert, cert_size) == 0) {
++	    memcmp(cert_sym.content, cert, cert_size) == 0) {
+ 		warn("Certificate was already inserted.\n");
+ 		exit(EXIT_SUCCESS);
+ 	}
 
- scripts/insert-sys-cert.c | 8 +++++---
- 1 file changed, 5 insertions(+), 3 deletions(-)
----
-base-commit: 4282ca8931bb8199f569bb2bb46752b22b6b31f4
-change-id: 20270102-insert-sys-cert-fixes-3879eb32e4f1
-
-Best regards,
---  
-Emir Faruk Topal <topalemirfaruk1@gmail.com>
+-- 
+2.47.3
 
