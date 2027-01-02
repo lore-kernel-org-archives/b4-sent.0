@@ -1,183 +1,68 @@
-From: Edward Jessen <edwardjessen@gmail.com>
-Date: Fri, 01 Jan 2027 22:27:16 -0600
-Subject: [PATCH v3 4/4] media: venus: venc: use static capture buffer mode
- on HFI 1xx/3xx
+From: Mikhail Nezhinsky <mikhail.nezhinsky@gmail.com>
+Subject: [PATCH v2 0/2] Fix an interpolation overflow and the ncpXXwm474
+ table
+Date: Sat, 02 Jan 2027 05:34:07 +0100
+Message-Id: <20270102-ntc-wm474-v2-0-cafc57b2c2c5@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270101-venus-hfi3xx-v3-4-723af9df0770@gmail.com>
-References: <20270101-venus-hfi3xx-v3-0-723af9df0770@gmail.com>
-In-Reply-To: <20270101-venus-hfi3xx-v3-0-723af9df0770@gmail.com>
-To: Vikash Garodia <vikash.garodia@oss.qualcomm.com>, 
- Dikshita Agarwal <dikshita.agarwal@oss.qualcomm.com>, 
- Bryan O'Donoghue <bod@kernel.org>, 
- Mauro Carvalho Chehab <mchehab@kernel.org>, 
- Vishnu Reddy <busanna.reddy@oss.qualcomm.com>, 
- Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>, 
- Stanimir Varbanov <stanimir.varbanov@linaro.org>, 
- Hans Verkuil <hverkuil@kernel.org>, Tomasz Figa <tfiga@chromium.org>, 
- Alexandre Courbot <acourbot@chromium.org>
-Cc: linux-media@vger.kernel.org, linux-arm-msm@vger.kernel.org, 
- Mauro Carvalho Chehab <mchehab+samsung@kernel.org>, 
- Edward Jessen <edwardjessen@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/02Nyw6CMBAAf4Xs2Zpu5aUn/8NwKHWBNVJMi6gh/
+ XdbvHicZDKzgifH5OGUreBoYc+TjaB2GZhB254EXyODkqpEdZDCzka8xrzKxbEs60LVigqNEP2
+ Ho47fW+vS/Ng/2xuZOQWSMbCfJ/fZZgsmL3UriRL/ugsKKToilKZuUROe+1HzfW+mEZoQwhcIb
+ yuCtAAAAA==
+X-Change-ID: 20261230-ntc-wm474-96685282e5a1
+To: Guenter Roeck <linux@roeck-us.net>, 
+ Dmitry Torokhov <dmitry.torokhov@gmail.com>, 
+ Sebastian Reichel <sre@kernel.org>
+Cc: Linus Walleij <linusw@kernel.org>, 
+ Emil Dahl Juhl <juhl.emildahl@gmail.com>, 
+ Sascha Hauer <s.hauer@pengutronix.de>, linux-hwmon@vger.kernel.org, 
+ linux-pm@vger.kernel.org, linux-input@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, stable@vger.kernel.org, 
+ Mikhail Nezhinsky <mikhail.nezhinsky@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798864032; l=5525;
- i=edwardjessen@gmail.com; h=from:subject:message-id;
- bh=Via4OiqmRJbFRzxyQLXTK5sqQqqgMliMqNMO6cBYOWI=;
- b=GARMXsrHKN8qq6HRSSTx4JRAKDeZkeY1Yqh4LDeYSkx+yCqpVIylE9Y/0OpaCFvEeVtJ8Zo0K
- H3JInErDiObBf6OB7Ja1K+fRJjBnVXhtwIB7pMTYHuUucberuBv6qEY
-X-Developer-Key: i=edwardjessen@gmail.com; a=ed25519;
- pk=i/CaLjB/3M5LmIrYjEEcl4NadtmQXb5CS2fgn8A5PkQ=
-X-Endpoint-Received: by B4 Relay for edwardjessen@gmail.com/default with auth_id=2081
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798864448; l=1320;
+ i=mikhail.nezhinsky@gmail.com; s=20261230; h=from:subject:message-id;
+ bh=/N0z4HEVmMoTSwJCcEuRiyWena8m32jN1Ds8eBcuSoQ=;
+ b=b/gJg965z8wBeIkrX6BzMekO4xPFWOEmgMzQD7QiN5PdZp1mbYVkypAsyjgtlEqmoN66qTPHR
+ oZpG6mxHC5LClOcrjHX4VdQ4dePR9nRU9eL7V/xexQAyp6VIpQflNdW
+X-Developer-Key: i=mikhail.nezhinsky@gmail.com; a=ed25519;
+ pk=GPXxywd0/I6QsnzylsA6w4lYLXfW18h5IFahcmpO55w=
+X-Endpoint-Received: by B4 Relay for mikhail.nezhinsky@gmail.com/20261230 with auth_id=2051
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-HFI 1xx/3xx encoder firmware does not implement
-HFI_PROPERTY_PARAM_BUFFER_ALLOC_MODE and operates in static output
-buffer mode even when SYS_INIT capabilities advertise dynamic mode.
+fixp_linear_interpolate() overflows with tables of ntc_thermistor and of
+the Samsung batteries. Patch 1 fixes the helper. Patch 2 corrects the
+NCP18WM474 table, whose new values need patch 1.
 
-Return false from is_dynamic_bufmode() for encoder sessions on
-IS_V1() || IS_V3(), and match static firmware buffer-lifetime rules:
-- Restrict dst_vq->io_modes to VB2_MMAP on IS_V1() || IS_V3() so
-  userspace cannot swap DMABUF/USERPTR DMA backing mid-stream while
-  firmware holds registered addresses.
-- Disable VIDIOC_CREATE_BUFS via v4l2_disable_ioctl() in venc_probe()
-  on IS_V1() || IS_V3() so both v4l2-compliance and userspace buffer
-  pools (e.g. GStreamer v4l2bufferpool) correctly detect that dynamic
-  buffer creation is unsupported without breaking count == 0 probes or
-  hitting mid-stream -EBUSY failures.
-- Query HFI_BUFFER_OUTPUT buffer requirements dynamically via
-  venc_cap_num_buffers() using max(count_actual, count_min) to match
-  venc_verify_conf(), instead of hardcoding a minimum buffer count.
-- Keep runtime PM active across the buffer-requirement HFI queries in
-  venc_queue_setup() and deinit (or abort) the HFI session on error if
-  no buffers are allocated yet so a firmware session slot is not leaked.
+The series crosses trees: fixp-arith.h has no MAINTAINERS entry of its
+own, and its last changes went through Dmitry Torokhov. Guenter, could
+you take both through hwmon, if Dmitry and Sebastian agree? Otherwise
+patch 1 has to go in first.
 
-Tested on Motorola Moto X4 (XT1900-1, SDM630 / Venus 4.4 /
-VIDEO.VE.4.4-00060).
+AI agents found the problems and prepared the patches and this text.
+Compile-tested only, not run on hardware.
 
-Fixes: f03835204f70 ("media: venus: helpers: rename a helper function and use buffer mode from caps")
-Signed-off-by: Edward Jessen <edwardjessen@gmail.com>
 ---
- drivers/media/platform/qcom/venus/helpers.c |  9 ++++++
- drivers/media/platform/qcom/venus/venc.c    | 48 ++++++++++++++++++++++++-----
- 2 files changed, 49 insertions(+), 8 deletions(-)
+Changes in v2:
+- Move the notes on AI use and testing below "---" in both patches (Dmitry)
+- No change to the code
+- Patch 1: add Linus Walleij's Reviewed-by
+- Link to v1: https://patch.msgid.link/20270101-ntc-wm474-v1-0-fee10c8b1ae1@gmail.com
 
-diff --git a/drivers/media/platform/qcom/venus/helpers.c b/drivers/media/platform/qcom/venus/helpers.c
-index 9245fdddda7a..3d5ee8673437 100644
---- a/drivers/media/platform/qcom/venus/helpers.c
-+++ b/drivers/media/platform/qcom/venus/helpers.c
-@@ -547,6 +547,15 @@ static bool is_dynamic_bufmode(struct venus_inst *inst)
- 	if (IS_V4(core) || IS_V6(core))
- 		return true;
- 
-+	/*
-+	 * HFI 1xx/3xx encoder firmware does not implement
-+	 * HFI_PROPERTY_PARAM_BUFFER_ALLOC_MODE and operates in static output
-+	 * buffer mode even when SYS_INIT capabilities list dynamic mode.
-+	 */
-+	if (inst->session_type == VIDC_SESSION_TYPE_ENC &&
-+	    (IS_V1(core) || IS_V3(core)))
-+		return false;
-+
- 	caps = venus_caps_by_codec(core, inst->hfi_codec, inst->session_type);
- 	if (!caps)
- 		return false;
-diff --git a/drivers/media/platform/qcom/venus/venc.c b/drivers/media/platform/qcom/venus/venc.c
-index a80a89c86ba8..520c7aca48a4 100644
---- a/drivers/media/platform/qcom/venus/venc.c
-+++ b/drivers/media/platform/qcom/venus/venc.c
-@@ -1078,6 +1078,22 @@ static int venc_out_num_buffers(struct venus_inst *inst, unsigned int *num)
- 	return 0;
- }
- 
-+static int venc_cap_num_buffers(struct venus_inst *inst, unsigned int *num)
-+{
-+	enum hfi_version ver = inst->core->res->hfi_version;
-+	struct hfi_buffer_requirements bufreq;
-+	int ret;
-+
-+	ret = venus_helper_get_bufreq(inst, HFI_BUFFER_OUTPUT, &bufreq);
-+	if (ret)
-+		return ret;
-+
-+	*num = max_t(u32, bufreq.count_actual,
-+		     hfi_bufreq_get_count_min(&bufreq, ver));
-+
-+	return 0;
-+}
-+
- static int venc_queue_setup(struct vb2_queue *q,
- 			    unsigned int *num_buffers, unsigned int *num_planes,
- 			    unsigned int sizes[], struct device *alloc_devs[])
-@@ -1128,10 +1144,6 @@ static int venc_queue_setup(struct vb2_queue *q,
- 	if (ret)
- 		goto put_power;
- 
--	ret = venc_pm_put(inst, false);
--	if (ret)
--		return ret;
--
- 	switch (q->type) {
- 	case V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE:
- 		*num_planes = inst->fmt_out->num_planes;
-@@ -1150,6 +1162,12 @@ static int venc_queue_setup(struct vb2_queue *q,
- 		inst->input_buf_size = sizes[0];
- 		break;
- 	case V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE:
-+		if (IS_V1(core) || IS_V3(core)) {
-+			ret = venc_cap_num_buffers(inst, &num);
-+			if (ret)
-+				break;
-+			min = max(min, num);
-+		}
- 		*num_planes = inst->fmt_cap->num_planes;
- 		*num_buffers = max(*num_buffers, min);
- 		inst->num_output_bufs = *num_buffers;
-@@ -1164,10 +1182,20 @@ static int venc_queue_setup(struct vb2_queue *q,
- 		break;
- 	}
- 
--	return ret;
-+	if (ret && !inst->buf_count) {
-+		mutex_lock(&inst->lock);
-+		if (hfi_session_deinit(inst) || inst->session_error)
-+			hfi_session_abort(inst);
-+		mutex_unlock(&inst->lock);
-+	}
-+
- put_power:
--	venc_pm_put(inst, false);
--	return ret;
-+	if (ret) {
-+		venc_pm_put(inst, false);
-+		return ret;
-+	}
-+
-+	return venc_pm_put(inst, false);
- }
- 
- static int venc_buf_init(struct vb2_buffer *vb)
-@@ -1454,7 +1482,8 @@ static int m2m_queue_init(void *priv, struct vb2_queue *src_vq,
- 		return ret;
- 
- 	dst_vq->type = V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE;
--	dst_vq->io_modes = VB2_MMAP | VB2_USERPTR | VB2_DMABUF;
-+	dst_vq->io_modes = (IS_V1(inst->core) || IS_V3(inst->core)) ?
-+			   VB2_MMAP : (VB2_MMAP | VB2_USERPTR | VB2_DMABUF);
- 	dst_vq->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_COPY;
- 	dst_vq->ops = &venc_vb2_ops;
- 	dst_vq->mem_ops = &vb2_dma_contig_memops;
-@@ -1607,6 +1636,9 @@ static int venc_probe(struct platform_device *pdev)
- 	vdev->v4l2_dev = &core->v4l2_dev;
- 	vdev->device_caps = V4L2_CAP_VIDEO_M2M_MPLANE | V4L2_CAP_STREAMING;
- 
-+	if (IS_V1(core) || IS_V3(core))
-+		v4l2_disable_ioctl(vdev, VIDIOC_CREATE_BUFS);
-+
- 	ret = video_register_device(vdev, VFL_TYPE_VIDEO, -1);
- 	if (ret)
- 		goto err_vdev_release;
+---
+Mikhail Nezhinsky (2):
+      fixp-arith: Fix overflow in fixp_linear_interpolate()
+      hwmon: (ntc_thermistor) Fix the ncpXXwm474 sensor table
 
--- 
-2.53.0
+ drivers/hwmon/ntc_thermistor.c | 66 +++++++++++++++++++++---------------------
+ include/linux/fixp-arith.h     |  3 +-
+ 2 files changed, 35 insertions(+), 34 deletions(-)
+---
+base-commit: 4282ca8931bb8199f569bb2bb46752b22b6b31f4
+change-id: 20261230-ntc-wm474-96685282e5a1
+
+Best regards,
+--  
+Mikhail Nezhinsky <mikhail.nezhinsky@gmail.com>
 
