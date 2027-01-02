@@ -1,144 +1,194 @@
 From: cross-blip <logoxtaow@proton.me>
-Date: Sat, 02 Jan 2027 21:10:47 +0300
-Subject: [PATCH RFC 1/4] platform/x86: hp-wmi: Support fixed-size WMI
- replies
+Date: Sat, 02 Jan 2027 21:10:48 +0300
+Subject: [PATCH RFC 2/4] platform/x86: hp-wmi: Prepare OMEN v1 profiles for
+ cTGP control
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270102-omen-rfc-v1-1-d615a97180f3@proton.me>
+Message-Id: <20270102-omen-rfc-v1-2-d615a97180f3@proton.me>
 References: <20270102-omen-rfc-v1-0-d615a97180f3@proton.me>
 In-Reply-To: <20270102-omen-rfc-v1-0-d615a97180f3@proton.me>
 To: Hans de Goede <hansg@kernel.org>, 
  =?utf-8?q?Ilpo_J=C3=A4rvinen?= <ilpo.jarvinen@linux.intel.com>
 Cc: platform-driver-x86@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798913477; l=4488;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798913477; l=6261;
  i=logoxtaow@proton.me; s=omen8a1a; h=from:subject:message-id;
- bh=dvjwuQLNpHFOTlmxjpEV8b7iccAyfqfq3hkL9ZL615I=;
- b=16fJ/jk5Vq04K/y+u4hYlA9pHsm5YBmYhpvGlrOWlQcJtemqAYq7qqTzFWDvUSqrVnjiUc5l6
- Jl81pPCDPQUCO649gJoYr4hfbIh0dtq8bDX7bJ4Add1gXI/fXCsSsJU
+ bh=ANQPPXRqDSCjO9cXRBbmTMeSB7FyHxU8wEmndCmziwk=;
+ b=WRiUPk6i1wRZ+e6sEUq9pShy3gY1t6Bwgt4yL70FFiSt9gpol4ZeY8LmL/ahS+m0TagMI146t
+ NUp1mVkOf+mDZj1TQnSDbGcaIZQDYSY5qO5rHrqiMSE7aRdfoGwjMCW
 X-Developer-Key: i=logoxtaow@proton.me; a=ed25519;
  pk=IEZjTGVBJht+d7k1vbwGfrxEhdKeQjr8MPCEZSJtNZw=
 X-Endpoint-Received: by B4 Relay for logoxtaow@proton.me/omen8a1a with auth_id=2100
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Reading GPU power settings before writing them back requires all
-four bytes. A short reply padded with zeroes can otherwise look like
-valid settings. A longer response may signal a different layout.
+Some OMEN firmware needs a separate GPU operation together with the
+v1 thermal mode. Store the corresponding mains adapter name in the
+board parameters and select it once at init. Keep the Victus S fan
+and thermal parameters independent.
 
-Provide an opt-in path that checks the PASS signature, status and
-exact payload length. Zero the unused input bytes for these requests
-and map firmware errors and positive transport errors to -EIO.
-Reject a bad signature or payload length with -EPROTO when the
-firmware reports success.
+For boards with this feature, check the full 128-byte method 3 reply
+to GM28 and require policy v1. Check the GM1A acknowledgment and
+reject legacy EC encodings before interpreting the selected profile.
+Use the existing OMEN timer and flags path. Limit choices to balanced
+and, when AC adapter support is enabled, performance. On 8A1A, the EC
+reported balanced when sampled about a second after a successful
+sysfs write requesting cool.
 
-Keep the existing variable-length interface and firmware status
-semantics for other requests. Reject a missing ACPI buffer or a
-short header with -EINVAL on either path.
+Retry the GM28 read once on -EIO. A single failed read at probe
+would otherwise leave hp-wmi bound without a profile provider.
+Keep malformed replies and unsupported versions fatal to setup.
+
+Leave the feature unselected until the transition handling is ready.
 
 OpenAI Codex drafted the C changes, commit message and tests.
 
 Signed-off-by: cross-blip <logoxtaow@proton.me>
 ---
- drivers/platform/x86/hp/hp-wmi.c | 36 +++++++++++++++++++++++++++---------
- 1 file changed, 27 insertions(+), 9 deletions(-)
+ drivers/platform/x86/hp/hp-wmi.c | 56 +++++++++++++++++++++++++++++++++++-----
+ 1 file changed, 50 insertions(+), 6 deletions(-)
 
 diff --git a/drivers/platform/x86/hp/hp-wmi.c b/drivers/platform/x86/hp/hp-wmi.c
-index 2c242b121036..f226186d8cce 100644
+index f226186d8cce..853285ef01ca 100644
 --- a/drivers/platform/x86/hp/hp-wmi.c
 +++ b/drivers/platform/x86/hp/hp-wmi.c
-@@ -792,16 +792,18 @@ static inline int encode_outsize_for_pvsz(int outsize)
+@@ -175,6 +175,8 @@ struct hp_wmi_board_params {
+ 	 * must not be refreshed on power source changes.
+ 	 */
+ 	bool no_power_limit_reset;
++	/* ACPI mains supply for OMEN boards that require a separate cTGP switch. */
++	const char *omen_ctgp_supply;
+ };
+ 
+ static int hp_wmi_get_fan_speed_victus_s(int fan);
+@@ -221,6 +223,7 @@ static const struct hp_wmi_board_params omen_v1_no_ec_board_params = {
+ 	.fan_profile		= &victus_s_fan_profile_params,
+ };
+ 
++static const char *omen_ctgp_supply __ro_after_init;
+ static const struct hp_wmi_board_params *active_board_params;
+ 
+ static const struct thermal_profile_params *hp_wmi_thermal_profile(void)
+@@ -1207,8 +1210,8 @@ static int omen_thermal_profile_set(int mode)
+ 	char buffer[2] = {-1, mode};
+ 	int ret;
+ 
+-	ret = hp_wmi_perform_query(HPWMI_SET_PERFORMANCE_MODE, HPWMI_GM,
+-				   &buffer, sizeof(buffer), 0);
++	ret = hp_wmi_query_internal(HPWMI_SET_PERFORMANCE_MODE, HPWMI_GM,
++				    buffer, sizeof(buffer), 0, !!omen_ctgp_supply);
+ 
+ 	if (ret)
+ 		return ret < 0 ? ret : -EINVAL;
+@@ -1223,11 +1226,30 @@ static bool is_omen_thermal_profile(void)
+ 	if (!board_name)
+ 		return false;
+ 
+-	return match_string(omen_thermal_profile_boards,
++	return omen_ctgp_supply ||
++	       match_string(omen_thermal_profile_boards,
+ 			    ARRAY_SIZE(omen_thermal_profile_boards),
+ 			    board_name) >= 0;
  }
  
- /*
-- * hp_wmi_perform_query
-+ * hp_wmi_query_internal
-  *
-  * query:	The commandtype (enum hp_wmi_commandtype)
-- * write:	The command (enum hp_wmi_command)
-+ * command:	The command (enum hp_wmi_command)
-  * buffer:	Buffer used as input and/or output
-  * insize:	Size of input buffer
-  * outsize:	Size of output buffer
-+ * strict:	Require PASS and the exact payload size for fixed-size replies.
-  *
-  * returns zero on success
-- *         an HP WMI query specific error code (which is positive)
-+ *         a positive HP firmware error code (-EIO for strict requests)
-+ *         -EPROTO for bad signature or length with strict checks and zero status
-  *         -EINVAL if the query was not successful at all
-  *         -EINVAL if the output buffer size exceeds buffersize
-  *
-@@ -811,8 +813,8 @@ static inline int encode_outsize_for_pvsz(int outsize)
-  *       buffer = kzalloc(128, GFP_KERNEL);
-  *       ret = hp_wmi_perform_query(HPWMI_BATTERY_QUERY, HPWMI_READ, buffer, 1, 128)
-  */
--static int hp_wmi_perform_query(int query, enum hp_wmi_command command,
--				void *buffer, int insize, int outsize)
-+static int hp_wmi_query_internal(int query, enum hp_wmi_command command,
-+				 void *buffer, int insize, int outsize, bool strict)
- {
- 	struct acpi_buffer input, output = { ACPI_ALLOCATE_BUFFER, NULL };
- 	struct bios_return *bios_return;
-@@ -828,7 +830,7 @@ static int hp_wmi_perform_query(int query, enum hp_wmi_command command,
- 
- 	actual_insize = max(insize, 128);
- 	bios_args_size = struct_size(args, data, actual_insize);
--	args = kmalloc(bios_args_size, GFP_KERNEL);
-+	args = kmalloc(bios_args_size, GFP_KERNEL | (strict ? __GFP_ZERO : 0));
- 	if (!args)
- 		return -ENOMEM;
- 
-@@ -851,7 +853,7 @@ static int hp_wmi_perform_query(int query, enum hp_wmi_command command,
- 		goto out_free;
- 	}
- 
--	if (obj->type != ACPI_TYPE_BUFFER ||
-+	if (obj->type != ACPI_TYPE_BUFFER || !obj->buffer.pointer ||
- 	    obj->buffer.length < sizeof(*bios_return)) {
- 		pr_warn("query 0x%x returned wrong type or too small buffer\n", query);
- 		ret = -EINVAL;
-@@ -860,14 +862,24 @@ static int hp_wmi_perform_query(int query, enum hp_wmi_command command,
- 
- 	bios_return = (struct bios_return *)obj->buffer.pointer;
- 	ret = bios_return->return_code;
--
- 	if (ret) {
-+		if (strict) {
-+			ret = -EIO;
-+			goto out_free;
-+		}
- 		if (ret != HPWMI_RET_UNKNOWN_COMMAND &&
- 		    ret != HPWMI_RET_UNKNOWN_CMDTYPE)
- 			pr_warn("query 0x%x returned error 0x%x\n", query, ret);
- 		goto out_free;
- 	}
- 
-+	/* HP returns the four bytes "PASS" on success. */
-+	if (strict && (bios_return->sigpass != 0x53534150 ||
-+		       obj->buffer.length != sizeof(*bios_return) + outsize)) {
-+		ret = -EPROTO;
-+		goto out_free;
++/*
++ * GM28 and GM21 use zero-filled requests. A single failed read can
++ * otherwise leave the system without a profile provider after probe.
++ */
++static int omen_8a1a_read(int query, void *buf, int insize, int outsize)
++{
++	int attempt, ret;
++
++	for (attempt = 0; attempt < 2; attempt++) {
++		memset(buf, 0, outsize);
++		ret = hp_wmi_query_internal(query, HPWMI_GM, buf, insize, outsize, true);
++		if (ret != -EIO)
++			break;
 +	}
 +
- 	/* Ignore output data of zero size */
- 	if (!outsize)
- 		goto out_free;
-@@ -879,7 +891,13 @@ static int hp_wmi_perform_query(int query, enum hp_wmi_command command,
- out_free:
- 	kfree(obj);
- 	kfree(args);
--	return ret;
-+	return strict && ret > 0 ? -EIO : ret;
++	return ret;
 +}
 +
-+static int hp_wmi_perform_query(int query, enum hp_wmi_command command,
-+				void *buffer, int insize, int outsize)
-+{
-+	return hp_wmi_query_internal(query, command, buffer, insize, outsize, false);
- }
+ static int omen_get_thermal_policy_version(void)
+ {
+ 	unsigned char buffer[8] = { 0 };
+@@ -1243,6 +1265,15 @@ static int omen_get_thermal_policy_version(void)
+ 			return 0;
+ 	}
  
- /*
++	if (omen_ctgp_supply) {
++		/* Method 3 wraps the design data in a 128-byte payload. */
++		u8 data[128];
++
++		ret = omen_8a1a_read(HPWMI_GET_SYSTEM_DESIGN_DATA, data,
++				     sizeof(buffer), sizeof(data));
++		return ret ? ret : data[3];
++	}
++
+ 	ret = hp_wmi_perform_query(HPWMI_GET_SYSTEM_DESIGN_DATA, HPWMI_GM,
+ 				   &buffer, sizeof(buffer), sizeof(buffer));
+ 
+@@ -2083,6 +2114,12 @@ static int platform_profile_omen_get_ec(enum platform_profile_option *profile)
+ 	if (tp < 0)
+ 		return tp;
+ 
++	/* Never interpret a legacy EC value as a v1 performance request. */
++	if (omen_ctgp_supply && tp != HP_OMEN_V1_THERMAL_PROFILE_DEFAULT &&
++	    tp != HP_OMEN_V1_THERMAL_PROFILE_PERFORMANCE &&
++	    tp != HP_OMEN_V1_THERMAL_PROFILE_COOL)
++		return -EPROTO;
++
+ 	switch (tp) {
+ 	case HP_OMEN_V0_THERMAL_PROFILE_PERFORMANCE:
+ 	case HP_OMEN_V1_THERMAL_PROFILE_PERFORMANCE:
+@@ -2131,7 +2168,8 @@ static bool has_omen_thermal_profile_ec_timer(void)
+ 	if (!board_name)
+ 		return false;
+ 
+-	return match_string(omen_timed_thermal_profile_boards,
++	return omen_ctgp_supply ||
++	       match_string(omen_timed_thermal_profile_boards,
+ 			    ARRAY_SIZE(omen_timed_thermal_profile_boards),
+ 			    board_name) >= 0;
+ }
+@@ -2152,6 +2190,8 @@ static int platform_profile_omen_set_ec(enum platform_profile_option profile)
+ 	enum hp_thermal_profile_omen_flags flags = 0;
+ 
+ 	tp_version = omen_get_thermal_policy_version();
++	if (omen_ctgp_supply && tp_version != 1)
++		return tp_version < 0 ? tp_version : -EOPNOTSUPP;
+ 
+ 	if (tp_version < 0 || tp_version > 1)
+ 		return -EOPNOTSUPP;
+@@ -2647,7 +2687,9 @@ static int platform_profile_victus_set(struct device *dev,
+ static int hp_wmi_platform_profile_probe(void *drvdata, unsigned long *choices)
+ {
+ 	if (is_omen_thermal_profile()) {
+-		set_bit(PLATFORM_PROFILE_COOL, choices);
++		/* On 8A1A the EC reported balanced after a cool request. */
++		if (!omen_ctgp_supply)
++			set_bit(PLATFORM_PROFILE_COOL, choices);
+ 	} else if (is_victus_thermal_profile()) {
+ 		set_bit(PLATFORM_PROFILE_QUIET, choices);
+ 	} else if (is_victus_s_thermal_profile()) {
+@@ -2659,7 +2701,8 @@ static int hp_wmi_platform_profile_probe(void *drvdata, unsigned long *choices)
+ 	}
+ 
+ 	set_bit(PLATFORM_PROFILE_BALANCED, choices);
+-	set_bit(PLATFORM_PROFILE_PERFORMANCE, choices);
++	if (!omen_ctgp_supply || IS_ENABLED(CONFIG_ACPI_AC))
++		set_bit(PLATFORM_PROFILE_PERFORMANCE, choices);
+ 
+ 	return 0;
+ }
+@@ -3392,6 +3435,7 @@ static void __init setup_active_board_params(void)
+ 	id = dmi_first_match(hp_wmi_feature_boards);
+ 	if (id) {
+ 		active_board_params = id->driver_data;
++		omen_ctgp_supply = active_board_params->omen_ctgp_supply;
+ 		params = hp_wmi_thermal_profile();
+ 		if (!params)
+ 			return;
 
 -- 
 2.98.0
