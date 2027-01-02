@@ -1,10 +1,11 @@
 From: Joseph Morse <still_@mailum.com>
-Date: Sat, 02 Jan 2027 12:25:49 -0500
-Subject: [PATCH 1/3] iio: resolver: ad2s90: use guard(mutex) for locking
+Date: Sat, 02 Jan 2027 12:25:50 -0500
+Subject: [PATCH 2/3] iio: proximity: srf08: use guard(mutex) and
+ scoped_guard() for locking
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270102-iio-guard-mutex-series-v1-1-53fb28228eef@mailum.com>
+Message-Id: <20270102-iio-guard-mutex-series-v1-2-53fb28228eef@mailum.com>
 References: <20270102-iio-guard-mutex-series-v1-0-53fb28228eef@mailum.com>
 In-Reply-To: <20270102-iio-guard-mutex-series-v1-0-53fb28228eef@mailum.com>
 To: =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
@@ -14,66 +15,142 @@ To: =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>,
 Cc: linux@analog.com, linux-iio@vger.kernel.org, 
  Joseph Morse <still_@mailum.com>
 X-Mailer: b4 0.14.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798910767; l=1926;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798910767; l=3864;
  i=still_@mailum.com; h=from:subject:message-id;
- bh=qvn7ledfw3BU6+5Fn/CnYse3qhZ8tM3KeHKk+Xcqw4Y=;
- b=kR768Wn4xJ4enW8QX+nL0cbp9eeZ0DhT3XNP3LRpD980js2td0JFxWWYKiZQzuQOjB/AhH9UM
- S54HNtcYRI6DoaCvd8V75V8gfhxzMdkH4i826/9zGftsuCWSqgE44dk
+ bh=NhioDNetfhV5AfJszJtryIi+BW0WXlBIXtrHu+dY854=;
+ b=1r2qCOTcpjBeBr1d0FMzF+TGWdAsCHPUFhKa06DwfZWTX3q2GaNQIz0uDBghqUWdkY+/e7C95
+ JsLpTiz4VT3DxBgb/UyRStGhyDMKoO5cFfkY/EQZOAu1kbyzjt20S2j
 X-Developer-Key: i=still_@mailum.com; a=ed25519;
  pk=d7bcGc+qnTDxWd1aJoR3V3NFdLQI+2CPCFcfY0+641o=
 X-Endpoint-Received: by B4 Relay for still_@mailum.com/default with auth_id=2077
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Replace the manual mutex_lock() and mutex_unlock() calls in
-ad2s90_read_raw() with guard(mutex). Right now, the IIO_CHAN_INFO_RAW
-case has to remember to unlock st->lock in two separate places: once if
-spi_read() fails and again after unpacking the angle value. With
-guard(mutex), the compiler handles unlocking automatically as soon as
-execution leaves the scope. That lets the error path return directly
-without repeating cleanup boilerplate. It also keeps the lock lifetime
-obvious when reading the switch statement from top to bottom. Best of
-all, nobody editing this function later can accidentally add a new early
-return and leave the mutex locked until the next reboot. Include
-linux/cleanup.h so guard() is available.
+Replace manual mutex_lock() and mutex_unlock() calls in srf08 with
+guard(mutex) and scoped_guard(mutex). Right now, functions like
+srf08_read_ranging(), srf08_write_range_mm(), and
+srf08_write_sensitivity() have to repeat mutex_unlock() before every
+single error return. Switching to guard(mutex) lets the compiler drop the
+lock automatically as soon as each function exits, while scoped_guard()
+keeps the buffer push in srf08_trigger_handler() neatly wrapped without
+jumping over a goto label. This trims repetitive unlock boilerplate and
+ensures future edits cannot accidentally return with data->lock still
+held. Include linux/cleanup.h and linux/mutex.h explicitly.
 
 Signed-off-by: Joseph Morse <still_@mailum.com>
 ---
- drivers/iio/resolver/ad2s90.c | 12 +++++-------
- 1 file changed, 5 insertions(+), 7 deletions(-)
+ drivers/iio/proximity/srf08.c | 27 +++++++++------------------
+ 1 file changed, 9 insertions(+), 18 deletions(-)
 
-diff --git a/drivers/iio/resolver/ad2s90.c b/drivers/iio/resolver/ad2s90.c
-index b7a2dcc42871157141d870556c6a5c51ee036154..98c8e3fdbe6ed9fa32be5e85b83b71a16499514a 100644
---- a/drivers/iio/resolver/ad2s90.c
-+++ b/drivers/iio/resolver/ad2s90.c
-@@ -5,6 +5,7 @@
-  * Copyright (c) 2010-2010 Analog Devices Inc.
+diff --git a/drivers/iio/proximity/srf08.c b/drivers/iio/proximity/srf08.c
+index 35eb3fd7e700c42043b55abbf7ff55dd58112111..1fb02f2f2946e7b4acc120d4790862a14d070273 100644
+--- a/drivers/iio/proximity/srf08.c
++++ b/drivers/iio/proximity/srf08.c
+@@ -12,10 +12,12 @@
+  * https://www.robot-electronics.co.uk/htm/srf02tech.htm
   */
- #include <linux/types.h>
-+#include <linux/cleanup.h>
- #include <linux/mutex.h>
- #include <linux/device.h>
- #include <linux/spi/spi.h>
-@@ -46,16 +47,13 @@ static int ad2s90_read_raw(struct iio_dev *indio_dev,
- 		*val2 = 12;
- 		return IIO_VAL_FRACTIONAL_LOG2;
- 	case IIO_CHAN_INFO_RAW:
--		mutex_lock(&st->lock);
-+		guard(mutex)(&st->lock);
-+
- 		ret = spi_read(st->sdev, st->rx, 2);
--		if (ret < 0) {
--			mutex_unlock(&st->lock);
-+		if (ret < 0)
- 			return ret;
--		}
--		*val = (((u16)(st->rx[0])) << 4) | ((st->rx[1] & 0xF0) >> 4);
--
--		mutex_unlock(&st->lock);
  
-+		*val = (((u16)(st->rx[0])) << 4) | ((st->rx[1] & 0xF0) >> 4);
- 		return IIO_VAL_INT;
- 	default:
- 		break;
++#include <linux/cleanup.h>
+ #include <linux/err.h>
+ #include <linux/i2c.h>
+ #include <linux/delay.h>
+ #include <linux/module.h>
++#include <linux/mutex.h>
+ #include <linux/bitops.h>
+ #include <linux/iio/iio.h>
+ #include <linux/iio/sysfs.h>
+@@ -120,13 +122,12 @@ static int srf08_read_ranging(struct srf08_data *data)
+ 	int ret, i;
+ 	int waittime;
+ 
+-	mutex_lock(&data->lock);
++	guard(mutex)(&data->lock);
+ 
+ 	ret = i2c_smbus_write_byte_data(data->client,
+ 			SRF08_WRITE_COMMAND, SRF08_CMD_RANGING_CM);
+ 	if (ret < 0) {
+ 		dev_err(&client->dev, "write command - err: %d\n", ret);
+-		mutex_unlock(&data->lock);
+ 		return ret;
+ 	}
+ 
+@@ -154,7 +155,6 @@ static int srf08_read_ranging(struct srf08_data *data)
+ 
+ 	if (ret >= 255 || ret <= 0) {
+ 		dev_err(&client->dev, "device not ready\n");
+-		mutex_unlock(&data->lock);
+ 		return -EIO;
+ 	}
+ 
+@@ -162,13 +162,10 @@ static int srf08_read_ranging(struct srf08_data *data)
+ 						SRF08_READ_ECHO_1_HIGH);
+ 	if (ret < 0) {
+ 		dev_err(&client->dev, "cannot read distance: ret=%d\n", ret);
+-		mutex_unlock(&data->lock);
+ 		return ret;
+ 	}
+ 
+-	mutex_unlock(&data->lock);
+-
+-	return ret;
++		return ret;
+ }
+ 
+ static irqreturn_t srf08_trigger_handler(int irq, void *p)
+@@ -185,7 +182,7 @@ static irqreturn_t srf08_trigger_handler(int irq, void *p)
+ 	if (scan.chan < 0)
+ 		goto err;
+ 
+-	mutex_lock(&data->lock);
++	guard(mutex)(&data->lock);
+ 
+ 	iio_push_to_buffers_with_ts(indio_dev, &scan, sizeof(scan),
+ 				    pf->timestamp);
+@@ -268,20 +265,17 @@ static ssize_t srf08_write_range_mm(struct srf08_data *data, unsigned int val)
+ 
+ 	regval = ret;
+ 
+-	mutex_lock(&data->lock);
++	guard(mutex)(&data->lock);
+ 
+ 	ret = i2c_smbus_write_byte_data(client, SRF08_WRITE_RANGE, regval);
+ 	if (ret < 0) {
+ 		dev_err(&client->dev, "write_range - err: %d\n", ret);
+-		mutex_unlock(&data->lock);
+ 		return ret;
+ 	}
+ 
+ 	data->range_mm = val;
+ 
+-	mutex_unlock(&data->lock);
+-
+-	return 0;
++		return 0;
+ }
+ 
+ static ssize_t srf08_store_range_mm(struct device *dev,
+@@ -355,20 +349,17 @@ static ssize_t srf08_write_sensitivity(struct srf08_data *data,
+ 	if (i >= data->chip_info->num_sensitivity_avail)
+ 		return -EINVAL;
+ 
+-	mutex_lock(&data->lock);
++	guard(mutex)(&data->lock);
+ 
+ 	ret = i2c_smbus_write_byte_data(client, SRF08_WRITE_MAX_GAIN, regval);
+ 	if (ret < 0) {
+ 		dev_err(&client->dev, "write_sensitivity - err: %d\n", ret);
+-		mutex_unlock(&data->lock);
+ 		return ret;
+ 	}
+ 
+ 	data->sensitivity = val;
+ 
+-	mutex_unlock(&data->lock);
+-
+-	return 0;
++		return 0;
+ }
+ 
+ static ssize_t srf08_store_sensitivity(struct device *dev,
 
 -- 
 2.47.3
