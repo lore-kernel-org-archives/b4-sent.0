@@ -1,184 +1,164 @@
 From: Joseph Morse <still_@mailum.com>
-Date: Sat, 02 Jan 2027 00:32:33 -0500
-Subject: [PATCH] staging: most: net: use guard(mutex) for probe_disc_mt
+Date: Sat, 02 Jan 2027 01:10:43 -0500
+Subject: [PATCH] hwmon: (sch56xx) use guard(mutex) and scoped_guard() for
+ locking
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270102-staging-most-net-clean-v1-1-03bba02725b9@mailum.com>
-X-B4-Tracking: v=1; b=H4sIAPCLOGsC/x3MMQqAMAxA0atIZgO1KIJXEYfaxhrQKE0RQby7x
- fEN/z+glJgUhuqBRBcrH1LQ1BX41Ukk5FAM1tjeNMaiZhdZIu6HZhTK6Ddygq33LYWwzHPXQ4n
- PRAvf/3ic3vcDICmOCGgAAAA=
-X-Change-ID: 20270102-staging-most-net-clean-4cc4eddfbb57
-To: Parthiban Veerasooran <parthiban.veerasooran@microchip.com>, 
- Christian Gromm <christian.gromm@microchip.com>, 
- Greg Kroah-Hartman <gregkh@linuxfoundation.org>
-Cc: linux-staging@lists.linux.dev, Joseph Morse <still_@mailum.com>
+Message-Id: <20270102-hwmon-sch56xx-guard-v1-1-384bf51f412c@mailum.com>
+X-B4-Tracking: v=1; b=H4sIAOKUOGsC/x3MPQqAMAxA4atIZgNpxd+riEOp0WawSotaEO9uc
+ fyG9x6IHIQjDMUDgS+JsvsMVRZgnfEro8zZoEm3pEiju7fdY7SublLC9TRhRmM7TbVVxFUPuTw
+ CL5L+6zi97wesKanhZQAAAA==
+X-Change-ID: 20270102-hwmon-sch56xx-guard-ac8205c10e39
+To: Guenter Roeck <linux@roeck-us.net>
+Cc: linux-hwmon@vger.kernel.org, Joseph Morse <still_@mailum.com>
 X-Mailer: b4 0.14.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798868151; l=4447;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798870276; l=4323;
  i=still_@mailum.com; h=from:subject:message-id;
- bh=jm5hU359+qYCBRridOdKq7+nNZvXZReoX1Afw2Wi+/0=;
- b=Ho7CwUd9tcSHkD84GNUpKafeccJSfI7orhDcVBLRBg6zCjmpQCYoqooKawlC/81t2Virb96wb
- 5wvSNQWJ7A9DYcXSfqDseN0Ktal4oIK2sclG6D5f9d89+xwkBmqnK6h
+ bh=7s5u4y6Yf5Glar9wF70dMveeRMMI3rCleKe1QK7OqWE=;
+ b=uG4vuFB9eady8f9NNG2pMPsd/hU29kUMnVCliDexcQ6U7PbLJhbfUyrjP8KlhJh7KquGHll3g
+ JuzpK+7PQzQCiE0VNwLj3fcS1ryrS4pTh/0O5LkjKgnPk5pZrP/ga2d
 X-Developer-Key: i=still_@mailum.com; a=ed25519;
  pk=d7bcGc+qnTDxWd1aJoR3V3NFdLQI+2CPCFcfY0+641o=
 X-Endpoint-Received: by B4 Relay for still_@mailum.com/default with auth_id=2077
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Let guard(mutex) unlock probe_disc_mt when we leave the function so we
-can stop jumping to unlock labels and just return errors directly.
+Let guard(mutex) and scoped_guard() handle unlocking the bus and
+watchdog mutexes automatically instead of spelling out mutex_unlock()
+on every exit path.
 
 Signed-off-by: Joseph Morse <still_@mailum.com>
 ---
- drivers/staging/most/net/net.c | 56 ++++++++++++++----------------------------
- 1 file changed, 19 insertions(+), 37 deletions(-)
+ drivers/hwmon/sch56xx-common.c | 36 ++++++++++++++----------------------
+ 1 file changed, 14 insertions(+), 22 deletions(-)
 
-diff --git a/drivers/staging/most/net/net.c b/drivers/staging/most/net/net.c
-index e6e4498d33ab1ae54f7fb53449f21895425f5199..1658adeb4a5582739c0b1ccf3b1e8d3dc3dfff78 100644
---- a/drivers/staging/most/net/net.c
-+++ b/drivers/staging/most/net/net.c
-@@ -7,6 +7,7 @@
+diff --git a/drivers/hwmon/sch56xx-common.c b/drivers/hwmon/sch56xx-common.c
+index 3ca9e6c6149ae9c0c17f5164b99c527fb45032b2..1206c152d24f04c2c150422fa554a17be5f5ed30 100644
+--- a/drivers/hwmon/sch56xx-common.c
++++ b/drivers/hwmon/sch56xx-common.c
+@@ -6,6 +6,7 @@
  
  #define pr_fmt(fmt) KBUILD_MODNAME ": " fmt
  
 +#include <linux/cleanup.h>
  #include <linux/module.h>
- #include <linux/netdevice.h>
- #include <linux/etherdevice.h>
-@@ -175,21 +176,18 @@ static void on_netinfo(struct most_interface *iface,
- static int most_nd_open(struct net_device *dev)
- {
- 	struct net_dev_context *nd = netdev_priv(dev);
--	int ret = 0;
+ #include <linux/init.h>
+ #include <linux/platform_device.h>
+@@ -285,9 +286,8 @@ static int sch56xx_reg_write(void *context, unsigned int reg, unsigned int val)
+ 	struct sch56xx_bus_context *bus = context;
+ 	int ret;
  
--	mutex_lock(&probe_disc_mt);
-+	guard(mutex)(&probe_disc_mt);
+-	mutex_lock(bus->lock);
++	guard(mutex)(bus->lock);
+ 	ret = sch56xx_write_virtual_reg(bus->addr, (u16)reg, (u8)val);
+-	mutex_unlock(bus->lock);
  
- 	if (most_start_channel(nd->iface, nd->rx.ch_id, &comp)) {
- 		netdev_err(dev, "most_start_channel() failed\n");
--		ret = -EBUSY;
--		goto unlock;
-+		return -EBUSY;
- 	}
+ 	return ret;
+ }
+@@ -297,9 +297,8 @@ static int sch56xx_reg_read(void *context, unsigned int reg, unsigned int *val)
+ 	struct sch56xx_bus_context *bus = context;
+ 	int ret;
  
- 	if (most_start_channel(nd->iface, nd->tx.ch_id, &comp)) {
- 		netdev_err(dev, "most_start_channel() failed\n");
- 		most_stop_channel(nd->iface, nd->rx.ch_id, &comp);
--		ret = -EBUSY;
--		goto unlock;
-+		return -EBUSY;
- 	}
+-	mutex_lock(bus->lock);
++	guard(mutex)(bus->lock);
+ 	ret = sch56xx_read_virtual_reg(bus->addr, (u16)reg);
+-	mutex_unlock(bus->lock);
  
- 	netif_carrier_off(dev);
-@@ -201,9 +199,7 @@ static int most_nd_open(struct net_device *dev)
- 	if (nd->iface->request_netinfo)
- 		nd->iface->request_netinfo(nd->iface, nd->tx.ch_id, on_netinfo);
+ 	if (ret < 0)
+ 		return ret;
+@@ -373,11 +372,10 @@ static int watchdog_set_timeout(struct watchdog_device *wddev,
+ 		control = data->watchdog_control & ~SCH56XX_WDOG_TIME_BASE_SEC;
  
--unlock:
--	mutex_unlock(&probe_disc_mt);
+ 	if (data->watchdog_control != control) {
+-		mutex_lock(data->io_lock);
++		guard(mutex)(data->io_lock);
+ 		ret = sch56xx_write_virtual_reg(data->addr,
+ 						SCH56XX_REG_WDOG_CONTROL,
+ 						control);
+-		mutex_unlock(data->io_lock);
+ 		if (ret)
+ 			return ret;
+ 
+@@ -419,20 +417,20 @@ static int watchdog_start(struct watchdog_device *wddev)
+ 	 * first!
+ 	 */
+ 
+-	mutex_lock(data->io_lock);
++	guard(mutex)(data->io_lock);
+ 
+ 	/* 1. Reset the watchdog countdown counter */
+ 	ret = sch56xx_write_virtual_reg(data->addr, SCH56XX_REG_WDOG_PRESET,
+ 					data->watchdog_preset);
+ 	if (ret)
+-		goto leave;
++		return ret;
+ 
+ 	/* 2. Enable output */
+ 	val = data->watchdog_output_enable | SCH56XX_WDOG_OUTPUT_ENABLE;
+ 	ret = sch56xx_write_virtual_reg(data->addr,
+ 					SCH56XX_REG_WDOG_OUTPUT_ENABLE, val);
+ 	if (ret)
+-		goto leave;
++		return ret;
+ 
+ 	data->watchdog_output_enable = val;
+ 
+@@ -441,9 +439,7 @@ static int watchdog_start(struct watchdog_device *wddev)
+ 	if (val & 0x01)
+ 		outb(0x01, data->addr + 9);
+ 
+-leave:
+-	mutex_unlock(data->io_lock);
 -	return ret;
 +	return 0;
  }
  
- static int most_nd_stop(struct net_device *dev)
-@@ -299,7 +295,6 @@ static int comp_probe_channel(struct most_interface *iface, int channel_idx,
- 	struct net_dev_channel *ch;
- 	struct net_device *dev;
- 	unsigned long flags;
--	int ret = 0;
+ static int watchdog_trigger(struct watchdog_device *wddev)
+@@ -452,10 +448,9 @@ static int watchdog_trigger(struct watchdog_device *wddev)
+ 	int ret;
  
- 	if (!iface)
- 		return -EINVAL;
-@@ -307,15 +302,13 @@ static int comp_probe_channel(struct most_interface *iface, int channel_idx,
- 	if (ccfg->data_type != MOST_CH_ASYNC)
- 		return -EINVAL;
+ 	/* Reset the watchdog countdown counter */
+-	mutex_lock(data->io_lock);
++	guard(mutex)(data->io_lock);
+ 	ret = sch56xx_write_virtual_reg(data->addr, SCH56XX_REG_WDOG_PRESET,
+ 					data->watchdog_preset);
+-	mutex_unlock(data->io_lock);
  
--	mutex_lock(&probe_disc_mt);
-+	guard(mutex)(&probe_disc_mt);
- 	nd = get_net_dev(iface);
- 	if (!nd) {
- 		dev = alloc_netdev(sizeof(struct net_dev_context), "meth%d",
- 				   NET_NAME_UNKNOWN, most_nd_setup);
--		if (!dev) {
--			ret = -ENOMEM;
--			goto unlock;
--		}
-+		if (!dev)
-+			return -ENOMEM;
- 
- 		nd = netdev_priv(dev);
- 		nd->iface = iface;
-@@ -330,22 +323,18 @@ static int comp_probe_channel(struct most_interface *iface, int channel_idx,
- 		ch = ccfg->direction == MOST_CH_TX ? &nd->tx : &nd->rx;
- 		if (ch->linked) {
- 			netdev_err(nd->dev, "direction is allocated\n");
--			ret = -EINVAL;
--			goto unlock;
-+			return -EINVAL;
- 		}
- 
- 		if (register_netdev(nd->dev)) {
- 			netdev_err(nd->dev, "register_netdev() failed\n");
--			ret = -EINVAL;
--			goto unlock;
-+			return -EINVAL;
- 		}
- 	}
- 	ch->ch_id = channel_idx;
- 	ch->linked = true;
- 
--unlock:
--	mutex_unlock(&probe_disc_mt);
--	return ret;
-+	return 0;
+ 	return ret;
  }
+@@ -467,10 +462,9 @@ static int watchdog_stop(struct watchdog_device *wddev)
+ 	u8 val;
  
- static int comp_disconnect_channel(struct most_interface *iface,
-@@ -354,23 +343,18 @@ static int comp_disconnect_channel(struct most_interface *iface,
- 	struct net_dev_context *nd;
- 	struct net_dev_channel *ch;
- 	unsigned long flags;
--	int ret = 0;
+ 	val = data->watchdog_output_enable & ~SCH56XX_WDOG_OUTPUT_ENABLE;
+-	mutex_lock(data->io_lock);
++	guard(mutex)(data->io_lock);
+ 	ret = sch56xx_write_virtual_reg(data->addr,
+ 					SCH56XX_REG_WDOG_OUTPUT_ENABLE, val);
+-	mutex_unlock(data->io_lock);
+ 	if (ret)
+ 		return ret;
  
--	mutex_lock(&probe_disc_mt);
-+	guard(mutex)(&probe_disc_mt);
- 	nd = get_net_dev(iface);
--	if (!nd) {
--		ret = -EINVAL;
--		goto unlock;
--	}
-+	if (!nd)
-+		return -EINVAL;
+@@ -493,12 +487,10 @@ void sch56xx_watchdog_register(struct device *parent, u16 addr, u32 revision,
+ 	int err, control, output_enable;
  
--	if (nd->rx.linked && channel_idx == nd->rx.ch_id) {
-+	if (nd->rx.linked && channel_idx == nd->rx.ch_id)
- 		ch = &nd->rx;
--	} else if (nd->tx.linked && channel_idx == nd->tx.ch_id) {
-+	else if (nd->tx.linked && channel_idx == nd->tx.ch_id)
- 		ch = &nd->tx;
--	} else {
--		ret = -EINVAL;
--		goto unlock;
--	}
-+	else
-+		return -EINVAL;
+ 	/* Cache the watchdog registers */
+-	mutex_lock(io_lock);
+-	control =
+-		sch56xx_read_virtual_reg(addr, SCH56XX_REG_WDOG_CONTROL);
+-	output_enable =
+-		sch56xx_read_virtual_reg(addr, SCH56XX_REG_WDOG_OUTPUT_ENABLE);
+-	mutex_unlock(io_lock);
++	scoped_guard(mutex, io_lock) {
++		control = sch56xx_read_virtual_reg(addr, SCH56XX_REG_WDOG_CONTROL);
++		output_enable = sch56xx_read_virtual_reg(addr, SCH56XX_REG_WDOG_OUTPUT_ENABLE);
++	}
  
- 	if (nd->rx.linked && nd->tx.linked) {
- 		spin_lock_irqsave(&list_lock, flags);
-@@ -390,9 +374,7 @@ static int comp_disconnect_channel(struct most_interface *iface,
- 		free_netdev(nd->dev);
- 	}
- 
--unlock:
--	mutex_unlock(&probe_disc_mt);
--	return ret;
-+	return 0;
- }
- 
- static int comp_resume_tx_channel(struct most_interface *iface,
+ 	if (control < 0)
+ 		return;
 
 ---
-base-commit: 4282ca8931bb8199f569bb2bb46752b22b6b31f4
-change-id: 20270102-staging-most-net-clean-4cc4eddfbb57
+base-commit: 7fb701e686ca2395cb196a473617499557d0e56c
+change-id: 20270102-hwmon-sch56xx-guard-ac8205c10e39
 
 Abra cadabra,
 -- 
