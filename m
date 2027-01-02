@@ -1,11 +1,11 @@
 From: Edward Jessen <edwardjessen@gmail.com>
-Date: Fri, 01 Jan 2027 23:06:35 -0600
-Subject: [PATCH v4 2/4] media: venus: venc: avoid double-submitting buffers
- in m2m device_run
+Date: Fri, 01 Jan 2027 23:06:36 -0600
+Subject: [PATCH v4 3/4] media: venus: keep registeredbufs and re-init
+ encoder session on STREAMON
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270101-venus-hfi3xx-v4-2-b5321827f598@gmail.com>
+Message-Id: <20270101-venus-hfi3xx-v4-3-b5321827f598@gmail.com>
 References: <20270101-venus-hfi3xx-v4-0-b5321827f598@gmail.com>
 In-Reply-To: <20270101-venus-hfi3xx-v4-0-b5321827f598@gmail.com>
 To: Vikash Garodia <vikash.garodia@oss.qualcomm.com>, 
@@ -21,131 +21,133 @@ Cc: linux-media@vger.kernel.org, linux-arm-msm@vger.kernel.org,
  Mauro Carvalho Chehab <mchehab+samsung@kernel.org>, 
  Edward Jessen <edwardjessen@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798866394; l=4277;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798866394; l=4075;
  i=edwardjessen@gmail.com; h=from:subject:message-id;
- bh=mBX6BsdR+4gjZQNwend4A6g2yAExjy0idROcBsTni5U=;
- b=F8HpyyAiwxcD/kfozhtJxmKtgS/h6dxbj86R3wRGurAMaxfRa8rGtTX3SvqhwBUltFz/aJslP
- bmAvYjZgUMJBanBmbClEYiyYxgk9tTWI2RQSbIgivSt5xh8eE6NbeIV
+ bh=Gkj9y5DxlSIz9omfJ9sY7dKg6I+p4l90wmOI2mC7+fY=;
+ b=e6MJsRnnx4znZA1klqXkxWbPfYTMJ1IbnyuB0RJIqLisi0+OT3k5Bf5kGhJPrBgPwxBH5B6hE
+ zkIxOq2e+8CBbgl+HtlzrlxRTVogHfozN6jXsWrMZEK82MgOQwUTmRC
 X-Developer-Key: i=edwardjessen@gmail.com; a=ed25519;
  pk=i/CaLjB/3M5LmIrYjEEcl4NadtmQXb5CS2fgn8A5PkQ=
 X-Endpoint-Received: by B4 Relay for edwardjessen@gmail.com/default with auth_id=2081
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-venus_helper_m2m_device_run() re-submits buffers that were already
-queued to firmware by venus_helper_vb2_buf_queue(), triggering a
-firmware assertion in VBUF_ReleaseByPtrEx (vbuffer.c:1219) on Venus 4.4
-(SDM630).
+venus_helper_vb2_buf_init() adds capture buffers to inst->registeredbufs
+only once when vb2 allocates them. Because venus_helper_unregister_bufs()
+detaches each entry with list_del_init() and
+venus_helper_vb2_stop_streaming() resets inst->registeredbufs, a
+VIDIOC_STREAMON retry after hfi_session_load_res() failure or a
+STREAMOFF/STREAMON restart without re-running REQBUFS registers zero
+capture buffers in static buffer mode and submits unregistered buffers
+to firmware.
 
-Switch venc_m2m_ops.device_run to a local no-op venc_m2m_device_run()
-(matching vdec.c), submit initial queued capture and output buffers once
-in venc_start_streaming(), and drop the now-unused
-venus_helper_m2m_device_run() helper.
+In addition, venus_helper_vb2_stop_streaming() calls
+hfi_session_deinit(), leaving inst->state in INST_UNINIT, while
+venc_start_streaming() relies on venc_queue_setup() having initialized
+the session. A subsequent STREAMON without REQBUFS fails in
+venc_set_properties() with -EINVAL.
 
-Set inst->enc_state = VENUS_ENC_STATE_ENCODING before submitting initial
-buffers so venc_buf_done() cannot clobber a restarted session back to
-VENUS_ENC_STATE_STOPPED. On initial submission failure, signal
-venus_helper_vb2_queue_error() and return 0 so vb2_start_streaming()
-does not see a non-empty done_list and stop_streaming() performs full
-HFI and internal-buffer teardown.
+Leave entries on inst->registeredbufs in venus_helper_unregister_bufs(),
+remove the list reset in venus_helper_vb2_stop_streaming(), call
+venc_init_session() in venc_start_streaming() before
+venus_pm_acquire_core() while runtime PM and inst->lock are held (a
+no-op via -EALREADY when already initialized), and release the acquired
+core on subsequent venc_start_streaming() errors.
 
-Tested on Motorola Moto X4 (XT1900-1, SDM630 / Venus 4.4 /
-VIDEO.VE.4.4-00060).
-
-Fixes: aaaa93eda64b ("[media] media: venus: venc: add video encoder files")
+Fixes: af2c3834c8ca ("[media] media: venus: adding core part and helper functions")
+Fixes: bbd770aee018 ("media: venus: init registered list on streamoff")
+Fixes: 5f2ca73dcca9 ("media: venus: venc: Init the session only once in queue_setup")
 Signed-off-by: Edward Jessen <edwardjessen@gmail.com>
 ---
- drivers/media/platform/qcom/venus/helpers.c | 25 -------------------------
- drivers/media/platform/qcom/venus/helpers.h |  1 -
- drivers/media/platform/qcom/venus/venc.c    | 20 +++++++++++++++++++-
- 3 files changed, 19 insertions(+), 27 deletions(-)
+ drivers/media/platform/qcom/venus/helpers.c |  6 ++----
+ drivers/media/platform/qcom/venus/venc.c    | 17 ++++++++++++-----
+ 2 files changed, 14 insertions(+), 9 deletions(-)
 
 diff --git a/drivers/media/platform/qcom/venus/helpers.c b/drivers/media/platform/qcom/venus/helpers.c
-index 59eee3dd9e06..29eae5673d91 100644
+index 29eae5673d91..9245fdddda7a 100644
 --- a/drivers/media/platform/qcom/venus/helpers.c
 +++ b/drivers/media/platform/qcom/venus/helpers.c
-@@ -1668,31 +1668,6 @@ int venus_helper_vb2_start_streaming(struct venus_inst *inst)
- }
- EXPORT_SYMBOL_GPL(venus_helper_vb2_start_streaming);
+@@ -556,17 +556,16 @@ static bool is_dynamic_bufmode(struct venus_inst *inst)
  
--void venus_helper_m2m_device_run(void *priv)
--{
--	struct venus_inst *inst = priv;
--	struct v4l2_m2m_ctx *m2m_ctx = inst->m2m_ctx;
--	struct v4l2_m2m_buffer *buf, *n;
--	int ret;
--
--	mutex_lock(&inst->lock);
--
--	v4l2_m2m_for_each_dst_buf_safe(m2m_ctx, buf, n) {
--		ret = session_process_buf(inst, &buf->vb);
--		if (ret)
--			return_buf_error(inst, &buf->vb);
--	}
--
--	v4l2_m2m_for_each_src_buf_safe(m2m_ctx, buf, n) {
--		ret = session_process_buf(inst, &buf->vb);
--		if (ret)
--			return_buf_error(inst, &buf->vb);
--	}
--
--	mutex_unlock(&inst->lock);
--}
--EXPORT_SYMBOL_GPL(venus_helper_m2m_device_run);
--
- void venus_helper_m2m_job_abort(void *priv)
+ int venus_helper_unregister_bufs(struct venus_inst *inst)
  {
- 	struct venus_inst *inst = priv;
-diff --git a/drivers/media/platform/qcom/venus/helpers.h b/drivers/media/platform/qcom/venus/helpers.h
-index 358e4f39c9c0..a3fb23b0b1b4 100644
---- a/drivers/media/platform/qcom/venus/helpers.h
-+++ b/drivers/media/platform/qcom/venus/helpers.h
-@@ -25,7 +25,6 @@ void venus_helper_vb2_buf_queue(struct vb2_buffer *vb);
- void venus_helper_vb2_stop_streaming(struct vb2_queue *q);
- int venus_helper_vb2_start_streaming(struct venus_inst *inst);
- void venus_helper_vb2_queue_error(struct venus_inst *inst);
--void venus_helper_m2m_device_run(void *priv);
- void venus_helper_m2m_job_abort(void *priv);
- int venus_helper_get_bufreq(struct venus_inst *inst, u32 type,
- 			    struct hfi_buffer_requirements *req);
+-	struct venus_buffer *buf, *n;
+ 	struct hfi_buffer_desc bd;
++	struct venus_buffer *buf;
+ 	int ret = 0;
+ 
+ 	if (is_dynamic_bufmode(inst))
+ 		return 0;
+ 
+-	list_for_each_entry_safe(buf, n, &inst->registeredbufs, reg_list) {
++	list_for_each_entry(buf, &inst->registeredbufs, reg_list) {
+ 		fill_buffer_desc(buf, &bd, true);
+ 		ret = hfi_session_unset_buffers(inst, &bd);
+-		list_del_init(&buf->reg_list);
+ 	}
+ 
+ 	return ret;
+@@ -1565,7 +1564,6 @@ void venus_helper_vb2_stop_streaming(struct vb2_queue *q)
+ 		venus_helper_free_dpb_bufs(inst);
+ 
+ 		venus_pm_load_scale(inst);
+-		INIT_LIST_HEAD(&inst->registeredbufs);
+ 	}
+ 
+ 	venus_helper_buffers_done(inst, V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE,
 diff --git a/drivers/media/platform/qcom/venus/venc.c b/drivers/media/platform/qcom/venus/venc.c
-index 79acf7c1ec9a..01e3e5ecee9d 100644
+index 01e3e5ecee9d..2262559c1d64 100644
 --- a/drivers/media/platform/qcom/venus/venc.c
 +++ b/drivers/media/platform/qcom/venus/venc.c
-@@ -1298,6 +1298,20 @@ static int venc_start_streaming(struct vb2_queue *q, unsigned int count)
+@@ -1271,30 +1271,34 @@ static int venc_start_streaming(struct vb2_queue *q, unsigned int count)
+ 	if (ret)
+ 		goto error;
+ 
++	ret = venc_init_session(inst);
++	if (ret)
++		goto put_power;
++
+ 	ret = venus_pm_acquire_core(inst);
+ 	if (ret)
+ 		goto put_power;
+ 
+ 	ret = venc_pm_put(inst, true);
+ 	if (ret)
+-		goto error;
++		goto release_core;
+ 
+ 	ret = venc_set_properties(inst);
+ 	if (ret)
+-		goto error;
++		goto release_core;
+ 
+ 	ret = venc_verify_conf(inst);
+ 	if (ret)
+-		goto error;
++		goto release_core;
+ 
+ 	ret = venus_helper_set_num_bufs(inst, inst->num_input_bufs,
+ 					inst->num_output_bufs, 0);
+ 	if (ret)
+-		goto error;
++		goto release_core;
+ 
+ 	ret = venus_helper_vb2_start_streaming(inst);
+ 	if (ret)
+-		goto error;
++		goto release_core;
  
  	inst->enc_state = VENUS_ENC_STATE_ENCODING;
  
-+	ret = venus_helper_process_initial_cap_bufs(inst);
-+	if (ret) {
-+		venus_helper_vb2_queue_error(inst);
-+		mutex_unlock(&inst->lock);
-+		return 0;
-+	}
-+
-+	ret = venus_helper_process_initial_out_bufs(inst);
-+	if (ret) {
-+		venus_helper_vb2_queue_error(inst);
-+		mutex_unlock(&inst->lock);
-+		return 0;
-+	}
-+
- 	mutex_unlock(&inst->lock);
+@@ -1316,6 +1320,9 @@ static int venc_start_streaming(struct vb2_queue *q, unsigned int count)
  
  	return 0;
-@@ -1403,8 +1417,12 @@ static const struct hfi_inst_ops venc_hfi_ops = {
- 	.event_notify = venc_event_notify,
- };
  
-+static void venc_m2m_device_run(void *priv)
-+{
-+}
-+
- static const struct v4l2_m2m_ops venc_m2m_ops = {
--	.device_run = venus_helper_m2m_device_run,
-+	.device_run = venc_m2m_device_run,
- 	.job_abort = venus_helper_m2m_job_abort,
- };
- 
++release_core:
++	venus_pm_release_core(inst);
++	goto error;
+ put_power:
+ 	venc_pm_put(inst, false);
+ error:
 
 -- 
 2.53.0
