@@ -1,149 +1,69 @@
-From: Alex Novak <alx.linux.dev@gmail.com>
-Date: Sat, 02 Jan 2027 01:33:39 +0100
-Subject: [PATCH 2/2] drm/mediatek: rdma: configure direct-link ultra
- thresholds on MT8173
+From: Anatoliy Oleinikov <admin@wizle.tech>
+Subject: [PATCH wireless 0/2] wifi: mac80211: airtime estimate fixes
+Date: Sat, 02 Jan 2027 00:37:28 +0000
+Message-Id: <20270102-mac80211-airtime-fixes-v1-0-0889005a77f7@wizle.tech>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270102-mt8173-disp-qos-v1-2-7e7a764fc3d4@gmail.com>
-References: <20270102-mt8173-disp-qos-v1-0-7e7a764fc3d4@gmail.com>
-In-Reply-To: <20270102-mt8173-disp-qos-v1-0-7e7a764fc3d4@gmail.com>
-To: Chun-Kuang Hu <chunkuang.hu@kernel.org>, 
- Philipp Zabel <p.zabel@pengutronix.de>, David Airlie <airlied@gmail.com>, 
- Simona Vetter <simona@ffwll.ch>, Matthias Brugger <matthias.bgg@gmail.com>, 
- AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>
-Cc: dri-devel@lists.freedesktop.org, linux-mediatek@lists.infradead.org, 
- linux-arm-kernel@lists.infradead.org, Alex Novak <alx.linux.dev@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAMhGOGsC/zWMwQrCMBBEf6Xs2YUkCq3+inhI4tau2FR2Uy2U/
+ ruJ4vHNzJsVlIRJ4dSsIPRi5SkVsLsG4uDTjZCvhcEZ1xprHI4+dsZZi54l80jY80KKrT/Q0UY
+ XOrOHIj+FvkVxz/BmoQepwuXX6BzuFHP9rdvglTCIT3Go0X+N/SSYaMmwbR+g7U0LqAAAAA==
+X-Change-ID: 20270102-mac80211-airtime-fixes-7a4e91c2b803
+To: Johannes Berg <johannes@sipsolutions.net>, 
+ =?utf-8?q?Toke_H=C3=B8iland-J=C3=B8rgensen?= <toke@redhat.com>, 
+ Deren Wu <deren.wu@mediatek.com>, 
+ Ming Yen Hsieh <mingyen.hsieh@mediatek.com>, 
+ Quan Zhou <quan.zhou@mediatek.com>, Bo Jiao <Bo.Jiao@mediatek.com>
+Cc: linux-wireless@vger.kernel.org, Felix Fietkau <nbd@nbd.name>, 
+ stable@vger.kernel.org, Anatoliy Oleinikov <admin@wizle.tech>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798850017; l=5066;
- i=alx.linux.dev@gmail.com; s=20261226; h=from:subject:message-id;
- bh=f4EM09oaPoHXgga4H3mr7lsswnVddjkkh3HfmMvbCVQ=;
- b=9YuDwpLvwkhVMFrZKvqf4QkgBB1nVJ9+AoV4VyDQaeC98FKF91pNjUWZCQiffcQ9y/VeEdJ1F
- 7q3nXO+wRfRDV/RpY+CSCqEZjc5iPz81uimAN/eXxuPKmHOwLtrE89i
-X-Developer-Key: i=alx.linux.dev@gmail.com; a=ed25519;
- pk=G7jVgBc7XKQx+3Ek60SH4eVBlzoE+8TqkQ686Par6xk=
-X-Endpoint-Received: by B4 Relay for alx.linux.dev@gmail.com/20261226 with auth_id=2002
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798850250; l=1793;
+ i=admin@wizle.tech; s=20261202; h=from:subject:message-id;
+ bh=v2x0USWp+K1f/CBrgSUEN0uyQJL/L6T04g5Ea+RIZYU=;
+ b=q5itBQtLuyX2m6MLCiA89SeCKvPKHz3XZKB+14o2exXToH3Blz+gGqo9CT7DH1JBaanXzZMal
+ oJWWPZHVl4KCvr1JByrHagXbldwXMt4viQsCwNsvSi2wF/1+Ll8w21S
+X-Developer-Key: i=admin@wizle.tech; a=ed25519;
+ pk=hbyYTn3b70/Mc+SQK74Eisxf7NdLpEDQYKQqi8345mA=
+X-Endpoint-Received: by B4 Relay for admin@wizle.tech/20261202 with auth_id=1720
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-In direct-link mode, mtk_rdma_config() only sets the output-valid FIFO
-threshold to 70% of the FIFO size and never programs
-DISP_RDMA_MEM_GMC_SETTING_0, leaving the ultra and pre-ultra thresholds
-at reset defaults. Under concurrent 1080p60 hardware video playback
-(mtk-mdp and mtk-vcodec) on a 1536x2048@60 dual-DSI panel (Xiaomi Mi Pad
-3 / MT8176), DISP_RDMA0 hits FIFO underflows (INT_STATUS bit 4 set,
-FIFO_LOG = 0).
+Two small fixes for the airtime estimates in net/mac80211/airtime.c.
 
-Add a .set_direct_link_ultra flag enabled for MT8173 and a helper
-mtk_rdma_config_direct_link_ultra() to compute and program
-DISP_RDMA_MEM_GMC_SETTING_0 using GENMASK()/FIELD_PREP() bitfield
-definitions from the active mode consumption rate (worst-case 4 Bpp
-XRGB8888, width * height * fps * 4 * 1.15 / 16 bytes per FIFO slot,
-using 6/8/9 us windows for ultra-low, pre-ultra-low and pre-ultra-high).
-Clamp all fields to stay within their 8-bit hardware ranges and below
-fifo_size, and align the FIFO output-valid threshold to the programmed
-GMC threshold (min(ultra_low + pre_ultra_low_ofs, fifo_slots - 1) * 16).
+Patch 1 rejects rates whose stream count, bandwidth or HE guard interval
+does not exist for their encoding. They select a group of another rate
+in airtime_mcs_groups and give a wrong estimate. It follows the recent
+fix for the EHT guard interval, commit 582edbdbc5d2 ("wifi: mac80211:
+reject invalid EHT guard intervals in airtime estimates").
 
-Signed-off-by: Alex Novak <alx.linux.dev@gmail.com>
+Patch 2 makes fast EHT rates use the same aggregation size as HE. They
+still use the smaller one of HT and VHT, which makes the estimate up to
+a third too high for the rates shown in the patch.
+
+Julius Bairaktaris has a series for wireless-next that also changes this
+file [1]: it does the multiplications in 64 bits and passes on the ampdu
+argument of ieee80211_calc_expected_tx_airtime(). This series does not
+touch either of these.
+
+Tested with a local KUnit suite covering all 13 invalid rate combinations
+(HT/VHT/HE oversized bandwidths, HE GI 3, and NSS 0 for VHT/HE/EHT) plus
+the EHT 160 MHz and 320 MHz aggregation estimates on arm64 QEMU: all 15
+cases fail on wireless/for-next (f6d1bb828be5) and all 15 pass with both
+patches applied (alongside all 89 existing mac80211 KUnit tests, 104/104).
+
+[1] https://lore.kernel.org/linux-wireless/20261222221535.3685834-1-julius@bairaktaris.de/
+
 ---
- drivers/gpu/drm/mediatek/mtk_disp_rdma.c | 47 ++++++++++++++++++++++++++++++++
- 1 file changed, 47 insertions(+)
+Anatoliy Oleinikov (2):
+      wifi: mac80211: validate NSS, bandwidth and HE GI in ieee80211_get_rate_duration()
+      wifi: mac80211: include EHT in maximum AQL aggregation
 
-diff --git a/drivers/gpu/drm/mediatek/mtk_disp_rdma.c b/drivers/gpu/drm/mediatek/mtk_disp_rdma.c
-index 67bd9e1ca..3fe810768 100644
---- a/drivers/gpu/drm/mediatek/mtk_disp_rdma.c
-+++ b/drivers/gpu/drm/mediatek/mtk_disp_rdma.c
-@@ -5,8 +5,10 @@
- 
- #include <drm/drm_fourcc.h>
- 
-+#include <linux/bitfield.h>
- #include <linux/clk.h>
- #include <linux/component.h>
-+#include <linux/math64.h>
- #include <linux/module.h>
- #include <linux/of.h>
- #include <linux/platform_device.h>
-@@ -45,6 +47,10 @@
- #define MEM_MODE_INPUT_SWAP				BIT(8)
- #define DISP_RDMA_MEM_SRC_PITCH			0x002c
- #define DISP_RDMA_MEM_GMC_SETTING_0		0x0030
-+#define RDMA_PRE_ULTRA_THRESHOLD_HIGH_OFS		GENMASK(31, 24)
-+#define RDMA_ULTRA_THRESHOLD_HIGH_OFS			GENMASK(23, 16)
-+#define RDMA_PRE_ULTRA_THRESHOLD_LOW_OFS		GENMASK(15, 8)
-+#define RDMA_ULTRA_THRESHOLD_LOW			GENMASK(7, 0)
- #define DISP_REG_RDMA_FIFO_CON			0x0040
- #define RDMA_FIFO_UNDERFLOW_EN				BIT(31)
- #define RDMA_FIFO_PSEUDO_SIZE(bytes)			(((bytes) / 16) << 16)
-@@ -72,6 +78,7 @@ struct mtk_disp_rdma_data {
- 	unsigned int fifo_size;
- 	const u32 *formats;
- 	size_t num_formats;
-+	bool set_direct_link_ultra;
- };
- 
- /*
-@@ -181,6 +188,40 @@ void mtk_rdma_stop(struct device *dev)
- 	rdma_update_bits(dev, DISP_REG_RDMA_GLOBAL_CON, RDMA_ENGINE_EN, 0);
- }
- 
-+static u32 mtk_rdma_config_direct_link_ultra(struct mtk_disp_rdma *rdma,
-+					     struct cmdq_pkt *cmdq_pkt,
-+					     unsigned int width,
-+					     unsigned int height,
-+					     unsigned int vrefresh,
-+					     unsigned int fifo_size)
-+{
-+	/* Worst-case XRGB8888 (4 Bpp) in direct-link mode. */
-+	unsigned int fps = vrefresh ? vrefresh : 60;
-+	u32 fifo_slots = fifo_size / 16;
-+	u64 consume = div_u64((u64)width * height * fps * 4 * 115, 16 * 100);
-+	u32 ultra_low = div_u64(consume * 6, 1000000);
-+	u32 pre_ultra_low = div_u64(consume * 8, 1000000);
-+	u32 pre_ultra_high = div_u64(consume * 9, 1000000);
-+	u32 pre_ultra_low_ofs, pre_ultra_high_ofs, gmc;
-+
-+	ultra_low = clamp_t(u32, ultra_low, 1, 0xff);
-+	pre_ultra_low = min_t(u32, pre_ultra_low, fifo_slots - 1);
-+	pre_ultra_high = min_t(u32, pre_ultra_high, fifo_slots - 1);
-+	pre_ultra_low_ofs = pre_ultra_low > ultra_low ?
-+			    min_t(u32, pre_ultra_low - ultra_low, 0xff) : 1;
-+	pre_ultra_high_ofs = pre_ultra_high > pre_ultra_low ?
-+			     min_t(u32, pre_ultra_high - pre_ultra_low, 0xff) : 1;
-+
-+	gmc = FIELD_PREP(RDMA_ULTRA_THRESHOLD_LOW, ultra_low) |
-+	      FIELD_PREP(RDMA_PRE_ULTRA_THRESHOLD_LOW_OFS, pre_ultra_low_ofs) |
-+	      FIELD_PREP(RDMA_ULTRA_THRESHOLD_HIGH_OFS, 1) |
-+	      FIELD_PREP(RDMA_PRE_ULTRA_THRESHOLD_HIGH_OFS, pre_ultra_high_ofs);
-+	mtk_ddp_write(cmdq_pkt, gmc, &rdma->cmdq_reg, rdma->regs,
-+		      DISP_RDMA_MEM_GMC_SETTING_0);
-+
-+	return min_t(u32, ultra_low + pre_ultra_low_ofs, fifo_slots - 1) * 16;
-+}
-+
- void mtk_rdma_config(struct device *dev, unsigned int width,
- 		     unsigned int height, unsigned int vrefresh,
- 		     unsigned int bpc, struct cmdq_pkt *cmdq_pkt)
-@@ -207,6 +248,11 @@ void mtk_rdma_config(struct device *dev, unsigned int width,
- 	 * threhold will not overflow
- 	 */
- 	threshold = rdma_fifo_size * 7 / 10;
-+	if (rdma->data->set_direct_link_ultra)
-+		threshold = mtk_rdma_config_direct_link_ultra(rdma, cmdq_pkt,
-+							      width, height,
-+							      vrefresh,
-+							      rdma_fifo_size);
- 	reg = RDMA_FIFO_UNDERFLOW_EN |
- 	      RDMA_FIFO_PSEUDO_SIZE(rdma_fifo_size) |
- 	      RDMA_OUTPUT_VALID_FIFO_THRESHOLD(threshold);
-@@ -386,6 +432,7 @@ static const struct mtk_disp_rdma_data mt8173_rdma_driver_data = {
- 	.fifo_size = SZ_8K,
- 	.formats = mt8173_formats,
- 	.num_formats = ARRAY_SIZE(mt8173_formats),
-+	.set_direct_link_ultra = true,
- };
- 
- static const struct mtk_disp_rdma_data mt8183_rdma_driver_data = {
+ net/mac80211/airtime.c | 13 ++++++++++++-
+ 1 file changed, 12 insertions(+), 1 deletion(-)
+---
+base-commit: f6d1bb828be5f391126146200bc99f4b4ad0fee3
+change-id: 20270102-mac80211-airtime-fixes-7a4e91c2b803
 
--- 
-2.98.0
+Best regards,
+--  
+Anatoliy Oleinikov <admin@wizle.tech>
 
