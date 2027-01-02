@@ -1,11 +1,11 @@
 From: Artur Serhieiev <as211303@gmail.com>
-Date: Sat, 02 Jan 2027 15:30:52 +0000
-Subject: [PATCH 7.3.y 07/11] exfat: don't map EXFAT_EOF_CLUSTER as a
- physical cluster
+Date: Sat, 02 Jan 2027 15:30:53 +0000
+Subject: [PATCH 7.3.y 08/11] exfat: increase VDL before unlocking
+ initialized folios
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270102-exfat-data-loss-7-3-y-v1-7-8acfe1496b50@gmail.com>
+Message-Id: <20270102-exfat-data-loss-7-3-y-v1-8-8acfe1496b50@gmail.com>
 References: <20270102-exfat-data-loss-7-3-y-v1-0-8acfe1496b50@gmail.com>
 In-Reply-To: <20270102-exfat-data-loss-7-3-y-v1-0-8acfe1496b50@gmail.com>
 To: stable@vger.kernel.org, Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
@@ -18,111 +18,290 @@ Cc: Chi Zhiling <chizhiling@kylinos.cn>,
  linux-fsdevel@vger.kernel.org, linux-xfs@vger.kernel.org, 
  linux-kernel@vger.kernel.org, Artur Serhieiev <as211303@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798903848; l=3627;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798903848; l=9943;
  i=as211303@gmail.com; s=20261221; h=from:subject:message-id;
- bh=vv5RmM38nmot/WFegzRDr3xaHLhEjwPgN710A8FBWU4=;
- b=k7R0nSGevdAKcC7AXnJBd6kmiIaBZVxLwo7S1kHGuHkEIdrt4nugp5lYDIX8WjPp3ffJ2s+E0
- jiBT9cqH0bDDlOU6MYmuGWHcy5TfNOPWWe7m9YE7JpvFdJ6lgf6j+jP
+ bh=Ok9DGoATc4hDmjIwIZboWzBDy6H8z3KiO83W62et+f4=;
+ b=ofHcxVChI5ux7VunkBRnwYNopVg4ilwQR5AH/1kMUQKKzBpu4H94pfb/6c1Rtf/vhi75hC2E1
+ WlfiK4kHPP1BMSE3CimwoYVNxZi2kT9r0nH2Txnq4dKYVo3Gc8EfaAS
 X-Developer-Key: i=as211303@gmail.com; a=ed25519;
  pk=oseO+TYUSXnekPutnatxoBBHJQJtL3v6MiPDrEoNTVc=
 X-Endpoint-Received: by B4 Relay for as211303@gmail.com/20261221 with auth_id=1955
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-From: Youling Tang <tangyouling@kylinos.cn>
+From: Chi Zhiling <chizhiling@kylinos.cn>
 
-commit cce7ec5667c54fa043cb4bb93b529c94d9c3e521 upstream.
+commit 8247b1392048c8f45d705ac5b0e82e78a753006c upstream.
 
-exfat_map_cluster() reports a hole by returning success with
-*clu == EXFAT_EOF_CLUSTER for !create.  __exfat_iomap_begin() does not
-check that sentinel and converts it into a physical address far beyond
-the device.  A writeback that races with the i_size/i_blocks window in
-exfat_cont_expand() can hit this: the writeback submits a bio past the
-end of the device, and fsync() or msync() returns -EIO.  If the
-resulting iomap length is zero, iomap_add_to_ioend() can loop on a
-zero-length bio and hang a concurrent truncate.
+Buffered writes and gap initialization can unlock initialized folios
+before increasing valid_size. Racing read can then treat their data
+as unwritten and cache zeroes instead.
 
-When a range starts before the end of the cluster chain but extends past
-it, exfat_map_cluster() returns the sentinel for the whole range.  Make
-it map the valid prefix in that case, and return the sentinel only if
-the whole range is beyond the chain:
+Increase VDL and dirty the inode before unlocking each initialized folio.
+Use put_folio for ordinary buffered writes and direct-I/O buffered
+fallback, and increase VDL after initializing each gap folio.
 
-    offset         chain end       offset+len
-      |--- prefix ----|--- tail ---|
-      |== allocated ==|
-            MAPPED         HOLE
-
-Reporting the whole straddling range as a hole instead would skip
-valid dirty data.
-
-Report the remaining range as a hole instead of turning the sentinel
-into an address, matching the old exfat_get_block() behavior.
+Recheck the gap boundary after taking invalidate_lock and preserve the
+previous file size and completed initialization if a later folio fails.
+Increase VDL for the faulting folio only after iomap_page_mkwrite succeeds,
+using the current file size.
 
 Fixes: 82a81a7352bc ("exfat: add iomap buffered I/O support")
-Cc: stable@vger.kernel.org
-Signed-off-by: Youling Tang <tangyouling@kylinos.cn>
-Reviewed-by: Chi Zhiling <chizhiling@kylinos.cn>
+Fixes: 90f4264e8b01 ("exfat: dirty all new pages when extending valid_size")
+Signed-off-by: Chi Zhiling <chizhiling@kylinos.cn>
+Co-developed-by: Namjae Jeon <linkinjeon@kernel.org>
 Signed-off-by: Namjae Jeon <linkinjeon@kernel.org>
+[ Adapted to struct iomap_ops, 7.3.y does not have 9e8fc16dc6b4 ]
 Signed-off-by: Artur Serhieiev <as211303@gmail.com>
 ---
- fs/exfat/inode.c | 15 ++++++++++++---
- fs/exfat/iomap.c | 12 ++++++++++++
- 2 files changed, 24 insertions(+), 3 deletions(-)
+ fs/exfat/file.c  | 109 +++++++++++++++++++++++++++++++------------------------
+ fs/exfat/iomap.c |  18 +++++++++
+ fs/exfat/iomap.h |   1 +
+ 3 files changed, 80 insertions(+), 48 deletions(-)
 
-diff --git a/fs/exfat/inode.c b/fs/exfat/inode.c
-index 87aed329c..8011c08e1 100644
---- a/fs/exfat/inode.c
-+++ b/fs/exfat/inode.c
-@@ -135,6 +135,9 @@ void exfat_sync_inode(struct inode *inode)
-  * Input: inode, (logical) clu_offset, target allocation area
-  * Output: errcode, cluster number
-  * *clu = (~0), if it's unable to allocate a new cluster
-+ *
-+ * For !create, *count is limited to the part of the range backed by the
-+ * cluster chain; the caller reports the remainder as a hole.
+diff --git a/fs/exfat/file.c b/fs/exfat/file.c
+index 929680605..6bf7ee70e 100644
+--- a/fs/exfat/file.c
++++ b/fs/exfat/file.c
+@@ -739,12 +739,14 @@ int exfat_file_fsync(struct file *filp, loff_t start, loff_t end, int datasync)
+  * beyond the current valid_size and skips uptodate blocks.
+  * Mark entire folios dirty so the newly valid range is written back.
+  *
+- * Call before advancing valid_size.
++ * Increase valid_size for each newly initialized range before unlocking
++ * its folio.
   */
- int exfat_map_cluster(struct inode *inode, unsigned int clu_offset,
- 		unsigned int *clu, unsigned int *count, int create,
-@@ -154,9 +157,15 @@ int exfat_map_cluster(struct inode *inode, unsigned int clu_offset,
- 	    *count > num_clusters - clu_offset)
- 		num_to_be_allocated = clu_offset + *count - num_clusters;
+ static int exfat_prepare_valid_range(struct inode *inode, loff_t start,
+ 				    loff_t end)
+ {
+ 	struct address_space *mapping = inode->i_mapping;
++	struct exfat_inode_info *ei = EXFAT_I(inode);
+ 	loff_t next, pos = start;
+ 	struct folio *folio;
+ 	pgoff_t index;
+@@ -754,8 +756,6 @@ static int exfat_prepare_valid_range(struct inode *inode, loff_t start,
  
--	if (!create && (num_to_be_allocated > 0)) {
--		*clu = EXFAT_EOF_CLUSTER;
--		return 0;
-+	if (!create && num_to_be_allocated > 0) {
-+		if (clu_offset >= num_clusters) {
-+			*clu = EXFAT_EOF_CLUSTER;
-+			return 0;
-+		}
+ 	while (pos < end) {
+ 		index = pos >> PAGE_SHIFT;
+-		next = min(((loff_t)index + 1) << PAGE_SHIFT, end);
+-
+ 		balance_dirty_pages_ratelimited(mapping);
+ 
+ 		folio = read_mapping_folio(mapping, index, NULL);
+@@ -764,7 +764,14 @@ static int exfat_prepare_valid_range(struct inode *inode, loff_t start,
+ 
+ 		folio_lock(folio);
+ 		if (folio->mapping == mapping) {
+-			folio_mark_dirty(folio);
++			next = min(folio_next_pos(folio), end);
++			if (next > exfat_get_valid_size(ei)) {
++				folio_mark_dirty(folio);
++				if (exfat_advance_valid_size(ei, next))
++					mark_inode_dirty(inode);
++			}
++			exfat_advance_zeroed_size(ei,
++						  round_up(next, i_blocksize(inode)));
+ 			pos = next;
+ 		}
+ 		folio_unlock(folio);
+@@ -778,13 +785,12 @@ static int exfat_extend_valid_size(struct inode *inode, loff_t new_valid_size)
+ {
+ 	struct exfat_inode_info *ei = EXFAT_I(inode);
+ 	loff_t old_valid_size = exfat_get_valid_size(ei);
++	loff_t old_size, gap_start;
+ 	int ret = 0;
+ 
+ 	if (old_valid_size < new_valid_size) {
+ 		inode_dio_wait(inode);
+-
+-		/* Do not re-zero blocks already covered by zeroed_size. */
+-		loff_t gap_start = max(old_valid_size, exfat_get_zeroed_size(ei));
++		old_size = i_size_read(inode);
+ 
+ 		if (i_size_read(inode) < new_valid_size) {
+ 			/*
+@@ -803,23 +809,31 @@ static int exfat_extend_valid_size(struct inode *inode, loff_t new_valid_size)
+ 		 * is updated.
+ 		 */
+ 		filemap_invalidate_lock(inode->i_mapping);
++		/* Fault may have initialized more of the gap while we waited. */
++		gap_start = max(exfat_get_valid_size(ei),
++				exfat_get_zeroed_size(ei));
+ 		if (gap_start < new_valid_size)
+ 			unmap_mapping_range(inode->i_mapping, gap_start,
+ 					new_valid_size - gap_start, 0);
+ 		ret = exfat_prepare_valid_range(inode, gap_start, new_valid_size);
+-		filemap_invalidate_unlock(inode->i_mapping);
+ 		if (ret) {
+-			filemap_invalidate_lock(inode->i_mapping);
+-			truncate_setsize(inode, old_valid_size);
+-			exfat_truncate(inode);
++			/* Preserve initialized data, including stores through mmap. */
++			loff_t size = max(old_size, exfat_get_valid_size(ei));
 +
-+		/* Range straddles the chain end: map the valid prefix only. */
-+		*count = num_clusters - clu_offset;
-+		num_to_be_allocated = 0;
++			if (size < i_size_read(inode)) {
++				truncate_setsize(inode, size);
++				exfat_truncate(inode);
++			}
+ 			filemap_invalidate_unlock(inode->i_mapping);
+ 			return ret;
+ 		}
+ 
+-		exfat_set_valid_size(ei, new_valid_size);
++		/* The requested gap can already be covered by zeroed_size. */
++		if (exfat_advance_valid_size(ei, new_valid_size))
++			mark_inode_dirty(inode);
+ 		exfat_advance_zeroed_size(ei,
+ 				round_up(new_valid_size, i_blocksize(inode)));
+-		mark_inode_dirty(inode);
++		filemap_invalidate_unlock(inode->i_mapping);
  	}
  
- 	*clu = last_clu = ei->start_clu;
+ 	return ret;
+@@ -850,7 +864,7 @@ static ssize_t exfat_fallback_buffered_write(struct kiocb *iocb,
+ 	inode_dio_wait(file_inode(iocb->ki_filp));
+ 
+ 	written = iomap_file_buffered_write(iocb, from, &exfat_write_iomap_ops,
+-			NULL, NULL);
++			&exfat_iomap_write_ops, NULL);
+ 	if (written < 0)
+ 		return written;
+ 
+@@ -943,7 +957,8 @@ static ssize_t exfat_file_write_iter(struct kiocb *iocb, struct iov_iter *iter)
+ 		 */
+ 		inode_dio_wait(inode);
+ 		ret = iomap_file_buffered_write(iocb, iter,
+-				&exfat_write_iomap_ops, NULL, NULL);
++				&exfat_write_iomap_ops, &exfat_iomap_write_ops,
++				NULL);
+ 	}
+ 	if (ret != -EIOCBQUEUED && end > i_size_read(inode))
+ 		exfat_write_failed(inode);
+@@ -993,9 +1008,12 @@ static ssize_t exfat_file_read_iter(struct kiocb *iocb, struct iov_iter *iter)
+ static vm_fault_t exfat_page_mkwrite(struct vm_fault *vmf)
+ {
+ 	struct inode *inode = file_inode(vmf->vma->vm_file);
++	struct address_space *mapping = inode->i_mapping;
+ 	struct exfat_inode_info *ei = EXFAT_I(inode);
++	struct folio *folio = page_folio(vmf->page);
++	loff_t fault_start = folio_pos(folio);
++	loff_t new_valid_size, gap_start;
+ 	vm_fault_t ret;
+-	loff_t new_valid_size, mmap_valid_size, fault_page_start;
+ 	int err;
+ 
+ 	err = exfat_emergency_state(inode->i_sb);
+@@ -1005,44 +1023,39 @@ static vm_fault_t exfat_page_mkwrite(struct vm_fault *vmf)
+ 	if (!inode_trylock(inode))
+ 		return VM_FAULT_RETRY;
+ 
+-	mmap_valid_size = ((loff_t)vmf->pgoff + 1) << PAGE_SHIFT;
+-	fault_page_start = ((loff_t)vmf->pgoff) << PAGE_SHIFT;
+-	new_valid_size = min(mmap_valid_size, i_size_read(inode));
++	sb_start_pagefault(inode->i_sb);
++	err = file_update_time(vmf->vma->vm_file);
++	if (err) {
++		ret = vmf_fs_error(err);
++		goto out_pagefault;
++	}
++	filemap_invalidate_lock_shared(mapping);
+ 
+-	if (exfat_get_valid_size(ei) < new_valid_size) {
+-		loff_t zeroed_size = exfat_get_zeroed_size(ei);
++	if (folio->mapping != mapping || fault_start >= i_size_read(inode)) {
++		ret = VM_FAULT_NOPAGE;
++		goto out_unlock;
++	}
+ 
+-		if (zeroed_size < fault_page_start) {
+-			/*
+-			 * Zero only the gap below the faulting page. The read
+-			 * fault populated its folio and iomap_page_mkwrite()
+-			 * will dirty it.
+-			 */
+-			err = exfat_prepare_valid_range(inode, zeroed_size,
+-					fault_page_start);
+-			if (err < 0) {
+-				inode_unlock(inode);
+-				return vmf_fs_error(err);
+-			}
+-		}
++	/* The faulting folio is already populated; initialize only its gap. */
++	gap_start = max(exfat_get_valid_size(ei), exfat_get_zeroed_size(ei));
++	err = exfat_prepare_valid_range(inode, gap_start, fault_start);
++	if (err) {
++		ret = vmf_fs_error(err);
++		goto out_unlock;
++	}
+ 
+-		/*
+-		 * Track zeroed_size by block, not page, because writeback stops
+-		 * at i_size recording blocks wholly beyond it could skip a
+-		 * later required zeroing.
+-		 */
++	ret = iomap_page_mkwrite(vmf, &exfat_iomap_ops, NULL);
++	if (ret == VM_FAULT_LOCKED) {
++		/* Buffered write may have grown EOF before we locked the folio. */
++		new_valid_size = min(folio_next_pos(folio), i_size_read(inode));
+ 		exfat_advance_zeroed_size(ei,
+ 				round_up(new_valid_size, i_blocksize(inode)));
+-		exfat_set_valid_size(ei, new_valid_size);
+-		mark_inode_dirty(inode);
++		if (exfat_advance_valid_size(ei, new_valid_size))
++			mark_inode_dirty(inode);
+ 	}
+-
+-	sb_start_pagefault(inode->i_sb);
+-	file_update_time(vmf->vma->vm_file);
+-
+-	filemap_invalidate_lock_shared(inode->i_mapping);
+-	ret = iomap_page_mkwrite(vmf, &exfat_iomap_ops, NULL);
+-	filemap_invalidate_unlock_shared(inode->i_mapping);
++out_unlock:
++	filemap_invalidate_unlock_shared(mapping);
++out_pagefault:
+ 	sb_end_pagefault(inode->i_sb);
+ 	inode_unlock(inode);
+ 
 diff --git a/fs/exfat/iomap.c b/fs/exfat/iomap.c
-index 55d6819e2..66c9d89eb 100644
+index 66c9d89eb..eaee91e6c 100644
 --- a/fs/exfat/iomap.c
 +++ b/fs/exfat/iomap.c
-@@ -90,6 +90,18 @@ static int __exfat_iomap_begin(struct inode *inode, loff_t offset, loff_t length
- 	if (err)
- 		goto out;
+@@ -265,6 +265,24 @@ const struct iomap_ops exfat_write_iomap_ops = {
+ 	.iomap_next	= exfat_write_iomap_next,
+ };
  
-+	/*
-+	 * exfat_map_cluster() can return EXFAT_EOF_CLUSTER when racing with
-+	 * exfat_cont_expand().  Report it as a hole.
-+	 */
-+	if (!may_alloc && cluster == EXFAT_EOF_CLUSTER) {
-+		iomap->type = IOMAP_HOLE;
-+		iomap->addr = IOMAP_NULL_ADDR;
-+		iomap->offset = offset;
-+		iomap->length = length;
-+		goto out;
++static void exfat_iomap_put_folio(struct inode *inode, loff_t pos,
++				  unsigned int copied, struct folio *folio)
++{
++	if (copied) {
++		struct exfat_inode_info *ei = EXFAT_I(inode);
++
++		if (exfat_advance_valid_size(ei, pos + copied))
++			mark_inode_dirty(inode);
 +	}
 +
- 	cluster_offset = exfat_cluster_offset(sbi, offset);
- 	cluster_length = exfat_cluster_to_bytes(sbi, num_clusters);
++	folio_unlock(folio);
++	folio_put(folio);
++}
++
++const struct iomap_write_ops exfat_iomap_write_ops = {
++	.put_folio	= exfat_iomap_put_folio,
++};
++
+ /*
+  * exfat_writeback_range - Map folio during writeback
+  *
+diff --git a/fs/exfat/iomap.h b/fs/exfat/iomap.h
+index fd8a913f7..39c93f8cd 100644
+--- a/fs/exfat/iomap.h
++++ b/fs/exfat/iomap.h
+@@ -9,6 +9,7 @@
+ extern const struct iomap_dio_ops exfat_write_dio_ops;
+ extern const struct iomap_ops exfat_iomap_ops;
+ extern const struct iomap_ops exfat_write_iomap_ops;
++extern const struct iomap_write_ops exfat_iomap_write_ops;
+ extern const struct iomap_writeback_ops exfat_writeback_ops;
+ extern const struct iomap_read_ops exfat_iomap_bio_read_ops;
  
 
 -- 
