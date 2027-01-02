@@ -1,248 +1,75 @@
-From: Xiubo Li <xiubo.li@clyso.com>
-Date: Sat, 02 Jan 2027 10:03:17 +0100
-Subject: [PATCH v2] ceph: zero the holes that a partial write to an
- encrypted file reads
+From: Joseph Morse <still_@mailum.com>
+Date: Sat, 02 Jan 2027 04:30:05 -0500
+Subject: [PATCH] selftests/proc: test EOF, pread(), and write() on
+ /proc/self/wchan
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270102-ceph-fscrypt-rmw-hole-v2-1-26956780afc1@clyso.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4WNQQ6CMBBFr0Jm7RhaQYwr72FY0GGwNUCbDqKEc
- HcBD+DyJe+/P4NwdCxwTWaIPDpxvl9BHxIgW/UPRlevDDrVRapSjcTBYiMUpzBg7N5ofcuoT0V
- uLmSyc2Zg3YbIjfvs3Xv5Y3mZJ9OwxTbDOhl8nPbjUW3ev49RoUJtsppMYSqd1zdqJ/FH8h2Uy
- 7J8AfHUHHTMAAAA
-X-Change-ID: 20270102-ceph-fscrypt-rmw-hole-2375b8cb464b
-To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
- Viacheslav Dubeyko <slava@dubeyko.com>
-Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org, Zong Cao <zong.carry@gmail.com>, 
- Xiubo Li <xiubo.li@clyso.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798880599; l=8148;
- i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
- bh=kXzgDMPSSzSopaMgn3dVc68u4IdxalGzwqIUQruiMcU=;
- b=W08XJQI6DSBri/WR4SC+bGPFBEevSGOt4KI1OdSQs7Mu2H3BETCjNFsRMNEcfAHTp+Zxbw81a
- Fvs7lPMrrR5AIf58YkeIOfg4k33Lf4E5WNzz46co0vcwicVsC3wm/84
-X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
- pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
-X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
+Message-Id: <20270102-selftests-proc-wchan-v1-1-d23a0151859b@mailum.com>
+X-B4-Tracking: v=1; b=H4sIAJzDOGsC/x2MwQqDQAwFf0VybiAGpNRfEQ+Lvm0DZZWNaEH23
+ 117HJiZkxzZ4NQ3J2Xs5rakCu2joekT0htsc2VS0ae0ouz4xg2+Oa95mfi4LYZ2KkG6V4igmq4
+ Z0X7/7TCWcgHOob3GZgAAAA==
+X-Change-ID: 20270102-selftests-proc-wchan-e2520a059afe
+To: Shuah Khan <shuah@kernel.org>
+Cc: linux-kernel@vger.kernel.org, linux-fsdevel@vger.kernel.org, 
+ linux-kselftest@vger.kernel.org, Joseph Morse <still_@mailum.com>
+X-Mailer: b4 0.14.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798882241; l=1500;
+ i=still_@mailum.com; h=from:subject:message-id;
+ bh=RSvwOgYMYjMelyiDGWMVAgjM+YNwftaJCQ366RDIjnw=;
+ b=h0sXs//XarWJkVlGHRNiM4ewnOqz8yBXEirQvJ4B10gLy9bN52QkQai2ULLYuu+mFxdgYHXSr
+ c6O0jnFJ5iNA1WKnk5bNTHJ3qlJoMCdEfoTs5hvZ0Bxzhq+DXYCO6oQ
+X-Developer-Key: i=still_@mailum.com; a=ed25519;
+ pk=d7bcGc+qnTDxWd1aJoR3V3NFdLQI+2CPCFcfY0+641o=
+X-Endpoint-Received: by B4 Relay for still_@mailum.com/default with auth_id=2077
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A synchronous write to part of a crypto block reads the block, decrypts it,
-copies the data over it and writes it back encrypted.  If the block is a
-hole there is no ciphertext: the sparse read puts nothing in the page and
-returns no extent.  The code then zeroes the page only up to the start of
-the block (nothing at all with 4K pages) if it is the first block, and
-decrypts the first and the last block regardless.  So the bytes around the
-data become garbage, which is written to the file: silent corruption of
-data that should read as zeroes.
+Make proc-self-wchan check that reading past the first byte hits EOF,
+pread() works at offsets 0 and 1, and writing to the read-only fd fails
+instead of stopping after a single read().
 
-If the object does not exist there is no decryption, but for the first
-block the same wrong range is zeroed.  What was in the newly allocated
-page is then written to the file, unless init_on_alloc has zeroed it.
-
-Zero the whole block in both cases, and only decrypt a block that was read.
-Put that in a helper, as the first and the last block need the same.
-
-The check of the extent only looked at where it ends, so an extent that
-covers just the end of the block was decrypted as if it was the whole
-block.  Check offset and length, as the read path does: a write to such a
-block now fails with -EIO, like a read of it, 16 of 16 tries each.
-
-Tested with a test_dummy_encryption mount, 4M objects and a second client
-that has the file open, which makes the writes synchronous.  Each write is
-compared with what the second client reads, 20 tries each, number of tries
-with wrong data (release kernel, init_on_alloc=0, Ceph main 764a27d2e60b):
-
-  written to                            without this patch   with it
-  a hole in an existing object
-    50 bytes at 100 of a block                          20         0
-    50 bytes at 0 of a block                            20         0
-    the last 96 bytes of a block                        20         0
-    3000 bytes over two blocks                          20         0
-  a missing object
-    50 bytes at 100 of a block                          20         0
-    50 bytes at 0 of a block                             0         0
-    the last 96 bytes of a block                        20         0
-    3000 bytes over two blocks                          20         0
-  3000 bytes over two blocks
-    data and data                                        0         0
-    data and a hole                                     20         0
-    a hole and data                                     20         0
-
-With init_on_alloc=1 the writes to a missing object are right without this
-patch too, those to a hole in an existing object are not.
-
-Fixes: 33a5f1709a44 ("ceph: add read/modify/write to ceph_sync_write")
-Cc: stable@vger.kernel.org
-Reviewed-by: Zong Cao <zong.carry@gmail.com>
-Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
+Signed-off-by: Joseph Morse <still_@mailum.com>
 ---
-Testing this needs "ceph: don't decrypt a sync read that found no object",
-sent separately: without it, reading a hole can crash the kernel.  The two
-patches do not depend on each other otherwise.
+ tools/testing/selftests/proc/proc-self-wchan.c | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
 
-Writes over two blocks beyond the first object also need the fix of the
-offset of the second read that Zong Cao found in the review of v1.
----
-Changes in v2:
-- Check offset and length of the extent, not only its end (Zong Cao).
-- Add Zong's Reviewed-by, rebase to the current testing branch.
-- Link to v1: https://patch.msgid.link/20270102-ceph-fscrypt-rmw-hole-v1-1-2b4dcb7ba25d@clyso.com
----
- fs/ceph/file.c | 110 ++++++++++++++++++++++++++-------------------------------
- 1 file changed, 50 insertions(+), 60 deletions(-)
-
-diff --git a/fs/ceph/file.c b/fs/ceph/file.c
-index 09993acee60a..686b44c404a2 100644
---- a/fs/ceph/file.c
-+++ b/fs/ceph/file.c
-@@ -1854,6 +1854,38 @@ ceph_direct_read_write(struct kiocb *iocb, struct iov_iter *iter,
- 	return ret;
+diff --git a/tools/testing/selftests/proc/proc-self-wchan.c b/tools/testing/selftests/proc/proc-self-wchan.c
+index b467b98a457d4809095eb0b8c967d24bc80b0538..ceeb45fd4c1730421c4465babd39f0e2be841bfa 100644
+--- a/tools/testing/selftests/proc/proc-self-wchan.c
++++ b/tools/testing/selftests/proc/proc-self-wchan.c
+@@ -13,6 +13,7 @@
+  * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+  * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+  */
++#define _XOPEN_SOURCE 500
+ #include <sys/types.h>
+ #include <sys/stat.h>
+ #include <fcntl.h>
+@@ -36,5 +37,18 @@ int main(void)
+ 		return 1;
+ 	if (buf[0] != '0')
+ 		return 1;
++	if (read(fd, buf, sizeof(buf)) != 0)
++		return 1;
++
++	if (pread(fd, buf, sizeof(buf), 1) != 0)
++		return 1;
++	buf[0] = '\0';
++	if (pread(fd, buf, sizeof(buf), 0) != 1 || buf[0] != '0')
++		return 1;
++
++	if (write(fd, "0", 1) != -1 || errno != EBADF)
++		return 1;
++
++	close(fd);
+ 	return 0;
  }
- 
-+static void ceph_fscrypt_zero_block(struct page *page, u64 pos)
-+{
-+	unsigned int off = offset_in_page(pos);
-+
-+	zero_user_segment(page, off, off + CEPH_FSCRYPT_BLOCK_SIZE);
-+}
-+
-+/*
-+ * Prepare the crypto block at @pos for a partial overwrite, after the sparse
-+ * read @op of just that block: decrypt it, or zero it if it is a hole.  There
-+ * is no ciphertext for a hole, and nothing was received into the page.
-+ */
-+static int ceph_fscrypt_rmw_block(struct inode *inode,
-+				  struct ceph_osd_req_op *op,
-+				  struct page *page, u64 pos)
-+{
-+	if (op->extent.sparse_ext_cnt == 0) {
-+		ceph_fscrypt_zero_block(page, pos);
-+		return 0;
-+	}
-+
-+	if (op->extent.sparse_ext_cnt != 1 ||
-+	    op->extent.sparse_ext[0].off != op->extent.offset ||
-+	    op->extent.sparse_ext[0].len != CEPH_FSCRYPT_BLOCK_SIZE)
-+		return -EIO;
-+
-+	return ceph_fscrypt_decrypt_block_inplace(inode, page,
-+						  CEPH_FSCRYPT_BLOCK_SIZE,
-+						  offset_in_page(pos),
-+						  pos >> CEPH_FSCRYPT_BLOCK_SHIFT);
-+}
-+
- /*
-  * Synchronous write, straight from __user pointer or user pages.
-  *
-@@ -2052,16 +2084,14 @@ ceph_sync_write(struct kiocb *iocb, struct iov_iter *from, loff_t pos,
- 				ret = 0;
- 
- 				/*
--				 * zero out the soon-to-be uncopied parts of the
--				 * first and last pages.
-+				 * zero out the first and last blocks, the data
-+				 * is copied over them.
- 				 */
- 				if (first)
--					zero_user_segment(pages[0], 0,
--							  offset_in_page(first_pos));
-+					ceph_fscrypt_zero_block(pages[0], first_pos);
- 				if (last)
--					zero_user_segment(pages[num_pages - 1],
--							  offset_in_page(last_pos),
--							  PAGE_SIZE);
-+					ceph_fscrypt_zero_block(pages[num_pages - 1],
-+								last_pos);
- 			} else {
- 				if (ret < 0) {
- 					ceph_osdc_put_request(req);
-@@ -2069,66 +2099,26 @@ ceph_sync_write(struct kiocb *iocb, struct iov_iter *from, loff_t pos,
- 					break;
- 				}
- 
--				op = &req->r_ops[0];
--				if (op->extent.sparse_ext_cnt == 0) {
--					if (first)
--						zero_user_segment(pages[0], 0,
--								  offset_in_page(first_pos));
--					else
--						zero_user_segment(pages[num_pages - 1],
--								  offset_in_page(last_pos),
--								  PAGE_SIZE);
--				} else if (op->extent.sparse_ext_cnt != 1 ||
--					   ceph_sparse_ext_map_end(op) !=
--						CEPH_FSCRYPT_BLOCK_SIZE) {
--					ret = -EIO;
--					ceph_osdc_put_request(req);
--					ceph_release_page_vector(pages, num_pages);
--					break;
--				}
--
--				if (first && last) {
--					op = &req->r_ops[1];
--					if (op->extent.sparse_ext_cnt == 0) {
--						zero_user_segment(pages[num_pages - 1],
--								  offset_in_page(last_pos),
--								  PAGE_SIZE);
--					} else if (op->extent.sparse_ext_cnt != 1 ||
--						   ceph_sparse_ext_map_end(op) !=
--							CEPH_FSCRYPT_BLOCK_SIZE) {
--						ret = -EIO;
--						ceph_osdc_put_request(req);
--						ceph_release_page_vector(pages, num_pages);
--						break;
--					}
--				}
--
- 				/* Grab assert version. It must be non-zero. */
- 				assert_ver = req->r_version;
- 				WARN_ON_ONCE(ret > 0 && assert_ver == 0);
- 
--				ceph_osdc_put_request(req);
-+				op = &req->r_ops[0];
- 				if (first) {
--					ret = ceph_fscrypt_decrypt_block_inplace(inode,
--							pages[0], CEPH_FSCRYPT_BLOCK_SIZE,
--							offset_in_page(first_pos),
--							first_pos >> CEPH_FSCRYPT_BLOCK_SHIFT);
--					if (ret < 0) {
--						ceph_release_page_vector(pages, num_pages);
--						break;
--					}
-+					ret = ceph_fscrypt_rmw_block(inode, op, pages[0],
-+								     first_pos);
-+					op++;
- 				}
--				if (last) {
--					ret = ceph_fscrypt_decrypt_block_inplace(inode,
--							pages[num_pages - 1],
--							CEPH_FSCRYPT_BLOCK_SIZE,
--							offset_in_page(last_pos),
--							last_pos >> CEPH_FSCRYPT_BLOCK_SHIFT);
--					if (ret < 0) {
--						ceph_release_page_vector(pages, num_pages);
--						break;
--					}
-+				if (ret >= 0 && last)
-+					ret = ceph_fscrypt_rmw_block(inode, op,
-+								     pages[num_pages - 1],
-+								     last_pos);
-+				if (ret < 0) {
-+					ceph_osdc_put_request(req);
-+					ceph_release_page_vector(pages, num_pages);
-+					break;
- 				}
-+				ceph_osdc_put_request(req);
- 			}
- 		}
- 
 
 ---
-base-commit: bdf85c3de6e273e7b5b17d71076ffaaeeb61f16a
-change-id: 20270102-ceph-fscrypt-rmw-hole-2375b8cb464b
+base-commit: 7fb701e686ca2395cb196a473617499557d0e56c
+change-id: 20270102-selftests-proc-wchan-e2520a059afe
 
-Best regards,
---  
-Xiubo Li <xiubo.li@clyso.com>
+Abra cadabra,
+-- 
+Joseph Morse <still_@mailum.com>
 
