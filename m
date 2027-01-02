@@ -1,179 +1,211 @@
-From: Fedor Truntsev <ftruncev@gmail.com>
-Date: Sat, 02 Jan 2027 07:01:35 -0600
-Subject: [PATCH v2] sched_ext: avoid non-atomic full-mask writes to
- idle_smts
+From: Thomas Meng <txm20@cantab.ac.uk>
+Subject: [PATCH 0/9] xfs: don't let I/O use the old blocks of a CoW after
+ they are freed
+Date: Sat, 02 Jan 2027 13:18:32 +0000
+Message-Id: <20270102-xfs-cow-freed-blocks-v1-0-19cd3a306c5c@cantab.ac.uk>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270102-scx-idle-smt-atomic-v2-1-6607ce06a0d6@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAC71OGsC/32NQQqDMBBFryKz7pRkSo3tqvcoLjSOOmCMJBIs4
- t2beoAu34P//g6Rg3CEZ7FD4CRR/JyBLgXYsZkHRukyAykySivCaLesJsboVmxW78SiZiqNepD
- h9g55uQTuZTur7zrzKHH14XOeJP2z/3tJo8auKqvWUmf76vYaXCPT1XoH9XEcX98zezm2AAAA
-To: tj@kernel.org, changwoo@igalia.com, void@manifault.com, 
- arighi@nvidia.com
-Cc: mingo@redhat.com, sched-ext@lists.linux.dev, peterz@infradead.org, 
- linux-kernel@vger.kernel.org, Fedor Truntsev <ftruncev@gmail.com>
-X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798894894; l=5821;
- i=ftruncev@gmail.com; s=20270101; h=from:subject:message-id;
- bh=2gbXLaIQUAn+cx6RbE9Hlq3i+I0RLjNH3Lte+dYxVwo=;
- b=DgyG2k+vAz8tUZubDcO9Xd4eqb1USkVTIQ7S/PynZogsFCvxGu+K3gqQjyAuGkWFjuZULU1Tc
- ze+DuqSBKYNA7cgTaPNx0Qd9UKUcBQwzw05lACMLlN8USBKlwFXa3iT
-X-Developer-Key: i=ftruncev@gmail.com; a=ed25519;
- pk=gOiF6ZDBg7UvEnd2gP8u7/MWbBAQrRWPdd7GOrA51t4=
-X-Endpoint-Received: by B4 Relay for ftruncev@gmail.com/20270101 with auth_id=2089
+X-B4-Tracking: v=1; b=H4sIACn5OGsC/yXMQQrCQAxG4auUrA1MR9TiVcSFmf7RqHRkUrVQe
+ ndHXX6L92ZyFIPTvpmp4GVueahoVw2ly2k4g62vphjiLrQh8qTOKb9ZC9Cz3HO6Oeu2U1lLB9k
+ I1fRRoDb9tofj3/6UK9L4fdGyfAA85hpieAAAAA==
+X-Change-ID: 20270102-xfs-cow-freed-blocks-f68fb3b8eb5b
+To: Carlos Maiolino <cem@kernel.org>
+Cc: "Darrick J. Wong" <djwong@kernel.org>, Christoph Hellwig <hch@lst.de>, 
+ John Garry <john.garry@linux.dev>, Eddie Susalla <ejsusalla@gmail.com>, 
+ linux-xfs@vger.kernel.org, linux-fsdevel@vger.kernel.org, 
+ Willy Tarreau <w@1wt.eu>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798895917; l=9682;
+ i=txm20@cantab.ac.uk; s=xfs-series; h=from:subject:message-id;
+ bh=BqVTKU4Bc2CiWlK/VM8rxVpGw3HzYbV2B8BhIy3t458=;
+ b=Y1zrny5nolXN5X45hej8FZCB0b6cqtmU+UMWM4K77kvOLk3PNbwp7boXNsPVVRsEH51Ar1dSn
+ 6qNo/ORpFNzDBWJc/8gveLvZAUuX7aYdqZkvctA+MvJsGGQKJlp8ZtW
+X-Developer-Key: i=txm20@cantab.ac.uk; a=ed25519;
+ pk=o3aPPy28tuG4WyITSANXyCc/wwDcWQ5hSlgPJwdntVk=
+X-Endpoint-Received: by B4 Relay for txm20@cantab.ac.uk/xfs-series with auth_id=2094
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Both update_builtin_idle() and scx_idle_test_and_clear_cpu() update the
-shared per-node idle_smts cpumask using non-atomic cpumask_or(),
-cpumask_andnot(), and __cpumask_clear_cpu() without holding any lock.
+I/O looks up its blocks under the ILOCK, but uses them after it has
+dropped the lock. That is why truncate, fallocate, reflink and
+exchange-range keep everybody out and wait for i_dio_count before they
+take blocks away from a file.
 
-Because cpumask_or() and cpumask_andnot() run non-atomic
-read-modify-write loops across all BITS_TO_LONGS(nr_cpumask_bits) words
-of idle_smts -- including words where cpu_smt_mask(cpu) has no bits
-set -- this causes two issues on SMT systems:
+The end of a CoW doesn't. xfs_reflink_end_cow() remaps the new blocks and
+drops the reference to the old ones. If there is no other reference, they
+are freed, even if I/O that has looked them up is still in flight. By the
+time it gets to the disk, the blocks can belong to another file.
 
-1. Concurrent updates from unrelated physical cores race non-atomically
-   on shared words (and across words where smt[k] == 0), allowing one
-   CPU's non-atomic writeback of old | 0 or old & ~0 to silently lose
-   an unrelated core's idle_smts update and triggering KCSAN races.
-2. Every idle/busy transition dirties every cacheline of idle_smts
-   regardless of nr_cpu_ids, and update_builtin_idle(cpu, false)
-   rewrites the entire mask even when the first sibling already cleared
-   the core's bits.
+xfs_reflink_end_cow() can't just wait for i_dio_count, because it runs in
+the completion of direct I/O, and in writeback that direct I/O can wait
+for. So this is what the series does:
 
-Replace the non-atomic full-mask operations with word-coalesced
-test-before-write atomic_long_or() / atomic_long_andnot() helpers that
-touch only non-zero words of cpu_smt_mask(cpu) (plus @cpu's own bit in
-scx_idle_clear_smt() for the offline sibling case). Each core updates
-all of its siblings in a word with at most one atomic RMW, unrelated
-cores' words and cachelines are never written, lost updates across
-independent cores are eliminated, and waking a second SMT sibling
-becomes a read-only cache hit.
+Patch 1 is for a separate bug that turned up on the way: a buffered write
+can bring back what was in a CoW block before it was allocated.
 
-Compiled with W=1 (0 new warnings) on Linux 7.4.0 x86_64 with both
-CONFIG_SCHED_SMT=y and CONFIG_SCHED_SMT=n.
+Patches 2 and 3 are about direct writes to reflink files. They only write
+in place if the block isn't shared and the CoW fork has no extent for it.
+So it is enough if nobody adds a staging extent over a block that isn't
+shared while other direct I/O is in flight. Such staging extents come from
+the CoW extent size hint (patch 3). Patch 2 fixes a case in which a direct
+write goes past a staging extent without noticing it.
 
-Fixes: f0e1a0643a59 ("sched_ext: Implement BPF extensible scheduler class")
-Signed-off-by: Fedor Truntsev <ftruncev@gmail.com>
+Patches 4 and 5 are about CoW-based atomic writes. They replace blocks even
+if these aren't shared, and also in files without the reflink flag, where
+other direct writes never look at the CoW fork. Now they keep out all
+other I/O until they are done (patch 4), and writeback doesn't use what
+they leave in the CoW fork of such files (patch 5).
+
+Patches 6 and 7 are about reads of reflink files, direct ones and those for
+the page cache. They also use shared blocks, and after a CoW the other
+owner can free these or overwrite them in place at any time. So a CoW now
+waits for the reads of its range that have been submitted, and the others
+look up their blocks again.
+
+Patch 8 is about CoW-based atomic writes again, but not about freed blocks.
+If a page of their range is dirtied through a mapping in the meantime,
+writeback can use some of the new blocks, and then only a part of the write
+is done. So far, the next fsync() has noticed many of these cases. After
+patch 4 it wouldn't any more, so now such a write is done again.
+
+Patch 9 is about failed writeback. It frees the staging extents that it
+used, even if a direct write is still writing to them.
+
+Other patches on the list:
+
+  - "xfs: protect direct-I/O mappings during CoW" by Eddie Susalla [1] is
+    about the same problem with direct I/O. We found it independently. I
+    had reported it to the maintainers in private on 1 January. Eddie's
+    series makes the end of a CoW wait for all direct I/O to the file, on
+    every file system with reflink=1. Apart from atomic writes, this one
+    only waits for reads of the same range, and only in reflink files. It
+    also covers reads for the page cache.
+  - "xfs: fix stale data and lost mmap writes after a direct write beyond
+    EOF" by Karim Al Houssam al Jobeily [2] conflicts with patch 4 in
+    xfs_file.c. Be careful when merging the two: both take the MMAPLOCK in
+    the completion of a direct write, so a CoW-based atomic write beyond
+    EOF would take it twice.
+  - "xfs: bounce direct reads up front if XFS can't verify the data" by
+    James Sawyer conflicts with patch 6. It relies on direct reads only
+    using ioends if the device needs stable pages, which isn't true any
+    more after patch 6. The check would have to move to
+    xfs_ioend_submit_read_bio().
+  - "xfs: revalidate COW mappings before writing back the next folio" by
+    Fedor Korotkov and Kyle Zeng is about writeback that uses a CoW mapping
+    for too long. This series doesn't fix that, so both are needed. They
+    apply together, and the tests that I ran with both of them pass.
+
+I can rebase if any of these goes in first.
+
+Costs. The numbers are I/Os per second in an emulated VM with one CPU and
+a disk that takes 100 us for each request and can't do atomic writes by
+itself. So please only look at the differences:
+
+                                                      before   after
+  File that was never cloned:
+    16 KB writes, 16 in flight                         40594   40600
+    atomic 16 KB writes, one at a time                  2656    2650
+      16 in flight                                      3672    2686
+      8 threads                                         3074    2382
+      one at a time, next to 4 KB reads                 1532    1309
+        these reads, 16 in flight                      43080   27482
+      one at a time, next to other 16 KB writes         1558    1872
+        these other writes, 16 in flight               22318    3231
+  Clone that shares its blocks:
+    4 KB writes, 16 in flight                           2699    2624
+    4 KB reads, one at a time                           8835    8743
+      16 in flight                                     78510   70108
+      io_uring, in batches of 16                       91106   78730
+    1 MB reads, 16 in flight                            1250    1249
+
+  - CoW-based atomic writes now run one at a time, and all other reads and
+    writes of the same file wait for them. Atomic writes that the disk can
+    do by itself (stx_atomic_write_unit_max_opt) can still run in parallel.
+  - Reads of reflink files take i_ioend_lock twice, don't use the fast path
+    for small reads, and aren't plugged or polled.
+  - A CoW has to wait for reads of the same range that are in flight.
+  - The CoW extent size hint doesn't cover holes and blocks that aren't
+    shared any more while there is direct I/O in flight, so some files end
+    up with more extents. The worst case I measured is a 32 MB clone in
+    which every second 64 KB is a hole. After rewriting it in random 4 KB
+    steps with direct I/O it has 4401 extents instead of 860. If all of it
+    is shared, there is no difference.
+
+Not covered:
+
+  - Zoned devices and DAX. They need their own solution.
+  - Atomic writes that the disk can do by itself can still be torn in the
+    way that patch 8 is about, if the blocks are shared.
+  - Stable kernels that don't use ioends for reads yet need a different
+    version of patches 6 and 7. I can prepare one if this is the right
+    direction.
+
+The series is based on mainline f69035c81d74. fs/xfs and fs/iomap are still
+the same in 4282ca8931bb. The for-next branch of XFS doesn't have the iomap
+changes yet that patches 6 and 7 build on.
+
+Testing, all in emulated x86-64 VMs:
+
+  - The problem that each patch is about was reproduced on f69035c81d74,
+    and is gone with the series. The maintainers have a reproducer. I also
+    have two tests for fstests, which I'll post when fixed kernels are out.
+  - Each patch builds without warnings.
+
+Patch 9 is the newest one. These tests were done before it was added, so
+only with patches 1 to 8:
+
+  - The same reproducers with XFS_DEBUG, KASAN and lockdep, which report
+    nothing.
+  - fstests with XFS_DEBUG: 166 tests for CoW, direct and asynchronous I/O
+    and atomic writes. 161 pass, and 5 can't run in these VMs. The atomic
+    write tests ran on a normal virtual disk and on a simulated SCSI disk
+    that does atomic writes by itself.
+  - Power cut under load: no synced data is lost, no atomic write is torn,
+    and xfs_repair finds nothing.
+  - Builds with W=1, as a module, and for 32-bit x86.
+
+Not tested: real hardware. Zoned devices and DAX only with a stress test,
+realtime devices only with that and some of the reproducers.
+
+AI assistance: A Claude model (Anthropic) wrote the patches, the tests and
+this text, with human assistance. It was asked to produce the patches, to
+reproduce the problems in VMs, and to run the tests. Separate sessions of
+it reviewed the patches. I have read the patches and this text, and I ran
+the reproducer on a kernel without the fix and on one with it.
+
+[1] https://lore.kernel.org/linux-xfs/20270102052739.343755-1-ejsusalla@gmail.com/
+[2] https://lore.kernel.org/linux-xfs/20270102101244.533969-1-karimjobeily@gmail.com/
+
 ---
-Changes in v2:
-- Coalesce sibling bit updates per non-zero word using READ_ONCE() +
-  atomic_long_or() / atomic_long_andnot() instead of per-bit
-  for_each_cpu() loops, avoiding repeated atomics and find_next_bit()
-  scans on SMT2/SMT8 (suggested by Sashiko AI review).
-- Add Fixes: f0e1a0643a59 ("sched_ext: Implement BPF extensible
-  scheduler class").
-- Link to v1: https://lore.kernel.org/r/20270102-scx-idle-smt-atomic-v1-1-d868bc2dcf83@gmail.com
----
- kernel/sched/ext/idle.c | 70 ++++++++++++++++++++++++++++++++++---------------
- 1 file changed, 49 insertions(+), 21 deletions(-)
+Thomas Meng (9):
+      xfs: zero the rest of blocks that only exist in the CoW fork
+      xfs: don't write over CoW fork extents in place beyond EOF
+      xfs: don't preallocate CoW blocks over blocks that direct I/O writes to
+      xfs: keep out other direct I/O during a CoW-based atomic write
+      xfs: don't use the CoW fork for writeback to non-reflink files
+      xfs: wait for direct reads before CoW replaces their blocks
+      xfs: wait for page cache reads before CoW replaces their blocks
+      xfs: redo CoW-based atomic writes if writeback has used their blocks
+      xfs: don't cancel CoW extents that direct I/O might be writing to
 
-diff --git a/kernel/sched/ext/idle.c b/kernel/sched/ext/idle.c
-index 1e7b26869..4b3213803 100644
---- a/kernel/sched/ext/idle.c
-+++ b/kernel/sched/ext/idle.c
-@@ -77,35 +77,63 @@ static int scx_cpu_node_if_enabled(int cpu)
- 	return cpu_to_node(cpu);
- }
- 
--static bool scx_idle_test_and_clear_cpu(int cpu)
-+static void scx_idle_set_smt(struct cpumask *idle_smts,
-+			     const struct cpumask *smt)
- {
--	int node = scx_cpu_node_if_enabled(cpu);
--	struct cpumask *idle_cpus = idle_cpumask(node)->cpu;
-+	unsigned long *dst = cpumask_bits(idle_smts);
-+	const unsigned long *src = cpumask_bits(smt);
-+	unsigned int i, words = BITS_TO_LONGS(small_cpumask_bits);
- 
--	/*
--	 * SMT mask should be cleared whether we can claim @cpu or not. The SMT
--	 * cluster is not wholly idle either way. This also prevents
--	 * scx_pick_idle_cpu() from getting caught in an infinite loop.
--	 */
--	if (sched_smt_active()) {
--		const struct cpumask *smt = cpu_smt_mask(cpu);
--		struct cpumask *idle_smts = idle_cpumask(node)->smt;
-+	for (i = 0; i < words; i++) {
-+		unsigned long mask = src[i];
-+
-+		if (!mask)
-+			continue;
-+		if ((READ_ONCE(dst[i]) & mask) != mask)
-+			atomic_long_or(mask, (atomic_long_t *)&dst[i]);
-+	}
-+}
-+
-+static void scx_idle_clear_smt(struct cpumask *idle_smts,
-+			       const struct cpumask *smt, int cpu)
-+{
-+	unsigned long *dst = cpumask_bits(idle_smts);
-+	const unsigned long *src = cpumask_bits(smt);
-+	unsigned int i, words = BITS_TO_LONGS(small_cpumask_bits);
-+	unsigned int cpu_word = BIT_WORD(cpu);
-+	unsigned long cpu_bit = BIT_MASK(cpu);
-+
-+	for (i = 0; i < words; i++) {
-+		unsigned long mask = src[i];
- 
- 		/*
- 		 * If offline, @cpu is not its own sibling and
- 		 * scx_pick_idle_cpu() can get caught in an infinite loop as
- 		 * @cpu is never cleared from the idle SMT mask. Ensure that
- 		 * @cpu is eventually cleared.
--		 *
--		 * NOTE: Use cpumask_intersects() and cpumask_test_cpu() to
--		 * reduce memory writes, which may help alleviate cache
--		 * coherence pressure.
- 		 */
--		if (cpumask_intersects(smt, idle_smts))
--			cpumask_andnot(idle_smts, idle_smts, smt);
--		else if (cpumask_test_cpu(cpu, idle_smts))
--			__cpumask_clear_cpu(cpu, idle_smts);
-+		if (i == cpu_word)
-+			mask |= cpu_bit;
-+		if (!mask)
-+			continue;
-+		if (READ_ONCE(dst[i]) & mask)
-+			atomic_long_andnot(mask, (atomic_long_t *)&dst[i]);
- 	}
-+}
-+
-+static bool scx_idle_test_and_clear_cpu(int cpu)
-+{
-+	int node = scx_cpu_node_if_enabled(cpu);
-+	struct cpumask *idle_cpus = idle_cpumask(node)->cpu;
-+
-+	/*
-+	 * SMT mask should be cleared whether we can claim @cpu or not. The SMT
-+	 * cluster is not wholly idle either way. This also prevents
-+	 * scx_pick_idle_cpu() from getting caught in an infinite loop.
-+	 */
-+	if (sched_smt_active())
-+		scx_idle_clear_smt(idle_cpumask(node)->smt,
-+				   cpu_smt_mask(cpu), cpu);
- 
- 	return cpumask_test_and_clear_cpu(cpu, idle_cpus);
- }
-@@ -736,9 +764,9 @@ static void update_builtin_idle(int cpu, bool idle)
- 			 */
- 			if (!cpumask_subset(smt, idle_cpus))
- 				return;
--			cpumask_or(idle_smts, idle_smts, smt);
-+			scx_idle_set_smt(idle_smts, smt);
- 		} else {
--			cpumask_andnot(idle_smts, idle_smts, smt);
-+			scx_idle_clear_smt(idle_smts, smt, cpu);
- 		}
- 	}
- }
-
+ fs/xfs/libxfs/xfs_bmap.c |   4 +-
+ fs/xfs/libxfs/xfs_bmap.h |   6 +-
+ fs/xfs/xfs_aops.c        |  24 +++-
+ fs/xfs/xfs_file.c        | 103 ++++++++++++----
+ fs/xfs/xfs_icache.c      |   2 +
+ fs/xfs/xfs_inode.h       |   7 ++
+ fs/xfs/xfs_ioend.c       | 286 +++++++++++++++++++++++++++++++++++++++++++-
+ fs/xfs/xfs_ioend.h       |   4 +-
+ fs/xfs/xfs_iomap.c       |  65 +++++++++-
+ fs/xfs/xfs_reflink.c     | 300 ++++++++++++++++++++++++++++++++++++++++++++++-
+ fs/xfs/xfs_reflink.h     |  21 ++++
+ fs/xfs/xfs_rtalloc.c     |   2 +-
+ 12 files changed, 781 insertions(+), 43 deletions(-)
 ---
-base-commit: 4282ca8931bb8199f569bb2bb46752b22b6b31f4
-change-id: 20270102-scx-idle-smt-atomic-1e2670927eb5
+base-commit: f69035c81d74357401522b7e4275fa6d7f482a85
+change-id: 20270102-xfs-cow-freed-blocks-f68fb3b8eb5b
 
 Best regards,
--- 
-Fedor Truntsev <ftruncev@gmail.com>
+--  
+Thomas Meng <txm20@cantab.ac.uk>
 
