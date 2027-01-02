@@ -1,101 +1,98 @@
-From: Xiubo Li <xiubo.li@clyso.com>
-Date: Sat, 02 Jan 2027 02:06:38 +0100
-Subject: [PATCH] ceph: don't decrypt a sync read that found no object
+From: Liu Yufei <lyf98405@gmail.com>
+Subject: [PATCH 0/4] ARM: hisi: Add initial HiSilicon Hi3516CV610 SoC and
+ CRG support
+Date: Sat, 02 Jan 2027 10:06:31 +0800
+Message-Id: <20270102-b4-hi3516cv610-soc-v1-0-266fddf12163@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270102-ceph-fscrypt-sync-read-enoent-v1-1-652d87bf2c8f@clyso.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQ6CMBAF0KuQWTtJ26RivIpxUYaP1EVpOpVIC
- He36vJt3k6KEqF07XYqWKPGJTXYU0cyh/QAx7GZnHG9scaxIM88qZQtV9YtCReEkZEWpMre4zJ
- 4K33wZ2pHLpji+/ff7n/ra3hC6jel4/gAMHr7F4EAAAA=
-X-Change-ID: 20270102-ceph-fscrypt-sync-read-enoent-55e8b51c7a56
-To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
- Viacheslav Dubeyko <slava@dubeyko.com>
-Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org, Xiubo Li <xiubo.li@clyso.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798852002; l=3098;
- i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
- bh=cFPgT2a5IOvlLWmSaOy9aiXuxGwwuirod5WaViPBog0=;
- b=9oyBBpbdmJJ5okpe5gk9kdixaNfhI/EyW4cRaRkZruLmiyQ/xaCu1AeiRgBN4kX5pN680n/5+
- kg1SqQNvOPjAheETme8uc4lq58jQozjaW5TdFDtuJuFQKAq6B/Vma38
-X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
- pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
-X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
+X-B4-Tracking: v=1; b=H4sIAKdbOGsC/yWMQQ7CIBBFr9LM2kmAWpp4FeMChlHGBTVMbUya3
+ l3Q5fv57+2gXIUVLsMOlTdRWUoDexqAcigPRkmNwRk3G2scxjNmGSfrafPWoC6EY7Ihkp9Smj0
+ 08VX5Lp9f9Hr7s77jk2ntpf6IQRljDYVyn9KqcBxfixbsW4wAAAA=
+X-Change-ID: 20270102-b4-hi3516cv610-soc-3d1abc65dd76
+To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
+ Conor Dooley <conor+dt@kernel.org>, Wei Xu <xuwei5@hisilicon.com>, 
+ Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
+ Jerome Brunet <jbrunet+clk@baylibre.com>, 
+ Philipp Zabel <p.zabel@pengutronix.de>
+Cc: devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ linux-clk@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ Liu Yufei <lyf98405@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798855591; l=3159;
+ i=lyf98405@gmail.com; s=20261028; h=from:subject:message-id;
+ bh=w/CvyHtlMibMSggZbNkspq9n9hXfUiIPMBwb46cpcdw=;
+ b=GuwShIjPpq48AjHQtnUkHqNqTIWcnFtLSGrNqHbmaVpDKCnBjJQ/2IOkE7o/MIIpxUjTLGBv8
+ HLpNvMrKWyPDazTwqQ5SmPPrOxMb5GG8Ugc8CxtZBjhLuYgk4O7H8VG
+X-Developer-Key: i=lyf98405@gmail.com; a=ed25519;
+ pk=lc+pS6pGKgsSIrWd9Plh5gs4dnZRQT6qkyv+hvAy7hs=
+X-Endpoint-Received: by B4 Relay for lyf98405@gmail.com/20261028 with auth_id=1873
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-__ceph_sync_read() of an encrypted inode allocates the extent map of the
-sparse read with kmalloc() and sets sparse_ext_cnt to the number of
-entries allocated; the reply then fills in both.  If the object does not
-exist, the OSD returns -ENOENT and no map.  The error is turned into a
-read of 0 bytes, but the pages still go to
-ceph_fscrypt_decrypt_extents(), with the uninitialised map.
+This series adds initial minimal support for the HiSilicon Hi3516CV610
+SoC (dual-core ARMv7 Cortex-A7) and its DEMB evaluation board, together
+with the Clock and Reset Generator (CRG) bindings and driver:
 
-With init_on_alloc the entry is zero and nothing happens.  Without it the
-offset and length are whatever was in the slab: mostly the read fails
-with -EIO ("bad encrypted sparse extent"), and if both look aligned,
-pages far outside of the page array are decrypted:
+  1. Document the Hi3516CV610 SoC and DEMB board compatibles.
+  2. Add Devicetree binding schema and clock/reset ID header for the
+     Hi3516CV610 CRG.
+  3. Add the Hi3516CV610 CRG clock and reset controller driver.
+  4. Add minimal SoC (.dtsi) and DEMB board (.dts) Devicetree files
+     enabling CPU0, GIC, ARM architected timer, CRG, pinmux, and PL011
+     UART0 console.
 
-  Oops: general protection fault, probably for non-canonical address
-  RIP: 0010:aes_xts_decrypt_aesni_avx+0x71/0x380
-   fscrypt_decrypt_block_inplace+0x38/0x50
-   ceph_fscrypt_decrypt_pages+0x8d/0xe0 [ceph]
-   ceph_fscrypt_decrypt_extents+0x179/0x2a0 [ceph]
-   __ceph_sync_read+0x764/0x930 [ceph]
-   fill_fscrypt_truncate.constprop.0+0x20a/0x540 [ceph]
-   __ceph_setattr+0x4bb/0x1130 [ceph]
+Only CPU0 is enabled in this initial series; SMP bring-up for CPU1
+requires dedicated smp_ops (since the SoC does not use PSCI) and will be
+added in a follow-up series.
 
-The decryption used to be skipped unless ret > 0.  The commit below
-dropped that check when it made errors bail out earlier, but a missing
-object gets here with ret == 0.  Only decrypt if there is data, as before.
+Patches 2 and 3 supersede the earlier standalone clock v2 series [1] and
+are now submitted together with the minimal SoC/board Devicetree as
+requested during the Hi3516CV610 I2C review, so that the SoC DTS and
+clock bindings/driver can be reviewed together and the clock binding
+header can be shared across trees via an immutable tag if needed.
 
-Tested on testing with a script that, in a directory of a
-test_dummy_encryption mount, truncates a sparse file to a size within a
-hole and then reads that hole and the data before it with sync reads,
-while a second mount has the file open for writing.  One run of 25 s each,
-init_on_alloc=0:
+Changes to the clock patches since standalone clk v2 [1]:
+- dt-bindings: drop the osc24m fixed-clock provider node and redundant
+  soc wrapper from the example (Conor Dooley, sashiko-bot).
+- dt-bindings: order #clock-cells before clocks in properties, required,
+  and example for dt-check-style --mode=strict.
+- clk driver: no code changes since clk v2.
 
-                       without this patch       with it
-  release kernel
-    truncates failed   5094 of 5094 (EIO)       0 of 2256
-    reads failed       10188 of 20376 (EIO)     0 of 9024
-  KASAN kernel         use-after-free in        0 of 141 truncates,
-                       decrypt_pages(), Oops    0 of 564 reads failed
+Tested on a HiSilicon Hi3516CV610 DEMB board booting Linux 7.3 via
+vendor U-Boot FIT image + BusyBox initramfs:
+- Boots cleanly to PL011 UART0 console (ttyAMA0) on Generic DT machine.
+- Verified CRG clock tree in /sys/kernel/debug/clk/clk_summary,
+  pinctrl-single probe, GIC/arch_timer/UART interrupts.
+- Verified dt_binding_check, dtbs_check, and W=1 dtb build with zero
+  warnings.
 
-fsx in such a directory fails with -EIO in a truncate without this patch
-and completes its 3000 operations with it.
+Public TRM (SoC User Guide, currently in Chinese):
+https://gitcode.com/HiSpark/Hi3516CV610/tree/main/docs/zh-CN/overall-architecture
 
-Fixes: 9abee475803f ("ceph: improve error handling and short/overflow-read logic in __ceph_sync_read()")
-Cc: stable@vger.kernel.org
-Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
----
-A sync read of an encrypted file decrypts with an uninitialised extent map
-if the object does not exist.  That mostly fails with -EIO, and sometimes
-crashes the kernel.
----
- fs/ceph/file.c | 3 ++-
- 1 file changed, 2 insertions(+), 1 deletion(-)
-
-diff --git a/fs/ceph/file.c b/fs/ceph/file.c
-index 09993acee60a..1e26f2422c58 100644
---- a/fs/ceph/file.c
-+++ b/fs/ceph/file.c
-@@ -1289,7 +1289,8 @@ ssize_t __ceph_sync_read(struct inode *inode, loff_t *ki_pos,
- 			break;
- 		}
- 
--		if (IS_ENCRYPTED(inode)) {
-+		/* on -ENOENT the extent map was never filled in */
-+		if (IS_ENCRYPTED(inode) && ret > 0) {
- 			int fret;
- 
- 			fret = ceph_fscrypt_decrypt_extents(inode, pages,
+[1] https://lore.kernel.org/all/20261217-b4-hi3516cv610-clk-v2-0-f51053c3d8b1@gmail.com/
 
 ---
-base-commit: 5f079b892c317c89c2dbc0d0135e55b33d11a9dc
-change-id: 20270102-ceph-fscrypt-sync-read-enoent-55e8b51c7a56
+Liu Yufei (4):
+      dt-bindings: arm: hisilicon: Document Hi3516CV610 SoC and DEMB board
+      dt-bindings: clock: hisilicon: Add Hi3516CV610 CRG
+      clk: hisilicon: Add Hi3516CV610 CRG driver
+      ARM: dts: hisilicon: Add Hi3516CV610 SoC and DEMB board
+
+ .../bindings/arm/hisilicon/hisilicon.yaml          |   5 +
+ .../clock/hisilicon,hi3516cv610-clock.yaml         |  54 +++
+ arch/arm/boot/dts/hisilicon/Makefile               |   1 +
+ arch/arm/boot/dts/hisilicon/hi3516cv610-demb.dts   |  30 ++
+ arch/arm/boot/dts/hisilicon/hi3516cv610.dtsi       |  90 ++++
+ drivers/clk/hisilicon/Kconfig                      |  12 +
+ drivers/clk/hisilicon/Makefile                     |   1 +
+ drivers/clk/hisilicon/clk-hi3516cv610.c            | 458 +++++++++++++++++++++
+ include/dt-bindings/clock/hi3516cv610-clock.h      |  84 ++++
+ 9 files changed, 735 insertions(+)
+---
+base-commit: c03c1a14507dfaf8b856c2608f9ac216021fc222
+change-id: 20270102-b4-hi3516cv610-soc-3d1abc65dd76
 
 Best regards,
 --  
-Xiubo Li <xiubo.li@clyso.com>
+Liu Yufei <lyf98405@gmail.com>
 
