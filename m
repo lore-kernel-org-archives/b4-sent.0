@@ -1,88 +1,154 @@
 From: Xiubo Li <xiubo.li@clyso.com>
-Subject: [PATCH v2 0/3] ceph: writeback and page cache fixes
-Date: Sat, 02 Jan 2027 05:35:31 +0100
-Message-Id: <20270102-ceph-writeback-fixes-v2-0-1563148144b2@clyso.com>
+Date: Sat, 02 Jan 2027 05:35:32 +0100
+Subject: [PATCH v2 1/3] ceph: don't pass a NULL wbc to
+ folio_redirty_for_writepage()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/22Nyw6CMBBFf8V07Rg6MfhY+R+GRRmmMj4o6SBKC
- P9uwbhzeXIfZzTKUVjNcTWayL2ohCYBrleGatdcGKRKbDDD3KLdAXFbwytKx6WjG3h5s0LGiN6
- jt7T1Jk3byEuQlufiy/osr0zd/DU3atEuxGHx9nbu/RSH/4reQgZ7R0xV6SqP+Ynug4YNhYcpp
- mn6AAn6ItXKAAAA
-X-Change-ID: 20261217-ceph-writeback-fixes-0e22ff2f1c4f
+Message-Id: <20270102-ceph-writeback-fixes-v2-1-1563148144b2@clyso.com>
+References: <20270102-ceph-writeback-fixes-v2-0-1563148144b2@clyso.com>
+In-Reply-To: <20270102-ceph-writeback-fixes-v2-0-1563148144b2@clyso.com>
 To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
  Viacheslav Dubeyko <slava@dubeyko.com>
 Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Xiubo Li <xiubo.li@clyso.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798864551; l=2698;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798864551; l=5415;
  i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
- bh=c7ZQE2N+NlzUyRH/wlYnnyVoGzuo5BsG2eP05EbTDKQ=;
- b=8/t7mu4rLCSTYQvdZoEWmsXHqIIdFChggp9a4KYk0fnijCObQYo0laEcj9nFZyQO+D7zHlUIQ
- JPPEi87wzO+BReEu0AjGFobp7eDgm6xPWaBecQTebvhdHXMlgkeLPpS
+ bh=sNep0Wd0n4jpw9lIU5BUG6Aw5Sp+QeabpEMYYYzUiCs=;
+ b=dk7CA4zOPu5QATBkMZHutglkz4dlZxzLWflzpJ4C1wJANVINcMvOTfMUqxwsPIxx6en6IEiEU
+ l7H+6l2UM5WCVR6WwSwKxhwpPez00pvQYjY+bUDF/Nr6AQaHnwYOkgc
 X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
  pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
 X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-These were found while reviewing "ceph: don't let a mapped write
-overwrite other clients' writes", in code that series does not change,
-and are independent of it:
+ceph_find_incompatible() writes a folio dirty in an older snap context
+with write_folio_nounlock(folio, NULL).  If allocating the OSD request
+fails, or encrypting the folio into a bounce page does, the folio is
+redirtied with folio_redirty_for_writepage(wbc, folio), which adds to
+wbc->pages_skipped: a NULL pointer dereference in write_begin or
+page_mkwrite, with the folio locked.  Only the error path after the
+request had been sent used a local writeback_control instead, and that
+one was not initialised.
 
-Patch 1: writing a folio of an older snap context from write_begin or
-page_mkwrite oopsed on a NULL wbc when the OSD request could not be
-allocated.
+ceph_find_incompatible() is the only caller left, so drop the wbc
+argument and use a zeroed local writeback_control for the whole
+function.  The error then reaches page_mkwrite(), which fails
+an -ENOMEM with VM_FAULT_OOM now, not SIGBUS, so that the fault is
+retried after the OOM handling, as with vmf_error() elsewhere.
 
-Patch 2: an AIO O_DIRECT read into a shared mapping of a ceph file
-dirtied the folio in the messenger worker, waiting for a folio lock that
-writeback held until a reply on the same connection: the connection
-hung.
+Tested on a vstart cluster (testing on a KASAN kernel, this patch on
+KASAN and release kernels), with a test-only hook that fails the
+request allocation once and one that keeps the new cap snap from
+queuing the writeback of its dirty folio: dirty a folio, take a
+snapshot, pwrite() into the same folio:
 
-Patch 3: a folio faulted or read around while the file was in MIX (no
-Fc) stayed cached after the client got Fc and Fb, and a store or
-write() into it wrote the stale rest of the folio over other clients'
-writes.
+  testing          KASAN null-ptr-deref in folio_redirty_for_writepage(),
+                   the writer killed with SIGSEGV
+  with this patch  pwrite() fails with -ENOMEM, the retry succeeds, the
+                   snapshot and the head hold what was written into each
 
-Each was reproduced on testing and checked with the fix, on a vstart
-cluster with KASAN + lockdep and release kernels; see the patches.
-
-Not fixed here: when the client loses Fc, writepages_finish() and the
-invalidation for the revoke drop a folio pinned for DMA (an O_DIRECT
-read into a shared mapping), and what is read into it after that is
-lost.  Keeping it in the page cache makes the client never ack the Fc
-revoke while the pin lasts (__ceph_caps_used() counts any cached page
-as Fc in use), so other clients wait for it.  Nor does patch 3 cover
-data read without Fc from the local cache (fsc): netfs reads it without
-asking ceph, so it is not marked.
-
+Fixes: 3459bd0c55ed ("ceph: redirty the page for writepage on failure")
+Fixes: d55207717ded ("ceph: add encryption support to writepage and writepages")
 Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
 ---
-Changes in v2:
-- Drop patch 1 of v1 (fsync() losing the writeback error): testing has
-  the fix already, in 0d669be7d23a ("ceph: preserve data writeback errors
-  in fsync()") and 0166b80cb6f5 ("ceph: preserve writeback error on cap
-  flush error in ceph_fsync()").
-- Rebase onto testing and test again, no code changes.
-- Patch 2: describe what ceph_dirty_folio() does on testing now when the
-  folio is dirtied after the dirty caps were flushed.
-- Link to v1: https://patch.msgid.link/20261219-ceph-writeback-fixes-v1-0-8acecdbadf26@clyso.com
+ fs/ceph/addr.c | 21 +++++++++------------
+ 1 file changed, 9 insertions(+), 12 deletions(-)
 
----
-Xiubo Li (3):
-      ceph: don't pass a NULL wbc to folio_redirty_for_writepage()
-      ceph: don't dirty the pages of an AIO direct read in the messenger worker
-      ceph: drop a folio read without Fc before a store dirties it
+diff --git a/fs/ceph/addr.c b/fs/ceph/addr.c
+index 7ded6c7d5bc8..58f1320f1efa 100644
+--- a/fs/ceph/addr.c
++++ b/fs/ceph/addr.c
+@@ -1081,8 +1081,7 @@ static u64 get_writepages_data_length(struct inode *inode,
+  * If we get a write error, mark the mapping for error, but still adjust the
+  * dirty page accounting (i.e., folio is no longer dirty).
+  */
+-static int write_folio_nounlock(struct folio *folio,
+-		struct writeback_control *wbc)
++static int write_folio_nounlock(struct folio *folio)
+ {
+ 	struct page *page;
+ 	struct inode *inode = folio->mapping->host;
+@@ -1101,6 +1100,8 @@ static int write_folio_nounlock(struct folio *folio,
+ 	bool caching = ceph_is_cache_enabled(inode);
+ 	struct page *bounce_page = NULL;
+ 	u32 alloc_hint_flags = READ_ONCE(fsc->mount_options->alloc_hint_flags);
++	/* the caller has no wbc, which a redirty needs */
++	struct writeback_control wbc = {};
+ 
+ 	doutc(cl, "%llx.%llx folio %p idx %lu\n", ceph_vinop(inode), folio,
+ 	      folio->index);
+@@ -1122,7 +1123,7 @@ static int write_folio_nounlock(struct folio *folio,
+ 		/* we should only noop if called by kswapd */
+ 		WARN_ON(!(current->flags & PF_MEMALLOC));
+ 		ceph_put_snap_context(oldest);
+-		folio_redirty_for_writepage(wbc, folio);
++		folio_redirty_for_writepage(&wbc, folio);
+ 		return 0;
+ 	}
+ 	ceph_put_snap_context(oldest);
+@@ -1169,7 +1170,7 @@ static int write_folio_nounlock(struct folio *folio,
+ 				    ceph_wbc.truncate_seq,
+ 				    ceph_wbc.truncate_size, true);
+ 	if (IS_ERR(req)) {
+-		folio_redirty_for_writepage(wbc, folio);
++		folio_redirty_for_writepage(&wbc, folio);
+ 		if (atomic_long_dec_return(&fsc->writeback_count) <
+ 				CONGESTION_OFF_THRESH(fsc->mount_options->congestion_kb))
+ 			fsc->write_congested = false;
+@@ -1192,7 +1193,7 @@ static int write_folio_nounlock(struct folio *folio,
+ 						    CEPH_FSCRYPT_BLOCK_SIZE, 0,
+ 						    GFP_NOFS);
+ 		if (IS_ERR(bounce_page)) {
+-			folio_redirty_for_writepage(wbc, folio);
++			folio_redirty_for_writepage(&wbc, folio);
+ 			folio_end_writeback(folio);
+ 			ceph_osdc_put_request(req);
+ 			if (atomic_long_dec_return(&fsc->writeback_count) <
+@@ -1227,14 +1228,11 @@ static int write_folio_nounlock(struct folio *folio,
+ 		err = len;
+ 
+ 	if (err < 0) {
+-		struct writeback_control tmp_wbc;
+-		if (!wbc)
+-			wbc = &tmp_wbc;
+ 		if (err == -ERESTARTSYS) {
+ 			/* killed by SIGKILL */
+ 			doutc(cl, "%llx.%llx interrupted page %p\n",
+ 			      ceph_vinop(inode), folio);
+-			folio_redirty_for_writepage(wbc, folio);
++			folio_redirty_for_writepage(&wbc, folio);
+ 			folio_end_writeback(folio);
+ 			if (atomic_long_dec_return(&fsc->writeback_count) <
+ 					CONGESTION_OFF_THRESH(fsc->mount_options->congestion_kb))
+@@ -1246,7 +1244,6 @@ static int write_folio_nounlock(struct folio *folio,
+ 		doutc(cl, "%llx.%llx setting mapping error %d %p\n",
+ 		      ceph_vinop(inode), err, folio);
+ 		mapping_set_error(&inode->i_data, err);
+-		wbc->pages_skipped++;
+ 	} else {
+ 		doutc(cl, "%llx.%llx cleaned page %p\n",
+ 		      ceph_vinop(inode), folio);
+@@ -2348,7 +2345,7 @@ ceph_find_incompatible(struct folio *folio)
+ 		doutc(cl, " %llx.%llx folio %p snapc %p not current, but oldest\n",
+ 		      ceph_vinop(inode), folio, snapc);
+ 		if (folio_clear_dirty_for_io(folio)) {
+-			int r = write_folio_nounlock(folio, NULL);
++			int r = write_folio_nounlock(folio);
+ 			if (r < 0)
+ 				return ERR_PTR(r);
+ 		}
+@@ -3014,7 +3011,7 @@ static vm_fault_t ceph_page_mkwrite(struct vm_fault *vmf)
+ 		folio_unlock(folio);
+ 
+ 		if (IS_ERR(snapc)) {
+-			ret = VM_FAULT_SIGBUS;
++			ret = vmf_error(PTR_ERR(snapc));
+ 			break;
+ 		}
+ 
 
- fs/ceph/addr.c  | 135 ++++++++++++++++++++++++++++++++++++++++++++++++++------
- fs/ceph/file.c  |  84 ++++++++++++++++++++++++++++++++---
- fs/ceph/super.c |   7 +++
- fs/ceph/super.h |   5 +++
- 4 files changed, 212 insertions(+), 19 deletions(-)
----
-base-commit: bdf85c3de6e273e7b5b17d71076ffaaeeb61f16a
-change-id: 20261217-ceph-writeback-fixes-0e22ff2f1c4f
-
-Best regards,
---  
-Xiubo Li <xiubo.li@clyso.com>
+-- 
+2.53.0
 
