@@ -1,11 +1,10 @@
 From: Pavee Zheng <pavee.zheng@gmail.com>
-Date: Sat, 02 Jan 2027 22:07:49 +0800
-Subject: [PATCH 1/2] Bluetooth: hci_sync: Cache legacy scan response data
- after success
+Date: Sat, 02 Jan 2027 22:07:50 +0800
+Subject: [PATCH 2/2] Bluetooth: hci_sync: Cache EIR data after success
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270102-patch-fix-bt-hci-sync-cache-after-success-v1-1-98c36d86af92@gmail.com>
+Message-Id: <20270102-patch-fix-bt-hci-sync-cache-after-success-v1-2-98c36d86af92@gmail.com>
 References: <20270102-patch-fix-bt-hci-sync-cache-after-success-v1-0-98c36d86af92@gmail.com>
 In-Reply-To: <20270102-patch-fix-bt-hci-sync-cache-after-success-v1-0-98c36d86af92@gmail.com>
 To: Marcel Holtmann <marcel@holtmann.org>, 
@@ -14,65 +13,70 @@ Cc: Luiz Augusto von Dentz <luiz.von.dentz@intel.com>,
  linux-bluetooth@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Pavee Zheng <pavee.zheng@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798898875; l=1745;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798898875; l=1791;
  i=pavee.zheng@gmail.com; s=20261203; h=from:subject:message-id;
- bh=+i+213HdGn2zrhilbNrE8MR99qlpyI35lfrbPsZPoAs=;
- b=blwFRcCGWRjr5P/nnbqATecoUJVRHy/buf2pOUSvqIoEg9fyOQT7GYwOmogBfP7qG89odPI8k
- a6dqqfjkXk1BZ0Wvq3AtDlLzDDJbXX38KoismI3iiv7eq6ZiqVQYlYd
+ bh=N2sSrTpgkNGhv8tEBCKeP5HoHKepUG76BYbbpBae1ns=;
+ b=8gVc7uQ6nJpXdBR4LxWQrxgHKJZqZVFiJXzmenDaQONxWWBftIaECjYvA4vSX5xiYGCncZuG1
+ SAZMGBo5XP0BViLZ4BcXncmuhtDJVLY2GK3d0wH1jt7mXEmbAHZI8BR
 X-Developer-Key: i=pavee.zheng@gmail.com; a=ed25519;
  pk=tKWX/JHvHgKJscWsVefc3+t39eSysVDI8/ZkQl1Rlyo=
 X-Endpoint-Received: by B4 Relay for pavee.zheng@gmail.com/20261203 with auth_id=1729
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-If suspend cancels LE Set Scan Response Data or the controller returns
-an error, caching the payload before sending the command makes a
-subsequent retry hit the memcmp() fast path and skip the write, leaving
-the controller with stale scan response data.
+If suspend cancels Write Extended Inquiry Response or the controller
+returns an error, caching cp.data into hdev->eir before sending the
+command makes a subsequent retry hit the memcmp() fast path and skip
+the write, leaving the controller with stale EIR data.
 
-Update hdev->scan_rsp_data and hdev->scan_rsp_data_len only after
-__hci_cmd_sync_status() succeeds, matching hci_set_adv_data_sync() and
-hci_set_ext_scan_rsp_data_sync().
+Release hdev->lock right after eir_create(), since all hdev->eir
+accesses are serialized by hci_req_sync_lock(), and update hdev->eir
+only after __hci_cmd_sync_status() succeeds.
 
-Fixes: cba6b758711c ("Bluetooth: hci_sync: Make use of hci_cmd_sync_queue set 2")
+Fixes: 161510ccf91c ("Bluetooth: hci_sync: Make use of hci_cmd_sync_queue set 1")
 Cc: stable@vger.kernel.org
 Signed-off-by: Pavee Zheng <pavee.zheng@gmail.com>
 ---
- net/bluetooth/hci_sync.c | 12 ++++++++----
- 1 file changed, 8 insertions(+), 4 deletions(-)
+ net/bluetooth/hci_sync.c | 15 +++++++++------
+ 1 file changed, 9 insertions(+), 6 deletions(-)
 
 diff --git a/net/bluetooth/hci_sync.c b/net/bluetooth/hci_sync.c
-index 1213df28abd8..284775e0ddf8 100644
+index 284775e0ddf8..4091233a92d9 100644
 --- a/net/bluetooth/hci_sync.c
 +++ b/net/bluetooth/hci_sync.c
-@@ -1711,6 +1711,7 @@ static int __hci_set_scan_rsp_data_sync(struct hci_dev *hdev, u8 instance)
+@@ -925,6 +925,7 @@ EXPORT_SYMBOL(hci_cmd_sync_dequeue);
+ int hci_update_eir_sync(struct hci_dev *hdev)
  {
- 	struct hci_cp_le_set_scan_rsp_data cp;
- 	u8 len;
+ 	struct hci_cp_write_eir cp;
 +	int err;
  
- 	memset(&cp, 0, sizeof(cp));
+ 	bt_dev_dbg(hdev, "");
  
-@@ -1726,13 +1727,16 @@ static int __hci_set_scan_rsp_data_sync(struct hci_dev *hdev, u8 instance)
- 	    !memcmp(cp.data, hdev->scan_rsp_data, len))
+@@ -944,17 +945,19 @@ int hci_update_eir_sync(struct hci_dev *hdev)
+ 
+ 	hci_dev_lock(hdev);
+ 	eir_create(hdev, cp.data);
++	hci_dev_unlock(hdev);
+ 
+-	if (memcmp(cp.data, hdev->eir, sizeof(cp.data)) == 0) {
+-		hci_dev_unlock(hdev);
++	if (memcmp(cp.data, hdev->eir, sizeof(cp.data)) == 0)
  		return 0;
- 
-+	cp.length = len;
-+	err = __hci_cmd_sync_status(hdev, HCI_OP_LE_SET_SCAN_RSP_DATA,
-+				    sizeof(cp), &cp, HCI_CMD_TIMEOUT);
+-	}
++
++	err = __hci_cmd_sync_status(hdev, HCI_OP_WRITE_EIR, sizeof(cp), &cp,
++				    HCI_CMD_TIMEOUT);
 +	if (err)
 +		return err;
-+
- 	memcpy(hdev->scan_rsp_data, cp.data, sizeof(cp.data));
- 	hdev->scan_rsp_data_len = len;
  
--	cp.length = len;
--
--	return __hci_cmd_sync_status(hdev, HCI_OP_LE_SET_SCAN_RSP_DATA,
--				     sizeof(cp), &cp, HCI_CMD_TIMEOUT);
+ 	memcpy(hdev->eir, cp.data, sizeof(cp.data));
+-	hci_dev_unlock(hdev);
+ 
+-	return __hci_cmd_sync_status(hdev, HCI_OP_WRITE_EIR, sizeof(cp), &cp,
+-				     HCI_CMD_TIMEOUT);
 +	return 0;
  }
  
- int hci_update_scan_rsp_data_sync(struct hci_dev *hdev, u8 instance)
+ static u8 get_service_classes(struct hci_dev *hdev)
 
 -- 
 Git-157)
