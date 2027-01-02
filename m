@@ -1,145 +1,88 @@
-From: Mikhail Nezhinsky <mikhail.nezhinsky@gmail.com>
-Date: Sat, 02 Jan 2027 05:34:09 +0100
-Subject: [PATCH v2 2/2] hwmon: (ntc_thermistor) Fix the ncpXXwm474 sensor
- table
+From: Xiubo Li <xiubo.li@clyso.com>
+Subject: [PATCH v2 0/3] ceph: writeback and page cache fixes
+Date: Sat, 02 Jan 2027 05:35:31 +0100
+Message-Id: <20270102-ceph-writeback-fixes-v2-0-1563148144b2@clyso.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270102-ntc-wm474-v2-2-cafc57b2c2c5@gmail.com>
-References: <20270102-ntc-wm474-v2-0-cafc57b2c2c5@gmail.com>
-In-Reply-To: <20270102-ntc-wm474-v2-0-cafc57b2c2c5@gmail.com>
-To: Guenter Roeck <linux@roeck-us.net>, 
- Dmitry Torokhov <dmitry.torokhov@gmail.com>, 
- Sebastian Reichel <sre@kernel.org>
-Cc: Linus Walleij <linusw@kernel.org>, 
- Emil Dahl Juhl <juhl.emildahl@gmail.com>, 
- Sascha Hauer <s.hauer@pengutronix.de>, linux-hwmon@vger.kernel.org, 
- linux-pm@vger.kernel.org, linux-input@vger.kernel.org, 
- linux-kernel@vger.kernel.org, stable@vger.kernel.org, 
- Mikhail Nezhinsky <mikhail.nezhinsky@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798864448; l=4624;
- i=mikhail.nezhinsky@gmail.com; s=20261230; h=from:subject:message-id;
- bh=X8mQ28+138QPhya+643Z+aG6iDdraJwZVuoO/opZzZI=;
- b=ctBX4uJ35INw4smXhHHHwMkq1Y7XsRU1SWqGpRmW5CC8bxkzkemQ0yL0uCBLgr02JrXn5O8m4
- o8PeZD2wgSBAZ6WJ87rTwZfqUWZfnRIj6mB8j5dEd+JC2Ja4nIr0i0q
-X-Developer-Key: i=mikhail.nezhinsky@gmail.com; a=ed25519;
- pk=GPXxywd0/I6QsnzylsA6w4lYLXfW18h5IFahcmpO55w=
-X-Endpoint-Received: by B4 Relay for mikhail.nezhinsky@gmail.com/20261230 with auth_id=2051
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/22Nyw6CMBBFf8V07Rg6MfhY+R+GRRmmMj4o6SBKC
+ P9uwbhzeXIfZzTKUVjNcTWayL2ohCYBrleGatdcGKRKbDDD3KLdAXFbwytKx6WjG3h5s0LGiN6
+ jt7T1Jk3byEuQlufiy/osr0zd/DU3atEuxGHx9nbu/RSH/4reQgZ7R0xV6SqP+Ynug4YNhYcpp
+ mn6AAn6ItXKAAAA
+X-Change-ID: 20261217-ceph-writeback-fixes-0e22ff2f1c4f
+To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
+ Viacheslav Dubeyko <slava@dubeyko.com>
+Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ Xiubo Li <xiubo.li@clyso.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798864551; l=2698;
+ i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
+ bh=c7ZQE2N+NlzUyRH/wlYnnyVoGzuo5BsG2eP05EbTDKQ=;
+ b=8/t7mu4rLCSTYQvdZoEWmsXHqIIdFChggp9a4KYk0fnijCObQYo0laEcj9nFZyQO+D7zHlUIQ
+ JPPEi87wzO+BReEu0AjGFobp7eDgm6xPWaBecQTebvhdHXMlgkeLPpS
+X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
+ pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
+X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-The table for the Murata NCP18WM474 was read off a graph at a few points,
-with straight lines between them. The resistance of a thermistor falls
-roughly exponentially with temperature, so most values between those
-points are too high, and the entries at -20 degrees C and below are too
-low. As a result a true -15 degrees C is reported as -12.4, 10 as 15.3
-and 35 as 38.7. The error grows to 11 degrees near -28.6, and below that
-there is no reading at all, because the first entry of the table is too
-small.
+These were found while reviewing "ceph: don't let a mapped write
+overwrite other clients' writes", in code that series does not change,
+and are independent of it:
 
-Use the nominal resistances that Murata publishes for this part. They
-give B-constants of 4500 K (25/50), 4571 K (25/80), 4582 K (25/85) and
-4614 K (25/100), the same as on Murata's product page.
+Patch 1: writing a folio of an older snap context from write_begin or
+page_mkwrite oopsed on a NULL wbc when the OSD request could not be
+allocated.
 
-Below 5 degrees C the new entries are more than 429 kOhm apart, so this
-change needs "fixp-arith: Fix overflow in fixp_linear_interpolate()".
+Patch 2: an AIO O_DIRECT read into a shared mapping of a ceph file
+dirtied the folio in the messenger worker, waiting for a folio lock that
+writeback held until a reply on the same connection: the connection
+hung.
 
-Link: https://pim.murata.com/asset/pim4/ntcForTemperatureSensor/NTHCG204_TXT_NTCFORTEMPERATURESENSOR
-Link: https://www.murata.com/en-eu/products/productdetail?partno=NCP18WM474E03RB
-Fixes: 13e6612fd333 ("hwmon: (ntc-thermistor) Add Murata ncp18wm474")
-Cc: stable@vger.kernel.org
-Signed-off-by: Mikhail Nezhinsky <mikhail.nezhinsky@gmail.com>
+Patch 3: a folio faulted or read around while the file was in MIX (no
+Fc) stayed cached after the client got Fc and Fb, and a store or
+write() into it wrote the stale rest of the folio over other clients'
+writes.
+
+Each was reproduced on testing and checked with the fix, on a vstart
+cluster with KASAN + lockdep and release kernels; see the patches.
+
+Not fixed here: when the client loses Fc, writepages_finish() and the
+invalidation for the revoke drop a folio pinned for DMA (an O_DIRECT
+read into a shared mapping), and what is read into it after that is
+lost.  Keeping it in the page cache makes the client never ack the Fc
+revoke while the pin lasts (__ceph_caps_used() counts any cached page
+as Fc in use), so other clients wait for it.  Nor does patch 3 cover
+data read without Fc from the local cache (fsc): netfs reads it without
+asking ceph, so it is not marked.
+
+Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
 ---
-AI agents found the problem and prepared the table and this text.
-I have read both changes and take responsibility for them.
-Only the numbers in the table change. The temperatures above were
-computed with the driver's own functions, after the previous change.
-With the new table they are exact at the entries and within 0.3 degrees
-between them, compared with Murata's values in steps of 1 degree. The
-driver was compiled for x86_64 and 32-bit arm. Not tested on hardware.
+Changes in v2:
+- Drop patch 1 of v1 (fsync() losing the writeback error): testing has
+  the fix already, in 0d669be7d23a ("ceph: preserve data writeback errors
+  in fsync()") and 0166b80cb6f5 ("ceph: preserve writeback error on cap
+  flush error in ceph_fsync()").
+- Rebase onto testing and test again, no code changes.
+- Patch 2: describe what ceph_dirty_folio() does on testing now when the
+  folio is dirtied after the dirty caps were flushed.
+- Link to v1: https://patch.msgid.link/20261219-ceph-writeback-fixes-v1-0-8acecdbadf26@clyso.com
+
 ---
- drivers/hwmon/ntc_thermistor.c | 66 +++++++++++++++++++++---------------------
- 1 file changed, 33 insertions(+), 33 deletions(-)
+Xiubo Li (3):
+      ceph: don't pass a NULL wbc to folio_redirty_for_writepage()
+      ceph: don't dirty the pages of an AIO direct read in the messenger worker
+      ceph: drop a folio read without Fc before a store dirties it
 
-diff --git a/drivers/hwmon/ntc_thermistor.c b/drivers/hwmon/ntc_thermistor.c
-index 3ed5048..204a123 100644
---- a/drivers/hwmon/ntc_thermistor.c
-+++ b/drivers/hwmon/ntc_thermistor.c
-@@ -220,40 +220,40 @@ static const struct ntc_compensation ncpXXxh103[] = {
- };
- 
- static const struct ntc_compensation ncpXXwm474[] = {
--	{ .temp_c	= -40, .ohm	= 10900000 },
--	{ .temp_c	= -35, .ohm	= 9600000 },
--	{ .temp_c	= -30, .ohm	= 8300000 },
--	{ .temp_c	= -25, .ohm	= 7000000 },
--	{ .temp_c	= -20, .ohm	= 5980000 },
--	{ .temp_c	= -15, .ohm	= 4960000 },
--	{ .temp_c	= -10, .ohm	= 3940000 },
--	{ .temp_c	= -5, .ohm	= 2920000 },
--	{ .temp_c	= 0, .ohm	= 1900000 },
--	{ .temp_c	= 5, .ohm	= 1614000 },
--	{ .temp_c	= 10, .ohm	= 1328000 },
--	{ .temp_c	= 15, .ohm	= 1042000 },
--	{ .temp_c	= 20, .ohm	= 756000 },
-+	{ .temp_c	= -40, .ohm	= 24751661 },
-+	{ .temp_c	= -35, .ohm	= 17127169 },
-+	{ .temp_c	= -30, .ohm	= 12014762 },
-+	{ .temp_c	= -25, .ohm	= 8524305 },
-+	{ .temp_c	= -20, .ohm	= 6113811 },
-+	{ .temp_c	= -15, .ohm	= 4435437 },
-+	{ .temp_c	= -10, .ohm	= 3249216 },
-+	{ .temp_c	= -5, .ohm	= 2403515 },
-+	{ .temp_c	= 0, .ohm	= 1794358 },
-+	{ .temp_c	= 5, .ohm	= 1351294 },
-+	{ .temp_c	= 10, .ohm	= 1025870 },
-+	{ .temp_c	= 15, .ohm	= 785018 },
-+	{ .temp_c	= 20, .ohm	= 605252 },
- 	{ .temp_c	= 25, .ohm	= 470000 },
--	{ .temp_c	= 30, .ohm	= 404000 },
--	{ .temp_c	= 35, .ohm	= 338000 },
--	{ .temp_c	= 40, .ohm	= 272000 },
--	{ .temp_c	= 45, .ohm	= 206000 },
--	{ .temp_c	= 50, .ohm	= 140000 },
--	{ .temp_c	= 55, .ohm	= 122000 },
--	{ .temp_c	= 60, .ohm	= 104000 },
--	{ .temp_c	= 65, .ohm	= 86000 },
--	{ .temp_c	= 70, .ohm	= 68000 },
--	{ .temp_c	= 75, .ohm	= 50000 },
--	{ .temp_c	= 80, .ohm	= 44200 },
--	{ .temp_c	= 85, .ohm	= 38400 },
--	{ .temp_c	= 90, .ohm	= 32600 },
--	{ .temp_c	= 95, .ohm	= 26800 },
--	{ .temp_c	= 100, .ohm	= 21000 },
--	{ .temp_c	= 105, .ohm	= 18600 },
--	{ .temp_c	= 110, .ohm	= 16200 },
--	{ .temp_c	= 115, .ohm	= 13800 },
--	{ .temp_c	= 120, .ohm	= 11400 },
--	{ .temp_c	= 125, .ohm	= 9000 },
-+	{ .temp_c	= 30, .ohm	= 367480 },
-+	{ .temp_c	= 35, .ohm	= 289186 },
-+	{ .temp_c	= 40, .ohm	= 229014 },
-+	{ .temp_c	= 45, .ohm	= 182485 },
-+	{ .temp_c	= 50, .ohm	= 146215 },
-+	{ .temp_c	= 55, .ohm	= 117828 },
-+	{ .temp_c	= 60, .ohm	= 95420 },
-+	{ .temp_c	= 65, .ohm	= 77718 },
-+	{ .temp_c	= 70, .ohm	= 63584 },
-+	{ .temp_c	= 75, .ohm	= 52260 },
-+	{ .temp_c	= 80, .ohm	= 43166 },
-+	{ .temp_c	= 85, .ohm	= 35808 },
-+	{ .temp_c	= 90, .ohm	= 29828 },
-+	{ .temp_c	= 95, .ohm	= 24961 },
-+	{ .temp_c	= 100, .ohm	= 20955 },
-+	{ .temp_c	= 105, .ohm	= 17668 },
-+	{ .temp_c	= 110, .ohm	= 14951 },
-+	{ .temp_c	= 115, .ohm	= 12695 },
-+	{ .temp_c	= 120, .ohm	= 10824 },
-+	{ .temp_c	= 125, .ohm	= 9259 },
- };
- 
- /*
+ fs/ceph/addr.c  | 135 ++++++++++++++++++++++++++++++++++++++++++++++++++------
+ fs/ceph/file.c  |  84 ++++++++++++++++++++++++++++++++---
+ fs/ceph/super.c |   7 +++
+ fs/ceph/super.h |   5 +++
+ 4 files changed, 212 insertions(+), 19 deletions(-)
+---
+base-commit: bdf85c3de6e273e7b5b17d71076ffaaeeb61f16a
+change-id: 20261217-ceph-writeback-fixes-0e22ff2f1c4f
 
--- 
-2.56.0
+Best regards,
+--  
+Xiubo Li <xiubo.li@clyso.com>
 
