@@ -1,597 +1,321 @@
 From: Peter Favrholdt <linux@how.dk>
-Date: Sat, 02 Jan 2027 17:38:51 +0100
-Subject: [PATCH] irqchip/gic-v3-its: preserve Redistributor LPI tables and
- caches across hibernation
+Date: Sat, 02 Jan 2027 17:38:54 +0100
+Subject: [PATCH v2] ACPI: TAD: Support disabling RTC wake alarms and
+ _STV(0) fallback
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270102-gic-v3-its-hibernation-v1-1-4cc0f2d896ce@how.dk>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMMQ6DMAxA0asgz7WUhCGIq6AOxHXADKGKU1QJc
- XcCjG/4fwflLKzQNztk3kRlTRX21QDNY5oY5VMNzjhvrHE4CeHWohTFWQLnNJaaIMVIxnc2UvB
- Q42/mKP97PLwf6y8sTOW6wXGc+mSCsHoAAAA=
-X-Change-ID: 20270102-gic-v3-its-hibernation-cffc0781fcb7
-To: Marc Zyngier <maz@kernel.org>, Thomas Gleixner <tglx@kernel.org>, 
- Catalin Marinas <catalin.marinas@arm.com>, Will Deacon <will@kernel.org>
-Cc: Mark Rutland <mark.rutland@arm.com>, Radu Rendec <radu@rendec.net>, 
- Jiangtao Liu <liujiangtao@uniontech.com>, 
- linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org, 
+Message-Id: <20270102-acpi-tad-clear-wake-status-v2-1-be2af997bc19@how.dk>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42NQQ6CMBBFr0K6dkw7SgBX3sOwqO1URgyQtoCGc
+ HcLXsDly/95bxGBPFMQl2wRniYO3HcJ8JAJ0+juQcA2sUCJhVRSgTYDQ9QWzIu0h1m3BCHqOAb
+ IEbEqMK9kqUUSDJ4cv3f5rf5xGO9PMnEzbo+GQ+z9Z69Pavv9FZoUpN1Jm5cnd3alvDb9fLStq
+ Nd1/QKCCWqh0wAAAA==
+X-Change-ID: 20270101-acpi-tad-clear-wake-status-52229725908a
+To: "Rafael J. Wysocki" <rafael@kernel.org>, Len Brown <lenb@kernel.org>
+Cc: linux-acpi@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Peter Favrholdt <linux@how.dk>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798907930; l=18544;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798907934; l=9935;
  i=linux@how.dk; s=20261224; h=from:subject:message-id;
- bh=TYN2zlqLGGtR7b+TWdlJbjKXne9uUXd+dbv5cCoyTro=;
- b=cYRwal+JkMg21cFUk285EAWelY0n04LetaOoCrkWg+DwNuJ/Vj93s76D6TuCib6OlyCoao3Yu
- fGJi1EkfermCBGbZFRR65SxaxWRQph5gccwZvX5wgApX7P1mJYiO6Ky
+ bh=JWbOhYimrQtZ1kTMyxDzIxFU0lF7zx9+TUYJe/ce8Wc=;
+ b=yRqtyyg6gXrUwz4MUyqn7f+5z5BpUX0GFNmVMjVyMfDQ1TEXVkPDeVMzyWAQEs3tXzOGygcGo
+ NMFuLxbpdnICcPL9GpGd2ml6njTAfkqF+1XZU9Jd1R6lqU71/rDhgKw
 X-Developer-Key: i=linux@how.dk; a=ed25519;
  pk=cbkfs6tFdODedO7bUx/BY9J8nSjRKU9ajNzIcwblsC8=
 X-Endpoint-Received: by B4 Relay for linux@how.dk/20261224 with auth_id=1987
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Across hibernation restore on arm64, the resume kernel initializes all
-GICv3 Redistributors with its own LPI property and per-CPU pending table
-physical addresses and sets GICR_CTLR.EnableLPIs before jumping into the
-hibernated image.  Mainline its_restore_enable() restores GITS_*
-registers, but leaves Redistributors pointing at the resume kernel's LPI
-tables, skips INVALL for external collections (CID >= HCC), and does not
-restore GICv4 GICR_VPROPBASER.
+Disabling an RTC alarm via RTC_AIE_OFF, RTC_ALM_SET / RTC_WKALM_SET
+with enabled = 0, rtc_timer_cancel(), or timer expiry in
+rtc_timer_do_work() routes through rtc_timer_remove() ->
+rtc_alarm_disable(), which invokes rtc->ops->alarm_irq_enable(dev, false)
+and never calls rtc->ops->set_alarm() with t->enabled == 0. Because
+acpi_tad_rtc_ops omits .alarm_irq_enable, cancelling an RTC alarm on an
+ACPI TAD device (such as when rtcwake -m mem wakes early or
+alarmtimer_resume() cleans up) is a no-op that leaves the platform
+AC/DC countdown timers armed.
 
-Furthermore, ARM GICv3 permits GICR_CTLR.EnableLPIs to be RES1 once set
-(as on ARM GIC-700), preventing software from reprogramming
-GICR_PROPBASER or GICR_PENDBASER after the resume kernel has enabled
-LPIs.
+Furthermore, some embedded controllers (such as on the Lenovo Yoga Pro 9
+15N1X11 83SR) reject _STV(ACPI_TAD_WAKE_DISABLED) (-EIO) and instead
+expect _STV(0) to disable a countdown timer. When an un-cancelled timer
+later expires with the default expired-timer wake policy (_STP == 0),
+entering S5 for hibernation or poweroff causes the EC to wake the system
+back up immediately.
 
-Fix hibernation across both RES1 and clearable-EnableLPIs GICv3/v4
-implementations:
+Fix this symmetrically by:
+1. Implementing .alarm_irq_enable in acpi_tad_rtc_ops to disable the AC
+   (and DC, if present) wake timers when enabled == 0.
+2. Falling back to _STV(0) in __acpi_tad_disable_timer() when firmware
+   rejects _STV(ACPI_TAD_WAKE_DISABLED), and clearing _CWS when arming
+   or disabling timers.
+3. Treating a _TIV readback of 0 as disabled/expired (enabled = 0) in
+   acpi_tad_rtc_read_alarm().
 
-1. Probe MADT/DT early in setup_arch() when an ITS is actually present,
-   read GICD_TYPER to size the LPI property and per-CPU pending tables,
-   reserve a deterministic bottom-up memblock range before
-   KASLR-dependent allocations so both boots use identical table PAs,
-   and register the range in LINUX_EFI_MEMRESERVE_TABLE for kexec.
-2. Reconcile GICR_PROPBASER and GICR_PENDBASER on the local CPU in
-   its_restore_enable() and on secondary CPUs in its_cpu_init_lpis(),
-   reprogramming them when EnableLPIs is clearable if PAs ever differ.
-3. Flush the restored LPI property table to PoC, issue INVALL for valid
-   external boot-CPU collections (CID >= HCC), and restore GICv4.0/v4.1
-   GICR_VPROPBASER across all CPUs.
-
+Fixes: 7572dcabe38d ("ACPI: TAD: Add alarm support to the RTC class device interface")
 Signed-off-by: Peter Favrholdt <linux@how.dk>
 ---
- arch/arm64/kernel/setup.c          |   2 +
- drivers/irqchip/irq-gic-v3-its.c   | 358 +++++++++++++++++++++++++++++++++----
- include/linux/irqchip/arm-gic-v3.h |   6 +
- 3 files changed, 331 insertions(+), 35 deletions(-)
+Changes in v2:
+- Implement .alarm_irq_enable in acpi_tad_rtc_ops so RTC_AIE_OFF and
+  rtc_timer_cancel() actually disarm the AC/DC wake timers (the actual
+  root cause of the un-cancelled wake timer across s2idle -> S5).
+- Fall back to _STV(0) in __acpi_tad_disable_timer() when firmware
+  rejects _STV(ACPI_TAD_WAKE_DISABLED), and treat _TIV == 0 as
+  disabled/expired in acpi_tad_rtc_read_alarm().
+- Drop the asymmetric .complete / .shutdown _GWS sweeps from v1 in
+  favor of symmetrical _CWS clearing on timer arm/disable.
+- Link to v1: https://patch.msgid.link/20270101-acpi-tad-clear-wake-status-v1-1-af0d583f4f80@how.dk
+---
+ drivers/acpi/acpi_tad.c | 148 ++++++++++++++++++++++++++++++++----------------
+ 1 file changed, 98 insertions(+), 50 deletions(-)
 
-diff --git a/arch/arm64/kernel/setup.c b/arch/arm64/kernel/setup.c
-index a707deba6..c764326c7 100644
---- a/arch/arm64/kernel/setup.c
-+++ b/arch/arm64/kernel/setup.c
-@@ -33,6 +33,7 @@
- #include <linux/sched/task.h>
- #include <linux/scs.h>
- #include <linux/mm.h>
-+#include <linux/irqchip/arm-gic-v3.h>
- 
- #include <asm/acpi.h>
- #include <asm/fixmap.h>
-@@ -357,6 +358,7 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
- 	init_bootcpu_ops();
- 	smp_init_cpus();
- 	smp_build_mpidr_hash();
-+	its_init_hibernation_lpi_reserve();
- 
- #ifdef CONFIG_ARM64_SW_TTBR0_PAN
- 	/*
-diff --git a/drivers/irqchip/irq-gic-v3-its.c b/drivers/irqchip/irq-gic-v3-its.c
-index 86222ce8b..7d80991b5 100644
---- a/drivers/irqchip/irq-gic-v3-its.c
-+++ b/drivers/irqchip/irq-gic-v3-its.c
-@@ -38,6 +38,7 @@
- #include <linux/irqchip/arm-gic-v4.h>
- 
- #include <asm/cputype.h>
-+#include <asm/early_ioremap.h>
- #include <asm/exception.h>
- 
- #include "irq-gic-common.h"
-@@ -2281,6 +2282,8 @@ static struct page *its_allocate_prop_table(gfp_t gfp_flags)
- 
- static void its_free_prop_table(struct page *prop_page)
- {
-+	if (PageReserved(prop_page))
-+		return;
- 	its_free_pages(page_address(prop_page), get_order(LPI_PROPBASE_SZ));
+diff --git a/drivers/acpi/acpi_tad.c b/drivers/acpi/acpi_tad.c
+index 72ede7f59..3fbc2234b 100644
+--- a/drivers/acpi/acpi_tad.c
++++ b/drivers/acpi/acpi_tad.c
+@@ -377,19 +377,6 @@ static ssize_t acpi_tad_wake_read(struct device *dev, char *buf, char *method,
+ 	return sprintf(buf, "%u\n", (u32)retval);
  }
  
-@@ -2319,6 +2322,170 @@ static int gic_reserve_range(phys_addr_t addr, unsigned long size)
+-static const char *alarm_specval = "disabled";
+-
+-static int acpi_tad_alarm_write(struct device *dev, const char *buf,
+-				u32 timer_id)
+-{
+-	return acpi_tad_wake_write(dev, buf, "_STV", timer_id, alarm_specval);
+-}
+-
+-static ssize_t acpi_tad_alarm_read(struct device *dev, char *buf, u32 timer_id)
+-{
+-	return acpi_tad_wake_read(dev, buf, "_TIV", timer_id, alarm_specval);
+-}
+-
+ static const char *policy_specval = "never";
+ 
+ static int acpi_tad_policy_write(struct device *dev, const char *buf,
+@@ -403,7 +390,7 @@ static ssize_t acpi_tad_policy_read(struct device *dev, char *buf, u32 timer_id)
+ 	return acpi_tad_wake_read(dev, buf, "_TIP", timer_id, policy_specval);
+ }
+ 
+-static int acpi_tad_clear_status(struct device *dev, u32 timer_id)
++static int __acpi_tad_clear_status(struct device *dev, u32 timer_id)
+ {
+ 	acpi_handle handle = ACPI_HANDLE(dev);
+ 	union acpi_object args[] = {
+@@ -418,10 +405,6 @@ static int acpi_tad_clear_status(struct device *dev, u32 timer_id)
+ 
+ 	args[0].integer.value = timer_id;
+ 
+-	PM_RUNTIME_ACQUIRE(dev, pm);
+-	if (PM_RUNTIME_ACQUIRE_ERR(&pm))
+-		return -ENXIO;
+-
+ 	guard(mutex)(&acpi_tad_aml_lock);
+ 
+ 	status = acpi_evaluate_integer(handle, "_CWS", &arg_list, &retval);
+@@ -431,6 +414,52 @@ static int acpi_tad_clear_status(struct device *dev, u32 timer_id)
  	return 0;
  }
  
-+#ifdef CONFIG_HIBERNATION
-+static phys_addr_t its_hib_lpi_pa __initdata;
-+static phys_addr_t its_hib_lpi_size __initdata;
-+static phys_addr_t its_hib_prop_sz __initdata;
-+static phys_addr_t its_hib_pend_sz __initdata;
-+static unsigned int its_hib_lpi_nr_cpus __initdata;
-+
-+#ifdef CONFIG_ACPI
-+static phys_addr_t its_hib_gicd_pa __initdata;
-+
-+static int __init its_hib_madt_its_cb(union acpi_subtable_headers *header,
-+				      const unsigned long end)
++static int acpi_tad_clear_status(struct device *dev, u32 timer_id)
 +{
-+	struct acpi_madt_generic_translator *its =
-+		(struct acpi_madt_generic_translator *)header;
++	PM_RUNTIME_ACQUIRE(dev, pm);
++	if (PM_RUNTIME_ACQUIRE_ERR(&pm))
++		return -ENXIO;
 +
-+	return its->base_address ? 0 : -EINVAL;
++	return __acpi_tad_clear_status(dev, timer_id);
 +}
 +
-+static int __init its_hib_madt_gicd_cb(union acpi_subtable_headers *header,
-+				       const unsigned long end)
++static int __acpi_tad_disable_timer(struct device *dev, u32 timer_id)
 +{
-+	struct acpi_madt_generic_distributor *dist =
-+		(struct acpi_madt_generic_distributor *)header;
++	int ret;
 +
-+	if (dist->version >= ACPI_MADT_GIC_VERSION_V3 && dist->base_address)
-+		its_hib_gicd_pa = dist->base_address;
++	ret = __acpi_tad_wake_set(dev, "_STV", timer_id, ACPI_TAD_WAKE_DISABLED);
++	if (ret)
++		ret = __acpi_tad_wake_set(dev, "_STV", timer_id, 0);
 +
-+	return 0;
-+}
-+#endif
-+
-+static phys_addr_t __init its_hib_find_gicd_pa(void)
-+{
-+#ifdef CONFIG_ACPI
-+	if (!acpi_disabled) {
-+		if (acpi_table_parse_madt(ACPI_MADT_TYPE_GENERIC_TRANSLATOR,
-+					  its_hib_madt_its_cb, 0) <= 0)
-+			return 0;
-+
-+		its_hib_gicd_pa = 0;
-+		acpi_table_parse_madt(ACPI_MADT_TYPE_GENERIC_DISTRIBUTOR,
-+				      its_hib_madt_gicd_cb, 0);
-+		return its_hib_gicd_pa;
-+	}
-+#endif
-+#ifdef CONFIG_OF
-+	for (struct device_node *np __free(device_node) =
-+		of_find_compatible_node(NULL, NULL, "arm,gic-v3-its");
-+	     np; np = of_find_compatible_node(np, NULL, "arm,gic-v3-its")) {
-+		struct resource res;
-+
-+		if (!of_device_is_available(np) ||
-+		    !of_property_read_bool(np, "msi-controller") ||
-+		    !np->parent)
-+			continue;
-+
-+		if (!of_address_to_resource(np->parent, 0, &res))
-+			return res.start;
-+	}
-+#endif
-+	return 0;
++	__acpi_tad_clear_status(dev, timer_id);
++	return ret;
 +}
 +
-+void __init its_init_hibernation_lpi_reserve(void)
++static int acpi_tad_disable_timer(struct device *dev, u32 timer_id)
 +{
-+	phys_addr_t gicd_pa, prop_sz, pend_sz, align, size;
-+	phys_addr_t start, end, cand, pa = 0;
-+	unsigned int nr_cpus;
-+	void __iomem *gicd;
-+	u32 typer, id_bits;
-+	u64 i;
++	PM_RUNTIME_ACQUIRE(dev, pm);
++	if (PM_RUNTIME_ACQUIRE_ERR(&pm))
++		return -ENXIO;
 +
-+	if (is_kdump_kernel())
-+		return;
-+
-+	gicd_pa = its_hib_find_gicd_pa();
-+	if (!gicd_pa)
-+		return;
-+
-+	gicd = early_ioremap(gicd_pa, 16);
-+	if (!gicd)
-+		return;
-+
-+	typer = readl_relaxed(gicd + GICD_TYPER);
-+	early_iounmap(gicd, 16);
-+
-+	if (!(typer & GICD_TYPER_LPIS))
-+		return;
-+
-+	if (cpumask_empty(cpu_possible_mask))
-+		return;
-+	nr_cpus = cpumask_last(cpu_possible_mask) + 1;
-+
-+	id_bits = min_t(u32, GICD_TYPER_ID_BITS(typer), ITS_MAX_LPI_NRBITS);
-+	prop_sz = ALIGN(BIT(id_bits), SZ_64K);
-+	pend_sz = ALIGN(BIT(id_bits) / 8, SZ_64K);
-+	size = prop_sz + (phys_addr_t)nr_cpus * pend_sz;
-+	align = max_t(phys_addr_t, prop_sz, SZ_64K);
-+
-+	/*
-+	 * On GICv3 implementations where GICR_CTLR.EnableLPIs is RES1 once set
-+	 * (such as ARM GIC-700), the resume kernel locks GICR_PROPBASER and
-+	 * per-CPU GICR_PENDBASER before swsusp_arch_resume() restores the
-+	 * hibernated image. Reserve a deterministic bottom-up memblock range
-+	 * before KASLR-dependent allocations so both boots use identical PAs.
-+	 */
-+	for_each_free_mem_range(i, NUMA_NO_NODE, MEMBLOCK_NONE, &start, &end, NULL) {
-+		cand = ALIGN(start, align);
-+		if (cand < end && end - cand >= size) {
-+			pa = cand;
-+			break;
-+		}
-+	}
-+	if (!pa || memblock_reserve(pa, size))
-+		return;
-+
-+	its_hib_lpi_pa = pa;
-+	its_hib_lpi_size = size;
-+	its_hib_prop_sz = prop_sz;
-+	its_hib_pend_sz = pend_sz;
-+	its_hib_lpi_nr_cpus = nr_cpus;
++	return __acpi_tad_disable_timer(dev, timer_id);
 +}
 +
-+static struct page * __init its_hib_alloc_prop_table(void)
++static const char *alarm_specval = "disabled";
++
++static int acpi_tad_alarm_write(struct device *dev, const char *buf,
++				u32 timer_id)
 +{
-+	struct page *page;
++	if (sysfs_streq(buf, alarm_specval))
++		return acpi_tad_disable_timer(dev, timer_id);
 +
-+	if (!its_hib_lpi_pa || its_hib_prop_sz != LPI_PROPBASE_SZ)
-+		return NULL;
-+
-+	page = phys_to_page(its_hib_lpi_pa);
-+	gic_reset_prop_table(page_address(page));
-+	WARN_ON(gic_reserve_range(its_hib_lpi_pa, its_hib_lpi_size));
-+	return page;
++	return acpi_tad_wake_write(dev, buf, "_STV", timer_id, alarm_specval);
 +}
 +
-+static struct page * __init its_hib_alloc_pending_table(unsigned int cpu)
++static ssize_t acpi_tad_alarm_read(struct device *dev, char *buf, u32 timer_id)
 +{
-+	struct page *pend_page;
-+
-+	if (!its_hib_lpi_pa || cpu >= its_hib_lpi_nr_cpus ||
-+	    its_hib_prop_sz != LPI_PROPBASE_SZ ||
-+	    its_hib_pend_sz != LPI_PENDBASE_SZ)
-+		return NULL;
-+
-+	pend_page = phys_to_page(its_hib_lpi_pa + its_hib_prop_sz +
-+				 (phys_addr_t)cpu * its_hib_pend_sz);
-+	memset(page_address(pend_page), 0, LPI_PENDBASE_SZ);
-+	gic_flush_dcache_to_poc(page_address(pend_page), LPI_PENDBASE_SZ);
-+	return pend_page;
-+}
-+#else
-+static struct page * __init its_hib_alloc_prop_table(void)
-+{
-+	return NULL;
++	return acpi_tad_wake_read(dev, buf, "_TIV", timer_id, alarm_specval);
 +}
 +
-+static struct page * __init its_hib_alloc_pending_table(unsigned int cpu)
-+{
-+	return NULL;
-+}
-+#endif
-+
- static int __init its_setup_lpi_prop_table(void)
+ static int acpi_tad_status_write(struct device *dev, const char *buf, u32 timer_id)
  {
- 	if (gic_rdists->flags & RDIST_FLAGS_RD_TABLES_PREALLOCATED) {
-@@ -2338,7 +2505,9 @@ static int __init its_setup_lpi_prop_table(void)
- 		lpi_id_bits = min_t(u32,
- 				    GICD_TYPER_ID_BITS(gic_rdists->gicd_typer),
- 				    ITS_MAX_LPI_NRBITS);
--		page = its_allocate_prop_table(GFP_NOWAIT);
-+		page = its_hib_alloc_prop_table();
-+		if (!page)
-+			page = its_allocate_prop_table(GFP_NOWAIT);
- 		if (!page) {
- 			pr_err("Failed to allocate PROPBASE\n");
- 			return -ENOMEM;
-@@ -2346,8 +2515,9 @@ static int __init its_setup_lpi_prop_table(void)
- 
- 		gic_rdists->prop_table_pa = page_to_phys(page);
- 		gic_rdists->prop_table_va = page_address(page);
--		WARN_ON(gic_reserve_range(gic_rdists->prop_table_pa,
--					  LPI_PROPBASE_SZ));
-+		if (!PageReserved(page))
-+			WARN_ON(gic_reserve_range(gic_rdists->prop_table_pa,
-+						  LPI_PROPBASE_SZ));
- 	}
- 
- 	pr_info("GICv3: using LPI property table @%pa\n",
-@@ -3015,6 +3185,7 @@ static int allocate_vpe_l1_table(void)
- 
- out:
- 	gicr_write_vpropbaser(val, vlpi_base + GICR_VPROPBASER);
-+	gic_data_rdist()->vpropbaser = val & ~GICR_VPROPBASER_4_1_Z;
- 	cpumask_set_cpu(smp_processor_id(), gic_data_rdist()->vpe_table_mask);
- 
- 	pr_debug("CPU%d: VPROPBASER = %llx %*pbl\n",
-@@ -3054,6 +3225,8 @@ static struct page *its_allocate_pending_table(gfp_t gfp_flags)
- 
- static void its_free_pending_table(struct page *pt)
- {
-+	if (PageReserved(pt))
-+		return;
- 	its_free_pages(page_address(pt), get_order(LPI_PENDBASE_SZ));
+ 	int ret, value;
+@@ -709,37 +738,50 @@ static int acpi_tad_rtc_read_time(struct device *dev, struct rtc_time *tm)
+ 	return 0;
  }
  
-@@ -3101,7 +3274,9 @@ static int __init allocate_lpi_tables(void)
- 	for_each_possible_cpu(cpu) {
- 		struct page *pend_page;
- 
--		pend_page = its_allocate_pending_table(GFP_NOWAIT);
-+		pend_page = its_hib_alloc_pending_table(cpu);
-+		if (!pend_page)
-+			pend_page = its_allocate_pending_table(GFP_NOWAIT);
- 		if (!pend_page) {
- 			pr_err("Failed to allocate PENDBASE for CPU%d\n", cpu);
- 			return -ENOMEM;
-@@ -3153,39 +3328,42 @@ static u64 its_clear_vpend_valid(void __iomem *vlpi_base, u64 clr, u64 set)
- 	return val;
- }
- 
--static void its_cpu_init_lpis(void)
-+static void its_cpu_restore_vpe_table(void)
++static void __acpi_tad_rtc_disable_alarms(struct device *dev)
++{
++	struct acpi_tad_driver_data *dd = dev_get_drvdata(dev);
++
++	__acpi_tad_disable_timer(dev, ACPI_TAD_AC_TIMER);
++	if (dd->capabilities & ACPI_TAD_DC_WAKE)
++		__acpi_tad_disable_timer(dev, ACPI_TAD_DC_TIMER);
++}
++
+ static int acpi_tad_rtc_set_alarm(struct device *dev, struct rtc_wkalrm *t)
  {
--	void __iomem *rbase = gic_data_rdist_rd_base();
--	struct page *pend_page;
--	phys_addr_t paddr;
--	u64 val, tmp;
-+	u64 expected = gic_data_rdist()->vpropbaser;
-+	void __iomem *vlpi_base;
-+	u64 cur, vpend;
- 
--	if (gic_data_rdist()->flags & RD_LOCAL_LPI_ENABLED)
-+	if (!gic_rdists->has_vlpis)
- 		return;
- 
--	val = readl_relaxed(rbase + GICR_CTLR);
--	if ((gic_rdists->flags & RDIST_FLAGS_RD_TABLES_PREALLOCATED) &&
--	    (val & GICR_CTLR_ENABLE_LPIS)) {
--		/*
--		 * Check that we get the same property table on all
--		 * RDs. If we don't, this is hopeless.
--		 */
--		paddr = gicr_read_propbaser(rbase + GICR_PROPBASER);
--		paddr &= GENMASK_ULL(51, 12);
--		if (WARN_ON(gic_rdists->prop_table_pa != paddr))
--			add_taint(TAINT_CRAP, LOCKDEP_STILL_OK);
-+	vlpi_base = gic_data_rdist_vlpi_base();
-+	cur = gicr_read_vpropbaser(vlpi_base + GICR_VPROPBASER);
-+	vpend = gicr_read_vpendbaser(vlpi_base + GICR_VPENDBASER);
-+	if (gic_rdists->has_rvpeid)
-+		cur &= ~GICR_VPROPBASER_4_1_Z;
- 
--		paddr = gicr_read_pendbaser(rbase + GICR_PENDBASER);
--		paddr &= GENMASK_ULL(51, 16);
-+	if (!(vpend & GICR_VPENDBASER_Valid) && cur == expected)
-+		return;
- 
--		WARN_ON(!gic_check_reserved_range(paddr, LPI_PENDBASE_SZ));
--		gic_data_rdist()->flags |= RD_LOCAL_PENDTABLE_PREALLOCATED;
-+	if (vpend & GICR_VPENDBASER_Valid)
-+		its_clear_vpend_valid(vlpi_base, 0,
-+				      gic_rdists->has_rvpeid ?
-+				      GICR_VPENDBASER_PendingLast : 0);
- 
--		goto out;
-+	if (gic_rdists->has_rvpeid && (cur & GICR_VPROPBASER_4_1_VALID)) {
-+		gicr_write_vpropbaser(0, vlpi_base + GICR_VPROPBASER);
-+		dsb(sy);
- 	}
- 
--	pend_page = gic_data_rdist()->pend_page;
--	paddr = page_to_phys(pend_page);
-+	if (expected)
-+		gicr_write_vpropbaser(expected, vlpi_base + GICR_VPROPBASER);
-+	dsb(sy);
-+}
-+
-+static void its_rd_program_lpi_tables(void __iomem *rbase, phys_addr_t pend_pa)
-+{
-+	u64 val, tmp;
- 
- 	/* set PROPBASE */
- 	val = (gic_rdists->prop_table_pa |
-@@ -3216,7 +3394,7 @@ static void its_cpu_init_lpis(void)
- 	}
- 
- 	/* set PENDBASE */
--	val = (page_to_phys(pend_page) |
-+	val = (pend_pa |
- 	       GICR_PENDBASER_InnerShareable |
- 	       GICR_PENDBASER_RaWaWb);
- 
-@@ -3236,6 +3414,101 @@ static void its_cpu_init_lpis(void)
- 		val |= GICR_PENDBASER_nC;
- 		gicr_write_pendbaser(val, rbase + GICR_PENDBASER);
- 	}
-+}
-+
-+static void its_cpu_reconcile_lpi_tables(void)
-+{
-+	void __iomem *rbase = gic_data_rdist_rd_base();
-+	struct page *pend_page = gic_data_rdist()->pend_page;
-+	u64 timeout = USEC_PER_SEC;
-+	phys_addr_t pend_pa;
-+	u64 prop, pend;
-+	u32 ctlr;
-+
-+	if ((gic_rdists->flags & RDIST_FLAGS_RD_TABLES_PREALLOCATED) ||
-+	    !(gic_data_rdist()->flags & RD_LOCAL_LPI_ENABLED) ||
-+	    !rbase || !pend_page)
-+		return;
-+
-+	pend_pa = page_to_phys(pend_page);
-+	prop = gicr_read_propbaser(rbase + GICR_PROPBASER);
-+	pend = gicr_read_pendbaser(rbase + GICR_PENDBASER);
-+	ctlr = readl_relaxed(rbase + GICR_CTLR);
-+
-+	if (!(pend & GICR_PENDBASER_SHAREABILITY_MASK))
-+		gic_flush_dcache_to_poc(page_address(pend_page),
-+					LPI_PENDBASE_SZ);
-+	else
-+		dsb(ishst);
-+
-+	if ((ctlr & GICR_CTLR_ENABLE_LPIS) &&
-+	    (prop & GENMASK_ULL(51, 12)) == gic_rdists->prop_table_pa &&
-+	    (pend & GENMASK_ULL(51, 16)) == pend_pa &&
-+	    (prop & GICR_PROPBASER_IDBITS_MASK) == (LPI_NRBITS - 1))
-+		return;
-+
-+	if (ctlr & GICR_CTLR_ENABLE_LPIS) {
-+		writel_relaxed(ctlr & ~GICR_CTLR_ENABLE_LPIS, rbase + GICR_CTLR);
-+		dsb(sy);
-+		while (readl_relaxed(rbase + GICR_CTLR) & GICR_CTLR_RWP) {
-+			if (!timeout--) {
-+				pr_err("GICv3: CPU%d: RWP timeout reconciling LPIs\n",
-+				       smp_processor_id());
-+				return;
-+			}
-+			udelay(1);
-+		}
-+		if (readl_relaxed(rbase + GICR_CTLR) & GICR_CTLR_ENABLE_LPIS) {
-+			pr_err("GICv3: CPU%d: LPI table PA mismatch with RES1 EnableLPIs\n",
-+			       smp_processor_id());
-+			return;
-+		}
-+	}
-+
-+	its_rd_program_lpi_tables(rbase, pend_pa);
-+	writel_relaxed(readl_relaxed(rbase + GICR_CTLR) | GICR_CTLR_ENABLE_LPIS,
-+		       rbase + GICR_CTLR);
-+	dsb(sy);
-+}
-+
-+static void its_cpu_init_lpis(void)
-+{
-+	void __iomem *rbase = gic_data_rdist_rd_base();
-+	struct page *pend_page;
-+	phys_addr_t paddr;
-+	u64 val;
-+
-+	if (gic_data_rdist()->flags & RD_LOCAL_LPI_ENABLED) {
-+		its_cpu_reconcile_lpi_tables();
-+		its_cpu_restore_vpe_table();
-+		return;
-+	}
-+
-+	val = readl_relaxed(rbase + GICR_CTLR);
-+	if ((gic_rdists->flags & RDIST_FLAGS_RD_TABLES_PREALLOCATED) &&
-+	    (val & GICR_CTLR_ENABLE_LPIS)) {
-+		/*
-+		 * Check that we get the same property table on all
-+		 * RDs. If we don't, this is hopeless.
-+		 */
-+		paddr = gicr_read_propbaser(rbase + GICR_PROPBASER);
-+		paddr &= GENMASK_ULL(51, 12);
-+		if (WARN_ON(gic_rdists->prop_table_pa != paddr))
-+			add_taint(TAINT_CRAP, LOCKDEP_STILL_OK);
-+
-+		paddr = gicr_read_pendbaser(rbase + GICR_PENDBASER);
-+		paddr &= GENMASK_ULL(51, 16);
-+
-+		WARN_ON(!gic_check_reserved_range(paddr, LPI_PENDBASE_SZ));
-+		gic_data_rdist()->flags |= RD_LOCAL_PENDTABLE_PREALLOCATED;
-+
-+		goto out;
-+	}
-+
-+	pend_page = gic_data_rdist()->pend_page;
-+	paddr = page_to_phys(pend_page);
-+
-+	its_rd_program_lpi_tables(rbase, paddr);
- 
- 	/* Enable LPIs */
- 	val = readl_relaxed(rbase + GICR_CTLR);
-@@ -3257,6 +3530,7 @@ static void its_cpu_init_lpis(void)
- 		pr_debug("GICv4: CPU%d: Init IDbits to 0x%llx for GICR_VPROPBASER\n",
- 			smp_processor_id(), val);
- 		gicr_write_vpropbaser(val, vlpi_base + GICR_VPROPBASER);
-+		gic_data_rdist()->vpropbaser = val;
- 
- 		/*
- 		 * Also clear Valid bit of GICR_VPENDBASER, in case some
-@@ -5055,8 +5329,19 @@ static void its_restore_enable(void *data)
- 	struct its_node *its;
+ 	struct acpi_tad_driver_data *dd = dev_get_drvdata(dev);
+-	s64 value = ACPI_TAD_WAKE_DISABLED;
+ 	struct rtc_time tm_now;
+ 	struct acpi_tad_rt rt;
++	s64 value;
  	int ret;
  
-+	if (gic_rdists->prop_table_va) {
-+		if (gic_rdists->flags & RDIST_FLAGS_PROPBASE_NEEDS_FLUSHING)
-+			gic_flush_dcache_to_poc(gic_rdists->prop_table_va,
-+						LPI_PROPBASE_SZ);
-+		else
-+			dsb(ishst);
+ 	PM_RUNTIME_ACQUIRE(dev, pm);
+ 	if (PM_RUNTIME_ACQUIRE_ERR(&pm))
+ 		return -ENXIO;
+ 
+-	if (t->enabled) {
+-		/*
+-		 * The value to pass to _STV is expected to be the number of
+-		 * seconds between the time when the timer is programmed and the
+-		 * time when it expires represented as a 32-bit integer.
+-		 */
+-		ret = __acpi_tad_get_real_time(dev, &rt);
+-		if (ret)
+-			return ret;
++	if (!t->enabled) {
++		__acpi_tad_rtc_disable_alarms(dev);
++		return 0;
 +	}
-+	its_cpu_reconcile_lpi_tables();
+ 
+-		acpi_tad_rt_to_tm(&rt, &tm_now);
++	/*
++	 * The value to pass to _STV is expected to be the number of
++	 * seconds between the time when the timer is programmed and the
++	 * time when it expires represented as a 32-bit integer.
++	 */
++	ret = __acpi_tad_get_real_time(dev, &rt);
++	if (ret)
++		return ret;
+ 
+-		value = rtc_tm_to_time64(&t->time) - rtc_tm_to_time64(&tm_now);
+-		if (value <= 0 || value >= U32_MAX)
+-			return -EINVAL;
+-	}
++	acpi_tad_rt_to_tm(&rt, &tm_now);
 +
- 	raw_spin_lock(&its_lock);
- 	list_for_each_entry(its, &its_nodes, entry) {
-+		struct its_collection *col =
-+			&its->collections[smp_processor_id()];
- 		void __iomem *base;
- 		int i;
++	value = rtc_tm_to_time64(&t->time) - rtc_tm_to_time64(&tm_now);
++	if (value <= 0 || value >= U32_MAX)
++		return -EINVAL;
  
-@@ -5099,15 +5384,18 @@ static void its_restore_enable(void *data)
- 		writel_relaxed(its->ctlr_save, base + GITS_CTLR);
++	__acpi_tad_clear_status(dev, ACPI_TAD_AC_TIMER);
+ 	ret = __acpi_tad_wake_set(dev, "_STV", ACPI_TAD_AC_TIMER, value);
+-	if (ret && t->enabled)
++	if (ret)
+ 		return ret;
  
- 		/*
--		 * Reinit the collection if it's stored in the ITS. This is
--		 * indicated by the col_id being less than the HCC field.
--		 * CID < HCC as specified in the GIC v3 Documentation.
-+		 * Reinit the collection if it's stored in the ITS (CID < HCC).
-+		 * External collections survive in the restored BASER table and
-+		 * only need INVALL to reload the boot Redistributor's LPI cache.
- 		 */
--		if (its->collections[smp_processor_id()].col_id <
--		    GITS_TYPER_HCC(gic_read_typer(base + GITS_TYPER)))
-+		if (col->col_id < GITS_TYPER_HCC(gic_read_typer(base + GITS_TYPER)))
- 			its_cpu_init_collection(its);
-+		else if (col->target_address != ~0ULL && valid_col(col))
-+			its_send_invall(its, col);
+ 	/*
+@@ -747,15 +789,28 @@ static int acpi_tad_rtc_set_alarm(struct device *dev, struct rtc_wkalrm *t)
+ 	 * as the AC alarm timer.
+ 	 */
+ 	if (dd->capabilities & ACPI_TAD_DC_WAKE) {
++		__acpi_tad_clear_status(dev, ACPI_TAD_DC_TIMER);
+ 		ret = __acpi_tad_wake_set(dev, "_STV", ACPI_TAD_DC_TIMER, value);
+-		if (ret && t->enabled) {
+-			__acpi_tad_wake_set(dev, "_STV", ACPI_TAD_AC_TIMER,
+-					    ACPI_TAD_WAKE_DISABLED);
++		if (ret) {
++			__acpi_tad_disable_timer(dev, ACPI_TAD_AC_TIMER);
+ 			return ret;
+ 		}
  	}
- 	raw_spin_unlock(&its_lock);
+ 
+-	/* Assume success if the alarm is being disabled. */
++	return 0;
++}
 +
-+	its_cpu_restore_vpe_table();
++static int acpi_tad_rtc_alarm_irq_enable(struct device *dev,
++					 unsigned int enabled)
++{
++	if (enabled)
++		return 0;
++
++	PM_RUNTIME_ACQUIRE(dev, pm);
++	if (PM_RUNTIME_ACQUIRE_ERR(&pm))
++		return -ENXIO;
++
++	__acpi_tad_rtc_disable_alarms(dev);
+ 	return 0;
  }
  
- static const struct syscore_ops its_syscore_ops = {
-@@ -5489,7 +5777,7 @@ static int its_cpu_memreserve_lpi(unsigned int cpu)
- 	if (gic_data_rdist()->flags & RD_LOCAL_PENDTABLE_PREALLOCATED) {
- 		its_free_pending_table(pend_page);
- 		gic_data_rdist()->pend_page = NULL;
--	} else {
-+	} else if (!PageReserved(pend_page)) {
- 		phys_addr_t paddr = page_to_phys(pend_page);
- 		WARN_ON(gic_reserve_range(paddr, LPI_PENDBASE_SZ));
- 	}
-diff --git a/include/linux/irqchip/arm-gic-v3.h b/include/linux/irqchip/arm-gic-v3.h
-index ea5fd2374..40e2a2a7b 100644
---- a/include/linux/irqchip/arm-gic-v3.h
-+++ b/include/linux/irqchip/arm-gic-v3.h
-@@ -621,6 +621,7 @@ struct rdists {
- 		u64             flags;
- 		cpumask_t	*vpe_table_mask;
- 		void		*vpe_l1_base;
-+		u64		vpropbaser;
- 	} __percpu		*rdist;
- 	phys_addr_t		prop_table_pa;
- 	void			*prop_table_va;
-@@ -636,6 +637,11 @@ struct rdists {
+@@ -795,7 +850,7 @@ static int acpi_tad_rtc_read_alarm(struct device *dev, struct rtc_wkalrm *t)
  
- struct irq_domain;
- struct fwnode_handle;
-+#if defined(CONFIG_ARM_GIC_V3_ITS) && defined(CONFIG_HIBERNATION)
-+void __init its_init_hibernation_lpi_reserve(void);
-+#else
-+static inline void its_init_hibernation_lpi_reserve(void) { }
-+#endif
- int __init its_lpi_memreserve_init(void);
- int its_cpu_init(void);
- int its_init(struct fwnode_handle *handle, struct rdists *rdists,
+ 	t->pending = 0;
+ 
+-	if (retval != ACPI_TAD_WAKE_DISABLED) {
++	if (retval && retval != ACPI_TAD_WAKE_DISABLED) {
+ 		t->enabled = 1;
+ 		rtc_time64_to_tm(rtc_tm_to_time64(&tm_now) + retval, &t->time);
+ 	} else {
+@@ -811,6 +866,7 @@ static const struct rtc_class_ops acpi_tad_rtc_ops = {
+ 	.set_time = acpi_tad_rtc_set_time,
+ 	.set_alarm = acpi_tad_rtc_set_alarm,
+ 	.read_alarm = acpi_tad_rtc_read_alarm,
++	.alarm_irq_enable = acpi_tad_rtc_alarm_irq_enable,
+ };
+ 
+ static void acpi_tad_register_rtc(struct device *dev, unsigned long long caps)
+@@ -838,11 +894,6 @@ static inline void acpi_tad_register_rtc(struct device *dev,
+ 
+ /* Platform driver interface */
+ 
+-static int acpi_tad_disable_timer(struct device *dev, u32 timer_id)
+-{
+-	return acpi_tad_wake_set(dev, "_STV", timer_id, ACPI_TAD_WAKE_DISABLED);
+-}
+-
+ static void acpi_tad_remove(void *data)
+ {
+ 	struct device *dev = data;
+@@ -852,14 +903,11 @@ static void acpi_tad_remove(void *data)
+ 
+ 	guard(pm_runtime_noresume)(dev);
+ 
+-	if (dd->capabilities & ACPI_TAD_AC_WAKE) {
++	if (dd->capabilities & ACPI_TAD_AC_WAKE)
+ 		acpi_tad_disable_timer(dev, ACPI_TAD_AC_TIMER);
+-		acpi_tad_clear_status(dev, ACPI_TAD_AC_TIMER);
+-	}
+-	if (dd->capabilities & ACPI_TAD_DC_WAKE) {
++
++	if (dd->capabilities & ACPI_TAD_DC_WAKE)
+ 		acpi_tad_disable_timer(dev, ACPI_TAD_DC_TIMER);
+-		acpi_tad_clear_status(dev, ACPI_TAD_DC_TIMER);
+-	}
+ 
+ 	pm_runtime_disable(dev);
+ 	/* Allow the parent and suppliers (if any) to suspend. */
 
 ---
 base-commit: 7161004595a766697526af856704f9cebad77ff6
-change-id: 20270102-gic-v3-its-hibernation-cffc0781fcb7
+change-id: 20270101-acpi-tad-clear-wake-status-52229725908a
 
 Best regards,
 --  
