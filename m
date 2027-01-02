@@ -1,180 +1,75 @@
-From: Fedor Truntsev <ftruncev@gmail.com>
-Date: Sat, 02 Jan 2027 08:54:18 -0600
-Subject: [PATCH] mm/rmap: batch TLB flushes in page_vma_mkclean_one()
+From: Daniel Nagy <andy1210@gmail.com>
+Date: Sat, 02 Jan 2027 15:55:37 +0100
+Subject: [PATCH] rtc: interface: Release the wakeup source when reading the
+ time fails
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270102-mm-rmap-mkclean-batch-tlb-v1-1-c41dd0132d1a@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAJkPOWsC/x3MwQqEIBCA4VeJOTegbmzaq8QezB1rKC00loXw3
- ZOO3+H/L8iUmDIMzQWJfpx5jxWybcAtNs6E/K0GJVQvpFAYAqZgDwyr28hGnOzpFjy3CTsjvXb
- m9TZaQ+2PRJ7/z3v8lHIDixQsPGsAAAA=
-To: ljs@kernel.org, david@kernel.org, akpm@linux-foundation.org
-Cc: lance.yang@linux.dev, linux-mm@kvack.org, riel@surriel.com, 
- vbabka@kernel.org, harry@kernel.org, willy@infradead.org, 
- liam@infradead.org, linux-kernel@vger.kernel.org, 
- Fedor Truntsev <ftruncev@gmail.com>
-X-Mailer: b4 0.13.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798901657; l=5642;
- i=ftruncev@gmail.com; s=20270101; h=from:subject:message-id;
- bh=GRts7LAwE1crk2HAJKhMo0Qdy/sNrjfw8/er05kUj1g=;
- b=ndQaC7AUqYE0sgJgyrJa/J2o3BbdYbrmT8U20oJn11jkauxDz6BPZNUr0qpKbkQbvMoI8/n5A
- ya+XHxZUO5MAunepUnw1JBTqvs9Crmm9Ox83EFCBWrgFto/jZ5+3+Dt
-X-Developer-Key: i=ftruncev@gmail.com; a=ed25519;
- pk=gOiF6ZDBg7UvEnd2gP8u7/MWbBAQrRWPdd7GOrA51t4=
-X-Endpoint-Received: by B4 Relay for ftruncev@gmail.com/20270101 with auth_id=2089
+Message-Id: <20270102-rtc-wakeup-source-v1-1-5810fef407c1@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAOgPOWsC/yXMQQ6CMBBG4auQWTtJ2ygGr2JcQPuDgwmQGaomh
+ Ltbdfkt3tvIoAKjS7WR4ikm81TgDxXFezsNYEnFFFw4O+8C6xr51T6QF7Y5awT72p361B3RhES
+ lWxS9vH/P6+1vy92IuH5HtO8f97uvxXUAAAA=
+X-Change-ID: 20270102-rtc-wakeup-source-1605fdb4e92d
+To: Alexandre Belloni <alexandre.belloni@bootlin.com>
+Cc: linux-rtc@vger.kernel.org, Daniel Nagy <info@danielnagy.dev>, 
+ stable@vger.kernel.org
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798901736; l=1628;
+ i=andy1210@gmail.com; s=openduo20270102; h=from:subject:message-id;
+ bh=0RFiu0KoxfoqRe0jRWE5mihIzQg7TAAmpLOjLyMMXVg=;
+ b=7VC/8hONfrhUv8r7/FkFLyxXd1ijdA9AgRdng/fmNkL07M9S8nwNDhGOuKp1HzFgNp48aOSph
+ fTwiAX4izuZDY5xV9VT9rsXbSIWeaFs2efkYhfH2WMGnxASrKIQnolg
+X-Developer-Key: i=andy1210@gmail.com; a=ed25519;
+ pk=/BLXJ/3rm31bumQicp0btL7AGbOzYt8CW9yJEr7e+J4=
+X-Endpoint-Received: by B4 Relay for andy1210@gmail.com/openduo20270102 with auth_id=2098
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-When cleaning a PTE-mapped large folio (via folio_mkclean()) or a
-multi-page range (via mapping_wrprotect_range()), page_vma_mkclean_one()
-currently calls ptep_clear_flush() on every single PTE inside the
-page_vma_mapped_walk() loop while holding the PTE spinlock.
+From: Daniel Nagy <info@danielnagy.dev>
 
-On multi-CPU processes with shared file mappings, writeback / fsync() /
-msync() of a single 2 MiB large folio fires up to 512 synchronous
-cross-CPU TLB shootdown IPIs under the PTE lock.
+rtc_set_time(), rtc_update_irq() and rtc_timer_enqueue() take the wakeup
+source of the RTC with pm_stay_awake() and leave it to rtc_timer_do_work()
+to release it at its end. When reading the time fails there, the function
+returns early and the wakeup source stays active.
 
-On architectures that use the generic ptep_clear_flush()
-(!defined(__HAVE_ARCH_PTEP_CLEAR_FLUSH)), batch PTE TLB invalidations
-when pvmw->nr_pages > 1 following the same pattern as
-mm/mapping_dirty_helpers.c:
+On a Microsoft Surface Duo 2 the firmware returns an error for the time of
+the EFI RTC. The wakeup source of rtc-efi was then active from boot on,
+which blocks every read of /sys/power/wakeup_count, so that a user space
+suspend daemon could not use it.
 
-- Bracket the walk with inc_tlb_flush_pending(mm) /
-  dec_tlb_flush_pending(mm) so concurrent walkers observe the pending
-  flush.
-- Use ptep_get_and_clear() + set_pte_at() inside the loop and track the
-  dirty/writable virtual address span [flush_start, flush_end).
-- Perform a single flush_tlb_range() after releasing the PTE lock and
-  before mmu_notifier_invalidate_range_end(&range) (flushing the full
-  range if mm_tlb_flush_nested(mm) is set; single-page walkers also
-  check mm_tlb_flush_pending(mm)).
-- Preserve single-page (pvmw->nr_pages == 1) and arch-specific
-  ptep_clear_flush() behavior unchanged.
+Release the wakeup source on that path, too.
 
-Tested on Linux 7.4.0 x86_64 KVM (AMD Ryzen 9 7950X, 16 vCPU,
-CONFIG_TRANSPARENT_HUGEPAGE=y, CONFIG_LOCKDEP=y, 0 warnings) with 16
-threads sharing an mm, dirtying a 32 MiB MAP_SHARED file on Btrfs and
-running msync(MS_SYNC) across 5 rounds (2 interleaved pairs):
+The bug was found and the fix was written with the help of Claude, an AI
+coding assistant.
 
-  Pair 1:
-    Before: 21684.56 ms (4336.91 ms/rnd) | TLB IPIs: 289,909 (57,981/rnd)
-    After:    441.66 ms (  88.33 ms/rnd) | TLB IPIs:   3,883 (   776/rnd)
-            (49.1x faster msync, 74.7x fewer TLB shootdown IPIs)
-
-  Pair 2:
-    Before: 15359.04 ms (3071.81 ms/rnd) | TLB IPIs: 310,851 (62,170/rnd)
-    After:    524.41 ms ( 104.88 ms/rnd) | TLB IPIs:   4,120 (   824/rnd)
-            (29.3x faster msync, 75.4x fewer TLB shootdown IPIs)
-
-Verified data integrity with a 12-thread concurrent dirty-write +
-4-thread concurrent msync(MS_SYNC) stress test followed by post-msync
-write-protect re-dirtying and drop_caches=3 disk read-back across 5
-rounds (20,480/20,480 pages matched, 0 mismatches, 0 lockdep warnings).
-
-Compiled with W=1 (0 warnings) for CONFIG_TRANSPARENT_HUGEPAGE=y/n and
-CONFIG_MMU_NOTIFIER=y/n.
-
-Signed-off-by: Fedor Truntsev <ftruncev@gmail.com>
+Fixes: e8ba8a2bc4f6 ("rtc: check if __rtc_read_time was successful in rtc_timer_do_work()")
+Cc: stable@vger.kernel.org
+Signed-off-by: Daniel Nagy <info@danielnagy.dev>
 ---
-mm/rmap: batch TLB flushes in page_vma_mkclean_one()
+Tested on a Microsoft Surface Duo 2 with v7.3.4. On linux-next this is
+build-tested only.
 ---
- mm/rmap.c | 44 +++++++++++++++++++++++++++++++++++++++++---
- 1 file changed, 41 insertions(+), 3 deletions(-)
+ drivers/rtc/interface.c | 2 ++
+ 1 file changed, 2 insertions(+)
 
-diff --git a/mm/rmap.c b/mm/rmap.c
-index 93355f076..e3fb9125e 100644
---- a/mm/rmap.c
-+++ b/mm/rmap.c
-@@ -1123,16 +1123,26 @@ static int page_vma_mkclean_one(struct page_vma_mapped_walk *pvmw)
- {
- 	int cleaned = 0;
- 	struct vm_area_struct *vma = pvmw->vma;
-+	struct mm_struct *mm = vma->vm_mm;
- 	struct mmu_notifier_range range;
- 	unsigned long address = pvmw->address;
-+#ifndef __HAVE_ARCH_PTEP_CLEAR_FLUSH
-+	unsigned long flush_start = ULONG_MAX;
-+	unsigned long flush_end = 0;
-+	bool batch = pvmw->nr_pages > 1;
-+#endif
- 
- 	/*
- 	 * We have to assume the worse case ie pmd for invalidation. Note that
- 	 * the folio can not be freed from this function.
- 	 */
- 	mmu_notifier_range_init(&range, MMU_NOTIFY_PROTECTION_PAGE, 0,
--				vma->vm_mm, address, vma_address_end(pvmw));
-+				mm, address, vma_address_end(pvmw));
- 	mmu_notifier_invalidate_range_start(&range);
-+#ifndef __HAVE_ARCH_PTEP_CLEAR_FLUSH
-+	if (batch)
-+		inc_tlb_flush_pending(mm);
-+#endif
- 
- 	while (page_vma_mapped_walk(pvmw)) {
- 		int ret = 0;
-@@ -1154,10 +1164,23 @@ static int page_vma_mkclean_one(struct page_vma_mapped_walk *pvmw)
- 				continue;
- 
- 			flush_cache_page(vma, address, pte_pfn(entry));
-+#ifndef __HAVE_ARCH_PTEP_CLEAR_FLUSH
-+			if (batch) {
-+				entry = ptep_get_and_clear(mm, address, pte);
-+				if (pte_accessible(mm, entry)) {
-+					flush_start = min(flush_start, address);
-+					flush_end = max(flush_end,
-+							address + PAGE_SIZE);
-+				}
-+			} else {
-+				entry = ptep_clear_flush(vma, address, pte);
-+			}
-+#else
- 			entry = ptep_clear_flush(vma, address, pte);
-+#endif
- 			entry = pte_wrprotect(entry);
- 			entry = pte_mkclean(entry);
--			set_pte_at(vma->vm_mm, address, pte, entry);
-+			set_pte_at(mm, address, pte, entry);
- 			ret = 1;
- 		} else {
- #ifdef CONFIG_TRANSPARENT_HUGEPAGE
-@@ -1179,7 +1202,7 @@ static int page_vma_mkclean_one(struct page_vma_mapped_walk *pvmw)
- 			entry = pmdp_invalidate(vma, address, pmd);
- 			entry = pmd_wrprotect(entry);
- 			entry = pmd_mkclean(entry);
--			set_pmd_at(vma->vm_mm, address, pmd, entry);
-+			set_pmd_at(mm, address, pmd, entry);
- 			ret = 1;
- #else
- 			/* unexpected pmd-mapped folio? */
-@@ -1191,7 +1214,22 @@ static int page_vma_mkclean_one(struct page_vma_mapped_walk *pvmw)
- 			cleaned++;
+diff --git a/drivers/rtc/interface.c b/drivers/rtc/interface.c
+index 96626f806..59fbbafb0 100644
+--- a/drivers/rtc/interface.c
++++ b/drivers/rtc/interface.c
+@@ -980,6 +980,8 @@ void rtc_timer_do_work(struct work_struct *work)
+ again:
+ 	err = __rtc_read_time(rtc, &tm);
+ 	if (err) {
++		/* the callers' pm_stay_awake() must not be left active */
++		pm_relax(rtc->dev.parent);
+ 		mutex_unlock(&rtc->ops_lock);
+ 		return;
  	}
- 
-+#ifndef __HAVE_ARCH_PTEP_CLEAR_FLUSH
-+	if (batch) {
-+		if (mm_tlb_flush_nested(mm))
-+			flush_tlb_range(vma, range.start, range.end);
-+		else if (flush_start < flush_end)
-+			flush_tlb_range(vma, flush_start, flush_end);
-+	} else if (mm_tlb_flush_pending(mm)) {
-+		flush_tlb_range(vma, range.start, range.end);
-+	}
-+#endif
-+
- 	mmu_notifier_invalidate_range_end(&range);
-+#ifndef __HAVE_ARCH_PTEP_CLEAR_FLUSH
-+	if (batch)
-+		dec_tlb_flush_pending(mm);
-+#endif
- 
- 	return cleaned;
- }
 
 ---
-base-commit: 4282ca8931bb8199f569bb2bb46752b22b6b31f4
-change-id: 20270102-mm-rmap-mkclean-batch-tlb-491f8c936988
+base-commit: 7fb701e686ca2395cb196a473617499557d0e56c
+change-id: 20270102-rtc-wakeup-source-1605fdb4e92d
 
 Best regards,
--- 
-Fedor Truntsev <ftruncev@gmail.com>
+--  
+Daniel Nagy <andy1210@gmail.com>
 
