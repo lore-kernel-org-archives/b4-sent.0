@@ -1,58 +1,77 @@
 From: Joseph Morse <still_@mailum.com>
-Date: Sat, 02 Jan 2027 07:04:37 -0500
-Subject: [PATCH v2 2/2] selftests/mm: gup_longterm: skip unlink() when
- mkstemp() fails
+Date: Sat, 02 Jan 2027 07:35:03 -0500
+Subject: [PATCH] selftests/landlock: check EFAULT and EBADFD in syscall
+ ordering tests
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270102-cat5-gup-longterm-l1-v2-2-6ad494545f7c@mailum.com>
-References: <20270102-cat5-gup-longterm-l1-v2-0-6ad494545f7c@mailum.com>
-In-Reply-To: <20270102-cat5-gup-longterm-l1-v2-0-6ad494545f7c@mailum.com>
-To: David Hildenbrand <david@kernel.org>, 
- John Hubbard <jhubbard@nvidia.com>, 
- Andrew Morton <akpm@linux-foundation.org>, 
- "Liam R. Howlett" <liam@infradead.org>, Vlastimil Babka <vbabka@kernel.org>, 
- Mike Rapoport <rppt@kernel.org>, Michal Hocko <mhocko@suse.com>, 
+Message-Id: <20270102-selftests-landlock-base-v1-1-cbdcf62d9452@mailum.com>
+X-B4-Tracking: v=1; b=H4sIAPbuOGsC/x3MQQqDMBBG4avIrDsQR7DSq5QuYvJbh4ZYMiKCe
+ HeDy2/x3kGGojB6NQcVbGq65Ir20VCYff6CNVaTOHm61gkb0rTCVuPkc0xL+PHoDdz7HiHK6Ab
+ pqNb/gkn3+/z+nOcFZ0/+m2kAAAA=
+X-Change-ID: 20270102-selftests-landlock-base-6a6ecd2b0823
+To: =?utf-8?q?Micka=C3=ABl_Sala=C3=BCn?= <mic@digikod.net>, 
+ =?utf-8?q?G=C3=BCnther_Noack?= <gnoack@google.com>, 
  Shuah Khan <shuah@kernel.org>
-Cc: linux-mm@kvack.org, linux-kselftest@vger.kernel.org, 
+Cc: linux-security-module@vger.kernel.org, linux-kselftest@vger.kernel.org, 
  Joseph Morse <still_@mailum.com>
 X-Mailer: b4 0.14.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798891541; l=1025;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798893328; l=1899;
  i=still_@mailum.com; h=from:subject:message-id;
- bh=dCIahLlOKTsqNUndC78XhfYWo1VMrNJptKF1QBGBz4o=;
- b=/UT5KUg3vobihqCTyO87g6QTjMKqthMBbZC9iQqk62Wc4QSyZehjCbULgbZvipTXQsMQ/c5Rn
- LrrmRk8befADkO8En+qHUc8Mb4sKdw1f80CyU0Ayv5k0VoOiorhZNBQ
+ bh=+hEA0WI/Kpa6Hk6/Ava8FUb7r/m29gP+Ruil8JLF3YY=;
+ b=wfZdMK3VmvVObeNQ4BbT/Wzg19067M8SHTYzATb9f7d+9VBp7uGoAVs6c5ce+DUPLPIyXUo7G
+ lM4RWGqm2oED4FiD3fHWrW/WAP1OpNhNH80ReW5esvxRUIZymujrbqW
 X-Developer-Key: i=still_@mailum.com; a=ed25519;
  pk=d7bcGc+qnTDxWd1aJoR3V3NFdLQI+2CPCFcfY0+641o=
 X-Endpoint-Received: by B4 Relay for still_@mailum.com/default with auth_id=2077
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Only call unlink() and close() when mkstemp() returns a valid file
-descriptor instead of unlinking an uncreated path on failure.
+Verify that landlock_create_ruleset() rejects a NULL ruleset_attr pointer
+with EFAULT when given a valid size, and that landlock_add_rule() rejects
+a non-ruleset file descriptor with EBADFD.
 
 Signed-off-by: Joseph Morse <still_@mailum.com>
 ---
- tools/testing/selftests/mm/gup_longterm.c | 5 ++---
- 1 file changed, 2 insertions(+), 3 deletions(-)
+ tools/testing/selftests/landlock/base_test.c | 13 +++++++++++++
+ 1 file changed, 13 insertions(+)
 
-diff --git a/tools/testing/selftests/mm/gup_longterm.c b/tools/testing/selftests/mm/gup_longterm.c
-index 50164e3d036717df1e86b55fcd4fbc2c03217eb5..ec9e5e00c5382a9d9bcea1909f17db2fb13a13b1 100644
---- a/tools/testing/selftests/mm/gup_longterm.c
-+++ b/tools/testing/selftests/mm/gup_longterm.c
-@@ -348,10 +348,9 @@ static void run_with_local_tmpfile(test_fn fn, const char *desc)
- 	log_test_start("%s ... with local tmpfile", desc);
+diff --git a/tools/testing/selftests/landlock/base_test.c b/tools/testing/selftests/landlock/base_test.c
+index 9a1d5b8aacb89a11f9d7f1778bc1806d32b8f341..f465bd70207f3a5645f6d0c829824bc7e6da7bb4 100644
+--- a/tools/testing/selftests/landlock/base_test.c
++++ b/tools/testing/selftests/landlock/base_test.c
+@@ -193,6 +193,10 @@ TEST(create_ruleset_checks_ordering)
+ 	ASSERT_EQ(-1, landlock_create_ruleset(&ruleset_attr, -1, 0));
+ 	ASSERT_EQ(E2BIG, errno);
  
- 	fd = mkstemp(filename);
--	if (fd < 0)
-+	if (fd < 0) {
- 		ksft_print_msg("mkstemp() failed (%s)\n", strerror(errno));
--
--	if (unlink(filename)) {
-+	} else if (unlink(filename)) {
- 		ksft_print_msg("unlink() failed (%s)\n", strerror(errno));
- 		close(fd);
- 		fd = -1;
++	/* Checks invalid ruleset_attr pointer. */
++	ASSERT_EQ(-1, landlock_create_ruleset(NULL, sizeof(ruleset_attr), 0));
++	ASSERT_EQ(EFAULT, errno);
++
+ 	/* Checks too small ruleset_attr size. */
+ 	ASSERT_EQ(-1, landlock_create_ruleset(&ruleset_attr, 0, 0));
+ 	ASSERT_EQ(EINVAL, errno);
+@@ -229,6 +233,15 @@ TEST(add_rule_checks_ordering)
+ 	ASSERT_EQ(-1, landlock_add_rule(-1, 0, NULL, 0));
+ 	ASSERT_EQ(EBADF, errno);
+ 
++	/* Checks non-ruleset FD. */
++	path_beneath_attr.parent_fd =
++		open("/dev/null", O_RDONLY | O_CLOEXEC);
++	ASSERT_LE(0, path_beneath_attr.parent_fd);
++	ASSERT_EQ(-1, landlock_add_rule(path_beneath_attr.parent_fd, 0, NULL, 0));
++	ASSERT_EQ(EBADFD, errno);
++	ASSERT_EQ(0, close(path_beneath_attr.parent_fd));
++	path_beneath_attr.parent_fd = -1;
++
+ 	/* Checks invalid rule type. */
+ 	ASSERT_EQ(-1, landlock_add_rule(ruleset_fd, 0, NULL, 0));
+ 	ASSERT_EQ(EINVAL, errno);
 
+---
+base-commit: 7fb701e686ca2395cb196a473617499557d0e56c
+change-id: 20270102-selftests-landlock-base-6a6ecd2b0823
+
+Abra cadabra,
 -- 
-2.47.3
+Joseph Morse <still_@mailum.com>
 
