@@ -1,201 +1,107 @@
 From: Peter Favrholdt <linux@how.dk>
-Date: Sat, 02 Jan 2027 18:50:37 +0100
-Subject: [PATCH v3 1/2] ACPI: TAD: Implement .alarm_irq_enable in
- acpi_tad_rtc_ops
+Date: Sat, 02 Jan 2027 18:50:38 +0100
+Subject: [PATCH v3 2/2] ACPI: TAD: Fall back to _STV(0) when disabling wake
+ timers
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270102-acpi-tad-clear-wake-status-v3-1-db1b928d709f@how.dk>
+Message-Id: <20270102-acpi-tad-clear-wake-status-v3-2-db1b928d709f@how.dk>
 References: <20270102-acpi-tad-clear-wake-status-v3-0-db1b928d709f@how.dk>
 In-Reply-To: <20270102-acpi-tad-clear-wake-status-v3-0-db1b928d709f@how.dk>
 To: "Rafael J. Wysocki" <rafael@kernel.org>, Len Brown <lenb@kernel.org>
 Cc: linux-acpi@vger.kernel.org, linux-kernel@vger.kernel.org, 
  Peter Favrholdt <linux@how.dk>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798912236; l=5727;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798912236; l=3420;
  i=linux@how.dk; s=20261224; h=from:subject:message-id;
- bh=KemDvFz5x+xSNPyhw59x8+WqT1xwhJ4+xjlanjHAZfA=;
- b=bOmcwUS+9HZ8vzayUjLw3MXrWpfqwMmCV66T2zn9lN3yvn2mbNyAfGgeeIZ9eHkZ/KDjZ3+Na
- i2Wi+AJ4uOeC+iqAwZk1rE7SxVRBCKQLJUcbhu4PpjHS19WqpBOF7Ee
+ bh=F7udGYxI/fkktcUreH6AhFkfbcQtFm3ji9CSnmNhTdE=;
+ b=u2DKUfCkowMW3sHHCNrmnbO2NOVMQ5NFlpC0MaeZR10F8o6j7LgUs4R+Li1BmzzJqWE+c7w65
+ /ifTAn5BYh2APZByoBM+m7ZPWzZIJh02Sd4ZTW6JC/FoRfcEUkiv636
 X-Developer-Key: i=linux@how.dk; a=ed25519;
  pk=cbkfs6tFdODedO7bUx/BY9J8nSjRKU9ajNzIcwblsC8=
 X-Endpoint-Received: by B4 Relay for linux@how.dk/20261224 with auth_id=1987
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-acpi_tad_rtc_ops implements .set_alarm and .read_alarm, but omits
-.alarm_irq_enable.
+Per ACPI 6.6 Section 9.17.10, passing ACPI_TAD_WAKE_DISABLED (0xffffffff)
+to _STV disables a TAD wake timer. However, on some platforms (such as the
+Lenovo Yoga Pro 9 15N1X11, 83SR), the embedded controller firmware rejects
+_STV(0xffffffff) with a non-zero failure status (mapped to -EIO by
+__acpi_tad_wake_set()), leaving the timer armed in the EC and causing an
+unwanted wake from S4/S5 if an alarm was previously programmed and then
+disabled. On this firmware, passing 0 to _STV succeeds and disarms the
+timer.
 
-In the RTC core, disabling an alarm (via RTC_AIE_OFF, rtc_timer_cancel(),
-or RTC_ALM_SET / RTC_WKALM_SET removing an active timer in rtc_set_alarm())
-calls rtc_alarm_disable(), which invokes rtc->ops->alarm_irq_enable(dev,
-false) without calling .set_alarm with enabled == 0. Because
-acpi_tad_rtc_ops lacks .alarm_irq_enable, RTC_AIE_OFF fails with -EINVAL
-and rtc_alarm_disable() becomes a silent no-op, leaving the TAD AC/DC wake
-timers armed in firmware after user space disables the RTC alarm (e.g. via
-"rtcwake -m disable").
+Update __acpi_tad_disable_timer() to fall back to _STV(0) when
+_STV(ACPI_TAD_WAKE_DISABLED) fails, and route writing "disabled" to the
+sysfs {ac,dc}_alarm attributes through acpi_tad_disable_timer() so all
+timer-disable paths (RTC, sysfs, and driver removal) use the fallback
+consistently.
 
-Implement .alarm_irq_enable in acpi_tad_rtc_ops to disable the AC (and DC,
-if supported) wake timers when enabled == 0. When enabled != 0,
-rtc_alarm_irq_enable() already enqueues aie_timer and programs the timers
-via .set_alarm before invoking .alarm_irq_enable, so nothing further is
-needed in the callback.
+Also treat a _TIV return value of 0 (no seconds remaining, or disabled via
+_STV(0)) as disabled in acpi_tad_rtc_read_alarm() rather than reporting an
+active alarm expiring at the current timestamp.
 
-Fixes: 7572dcabe38d ("ACPI: TAD: Add alarm support to the RTC class device interface")
 Signed-off-by: Peter Favrholdt <linux@how.dk>
 ---
- drivers/acpi/acpi_tad.c | 85 ++++++++++++++++++++++++++++++++++---------------
- 1 file changed, 60 insertions(+), 25 deletions(-)
+ drivers/acpi/acpi_tad.c | 24 ++++++++++++++++++++----
+ 1 file changed, 20 insertions(+), 4 deletions(-)
 
 diff --git a/drivers/acpi/acpi_tad.c b/drivers/acpi/acpi_tad.c
-index 72ede7f59..7c61805d1 100644
+index 7c61805d1..64fe4bc75 100644
 --- a/drivers/acpi/acpi_tad.c
 +++ b/drivers/acpi/acpi_tad.c
-@@ -204,6 +204,12 @@ static int __acpi_tad_wake_set(struct device *dev, char *method, u32 timer_id,
- 	return 0;
- }
+@@ -206,8 +206,20 @@ static int __acpi_tad_wake_set(struct device *dev, char *method, u32 timer_id,
  
-+static int __acpi_tad_disable_timer(struct device *dev, u32 timer_id)
-+{
-+	return __acpi_tad_wake_set(dev, "_STV", timer_id,
-+				   ACPI_TAD_WAKE_DISABLED);
-+}
-+
- static int __acpi_tad_wake_read(struct device *dev, char *method, u32 timer_id,
- 				unsigned long long *retval)
+ static int __acpi_tad_disable_timer(struct device *dev, u32 timer_id)
  {
-@@ -337,6 +343,15 @@ static int acpi_tad_wake_set(struct device *dev, char *method, u32 timer_id,
- 	return __acpi_tad_wake_set(dev, method, timer_id, value);
- }
- 
-+static int acpi_tad_disable_timer(struct device *dev, u32 timer_id)
-+{
-+	PM_RUNTIME_ACQUIRE(dev, pm);
-+	if (PM_RUNTIME_ACQUIRE_ERR(&pm))
-+		return -ENXIO;
+-	return __acpi_tad_wake_set(dev, "_STV", timer_id,
+-				   ACPI_TAD_WAKE_DISABLED);
++	int ret;
 +
-+	return __acpi_tad_disable_timer(dev, timer_id);
-+}
-+
- static int acpi_tad_wake_write(struct device *dev, const char *buf, char *method,
- 			       u32 timer_id, const char *specval)
- {
-@@ -709,37 +724,49 @@ static int acpi_tad_rtc_read_time(struct device *dev, struct rtc_time *tm)
- 	return 0;
- }
- 
-+static void __acpi_tad_rtc_disable_alarms(struct device *dev)
-+{
-+	struct acpi_tad_driver_data *dd = dev_get_drvdata(dev);
-+
-+	__acpi_tad_disable_timer(dev, ACPI_TAD_AC_TIMER);
-+	if (dd->capabilities & ACPI_TAD_DC_WAKE)
-+		__acpi_tad_disable_timer(dev, ACPI_TAD_DC_TIMER);
-+}
-+
- static int acpi_tad_rtc_set_alarm(struct device *dev, struct rtc_wkalrm *t)
- {
- 	struct acpi_tad_driver_data *dd = dev_get_drvdata(dev);
--	s64 value = ACPI_TAD_WAKE_DISABLED;
- 	struct rtc_time tm_now;
- 	struct acpi_tad_rt rt;
-+	s64 value;
- 	int ret;
- 
- 	PM_RUNTIME_ACQUIRE(dev, pm);
- 	if (PM_RUNTIME_ACQUIRE_ERR(&pm))
- 		return -ENXIO;
- 
--	if (t->enabled) {
--		/*
--		 * The value to pass to _STV is expected to be the number of
--		 * seconds between the time when the timer is programmed and the
--		 * time when it expires represented as a 32-bit integer.
--		 */
--		ret = __acpi_tad_get_real_time(dev, &rt);
--		if (ret)
--			return ret;
-+	if (!t->enabled) {
-+		__acpi_tad_rtc_disable_alarms(dev);
-+		return 0;
-+	}
- 
--		acpi_tad_rt_to_tm(&rt, &tm_now);
 +	/*
-+	 * The value to pass to _STV is expected to be the number of
-+	 * seconds between the time when the timer is programmed and the
-+	 * time when it expires represented as a 32-bit integer.
++	 * Per ACPI 6.6 Section 9.17.10, passing ACPI_TAD_WAKE_DISABLED
++	 * (0xffffffff) to _STV disables the timer.  However, some embedded
++	 * controller firmwares (e.g. Lenovo Yoga Pro 9 15N1X11) reject
++	 * 0xffffffff and expect a timer value of 0 to disable the countdown.
 +	 */
-+	ret = __acpi_tad_get_real_time(dev, &rt);
++	ret = __acpi_tad_wake_set(dev, "_STV", timer_id,
++				  ACPI_TAD_WAKE_DISABLED);
 +	if (ret)
-+		return ret;
- 
--		value = rtc_tm_to_time64(&t->time) - rtc_tm_to_time64(&tm_now);
--		if (value <= 0 || value >= U32_MAX)
--			return -EINVAL;
--	}
-+	acpi_tad_rt_to_tm(&rt, &tm_now);
++		ret = __acpi_tad_wake_set(dev, "_STV", timer_id, 0);
 +
-+	value = rtc_tm_to_time64(&t->time) - rtc_tm_to_time64(&tm_now);
-+	if (value <= 0 || value >= U32_MAX)
-+		return -EINVAL;
- 
- 	ret = __acpi_tad_wake_set(dev, "_STV", ACPI_TAD_AC_TIMER, value);
--	if (ret && t->enabled)
-+	if (ret)
- 		return ret;
- 
- 	/*
-@@ -748,14 +775,26 @@ static int acpi_tad_rtc_set_alarm(struct device *dev, struct rtc_wkalrm *t)
- 	 */
- 	if (dd->capabilities & ACPI_TAD_DC_WAKE) {
- 		ret = __acpi_tad_wake_set(dev, "_STV", ACPI_TAD_DC_TIMER, value);
--		if (ret && t->enabled) {
--			__acpi_tad_wake_set(dev, "_STV", ACPI_TAD_AC_TIMER,
--					    ACPI_TAD_WAKE_DISABLED);
-+		if (ret) {
-+			__acpi_tad_disable_timer(dev, ACPI_TAD_AC_TIMER);
- 			return ret;
- 		}
- 	}
- 
--	/* Assume success if the alarm is being disabled. */
-+	return 0;
-+}
-+
-+static int acpi_tad_rtc_alarm_irq_enable(struct device *dev,
-+					 unsigned int enabled)
-+{
-+	if (enabled)
-+		return 0;
-+
-+	PM_RUNTIME_ACQUIRE(dev, pm);
-+	if (PM_RUNTIME_ACQUIRE_ERR(&pm))
-+		return -ENXIO;
-+
-+	__acpi_tad_rtc_disable_alarms(dev);
- 	return 0;
++	return ret;
  }
  
-@@ -811,6 +850,7 @@ static const struct rtc_class_ops acpi_tad_rtc_ops = {
- 	.set_time = acpi_tad_rtc_set_time,
- 	.set_alarm = acpi_tad_rtc_set_alarm,
- 	.read_alarm = acpi_tad_rtc_read_alarm,
-+	.alarm_irq_enable = acpi_tad_rtc_alarm_irq_enable,
- };
- 
- static void acpi_tad_register_rtc(struct device *dev, unsigned long long caps)
-@@ -838,11 +878,6 @@ static inline void acpi_tad_register_rtc(struct device *dev,
- 
- /* Platform driver interface */
- 
--static int acpi_tad_disable_timer(struct device *dev, u32 timer_id)
--{
--	return acpi_tad_wake_set(dev, "_STV", timer_id, ACPI_TAD_WAKE_DISABLED);
--}
--
- static void acpi_tad_remove(void *data)
+ static int __acpi_tad_wake_read(struct device *dev, char *method, u32 timer_id,
+@@ -397,6 +409,9 @@ static const char *alarm_specval = "disabled";
+ static int acpi_tad_alarm_write(struct device *dev, const char *buf,
+ 				u32 timer_id)
  {
- 	struct device *dev = data;
++	if (sysfs_streq(buf, alarm_specval))
++		return acpi_tad_disable_timer(dev, timer_id);
++
+ 	return acpi_tad_wake_write(dev, buf, "_STV", timer_id, alarm_specval);
+ }
+ 
+@@ -823,7 +838,8 @@ static int acpi_tad_rtc_read_alarm(struct device *dev, struct rtc_wkalrm *t)
+ 	 * The value returned by _TIV should be the number of seconds till the
+ 	 * expiration of the timer, represented as a 32-bit integer, or the
+ 	 * special ACPI_TAD_WAKE_DISABLED value meaning that the timer has
+-	 * been disabled.
++	 * been disabled.  Some firmwares return 0 when the timer is expired
++	 * or disabled via the _STV(0) fallback, so treat 0 as disabled too.
+ 	 */
+ 	ret = __acpi_tad_wake_read(dev, "_TIV", ACPI_TAD_AC_TIMER, &retval);
+ 	if (ret)
+@@ -834,7 +850,7 @@ static int acpi_tad_rtc_read_alarm(struct device *dev, struct rtc_wkalrm *t)
+ 
+ 	t->pending = 0;
+ 
+-	if (retval != ACPI_TAD_WAKE_DISABLED) {
++	if (retval && retval != ACPI_TAD_WAKE_DISABLED) {
+ 		t->enabled = 1;
+ 		rtc_time64_to_tm(rtc_tm_to_time64(&tm_now) + retval, &t->time);
+ 	} else {
 
 -- 
 2.98.0
