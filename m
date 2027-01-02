@@ -1,65 +1,53 @@
 From: Emir Faruk Topal <topalemirfaruk1@gmail.com>
-Date: Sat, 02 Jan 2027 14:37:00 +0300
-Subject: [PATCH RESEND 4/4] tools/mm/page_owner_sort: reset the PFN line
- before reading each record
+Subject: [PATCH v2 0/2] insert-sys-cert: fix certificate comparison and
+ System.map lookup
+Date: Sat, 02 Jan 2027 14:45:22 +0300
+Message-Id: <20270102-insert-sys-cert-fixes-v2-0-7dde0f044c1e@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270102-b4-page-owner-sort-fixes-v1-4-ba4f7c687623@gmail.com>
-References: <20270102-b4-page-owner-sort-fixes-v1-0-ba4f7c687623@gmail.com>
-In-Reply-To: <20270102-b4-page-owner-sort-fixes-v1-0-ba4f7c687623@gmail.com>
-To: vbabka@kernel.org, hannes@cmpxchg.org, akpm@linux-foundation.org, 
- david@kernel.org
-Cc: surenb@google.com, mhocko@suse.com, brendan.jackman@linux.dev, 
- ziy@nvidia.com, liam@infradead.org, rppt@kernel.org, aquini@redhat.com, 
- audra@redhat.com, caoyixuan2019@email.szu.edu.cn, linux-mm@kvack.org, 
- Emir Faruk Topal <topalemirfaruk1@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAFLjOGsC/4WNSw6CQBBEr0J6bZv5kICuvIdhMYwNtJFPppFIC
+ Hd3Bg/grl+6XtUGQoFJ4JptEGhh4XGIYE4Z+M4NLSE/IoNRplBaGeQhGjPKKujT0fCHBG1ZXKi
+ 2hvJGQ3SnQMcjqvfqx/Kun+TnVJYSHcs8hvUYXnTK/dtYNCq0tXE2V85Tmd/a3vHr7Mceqn3fv
+ wzav97MAAAA
+X-Change-ID: 20270102-insert-sys-cert-fixes-3879eb32e4f1
+To: zohar@linux.ibm.com, dhowells@redhat.com, jarkko@kernel.org
+Cc: linux-kernel@vger.kernel.org, keyrings@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798889817; l=1464;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798890323; l=924;
  i=topalemirfaruk1@gmail.com; s=20270102; h=from:subject:message-id;
- bh=Y8a1unnSKxd/p8QY9EIydh5jNAeuHtS3jA+B5D+oQ/s=;
- b=NzUrOzW7UlP3jDTh8smLsnX6iiUygjLq2R6eoALRcCP0nZnt230mwyMm1JOip9CK6+0NhAD4S
- K4AX+XYKwxXCNXxWpUdsAb4SBVIPND26sO6izmKanEjankUeR7vi1SL
+ bh=OCrEjFZGezdsaJ0tadYvwhmwRZpccstPoWYol/PkoZQ=;
+ b=VFnk7DZglqNOqOi0mk6xTIVqey0FC6vNK5ODAFHKJGWTz0vugPkz6xTL9eJZS5Gj2YVJtxn4t
+ 0w5SIWGHx6gAxxczETBUEIeoaQQwfkxmRlBMuAgZdK6MXXpzqS40+jU
 X-Developer-Key: i=topalemirfaruk1@gmail.com; a=ed25519;
  pk=sJyGqxY2+7IhwfepHMbk+wkQRiIqWUk3jbsPfB4XWlc=
 X-Endpoint-Received: by B4 Relay for topalemirfaruk1@gmail.com/20270102 with auth_id=2091
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-read_block() copies a "PFN" line into ext_buf, and get_allocator() uses
-that string to see whether the allocation came from CMA.  ext_buf is
-allocated with malloc() and is not cleared when a record has no "PFN"
-line.
+Two fixes for scripts/insert-sys-cert.c:
 
-The first such record therefore passes uninitialized heap memory to
-get_allocator().  A later record without a "PFN" line reuses the "PFN"
-line of an earlier record, so it can be labelled with the wrong
-allocator.  For example, a record that follows a CMA record and has no
-"PFN" line of its own is printed as "allocated by CMA" instead of
-"allocated by OTHERS".
+- Compare stored and new certificates with memcmp() instead of strncmp(),
+  so DER data containing NUL bytes is compared in full.
+- Match System.map symbol names exactly instead of with strstr(), so
+  system_extra_cert is not confused with system_extra_cert_used.
 
-Clear ext_buf at the start of read_block(), so a record without a "PFN"
-line is classified from an empty string.
-
-Fixes: f09654bb8812 ("tools/vm/page_owner_sort.c: provide allocator labelling and update --cull and --sort options")
-Signed-off-by: Emir Faruk Topal <topalemirfaruk1@gmail.com>
 ---
- tools/mm/page_owner_sort.c | 2 ++
- 1 file changed, 2 insertions(+)
+Changes in v2:
+- Update author and Signed-off-by email address; no code changes.
+v1: https://lore.kernel.org/all/20270102-insert-sys-cert-fixes-v1-0-3b2a340ace84@gmail.com/
 
-diff --git a/tools/mm/page_owner_sort.c b/tools/mm/page_owner_sort.c
-index a277c930ea..13aea2ccd5 100644
---- a/tools/mm/page_owner_sort.c
-+++ b/tools/mm/page_owner_sort.c
-@@ -123,6 +123,8 @@ int read_block(char *buf, char *ext_buf, int buf_size, FILE *fin)
- {
- 	char *curr = buf, *const buf_end = buf + buf_size;
- 
-+	ext_buf[0] = '\0';
-+
- 	while (buf_end - curr > 1 && fgets(curr, buf_end - curr, fin)) {
- 		if (*curr == '\n') { /* empty line */
- 			return curr - buf;
+---
+Emir Faruk Topal (2):
+      insert-sys-cert: compare certificates with memcmp()
+      insert-sys-cert: match System.map symbol names exactly
 
--- 
-2.47.3
+ scripts/insert-sys-cert.c | 8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
+---
+base-commit: 4282ca8931bb8199f569bb2bb46752b22b6b31f4
+change-id: 20270102-insert-sys-cert-fixes-3879eb32e4f1
+
+Best regards,
+--  
+Emir Faruk Topal <topalemirfaruk1@gmail.com>
 
