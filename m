@@ -1,323 +1,72 @@
-From: Peter Favrholdt <linux@how.dk>
-Date: Sat, 02 Jan 2027 17:38:54 +0100
-Subject: [PATCH v2] ACPI: TAD: Support disabling RTC wake alarms and
- _STV(0) fallback
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH net 0/2] net: ethernet: mtk_eth_soc: fix DMA unmapping on
+ close
+Date: Sat, 02 Jan 2027 16:57:20 +0000
+Message-Id: <20270102-mtk-dma-unmap-fixes-v1-0-8db25353f417@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270102-acpi-tad-clear-wake-status-v2-1-be2af997bc19@how.dk>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42NQQ6CMBBFr0K6dkw7SgBX3sOwqO1URgyQtoCGc
- HcLXsDly/95bxGBPFMQl2wRniYO3HcJ8JAJ0+juQcA2sUCJhVRSgTYDQ9QWzIu0h1m3BCHqOAb
- IEbEqMK9kqUUSDJ4cv3f5rf5xGO9PMnEzbo+GQ+z9Z69Pavv9FZoUpN1Jm5cnd3alvDb9fLStq
- Nd1/QKCCWqh0wAAAA==
-X-Change-ID: 20270101-acpi-tad-clear-wake-status-52229725908a
-To: "Rafael J. Wysocki" <rafael@kernel.org>, Len Brown <lenb@kernel.org>
-Cc: linux-acpi@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Peter Favrholdt <linux@how.dk>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/0VNSw7CIBC9SjNrJwKpafQqxsUAU4sGbBjamDS9u
+ 6ALd+//NhDOgQUu3QaZ1yDhlSrRhw7cROnOGHzlYJQZlFYGY3mij4RLijTjGN4sOLhee3W2bE4
+ EtTln/hq1eIXEBW4/URb7YFfaXotZEkabKbmpSZYrOEqhXP4PsO8fPCnZl6QAAAA=
+X-Change-ID: 20270102-mtk-dma-unmap-fixes-7c41d09be25a
+To: Felix Fietkau <nbd@nbd.name>, Lorenzo Bianconi <lorenzo@kernel.org>, 
+ Andrew Lunn <andrew+netdev@lunn.ch>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>
+Cc: Matthias Brugger <matthias.bgg@gmail.com>, 
+ AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
+ John Crispin <john@phrozen.org>, Michael Lee <igvtee@gmail.com>, 
+ netdev@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ linux-arm-kernel@lists.infradead.org, linux-mediatek@lists.infradead.org, 
+ Gleb Pesin <dormancygrace@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798907934; l=9935;
- i=linux@how.dk; s=20261224; h=from:subject:message-id;
- bh=JWbOhYimrQtZ1kTMyxDzIxFU0lF7zx9+TUYJe/ce8Wc=;
- b=yRqtyyg6gXrUwz4MUyqn7f+5z5BpUX0GFNmVMjVyMfDQ1TEXVkPDeVMzyWAQEs3tXzOGygcGo
- NMFuLxbpdnICcPL9GpGd2ml6njTAfkqF+1XZU9Jd1R6lqU71/rDhgKw
-X-Developer-Key: i=linux@how.dk; a=ed25519;
- pk=cbkfs6tFdODedO7bUx/BY9J8nSjRKU9ajNzIcwblsC8=
-X-Endpoint-Received: by B4 Relay for linux@how.dk/20261224 with auth_id=1987
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798909042; l=1453;
+ i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
+ bh=vqGWOrdFBzxsKxgCpc49tJ+vsQiO6NuaDzzaYOyv88I=;
+ b=xBOMKC+oafODziW5k3+lcayE0CnO0a1wqd3eP3L5pUi2HJSJ0lB41KBnkyQZ2WEWAOsmab6aQ
+ llavGZ12CdjClvYROmE5Cb7c2UkRRBiGGhYtccznH/53ZP4HevT9p6Y
+X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
+ pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
+X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Disabling an RTC alarm via RTC_AIE_OFF, RTC_ALM_SET / RTC_WKALM_SET
-with enabled = 0, rtc_timer_cancel(), or timer expiry in
-rtc_timer_do_work() routes through rtc_timer_remove() ->
-rtc_alarm_disable(), which invokes rtc->ops->alarm_irq_enable(dev, false)
-and never calls rtc->ops->set_alarm() with t->enabled == 0. Because
-acpi_tad_rtc_ops omits .alarm_irq_enable, cancelling an RTC alarm on an
-ACPI TAD device (such as when rtcwake -m mem wakes early or
-alarmtimer_resume() cleans up) is a no-op that leaves the platform
-AC/DC countdown timers armed.
+Two fixes for streaming DMA mappings in the close and reset path:
 
-Furthermore, some embedded controllers (such as on the Lenovo Yoga Pro 9
-15N1X11 83SR) reject _STV(ACPI_TAD_WAKE_DISABLED) (-EIO) and instead
-expect _STV(0) to disable a countdown timer. When an un-cancelled timer
-later expires with the default expired-timer wake policy (_STP == 0),
-entering S5 for hibernation or poweroff causes the EC to wake the system
-back up immediately.
+ - on NETSYS v2 and later the driver unmaps RX buffers whose mapping
+   belongs to the page pool;
+ - the QDMA scratch buffers are freed without being unmapped.
 
-Fix this symmetrically by:
-1. Implementing .alarm_irq_enable in acpi_tad_rtc_ops to disable the AC
-   (and DC, if present) wake timers when enabled == 0.
-2. Falling back to _STV(0) in __acpi_tad_disable_timer() when firmware
-   rejects _STV(ACPI_TAD_WAKE_DISABLED), and clearing _CWS when arming
-   or disabling timers.
-3. Treating a _TIV readback of 0 as disabled/expired (enabled = 0) in
-   acpi_tad_rtc_read_alarm().
+Both problems are old. The series applies to net on its own and does
+not depend on my other pending mtk_eth_soc patches.
 
-Fixes: 7572dcabe38d ("ACPI: TAD: Add alarm support to the RTC class device interface")
-Signed-off-by: Peter Favrholdt <linux@how.dk>
----
-Changes in v2:
-- Implement .alarm_irq_enable in acpi_tad_rtc_ops so RTC_AIE_OFF and
-  rtc_timer_cancel() actually disarm the AC/DC wake timers (the actual
-  root cause of the un-cancelled wake timer across s2idle -> S5).
-- Fall back to _STV(0) in __acpi_tad_disable_timer() when firmware
-  rejects _STV(ACPI_TAD_WAKE_DISABLED), and treat _TIV == 0 as
-  disabled/expired in acpi_tad_rtc_read_alarm().
-- Drop the asymmetric .complete / .shutdown _GWS sweeps from v1 in
-  favor of symmetrical _CWS clearing on timer arm/disable.
-- Link to v1: https://patch.msgid.link/20270101-acpi-tad-clear-wake-status-v1-1-af0d583f4f80@how.dk
----
- drivers/acpi/acpi_tad.c | 148 ++++++++++++++++++++++++++++++++----------------
- 1 file changed, 98 insertions(+), 50 deletions(-)
+Tested on a Zbtlink ZBT-Z8102AX (MT7981B) with the net tree,
+CONFIG_DMA_API_DEBUG, KASAN and lockdep, closing both MACs under
+traffic 20 times:
 
-diff --git a/drivers/acpi/acpi_tad.c b/drivers/acpi/acpi_tad.c
-index 72ede7f59..3fbc2234b 100644
---- a/drivers/acpi/acpi_tad.c
-+++ b/drivers/acpi/acpi_tad.c
-@@ -377,19 +377,6 @@ static ssize_t acpi_tad_wake_read(struct device *dev, char *buf, char *method,
- 	return sprintf(buf, "%u\n", (u32)retval);
- }
- 
--static const char *alarm_specval = "disabled";
--
--static int acpi_tad_alarm_write(struct device *dev, const char *buf,
--				u32 timer_id)
--{
--	return acpi_tad_wake_write(dev, buf, "_STV", timer_id, alarm_specval);
--}
--
--static ssize_t acpi_tad_alarm_read(struct device *dev, char *buf, u32 timer_id)
--{
--	return acpi_tad_wake_read(dev, buf, "_TIV", timer_id, alarm_specval);
--}
--
- static const char *policy_specval = "never";
- 
- static int acpi_tad_policy_write(struct device *dev, const char *buf,
-@@ -403,7 +390,7 @@ static ssize_t acpi_tad_policy_read(struct device *dev, char *buf, u32 timer_id)
- 	return acpi_tad_wake_read(dev, buf, "_TIP", timer_id, policy_specval);
- }
- 
--static int acpi_tad_clear_status(struct device *dev, u32 timer_id)
-+static int __acpi_tad_clear_status(struct device *dev, u32 timer_id)
- {
- 	acpi_handle handle = ACPI_HANDLE(dev);
- 	union acpi_object args[] = {
-@@ -418,10 +405,6 @@ static int acpi_tad_clear_status(struct device *dev, u32 timer_id)
- 
- 	args[0].integer.value = timer_id;
- 
--	PM_RUNTIME_ACQUIRE(dev, pm);
--	if (PM_RUNTIME_ACQUIRE_ERR(&pm))
--		return -ENXIO;
--
- 	guard(mutex)(&acpi_tad_aml_lock);
- 
- 	status = acpi_evaluate_integer(handle, "_CWS", &arg_list, &retval);
-@@ -431,6 +414,52 @@ static int acpi_tad_clear_status(struct device *dev, u32 timer_id)
- 	return 0;
- }
- 
-+static int acpi_tad_clear_status(struct device *dev, u32 timer_id)
-+{
-+	PM_RUNTIME_ACQUIRE(dev, pm);
-+	if (PM_RUNTIME_ACQUIRE_ERR(&pm))
-+		return -ENXIO;
-+
-+	return __acpi_tad_clear_status(dev, timer_id);
-+}
-+
-+static int __acpi_tad_disable_timer(struct device *dev, u32 timer_id)
-+{
-+	int ret;
-+
-+	ret = __acpi_tad_wake_set(dev, "_STV", timer_id, ACPI_TAD_WAKE_DISABLED);
-+	if (ret)
-+		ret = __acpi_tad_wake_set(dev, "_STV", timer_id, 0);
-+
-+	__acpi_tad_clear_status(dev, timer_id);
-+	return ret;
-+}
-+
-+static int acpi_tad_disable_timer(struct device *dev, u32 timer_id)
-+{
-+	PM_RUNTIME_ACQUIRE(dev, pm);
-+	if (PM_RUNTIME_ACQUIRE_ERR(&pm))
-+		return -ENXIO;
-+
-+	return __acpi_tad_disable_timer(dev, timer_id);
-+}
-+
-+static const char *alarm_specval = "disabled";
-+
-+static int acpi_tad_alarm_write(struct device *dev, const char *buf,
-+				u32 timer_id)
-+{
-+	if (sysfs_streq(buf, alarm_specval))
-+		return acpi_tad_disable_timer(dev, timer_id);
-+
-+	return acpi_tad_wake_write(dev, buf, "_STV", timer_id, alarm_specval);
-+}
-+
-+static ssize_t acpi_tad_alarm_read(struct device *dev, char *buf, u32 timer_id)
-+{
-+	return acpi_tad_wake_read(dev, buf, "_TIV", timer_id, alarm_specval);
-+}
-+
- static int acpi_tad_status_write(struct device *dev, const char *buf, u32 timer_id)
- {
- 	int ret, value;
-@@ -709,37 +738,50 @@ static int acpi_tad_rtc_read_time(struct device *dev, struct rtc_time *tm)
- 	return 0;
- }
- 
-+static void __acpi_tad_rtc_disable_alarms(struct device *dev)
-+{
-+	struct acpi_tad_driver_data *dd = dev_get_drvdata(dev);
-+
-+	__acpi_tad_disable_timer(dev, ACPI_TAD_AC_TIMER);
-+	if (dd->capabilities & ACPI_TAD_DC_WAKE)
-+		__acpi_tad_disable_timer(dev, ACPI_TAD_DC_TIMER);
-+}
-+
- static int acpi_tad_rtc_set_alarm(struct device *dev, struct rtc_wkalrm *t)
- {
- 	struct acpi_tad_driver_data *dd = dev_get_drvdata(dev);
--	s64 value = ACPI_TAD_WAKE_DISABLED;
- 	struct rtc_time tm_now;
- 	struct acpi_tad_rt rt;
-+	s64 value;
- 	int ret;
- 
- 	PM_RUNTIME_ACQUIRE(dev, pm);
- 	if (PM_RUNTIME_ACQUIRE_ERR(&pm))
- 		return -ENXIO;
- 
--	if (t->enabled) {
--		/*
--		 * The value to pass to _STV is expected to be the number of
--		 * seconds between the time when the timer is programmed and the
--		 * time when it expires represented as a 32-bit integer.
--		 */
--		ret = __acpi_tad_get_real_time(dev, &rt);
--		if (ret)
--			return ret;
-+	if (!t->enabled) {
-+		__acpi_tad_rtc_disable_alarms(dev);
-+		return 0;
-+	}
- 
--		acpi_tad_rt_to_tm(&rt, &tm_now);
-+	/*
-+	 * The value to pass to _STV is expected to be the number of
-+	 * seconds between the time when the timer is programmed and the
-+	 * time when it expires represented as a 32-bit integer.
-+	 */
-+	ret = __acpi_tad_get_real_time(dev, &rt);
-+	if (ret)
-+		return ret;
- 
--		value = rtc_tm_to_time64(&t->time) - rtc_tm_to_time64(&tm_now);
--		if (value <= 0 || value >= U32_MAX)
--			return -EINVAL;
--	}
-+	acpi_tad_rt_to_tm(&rt, &tm_now);
-+
-+	value = rtc_tm_to_time64(&t->time) - rtc_tm_to_time64(&tm_now);
-+	if (value <= 0 || value >= U32_MAX)
-+		return -EINVAL;
- 
-+	__acpi_tad_clear_status(dev, ACPI_TAD_AC_TIMER);
- 	ret = __acpi_tad_wake_set(dev, "_STV", ACPI_TAD_AC_TIMER, value);
--	if (ret && t->enabled)
-+	if (ret)
- 		return ret;
- 
- 	/*
-@@ -747,15 +789,28 @@ static int acpi_tad_rtc_set_alarm(struct device *dev, struct rtc_wkalrm *t)
- 	 * as the AC alarm timer.
- 	 */
- 	if (dd->capabilities & ACPI_TAD_DC_WAKE) {
-+		__acpi_tad_clear_status(dev, ACPI_TAD_DC_TIMER);
- 		ret = __acpi_tad_wake_set(dev, "_STV", ACPI_TAD_DC_TIMER, value);
--		if (ret && t->enabled) {
--			__acpi_tad_wake_set(dev, "_STV", ACPI_TAD_AC_TIMER,
--					    ACPI_TAD_WAKE_DISABLED);
-+		if (ret) {
-+			__acpi_tad_disable_timer(dev, ACPI_TAD_AC_TIMER);
- 			return ret;
- 		}
- 	}
- 
--	/* Assume success if the alarm is being disabled. */
-+	return 0;
-+}
-+
-+static int acpi_tad_rtc_alarm_irq_enable(struct device *dev,
-+					 unsigned int enabled)
-+{
-+	if (enabled)
-+		return 0;
-+
-+	PM_RUNTIME_ACQUIRE(dev, pm);
-+	if (PM_RUNTIME_ACQUIRE_ERR(&pm))
-+		return -ENXIO;
-+
-+	__acpi_tad_rtc_disable_alarms(dev);
- 	return 0;
- }
- 
-@@ -795,7 +850,7 @@ static int acpi_tad_rtc_read_alarm(struct device *dev, struct rtc_wkalrm *t)
- 
- 	t->pending = 0;
- 
--	if (retval != ACPI_TAD_WAKE_DISABLED) {
-+	if (retval && retval != ACPI_TAD_WAKE_DISABLED) {
- 		t->enabled = 1;
- 		rtc_time64_to_tm(rtc_tm_to_time64(&tm_now) + retval, &t->time);
- 	} else {
-@@ -811,6 +866,7 @@ static const struct rtc_class_ops acpi_tad_rtc_ops = {
- 	.set_time = acpi_tad_rtc_set_time,
- 	.set_alarm = acpi_tad_rtc_set_alarm,
- 	.read_alarm = acpi_tad_rtc_read_alarm,
-+	.alarm_irq_enable = acpi_tad_rtc_alarm_irq_enable,
- };
- 
- static void acpi_tad_register_rtc(struct device *dev, unsigned long long caps)
-@@ -838,11 +894,6 @@ static inline void acpi_tad_register_rtc(struct device *dev,
- 
- /* Platform driver interface */
- 
--static int acpi_tad_disable_timer(struct device *dev, u32 timer_id)
--{
--	return acpi_tad_wake_set(dev, "_STV", timer_id, ACPI_TAD_WAKE_DISABLED);
--}
--
- static void acpi_tad_remove(void *data)
- {
- 	struct device *dev = data;
-@@ -852,14 +903,11 @@ static void acpi_tad_remove(void *data)
- 
- 	guard(pm_runtime_noresume)(dev);
- 
--	if (dd->capabilities & ACPI_TAD_AC_WAKE) {
-+	if (dd->capabilities & ACPI_TAD_AC_WAKE)
- 		acpi_tad_disable_timer(dev, ACPI_TAD_AC_TIMER);
--		acpi_tad_clear_status(dev, ACPI_TAD_AC_TIMER);
--	}
--	if (dd->capabilities & ACPI_TAD_DC_WAKE) {
-+
-+	if (dd->capabilities & ACPI_TAD_DC_WAKE)
- 		acpi_tad_disable_timer(dev, ACPI_TAD_DC_TIMER);
--		acpi_tad_clear_status(dev, ACPI_TAD_DC_TIMER);
--	}
- 
- 	pm_runtime_disable(dev);
- 	/* Allow the parent and suppliers (if any) to suspend. */
+                                 net       with this series
+  DMA-API errors per close       4096      0
+  4 MiB mappings left per close  1         0
+
+The run with the series was repeated with heavier traffic, with the
+same result. No DMA-API, KASAN or lockdep report was seen with the
+series applied. No swiotlb or IOMMU setup was tested.
+
+Claude assisted with both fixes, the board tests and the text.
 
 ---
-base-commit: 7161004595a766697526af856704f9cebad77ff6
-change-id: 20270101-acpi-tad-clear-wake-status-52229725908a
+Gleb Pesin (2):
+      net: ethernet: mtk_eth_soc: do not unmap page pool buffers in mtk_rx_clean()
+      net: ethernet: mtk_eth_soc: unmap the QDMA scratch buffers
+
+ drivers/net/ethernet/mediatek/mtk_eth_soc.c | 23 ++++++++++++++++++++---
+ drivers/net/ethernet/mediatek/mtk_eth_soc.h |  2 ++
+ 2 files changed, 22 insertions(+), 3 deletions(-)
+---
+base-commit: a3aa9c4fb37098bc972a552399045aedb911300c
+change-id: 20270102-mtk-dma-unmap-fixes-7c41d09be25a
 
 Best regards,
 --  
-Peter Favrholdt <linux@how.dk>
+Gleb Pesin <dormancygrace@gmail.com>
 
