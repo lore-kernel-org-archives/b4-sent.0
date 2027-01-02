@@ -1,302 +1,599 @@
-From: Hugo Sales <hugo@hsal.es>
-Date: Sat, 02 Jan 2027 15:53:48 +0000
-Subject: [PATCH v2] PCI: pciehp: Don't add devices while the port is being
- suspended
+From: Peter Favrholdt <linux@how.dk>
+Date: Sat, 02 Jan 2027 17:38:51 +0100
+Subject: [PATCH] irqchip/gic-v3-its: preserve Redistributor LPI tables and
+ caches across hibernation
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270102-pciehp-no-hotadd-in-suspend-v2-1-33be6b7d35c5@hsal.es>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/42NQQ6CMBAAv2J6do1bhRpP/sNwKHRr15iWdIFoC
- H+34Ac8TjKZmZVQZhJ13c0q08TCKRbQ+53qgo0PAnaFlT7qGvUJoe+YQg8xQUiDdQ44gozSU3R
- g6tYbXVtn/VmVQp/J83ur35sfy9g+qRvW5GoEliHlz7afcPX+O00ICB6N0Yi2ulTVLYh9HcqqW
- ZblC+XA+pjWAAAA
-X-Change-ID: 20261231-pciehp-no-hotadd-in-suspend-76bf726adaf4
-To: Bjorn Helgaas <bhelgaas@google.com>, Lukas Wunner <lukas@wunner.de>
-Cc: "Rafael J. Wysocki" <rafael@kernel.org>, 
- Mika Westerberg <westeri@kernel.org>, 
- Mario Limonciello <superm1@kernel.org>, Marco Sousa <marcomsousa@gmail.com>, 
- linux-pci@vger.kernel.org, linux-pm@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Hugo Sales <hugo@hsal.es>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=openpgp-sha256; l=10460; i=hugo@hsal.es;
- h=from:subject:message-id; bh=64kcE/VvHUhdvT+OhZQNCyJ4Je1YTpwxTCNrwvuNm3M=;
- b=owJ4nJvAy8zAJVbLU7f+5A3TBYyn1ZIYsi1lu1POzNvcJLP+plp7j/f1C7X6nHs6amQjPh/4p
- b714aQdAUs7SlkYxLgYZMUUWXRveDKwTJw8M6fo+RKYOaxMIEMYuDgFYCL25xj+cHl+enb76pS0
- feavp9yyD+y+H278ctqu3eZxKbn7VxRn2TMyPEoL2H7txzeWLrG9NnJv3mT0vJR+wJd3r9/jkbB
- DXpwIPwAwvE0S
-X-Developer-Key: i=hugo@hsal.es; a=openpgp;
- fpr=193D095149CF7E8737B39064D912B0DB205A91C1
-X-Endpoint-Received: by B4 Relay for hugo@hsal.es/default with auth_id=1417
+Message-Id: <20270102-gic-v3-its-hibernation-v1-1-4cc0f2d896ce@how.dk>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMMQ6DMAxA0asgz7WUhCGIq6AOxHXADKGKU1QJc
+ XcCjG/4fwflLKzQNztk3kRlTRX21QDNY5oY5VMNzjhvrHE4CeHWohTFWQLnNJaaIMVIxnc2UvB
+ Q42/mKP97PLwf6y8sTOW6wXGc+mSCsHoAAAA=
+X-Change-ID: 20270102-gic-v3-its-hibernation-cffc0781fcb7
+To: Marc Zyngier <maz@kernel.org>, Thomas Gleixner <tglx@kernel.org>, 
+ Catalin Marinas <catalin.marinas@arm.com>, Will Deacon <will@kernel.org>
+Cc: Mark Rutland <mark.rutland@arm.com>, Radu Rendec <radu@rendec.net>, 
+ Jiangtao Liu <liujiangtao@uniontech.com>, 
+ linux-arm-kernel@lists.infradead.org, linux-kernel@vger.kernel.org, 
+ Peter Favrholdt <linux@how.dk>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798907930; l=18544;
+ i=linux@how.dk; s=20261224; h=from:subject:message-id;
+ bh=TYN2zlqLGGtR7b+TWdlJbjKXne9uUXd+dbv5cCoyTro=;
+ b=cYRwal+JkMg21cFUk285EAWelY0n04LetaOoCrkWg+DwNuJ/Vj93s76D6TuCib6OlyCoao3Yu
+ fGJi1EkfermCBGbZFRR65SxaxWRQph5gccwZvX5wgApX7P1mJYiO6Ky
+X-Developer-Key: i=linux@how.dk; a=ed25519;
+ pk=cbkfs6tFdODedO7bUx/BY9J8nSjRKU9ajNzIcwblsC8=
+X-Endpoint-Received: by B4 Relay for linux@how.dk/20261224 with auth_id=1987
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-If a card shows up while the system is going to sleep, pciehp can add it
-below a port that is already being suspended. The PM core doesn't suspend
-the new device, so nothing saves its config space. If the port goes to
-D3cold, the device's BARs are zero after resume and its driver fails to
-probe
+Across hibernation restore on arm64, the resume kernel initializes all
+GICv3 Redistributors with its own LPI property and per-CPU pending table
+physical addresses and sets GICR_CTLR.EnableLPIs before jumping into the
+hibernated image.  Mainline its_restore_enable() restores GITS_*
+registers, but leaves Redistributors pointing at the resume kernel's LPI
+tables, skips INVALL for external collections (CID >= HCC), and does not
+restore GICv4 GICR_VPROPBASER.
 
-This happens on an ASUS ROG Flow X13, where the internal GPU and an
-external one share a slot. When the external one is unplugged, the
-firmware connects the internal one again:
+Furthermore, ARM GICv3 permits GICR_CTLR.EnableLPIs to be RES1 once set
+(as on ARM GIC-700), preventing software from reprogramming
+GICR_PROPBASER or GICR_PENDBASER after the resume kernel has enabled
+LPIs.
 
-  pcieport 0000:00:01.1: pciehp: Slot(0): Card present
-  pcieport 0000:00:01.1: pciehp: Slot(0): Link Up
-  pci 0000:01:00.0: PM: parent 0000:00:01.1 should not be sleeping
+Fix hibernation across both RES1 and clearable-EnableLPIs GICv3/v4
+implementations:
 
-pciehp_suspend() disables the hotplug interrupt, but that's too late. By
-then, pciehp may have found the card when pci_pm_suspend() resumed the
-port, or may have been adding it since before the port's ->prepare()
+1. Probe MADT/DT early in setup_arch() when an ITS is actually present,
+   read GICD_TYPER to size the LPI property and per-CPU pending tables,
+   reserve a deterministic bottom-up memblock range before
+   KASLR-dependent allocations so both boots use identical table PAs,
+   and register the range in LINUX_EFI_MEMRESERVE_TABLE for kexec.
+2. Reconcile GICR_PROPBASER and GICR_PENDBASER on the local CPU in
+   its_restore_enable() and on secondary CPUs in its_cpu_init_lpis(),
+   reprogramming them when EnableLPIs is clearable if PAs ever differ.
+3. Flush the restored LPI property table to PoC, issue INVALL for valid
+   external boot-CPU collections (CID >= HCC), and restore GICv4.0/v4.1
+   GICR_VPROPBASER across all CPUs.
 
-Add ->prepare() and ->complete() callbacks for port services. In
-->prepare(), pciehp stops adding devices and waits for one that is
-already being added. In ->complete(), which also runs if the transition
-is aborted, it checks the slot again
-
-The PM core holds the port's device_lock during ->prepare(). Error
-recovery can wait for that lock while it blocks the device from being
-added, so abort the transition after 20 seconds instead of waiting
-forever
-
-Signed-off-by: Hugo Sales <hugo@hsal.es>
+Signed-off-by: Peter Favrholdt <linux@how.dk>
 ---
-Documentation/driver-api/pm/devices.rst makes drivers responsible for not
-adding children after ->prepare(), so I did this in pciehp and not in the
-PM core
+ arch/arm64/kernel/setup.c          |   2 +
+ drivers/irqchip/irq-gic-v3-its.c   | 358 +++++++++++++++++++++++++++++++++----
+ include/linux/irqchip/arm-gic-v3.h |   6 +
+ 3 files changed, 331 insertions(+), 35 deletions(-)
 
-Marco Sousa tested v1 on an ASUS Zenbook S 16 with a Thunderbolt dock,
-where it prevents a hang in s2idle. This version is different enough that
-I didn't carry over the Tested-by:
-https://lore.kernel.org/all/CAHRsBfbgfPMpKtX9zzu6oarFhQAPg2EfasqjRiMJO83+5xkCqQ@mail.gmail.com/
-
-Testing on the Flow X13, with v2 on 7.4, I unplugged the external GPU seven
-times around suspend, and the GPU worked afterwards every time. In four of
-them pciehp would have added a card mid-transition, and ignored it instead
-
-In two of those four, the internal GPU was added within 4 seconds of
-resuming. In one of them the NVIDIA driver's first probe failed, but it
-worked after reloading the driver. In the other two, the internal GPU
-stayed away until I wrote to asus-armoury's egpu_enable. It sometimes stays
-away after an unplug without a suspend too, so I don't think this patch
-causes that
-
-Also tested in a VM with pm_test, on suspend, aborted suspend and
-hibernation. Without the patch, the card is added mid-transition. With it,
-the card is added afterwards. If error recovery blocks adding the card,
-suspend is aborted after 20 seconds and the card works
----
-Changes in v2:
-- Keep a single flag, drop missed_hotadd and prepare_tries (Lukas)
-- Check the slot again only in ->complete(), leave pciehp_resume() as is
-- Wait once for 20 seconds instead of retrying with -EAGAIN. If error
-  recovery is waiting for the port's device_lock, suspend is now aborted,
-  where v1 let go of the lock between tries
-- A slot turned off through sysfs now comes back on after an aborted
-  suspend, as it already does after a completed one
-- Explain why pciehp_suspend() is too late
-- Link to v1: https://patch.msgid.link/20261231-pciehp-no-hotadd-in-suspend-v1-1-f177211a5855@hsal.es
----
- drivers/pci/hotplug/pciehp.h      |  3 +++
- drivers/pci/hotplug/pciehp_core.c | 50 +++++++++++++++++++++++++++++++++++++++
- drivers/pci/hotplug/pciehp_ctrl.c | 14 +++++++++++
- drivers/pci/pcie/portdrv.c        | 24 +++++++++++++++++++
- drivers/pci/pcie/portdrv.h        |  2 ++
- 5 files changed, 93 insertions(+)
-
-diff --git a/drivers/pci/hotplug/pciehp.h b/drivers/pci/hotplug/pciehp.h
-index debc79b0adfb2..16c8e959fafca 100644
---- a/drivers/pci/hotplug/pciehp.h
-+++ b/drivers/pci/hotplug/pciehp.h
-@@ -72,6 +72,8 @@ extern int pciehp_poll_time;
-  * @state: current state machine position
-  * @state_lock: protects reads and writes of @state;
-  *	protects scheduling, execution and cancellation of @button_work
-+ * @no_hotadd: whether to ignore new cards because the system is suspending;
-+ *	protected by @state_lock
-  * @button_work: work item to turn the slot on or off after 5 seconds
-  *	in response to an Attention Button press
-  * @hotplug_slot: structure registered with the PCI hotplug core
-@@ -108,6 +110,7 @@ struct controller {
+diff --git a/arch/arm64/kernel/setup.c b/arch/arm64/kernel/setup.c
+index a707deba6..c764326c7 100644
+--- a/arch/arm64/kernel/setup.c
++++ b/arch/arm64/kernel/setup.c
+@@ -33,6 +33,7 @@
+ #include <linux/sched/task.h>
+ #include <linux/scs.h>
+ #include <linux/mm.h>
++#include <linux/irqchip/arm-gic-v3.h>
  
- 	u8 state;				/* state machine */
- 	struct mutex state_lock;
-+	bool no_hotadd;
- 	struct delayed_work button_work;
+ #include <asm/acpi.h>
+ #include <asm/fixmap.h>
+@@ -357,6 +358,7 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
+ 	init_bootcpu_ops();
+ 	smp_init_cpus();
+ 	smp_build_mpidr_hash();
++	its_init_hibernation_lpi_reserve();
  
- 	struct hotplug_slot hotplug_slot;	/* hotplug core interface */
-diff --git a/drivers/pci/hotplug/pciehp_core.c b/drivers/pci/hotplug/pciehp_core.c
-index a25fbd9954247..2a5aa3ef91f35 100644
---- a/drivers/pci/hotplug/pciehp_core.c
-+++ b/drivers/pci/hotplug/pciehp_core.c
-@@ -272,6 +272,54 @@ static void pciehp_disable_interrupt(struct pcie_device *dev)
+ #ifdef CONFIG_ARM64_SW_TTBR0_PAN
+ 	/*
+diff --git a/drivers/irqchip/irq-gic-v3-its.c b/drivers/irqchip/irq-gic-v3-its.c
+index 86222ce8b..7d80991b5 100644
+--- a/drivers/irqchip/irq-gic-v3-its.c
++++ b/drivers/irqchip/irq-gic-v3-its.c
+@@ -38,6 +38,7 @@
+ #include <linux/irqchip/arm-gic-v4.h>
+ 
+ #include <asm/cputype.h>
++#include <asm/early_ioremap.h>
+ #include <asm/exception.h>
+ 
+ #include "irq-gic-common.h"
+@@ -2281,6 +2282,8 @@ static struct page *its_allocate_prop_table(gfp_t gfp_flags)
+ 
+ static void its_free_prop_table(struct page *prop_page)
+ {
++	if (PageReserved(prop_page))
++		return;
+ 	its_free_pages(page_address(prop_page), get_order(LPI_PROPBASE_SZ));
  }
  
- #ifdef CONFIG_PM_SLEEP
-+static int pciehp_complete(struct pcie_device *dev)
+@@ -2319,6 +2322,170 @@ static int gic_reserve_range(phys_addr_t addr, unsigned long size)
+ 	return 0;
+ }
+ 
++#ifdef CONFIG_HIBERNATION
++static phys_addr_t its_hib_lpi_pa __initdata;
++static phys_addr_t its_hib_lpi_size __initdata;
++static phys_addr_t its_hib_prop_sz __initdata;
++static phys_addr_t its_hib_pend_sz __initdata;
++static unsigned int its_hib_lpi_nr_cpus __initdata;
++
++#ifdef CONFIG_ACPI
++static phys_addr_t its_hib_gicd_pa __initdata;
++
++static int __init its_hib_madt_its_cb(union acpi_subtable_headers *header,
++				      const unsigned long end)
 +{
-+	struct controller *ctrl = get_service_data(dev);
++	struct acpi_madt_generic_translator *its =
++		(struct acpi_madt_generic_translator *)header;
 +
-+	mutex_lock(&ctrl->state_lock);
-+	ctrl->no_hotadd = false;
++	return its->base_address ? 0 : -EINVAL;
++}
 +
-+	/* Have the IRQ thread check for a card that it ignored */
-+	if (ctrl->state == OFF_STATE)
-+		pciehp_request(ctrl, PCI_EXP_SLTSTA_PDC);
++static int __init its_hib_madt_gicd_cb(union acpi_subtable_headers *header,
++				       const unsigned long end)
++{
++	struct acpi_madt_generic_distributor *dist =
++		(struct acpi_madt_generic_distributor *)header;
 +
-+	mutex_unlock(&ctrl->state_lock);
++	if (dist->version >= ACPI_MADT_GIC_VERSION_V3 && dist->base_address)
++		its_hib_gicd_pa = dist->base_address;
 +
 +	return 0;
 +}
++#endif
 +
-+/*
-+ * The PM core doesn't suspend devices added below the port after ->prepare().
-+ * Ignore cards that show up from now on, and if one is already being added,
-+ * wait until that's done
-+ */
-+static int pciehp_prepare(struct pcie_device *dev)
++static phys_addr_t __init its_hib_find_gicd_pa(void)
 +{
-+	struct controller *ctrl = get_service_data(dev);
++#ifdef CONFIG_ACPI
++	if (!acpi_disabled) {
++		if (acpi_table_parse_madt(ACPI_MADT_TYPE_GENERIC_TRANSLATOR,
++					  its_hib_madt_its_cb, 0) <= 0)
++			return 0;
 +
-+	mutex_lock(&ctrl->state_lock);
-+	ctrl->no_hotadd = true;
-+	mutex_unlock(&ctrl->state_lock);
-+
-+	/*
-+	 * Don't wait forever, error recovery can block adding the card while it
-+	 * waits for the port's device_lock, which the PM core holds here
-+	 */
-+	if (wait_event_timeout(ctrl->requester,
-+			       READ_ONCE(ctrl->state) != POWERON_STATE,
-+			       20 * HZ)) {
-+		return 0;
++		its_hib_gicd_pa = 0;
++		acpi_table_parse_madt(ACPI_MADT_TYPE_GENERIC_DISTRIBUTOR,
++				      its_hib_madt_gicd_cb, 0);
++		return its_hib_gicd_pa;
 +	}
++#endif
++#ifdef CONFIG_OF
++	for (struct device_node *np __free(device_node) =
++		of_find_compatible_node(NULL, NULL, "arm,gic-v3-its");
++	     np; np = of_find_compatible_node(np, NULL, "arm,gic-v3-its")) {
++		struct resource res;
 +
-+	ctrl_warn(ctrl, "Slot(%s): Card is still being added, aborting suspend\n",
-+		  slot_name(ctrl));
++		if (!of_device_is_available(np) ||
++		    !of_property_read_bool(np, "msi-controller") ||
++		    !np->parent)
++			continue;
 +
-+	/* The PM core only calls ->complete() if ->prepare() succeeds */
-+	pciehp_complete(dev);
-+
-+	return -EBUSY;
++		if (!of_address_to_resource(np->parent, 0, &res))
++			return res.start;
++	}
++#endif
++	return 0;
 +}
 +
- static int pciehp_suspend(struct pcie_device *dev)
++void __init its_init_hibernation_lpi_reserve(void)
++{
++	phys_addr_t gicd_pa, prop_sz, pend_sz, align, size;
++	phys_addr_t start, end, cand, pa = 0;
++	unsigned int nr_cpus;
++	void __iomem *gicd;
++	u32 typer, id_bits;
++	u64 i;
++
++	if (is_kdump_kernel())
++		return;
++
++	gicd_pa = its_hib_find_gicd_pa();
++	if (!gicd_pa)
++		return;
++
++	gicd = early_ioremap(gicd_pa, 16);
++	if (!gicd)
++		return;
++
++	typer = readl_relaxed(gicd + GICD_TYPER);
++	early_iounmap(gicd, 16);
++
++	if (!(typer & GICD_TYPER_LPIS))
++		return;
++
++	if (cpumask_empty(cpu_possible_mask))
++		return;
++	nr_cpus = cpumask_last(cpu_possible_mask) + 1;
++
++	id_bits = min_t(u32, GICD_TYPER_ID_BITS(typer), ITS_MAX_LPI_NRBITS);
++	prop_sz = ALIGN(BIT(id_bits), SZ_64K);
++	pend_sz = ALIGN(BIT(id_bits) / 8, SZ_64K);
++	size = prop_sz + (phys_addr_t)nr_cpus * pend_sz;
++	align = max_t(phys_addr_t, prop_sz, SZ_64K);
++
++	/*
++	 * On GICv3 implementations where GICR_CTLR.EnableLPIs is RES1 once set
++	 * (such as ARM GIC-700), the resume kernel locks GICR_PROPBASER and
++	 * per-CPU GICR_PENDBASER before swsusp_arch_resume() restores the
++	 * hibernated image. Reserve a deterministic bottom-up memblock range
++	 * before KASLR-dependent allocations so both boots use identical PAs.
++	 */
++	for_each_free_mem_range(i, NUMA_NO_NODE, MEMBLOCK_NONE, &start, &end, NULL) {
++		cand = ALIGN(start, align);
++		if (cand < end && end - cand >= size) {
++			pa = cand;
++			break;
++		}
++	}
++	if (!pa || memblock_reserve(pa, size))
++		return;
++
++	its_hib_lpi_pa = pa;
++	its_hib_lpi_size = size;
++	its_hib_prop_sz = prop_sz;
++	its_hib_pend_sz = pend_sz;
++	its_hib_lpi_nr_cpus = nr_cpus;
++}
++
++static struct page * __init its_hib_alloc_prop_table(void)
++{
++	struct page *page;
++
++	if (!its_hib_lpi_pa || its_hib_prop_sz != LPI_PROPBASE_SZ)
++		return NULL;
++
++	page = phys_to_page(its_hib_lpi_pa);
++	gic_reset_prop_table(page_address(page));
++	WARN_ON(gic_reserve_range(its_hib_lpi_pa, its_hib_lpi_size));
++	return page;
++}
++
++static struct page * __init its_hib_alloc_pending_table(unsigned int cpu)
++{
++	struct page *pend_page;
++
++	if (!its_hib_lpi_pa || cpu >= its_hib_lpi_nr_cpus ||
++	    its_hib_prop_sz != LPI_PROPBASE_SZ ||
++	    its_hib_pend_sz != LPI_PENDBASE_SZ)
++		return NULL;
++
++	pend_page = phys_to_page(its_hib_lpi_pa + its_hib_prop_sz +
++				 (phys_addr_t)cpu * its_hib_pend_sz);
++	memset(page_address(pend_page), 0, LPI_PENDBASE_SZ);
++	gic_flush_dcache_to_poc(page_address(pend_page), LPI_PENDBASE_SZ);
++	return pend_page;
++}
++#else
++static struct page * __init its_hib_alloc_prop_table(void)
++{
++	return NULL;
++}
++
++static struct page * __init its_hib_alloc_pending_table(unsigned int cpu)
++{
++	return NULL;
++}
++#endif
++
+ static int __init its_setup_lpi_prop_table(void)
  {
- 	/*
-@@ -360,9 +408,11 @@ static struct pcie_port_service_driver hpdriver_portdrv = {
+ 	if (gic_rdists->flags & RDIST_FLAGS_RD_TABLES_PREALLOCATED) {
+@@ -2338,7 +2505,9 @@ static int __init its_setup_lpi_prop_table(void)
+ 		lpi_id_bits = min_t(u32,
+ 				    GICD_TYPER_ID_BITS(gic_rdists->gicd_typer),
+ 				    ITS_MAX_LPI_NRBITS);
+-		page = its_allocate_prop_table(GFP_NOWAIT);
++		page = its_hib_alloc_prop_table();
++		if (!page)
++			page = its_allocate_prop_table(GFP_NOWAIT);
+ 		if (!page) {
+ 			pr_err("Failed to allocate PROPBASE\n");
+ 			return -ENOMEM;
+@@ -2346,8 +2515,9 @@ static int __init its_setup_lpi_prop_table(void)
  
- #ifdef	CONFIG_PM
- #ifdef	CONFIG_PM_SLEEP
-+	.prepare	= pciehp_prepare,
- 	.suspend	= pciehp_suspend,
- 	.resume_noirq	= pciehp_resume_noirq,
- 	.resume		= pciehp_resume,
-+	.complete	= pciehp_complete,
- #endif
- 	.runtime_suspend = pciehp_runtime_suspend,
- 	.runtime_resume	= pciehp_runtime_resume,
-diff --git a/drivers/pci/hotplug/pciehp_ctrl.c b/drivers/pci/hotplug/pciehp_ctrl.c
-index 7805f697a02ce..9d0f9f921fddd 100644
---- a/drivers/pci/hotplug/pciehp_ctrl.c
-+++ b/drivers/pci/hotplug/pciehp_ctrl.c
-@@ -286,6 +286,20 @@ void pciehp_handle_presence_or_link_change(struct controller *ctrl, u32 events)
- 		return;
+ 		gic_rdists->prop_table_pa = page_to_phys(page);
+ 		gic_rdists->prop_table_va = page_address(page);
+-		WARN_ON(gic_reserve_range(gic_rdists->prop_table_pa,
+-					  LPI_PROPBASE_SZ));
++		if (!PageReserved(page))
++			WARN_ON(gic_reserve_range(gic_rdists->prop_table_pa,
++						  LPI_PROPBASE_SZ));
  	}
  
-+	/* pciehp_complete() checks the slot again */
-+	if (ctrl->no_hotadd) {
-+		ctrl_dbg(ctrl, "Slot(%s): Ignoring card until resume\n",
-+			 slot_name(ctrl));
-+		if (ctrl->state == BLINKINGON_STATE) {
-+			ctrl->state = OFF_STATE;
-+			cancel_delayed_work(&ctrl->button_work);
-+			pciehp_set_indicators(ctrl, PCI_EXP_SLTCTL_PWR_IND_OFF,
-+					      INDICATOR_NOOP);
+ 	pr_info("GICv3: using LPI property table @%pa\n",
+@@ -3015,6 +3185,7 @@ static int allocate_vpe_l1_table(void)
+ 
+ out:
+ 	gicr_write_vpropbaser(val, vlpi_base + GICR_VPROPBASER);
++	gic_data_rdist()->vpropbaser = val & ~GICR_VPROPBASER_4_1_Z;
+ 	cpumask_set_cpu(smp_processor_id(), gic_data_rdist()->vpe_table_mask);
+ 
+ 	pr_debug("CPU%d: VPROPBASER = %llx %*pbl\n",
+@@ -3054,6 +3225,8 @@ static struct page *its_allocate_pending_table(gfp_t gfp_flags)
+ 
+ static void its_free_pending_table(struct page *pt)
+ {
++	if (PageReserved(pt))
++		return;
+ 	its_free_pages(page_address(pt), get_order(LPI_PENDBASE_SZ));
+ }
+ 
+@@ -3101,7 +3274,9 @@ static int __init allocate_lpi_tables(void)
+ 	for_each_possible_cpu(cpu) {
+ 		struct page *pend_page;
+ 
+-		pend_page = its_allocate_pending_table(GFP_NOWAIT);
++		pend_page = its_hib_alloc_pending_table(cpu);
++		if (!pend_page)
++			pend_page = its_allocate_pending_table(GFP_NOWAIT);
+ 		if (!pend_page) {
+ 			pr_err("Failed to allocate PENDBASE for CPU%d\n", cpu);
+ 			return -ENOMEM;
+@@ -3153,39 +3328,42 @@ static u64 its_clear_vpend_valid(void __iomem *vlpi_base, u64 clr, u64 set)
+ 	return val;
+ }
+ 
+-static void its_cpu_init_lpis(void)
++static void its_cpu_restore_vpe_table(void)
+ {
+-	void __iomem *rbase = gic_data_rdist_rd_base();
+-	struct page *pend_page;
+-	phys_addr_t paddr;
+-	u64 val, tmp;
++	u64 expected = gic_data_rdist()->vpropbaser;
++	void __iomem *vlpi_base;
++	u64 cur, vpend;
+ 
+-	if (gic_data_rdist()->flags & RD_LOCAL_LPI_ENABLED)
++	if (!gic_rdists->has_vlpis)
+ 		return;
+ 
+-	val = readl_relaxed(rbase + GICR_CTLR);
+-	if ((gic_rdists->flags & RDIST_FLAGS_RD_TABLES_PREALLOCATED) &&
+-	    (val & GICR_CTLR_ENABLE_LPIS)) {
+-		/*
+-		 * Check that we get the same property table on all
+-		 * RDs. If we don't, this is hopeless.
+-		 */
+-		paddr = gicr_read_propbaser(rbase + GICR_PROPBASER);
+-		paddr &= GENMASK_ULL(51, 12);
+-		if (WARN_ON(gic_rdists->prop_table_pa != paddr))
+-			add_taint(TAINT_CRAP, LOCKDEP_STILL_OK);
++	vlpi_base = gic_data_rdist_vlpi_base();
++	cur = gicr_read_vpropbaser(vlpi_base + GICR_VPROPBASER);
++	vpend = gicr_read_vpendbaser(vlpi_base + GICR_VPENDBASER);
++	if (gic_rdists->has_rvpeid)
++		cur &= ~GICR_VPROPBASER_4_1_Z;
+ 
+-		paddr = gicr_read_pendbaser(rbase + GICR_PENDBASER);
+-		paddr &= GENMASK_ULL(51, 16);
++	if (!(vpend & GICR_VPENDBASER_Valid) && cur == expected)
++		return;
+ 
+-		WARN_ON(!gic_check_reserved_range(paddr, LPI_PENDBASE_SZ));
+-		gic_data_rdist()->flags |= RD_LOCAL_PENDTABLE_PREALLOCATED;
++	if (vpend & GICR_VPENDBASER_Valid)
++		its_clear_vpend_valid(vlpi_base, 0,
++				      gic_rdists->has_rvpeid ?
++				      GICR_VPENDBASER_PendingLast : 0);
+ 
+-		goto out;
++	if (gic_rdists->has_rvpeid && (cur & GICR_VPROPBASER_4_1_VALID)) {
++		gicr_write_vpropbaser(0, vlpi_base + GICR_VPROPBASER);
++		dsb(sy);
+ 	}
+ 
+-	pend_page = gic_data_rdist()->pend_page;
+-	paddr = page_to_phys(pend_page);
++	if (expected)
++		gicr_write_vpropbaser(expected, vlpi_base + GICR_VPROPBASER);
++	dsb(sy);
++}
++
++static void its_rd_program_lpi_tables(void __iomem *rbase, phys_addr_t pend_pa)
++{
++	u64 val, tmp;
+ 
+ 	/* set PROPBASE */
+ 	val = (gic_rdists->prop_table_pa |
+@@ -3216,7 +3394,7 @@ static void its_cpu_init_lpis(void)
+ 	}
+ 
+ 	/* set PENDBASE */
+-	val = (page_to_phys(pend_page) |
++	val = (pend_pa |
+ 	       GICR_PENDBASER_InnerShareable |
+ 	       GICR_PENDBASER_RaWaWb);
+ 
+@@ -3236,6 +3414,101 @@ static void its_cpu_init_lpis(void)
+ 		val |= GICR_PENDBASER_nC;
+ 		gicr_write_pendbaser(val, rbase + GICR_PENDBASER);
+ 	}
++}
++
++static void its_cpu_reconcile_lpi_tables(void)
++{
++	void __iomem *rbase = gic_data_rdist_rd_base();
++	struct page *pend_page = gic_data_rdist()->pend_page;
++	u64 timeout = USEC_PER_SEC;
++	phys_addr_t pend_pa;
++	u64 prop, pend;
++	u32 ctlr;
++
++	if ((gic_rdists->flags & RDIST_FLAGS_RD_TABLES_PREALLOCATED) ||
++	    !(gic_data_rdist()->flags & RD_LOCAL_LPI_ENABLED) ||
++	    !rbase || !pend_page)
++		return;
++
++	pend_pa = page_to_phys(pend_page);
++	prop = gicr_read_propbaser(rbase + GICR_PROPBASER);
++	pend = gicr_read_pendbaser(rbase + GICR_PENDBASER);
++	ctlr = readl_relaxed(rbase + GICR_CTLR);
++
++	if (!(pend & GICR_PENDBASER_SHAREABILITY_MASK))
++		gic_flush_dcache_to_poc(page_address(pend_page),
++					LPI_PENDBASE_SZ);
++	else
++		dsb(ishst);
++
++	if ((ctlr & GICR_CTLR_ENABLE_LPIS) &&
++	    (prop & GENMASK_ULL(51, 12)) == gic_rdists->prop_table_pa &&
++	    (pend & GENMASK_ULL(51, 16)) == pend_pa &&
++	    (prop & GICR_PROPBASER_IDBITS_MASK) == (LPI_NRBITS - 1))
++		return;
++
++	if (ctlr & GICR_CTLR_ENABLE_LPIS) {
++		writel_relaxed(ctlr & ~GICR_CTLR_ENABLE_LPIS, rbase + GICR_CTLR);
++		dsb(sy);
++		while (readl_relaxed(rbase + GICR_CTLR) & GICR_CTLR_RWP) {
++			if (!timeout--) {
++				pr_err("GICv3: CPU%d: RWP timeout reconciling LPIs\n",
++				       smp_processor_id());
++				return;
++			}
++			udelay(1);
 +		}
-+		mutex_unlock(&ctrl->state_lock);
++		if (readl_relaxed(rbase + GICR_CTLR) & GICR_CTLR_ENABLE_LPIS) {
++			pr_err("GICv3: CPU%d: LPI table PA mismatch with RES1 EnableLPIs\n",
++			       smp_processor_id());
++			return;
++		}
++	}
++
++	its_rd_program_lpi_tables(rbase, pend_pa);
++	writel_relaxed(readl_relaxed(rbase + GICR_CTLR) | GICR_CTLR_ENABLE_LPIS,
++		       rbase + GICR_CTLR);
++	dsb(sy);
++}
++
++static void its_cpu_init_lpis(void)
++{
++	void __iomem *rbase = gic_data_rdist_rd_base();
++	struct page *pend_page;
++	phys_addr_t paddr;
++	u64 val;
++
++	if (gic_data_rdist()->flags & RD_LOCAL_LPI_ENABLED) {
++		its_cpu_reconcile_lpi_tables();
++		its_cpu_restore_vpe_table();
 +		return;
 +	}
 +
- 	switch (ctrl->state) {
- 	case BLINKINGON_STATE:
- 		cancel_delayed_work(&ctrl->button_work);
-diff --git a/drivers/pci/pcie/portdrv.c b/drivers/pci/pcie/portdrv.c
-index f1beb440a3dce..5c82615fc44ee 100644
---- a/drivers/pci/pcie/portdrv.c
-+++ b/drivers/pci/pcie/portdrv.c
-@@ -393,6 +393,17 @@ static int pcie_port_device_iter(struct device *dev, void *data)
++	val = readl_relaxed(rbase + GICR_CTLR);
++	if ((gic_rdists->flags & RDIST_FLAGS_RD_TABLES_PREALLOCATED) &&
++	    (val & GICR_CTLR_ENABLE_LPIS)) {
++		/*
++		 * Check that we get the same property table on all
++		 * RDs. If we don't, this is hopeless.
++		 */
++		paddr = gicr_read_propbaser(rbase + GICR_PROPBASER);
++		paddr &= GENMASK_ULL(51, 12);
++		if (WARN_ON(gic_rdists->prop_table_pa != paddr))
++			add_taint(TAINT_CRAP, LOCKDEP_STILL_OK);
++
++		paddr = gicr_read_pendbaser(rbase + GICR_PENDBASER);
++		paddr &= GENMASK_ULL(51, 16);
++
++		WARN_ON(!gic_check_reserved_range(paddr, LPI_PENDBASE_SZ));
++		gic_data_rdist()->flags |= RD_LOCAL_PENDTABLE_PREALLOCATED;
++
++		goto out;
++	}
++
++	pend_page = gic_data_rdist()->pend_page;
++	paddr = page_to_phys(pend_page);
++
++	its_rd_program_lpi_tables(rbase, paddr);
+ 
+ 	/* Enable LPIs */
+ 	val = readl_relaxed(rbase + GICR_CTLR);
+@@ -3257,6 +3530,7 @@ static void its_cpu_init_lpis(void)
+ 		pr_debug("GICv4: CPU%d: Init IDbits to 0x%llx for GICR_VPROPBASER\n",
+ 			smp_processor_id(), val);
+ 		gicr_write_vpropbaser(val, vlpi_base + GICR_VPROPBASER);
++		gic_data_rdist()->vpropbaser = val;
+ 
+ 		/*
+ 		 * Also clear Valid bit of GICR_VPENDBASER, in case some
+@@ -5055,8 +5329,19 @@ static void its_restore_enable(void *data)
+ 	struct its_node *its;
+ 	int ret;
+ 
++	if (gic_rdists->prop_table_va) {
++		if (gic_rdists->flags & RDIST_FLAGS_PROPBASE_NEEDS_FLUSHING)
++			gic_flush_dcache_to_poc(gic_rdists->prop_table_va,
++						LPI_PROPBASE_SZ);
++		else
++			dsb(ishst);
++	}
++	its_cpu_reconcile_lpi_tables();
++
+ 	raw_spin_lock(&its_lock);
+ 	list_for_each_entry(its, &its_nodes, entry) {
++		struct its_collection *col =
++			&its->collections[smp_processor_id()];
+ 		void __iomem *base;
+ 		int i;
+ 
+@@ -5099,15 +5384,18 @@ static void its_restore_enable(void *data)
+ 		writel_relaxed(its->ctlr_save, base + GITS_CTLR);
+ 
+ 		/*
+-		 * Reinit the collection if it's stored in the ITS. This is
+-		 * indicated by the col_id being less than the HCC field.
+-		 * CID < HCC as specified in the GIC v3 Documentation.
++		 * Reinit the collection if it's stored in the ITS (CID < HCC).
++		 * External collections survive in the restored BASER table and
++		 * only need INVALL to reload the boot Redistributor's LPI cache.
+ 		 */
+-		if (its->collections[smp_processor_id()].col_id <
+-		    GITS_TYPER_HCC(gic_read_typer(base + GITS_TYPER)))
++		if (col->col_id < GITS_TYPER_HCC(gic_read_typer(base + GITS_TYPER)))
+ 			its_cpu_init_collection(its);
++		else if (col->target_address != ~0ULL && valid_col(col))
++			its_send_invall(its, col);
+ 	}
+ 	raw_spin_unlock(&its_lock);
++
++	its_cpu_restore_vpe_table();
  }
  
- #ifdef CONFIG_PM
-+/**
-+ * pcie_port_device_prepare - prepare port services for a system PM transition
-+ * @dev: PCI Express port to handle
-+ */
-+static int pcie_port_device_prepare(struct device *dev)
-+{
-+	size_t off = offsetof(struct pcie_port_service_driver, prepare);
-+
-+	return device_for_each_child(dev, &off, pcie_port_device_iter);
-+}
-+
- /**
-  * pcie_port_device_suspend - suspend port services associated with a PCIe port
-  * @dev: PCI Express port to handle
-@@ -419,6 +430,17 @@ static int pcie_port_device_resume(struct device *dev)
- 	return device_for_each_child(dev, &off, pcie_port_device_iter);
- }
+ static const struct syscore_ops its_syscore_ops = {
+@@ -5489,7 +5777,7 @@ static int its_cpu_memreserve_lpi(unsigned int cpu)
+ 	if (gic_data_rdist()->flags & RD_LOCAL_PENDTABLE_PREALLOCATED) {
+ 		its_free_pending_table(pend_page);
+ 		gic_data_rdist()->pend_page = NULL;
+-	} else {
++	} else if (!PageReserved(pend_page)) {
+ 		phys_addr_t paddr = page_to_phys(pend_page);
+ 		WARN_ON(gic_reserve_range(paddr, LPI_PENDBASE_SZ));
+ 	}
+diff --git a/include/linux/irqchip/arm-gic-v3.h b/include/linux/irqchip/arm-gic-v3.h
+index ea5fd2374..40e2a2a7b 100644
+--- a/include/linux/irqchip/arm-gic-v3.h
++++ b/include/linux/irqchip/arm-gic-v3.h
+@@ -621,6 +621,7 @@ struct rdists {
+ 		u64             flags;
+ 		cpumask_t	*vpe_table_mask;
+ 		void		*vpe_l1_base;
++		u64		vpropbaser;
+ 	} __percpu		*rdist;
+ 	phys_addr_t		prop_table_pa;
+ 	void			*prop_table_va;
+@@ -636,6 +637,11 @@ struct rdists {
  
-+/**
-+ * pcie_port_device_complete - end a system PM transition for port services
-+ * @dev: PCI Express port to handle
-+ */
-+static void pcie_port_device_complete(struct device *dev)
-+{
-+	size_t off = offsetof(struct pcie_port_service_driver, complete);
-+
-+	device_for_each_child(dev, &off, pcie_port_device_iter);
-+}
-+
- /**
-  * pcie_port_device_runtime_suspend - runtime suspend port services
-  * @dev: PCI Express port to handle
-@@ -649,6 +671,7 @@ static int pcie_port_runtime_idle(struct device *dev)
- }
- 
- static const struct dev_pm_ops pcie_portdrv_pm_ops = {
-+	.prepare	= pcie_port_device_prepare,
- 	.suspend	= pcie_port_device_suspend,
- 	.resume_noirq	= pcie_port_device_resume_noirq,
- 	.resume		= pcie_port_device_resume,
-@@ -657,6 +680,7 @@ static const struct dev_pm_ops pcie_portdrv_pm_ops = {
- 	.poweroff	= pcie_port_device_suspend,
- 	.restore_noirq	= pcie_port_device_resume_noirq,
- 	.restore	= pcie_port_device_resume,
-+	.complete	= pcie_port_device_complete,
- 	.runtime_suspend = pcie_port_runtime_suspend,
- 	.runtime_resume	= pcie_port_device_runtime_resume,
- 	.runtime_idle	= pcie_port_runtime_idle,
-diff --git a/drivers/pci/pcie/portdrv.h b/drivers/pci/pcie/portdrv.h
-index e1b6a8af6f712..47e657dbab8ae 100644
---- a/drivers/pci/pcie/portdrv.h
-+++ b/drivers/pci/pcie/portdrv.h
-@@ -77,9 +77,11 @@ struct pcie_port_service_driver {
- 	const char *name;
- 	int (*probe)(struct pcie_device *dev);
- 	void (*remove)(struct pcie_device *dev);
-+	int (*prepare)(struct pcie_device *dev);
- 	int (*suspend)(struct pcie_device *dev);
- 	int (*resume_noirq)(struct pcie_device *dev);
- 	int (*resume)(struct pcie_device *dev);
-+	int (*complete)(struct pcie_device *dev);
- 	int (*runtime_suspend)(struct pcie_device *dev);
- 	int (*runtime_resume)(struct pcie_device *dev);
- 
+ struct irq_domain;
+ struct fwnode_handle;
++#if defined(CONFIG_ARM_GIC_V3_ITS) && defined(CONFIG_HIBERNATION)
++void __init its_init_hibernation_lpi_reserve(void);
++#else
++static inline void its_init_hibernation_lpi_reserve(void) { }
++#endif
+ int __init its_lpi_memreserve_init(void);
+ int its_cpu_init(void);
+ int its_init(struct fwnode_handle *handle, struct rdists *rdists,
 
 ---
-base-commit: 82b2a2eebcde98efd5791b269cb9b037b57da4f9
-change-id: 20261231-pciehp-no-hotadd-in-suspend-76bf726adaf4
+base-commit: 7161004595a766697526af856704f9cebad77ff6
+change-id: 20270102-gic-v3-its-hibernation-cffc0781fcb7
 
 Best regards,
 --  
-Hugo Sales <hugo@hsal.es>
+Peter Favrholdt <linux@how.dk>
 
