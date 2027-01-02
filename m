@@ -1,13 +1,13 @@
 From: Joseph Morse <still_@mailum.com>
-Date: Sat, 02 Jan 2027 03:21:30 -0500
-Subject: [PATCH] ASoC: dt-bindings: nxp,uda1334: convert to DT schema
+Date: Sat, 02 Jan 2027 03:32:20 -0500
+Subject: [PATCH v2] ASoC: dt-bindings: nxp,uda1334: convert to DT schema
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270102-dt-yaml-uda1334-v1-1-95de11ec182c@mailum.com>
-X-B4-Tracking: v=1; b=H4sIAImzOGsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
- vPSU3UzU4B8JSMDI3MDQwMj3ZQS3crE3Bzd0pREQ2NjE91kQ2Mz02TTNPNUy0QloK6CotS0zAq
- widGxtbUAHB/pfGEAAAA=
+Message-Id: <20270102-dt-yaml-uda1334-v2-1-1d7b1b089c2f@mailum.com>
+X-B4-Tracking: v=1; b=H4sIABO2OGsC/3WNQQ6CMBBFr0Jm7ZhOERFX3sOwaNpBJqFgWmgkh
+ Ltb2bt8L/nvbxA5CEe4FxsEThJlGjPoUwG2N+OLUVxm0ErXipRGN+Nq/ICLM1SWF7RUXitbdTU
+ 3BvLqHbiTz1F8tpl7ifMU1uMg0c/+byVCwqZyTMSWbto+vJFh8Wc7eWj3ff8CtCCJhK8AAAA=
 X-Change-ID: 20270102-dt-yaml-uda1334-c1365c5f7e9a
 To: Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
  Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
@@ -16,11 +16,11 @@ To: Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>,
 Cc: linux-sound@vger.kernel.org, devicetree@vger.kernel.org, 
  linux-kernel@vger.kernel.org, Joseph Morse <still_@mailum.com>
 X-Mailer: b4 0.14.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798878137; l=2821;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798878741; l=3106;
  i=still_@mailum.com; h=from:subject:message-id;
- bh=bEVpR6Sxhr30NTO44AFwMekFLhugripzJnNPIgv+N2U=;
- b=Cp1/1YtIdd9s+aZbwR98+HEHSzIOE2A6IgJ+f1GDejyKcixttC466Ar+78BZcA5ZDduQF7Kc0
- suf7xPn6MaHAtJc1FoCfc4rZHEfDfS+keieE2mteg1GCivM3ZZygmpG
+ bh=FpfZtfKCNLugridzJ061A88+Jr6hVbdwjTQqVqY++l0=;
+ b=URK45b3F3H6LdrgboOOmEgEtSCTcXcbHls028YcTOWGBQ6HwT2q827H4xxKCE9oosA5/hHz5p
+ PT46KRfygxxDkMArGtqQRxpxyg95nuF+/kpfdYzKbkVGiMCt8Xnf4yf
 X-Developer-Key: i=still_@mailum.com; a=ed25519;
  pk=d7bcGc+qnTDxWd1aJoR3V3NFdLQI+2CPCFcfY0+641o=
 X-Endpoint-Received: by B4 Relay for still_@mailum.com/default with auth_id=2077
@@ -32,13 +32,19 @@ manual reading.
 
 Signed-off-by: Joseph Morse <still_@mailum.com>
 ---
+Changes in v2:
+- Use unevaluatedProperties: false instead of additionalProperties: false
+  so properties inherited via dai-common.yaml (such as sound-name-prefix)
+  are permitted.
+- Link to v1: https://lore.kernel.org/r/20270102-dt-yaml-uda1334-v1-1-95de11ec182c@mailum.com
+---
  .../devicetree/bindings/sound/nxp,uda1334.yaml     | 49 ++++++++++++++++++++++
  .../devicetree/bindings/sound/uda1334.txt          | 17 --------
  2 files changed, 49 insertions(+), 17 deletions(-)
 
 diff --git a/Documentation/devicetree/bindings/sound/nxp,uda1334.yaml b/Documentation/devicetree/bindings/sound/nxp,uda1334.yaml
 new file mode 100644
-index 0000000000000000000000000000000000000000..25daa8ca6124b3bb725c203ee9f315e02b473ac6
+index 0000000000000000000000000000000000000000..5f5556d13f73f49a10fe17e1602c921cc713251f
 --- /dev/null
 +++ b/Documentation/devicetree/bindings/sound/nxp,uda1334.yaml
 @@ -0,0 +1,49 @@
@@ -80,7 +86,7 @@ index 0000000000000000000000000000000000000000..25daa8ca6124b3bb725c203ee9f315e0
 +allOf:
 +  - $ref: dai-common.yaml#
 +
-+additionalProperties: false
++unevaluatedProperties: false
 +
 +examples:
 +  - |
