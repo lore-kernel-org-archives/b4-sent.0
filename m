@@ -1,195 +1,231 @@
-From: Liu Yufei <lyf98405@gmail.com>
-Date: Sat, 02 Jan 2027 10:06:35 +0800
-Subject: [PATCH 4/4] ARM: dts: hisilicon: Add Hi3516CV610 SoC and DEMB
- board
+From: Xiubo Li <xiubo.li@clyso.com>
+Date: Sat, 02 Jan 2027 03:48:22 +0100
+Subject: [PATCH] ceph: zero the holes that a partial write to an encrypted
+ file reads
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270102-b4-hi3516cv610-soc-v1-4-266fddf12163@gmail.com>
-References: <20270102-b4-hi3516cv610-soc-v1-0-266fddf12163@gmail.com>
-In-Reply-To: <20270102-b4-hi3516cv610-soc-v1-0-266fddf12163@gmail.com>
-To: Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, Wei Xu <xuwei5@hisilicon.com>, 
- Stephen Boyd <sboyd@kernel.org>, Brian Masney <bmasney+clk@redhat.com>, 
- Jerome Brunet <jbrunet+clk@baylibre.com>, 
- Philipp Zabel <p.zabel@pengutronix.de>
-Cc: devicetree@vger.kernel.org, linux-kernel@vger.kernel.org, 
- linux-clk@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
- Liu Yufei <lyf98405@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798855591; l=4646;
- i=lyf98405@gmail.com; s=20261028; h=from:subject:message-id;
- bh=rniM9PZHbMleNmpUw2+QgVt2AcH3eiMdB6KIuhddytw=;
- b=YK8/bxXeygb4zS0t+DBMHZ+9vjZG5NKKZaMFDZGDHtIVCl5i3h6QaQqwkWivVSWKkbSCqPqby
- ZI4fRRIHZn3CXELHyIDiP05wLd1yyjjpjn0tEBLud57wGbV3k7/K0U0
-X-Developer-Key: i=lyf98405@gmail.com; a=ed25519;
- pk=lc+pS6pGKgsSIrWd9Plh5gs4dnZRQT6qkyv+hvAy7hs=
-X-Endpoint-Received: by B4 Relay for lyf98405@gmail.com/20261028 with auth_id=1873
+Message-Id: <20270102-ceph-fscrypt-rmw-hole-v1-1-2b4dcb7ba25d@clyso.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMTQ6CQAxA4auQrmkyjCjGqxAWTi1OjcKkHf9Cu
+ LujLr/FewsYq7DBoVpA+SEm81TQ1BVQPE5nRjkVg3e+c43zSJwijkb6Thn19sQ4Xxn9ptuGPYV
+ 21wYobVIe5fX79sPfdg8Xpvydwbp+ABePyKN5AAAA
+X-Change-ID: 20270102-ceph-fscrypt-rmw-hole-2375b8cb464b
+To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
+ Viacheslav Dubeyko <slava@dubeyko.com>
+Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
+ stable@vger.kernel.org, Xiubo Li <xiubo.li@clyso.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798858104; l=7353;
+ i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
+ bh=VZThY7OsTNo229PwCpz5UWCtD377f089OW9N8qFjYC0=;
+ b=5gtZ61u2Ay2Z7KKUzwSS0/tx9y5WfSbR/xNA0tXBiSPGxmAL2F9CQW8pgXv/jYbkuxZZQU9sV
+ LcoChR50WDBCxX+o+TJc3nJTNshKA/s/bM6bHG2JKi38Jd4XdwSWPni
+X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
+ pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
+X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Add initial minimal Device Tree support for the HiSilicon Hi3516CV610
-SoC and DEMB evaluation board, including CPU0, GIC, ARM architected
-timer, CRG clock/reset controller, pinmux, and PL011 UART0 console.
+A synchronous write to part of a crypto block reads the block, decrypts it,
+copies the data over it and writes it back encrypted.  If the block is a
+hole there is no ciphertext: the sparse read puts nothing in the page and
+returns no extent.  The code then zeroes the page only up to the start of
+the block (nothing at all with 4K pages) if it is the first block, and
+decrypts the first and the last block regardless.  So the bytes around the
+data become garbage, which is written to the file: silent corruption of
+data that should read as zeroes.
 
-Only CPU0 is enabled initially; SMP bring-up for CPU1 requires dedicated
-smp_ops and will be added in a follow-up series.
+If the object does not exist there is no decryption, but for the first
+block the same wrong range is zeroed.  What was in the newly allocated
+page is then written to the file, unless init_on_alloc has zeroed it.
 
-The vendor U-Boot does not program CNTFRQ (booting without an explicit
-frequency fails with "arch_timer: frequency not available"), so
-clock-frequency = <24000000> is required in the architected timer node.
+Zero the whole block in both cases, and only decrypt a block that was read.
+Put that in a helper, as the first and the last block need the same.
 
-Signed-off-by: Liu Yufei <lyf98405@gmail.com>
+Tested with a test_dummy_encryption mount, 4M objects and a second client
+that has the file open, which makes the writes synchronous.  Each write is
+compared with what the second client reads, 20 tries each, number of tries
+with wrong data (release kernel, init_on_alloc=0, Ceph main 764a27d2e60b):
+
+  written to                            without this patch   with it
+  a hole in an existing object
+    50 bytes at 100 of a block                          20         0
+    50 bytes at 0 of a block                            20         0
+    the last 96 bytes of a block                        20         0
+    3000 bytes over two blocks                          20         0
+  a missing object
+    50 bytes at 100 of a block                          20         0
+    50 bytes at 0 of a block                             0         0
+    the last 96 bytes of a block                        20         0
+    3000 bytes over two blocks                          20         0
+  3000 bytes over two blocks
+    data and data                                        0         0
+    data and a hole                                     20         0
+    a hole and data                                     20         0
+
+With init_on_alloc=1 the writes to a missing object are right without this
+patch too, those to a hole in an existing object are not.
+
+Fixes: 33a5f1709a44 ("ceph: add read/modify/write to ceph_sync_write")
+Cc: stable@vger.kernel.org
+Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
 ---
- arch/arm/boot/dts/hisilicon/Makefile             |  1 +
- arch/arm/boot/dts/hisilicon/hi3516cv610-demb.dts | 30 ++++++++
- arch/arm/boot/dts/hisilicon/hi3516cv610.dtsi     | 90 ++++++++++++++++++++++++
- 3 files changed, 121 insertions(+)
+Testing this needs "ceph: don't decrypt a sync read that found no object",
+sent separately: without it, reading a hole can crash the kernel.  The two
+patches do not depend on each other otherwise.
+---
+ fs/ceph/file.c | 109 ++++++++++++++++++++++++++-------------------------------
+ 1 file changed, 49 insertions(+), 60 deletions(-)
 
-diff --git a/arch/arm/boot/dts/hisilicon/Makefile b/arch/arm/boot/dts/hisilicon/Makefile
-index 5ce0512c0..a65290e32 100644
---- a/arch/arm/boot/dts/hisilicon/Makefile
-+++ b/arch/arm/boot/dts/hisilicon/Makefile
-@@ -6,6 +6,7 @@ dtb-$(CONFIG_ARCH_HIP01) += \
- dtb-$(CONFIG_ARCH_HIP04) += \
- 	hip04-d01.dtb
- dtb-$(CONFIG_ARCH_HISI) += \
-+	hi3516cv610-demb.dtb \
- 	hi3519-demb.dtb
- dtb-$(CONFIG_ARCH_HIX5HD2) += \
- 	hisi-x5hd2-dkb.dtb
-diff --git a/arch/arm/boot/dts/hisilicon/hi3516cv610-demb.dts b/arch/arm/boot/dts/hisilicon/hi3516cv610-demb.dts
-new file mode 100644
-index 000000000..f1ce4ddf1
---- /dev/null
-+++ b/arch/arm/boot/dts/hisilicon/hi3516cv610-demb.dts
-@@ -0,0 +1,30 @@
-+// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
+diff --git a/fs/ceph/file.c b/fs/ceph/file.c
+index 09993acee60a..3b7cdc3577a3 100644
+--- a/fs/ceph/file.c
++++ b/fs/ceph/file.c
+@@ -1854,6 +1854,37 @@ ceph_direct_read_write(struct kiocb *iocb, struct iov_iter *iter,
+ 	return ret;
+ }
+ 
++static void ceph_fscrypt_zero_block(struct page *page, u64 pos)
++{
++	unsigned int off = offset_in_page(pos);
++
++	zero_user_segment(page, off, off + CEPH_FSCRYPT_BLOCK_SIZE);
++}
++
 +/*
-+ * Device Tree for HiSilicon Hi3516CV610 DEMB Board
++ * Prepare the crypto block at @pos for a partial overwrite, after the sparse
++ * read @op of just that block: decrypt it, or zero it if it is a hole.  There
++ * is no ciphertext for a hole, and nothing was received into the page.
 + */
++static int ceph_fscrypt_rmw_block(struct inode *inode,
++				  struct ceph_osd_req_op *op,
++				  struct page *page, u64 pos)
++{
++	if (op->extent.sparse_ext_cnt == 0) {
++		ceph_fscrypt_zero_block(page, pos);
++		return 0;
++	}
 +
-+/dts-v1/;
++	if (op->extent.sparse_ext_cnt != 1 ||
++	    ceph_sparse_ext_map_end(op) != CEPH_FSCRYPT_BLOCK_SIZE)
++		return -EIO;
 +
-+#include "hi3516cv610.dtsi"
++	return ceph_fscrypt_decrypt_block_inplace(inode, page,
++						  CEPH_FSCRYPT_BLOCK_SIZE,
++						  offset_in_page(pos),
++						  pos >> CEPH_FSCRYPT_BLOCK_SHIFT);
++}
 +
-+/ {
-+	model = "HiSilicon Hi3516CV610 DEMB Board";
-+	compatible = "hisilicon,hi3516cv610-demb", "hisilicon,hi3516cv610";
-+
-+	aliases {
-+		serial0 = &uart0;
-+	};
-+
-+	chosen {
-+		stdout-path = "serial0:115200n8";
-+	};
-+
-+	memory@40000000 {
-+		device_type = "memory";
-+		reg = <0x40000000 0x08000000>;
-+	};
-+};
-+
-+&uart0 {
-+	status = "okay";
-+};
-diff --git a/arch/arm/boot/dts/hisilicon/hi3516cv610.dtsi b/arch/arm/boot/dts/hisilicon/hi3516cv610.dtsi
-new file mode 100644
-index 000000000..54611d8cf
---- /dev/null
-+++ b/arch/arm/boot/dts/hisilicon/hi3516cv610.dtsi
-@@ -0,0 +1,90 @@
-+// SPDX-License-Identifier: (GPL-2.0-or-later OR MIT)
-+/*
-+ * Device Tree Include for HiSilicon Hi3516CV610 SoC
-+ */
-+
-+#include <dt-bindings/clock/hi3516cv610-clock.h>
-+#include <dt-bindings/interrupt-controller/arm-gic.h>
-+
-+/ {
-+	#address-cells = <1>;
-+	#size-cells = <1>;
-+	interrupt-parent = <&gic>;
-+
-+	osc24m: clock-24m {
-+		compatible = "fixed-clock";
-+		#clock-cells = <0>;
-+		clock-frequency = <24000000>;
-+	};
-+
-+	cpus {
-+		#address-cells = <1>;
-+		#size-cells = <0>;
-+
-+		cpu@0 {
-+			device_type = "cpu";
-+			compatible = "arm,cortex-a7";
-+			reg = <0>;
-+			clocks = <&crg HI3516CV610_CPU_MUX>;
-+		};
-+	};
-+
-+	soc {
-+		compatible = "simple-bus";
-+		#address-cells = <1>;
-+		#size-cells = <1>;
-+		ranges;
-+
-+		crg: clock-controller@11010000 {
-+			compatible = "hisilicon,hi3516cv610-clock";
-+			reg = <0x11010000 0x5000>;
-+			#clock-cells = <1>;
-+			clocks = <&osc24m>;
-+			#reset-cells = <1>;
-+		};
-+
-+		uart0: serial@11040000 {
-+			compatible = "arm,pl011", "arm,primecell";
-+			reg = <0x11040000 0x1000>;
-+			clocks = <&crg HI3516CV610_UART0_CLK>,
-+				 <&crg HI3516CV610_UART0_CLK>;
-+			clock-names = "uartclk", "apb_pclk";
-+			interrupts = <GIC_SPI 10 IRQ_TYPE_LEVEL_HIGH>;
-+			pinctrl-0 = <&uart0_pins>;
-+			pinctrl-names = "default";
-+			status = "disabled";
-+		};
-+
-+		pmx1: pinmux@11130000 {
-+			compatible = "pinconf-single";
-+			reg = <0x11130000 0x6c>;
-+			#pinctrl-cells = <1>;
-+			pinctrl-single,function-mask = <0x0000000f>;
-+			pinctrl-single,register-width = <32>;
-+
-+			uart0_pins: uart0-pins {
-+				pinctrl-single,pins =
-+					<0x58 0x1>, /* UART0_RXD */
-+					<0x5c 0x1>; /* UART0_TXD */
-+			};
-+		};
-+
-+		gic: interrupt-controller@12401000 {
-+			compatible = "arm,cortex-a7-gic";
-+			reg = <0x12401000 0x1000>,
-+			      <0x12402000 0x2000>;
-+			#interrupt-cells = <3>;
-+			interrupt-controller;
-+		};
-+	};
-+
-+	timer {
-+		compatible = "arm,armv7-timer";
-+		always-on;
-+		clock-frequency = <24000000>;
-+		interrupts = <GIC_PPI 13 (GIC_CPU_MASK_SIMPLE(1) | IRQ_TYPE_LEVEL_LOW)>,
-+			     <GIC_PPI 14 (GIC_CPU_MASK_SIMPLE(1) | IRQ_TYPE_LEVEL_LOW)>,
-+			     <GIC_PPI 11 (GIC_CPU_MASK_SIMPLE(1) | IRQ_TYPE_LEVEL_LOW)>,
-+			     <GIC_PPI 10 (GIC_CPU_MASK_SIMPLE(1) | IRQ_TYPE_LEVEL_LOW)>;
-+	};
-+};
+ /*
+  * Synchronous write, straight from __user pointer or user pages.
+  *
+@@ -2052,16 +2083,14 @@ ceph_sync_write(struct kiocb *iocb, struct iov_iter *from, loff_t pos,
+ 				ret = 0;
+ 
+ 				/*
+-				 * zero out the soon-to-be uncopied parts of the
+-				 * first and last pages.
++				 * zero out the first and last blocks, the data
++				 * is copied over them.
+ 				 */
+ 				if (first)
+-					zero_user_segment(pages[0], 0,
+-							  offset_in_page(first_pos));
++					ceph_fscrypt_zero_block(pages[0], first_pos);
+ 				if (last)
+-					zero_user_segment(pages[num_pages - 1],
+-							  offset_in_page(last_pos),
+-							  PAGE_SIZE);
++					ceph_fscrypt_zero_block(pages[num_pages - 1],
++								last_pos);
+ 			} else {
+ 				if (ret < 0) {
+ 					ceph_osdc_put_request(req);
+@@ -2069,66 +2098,26 @@ ceph_sync_write(struct kiocb *iocb, struct iov_iter *from, loff_t pos,
+ 					break;
+ 				}
+ 
+-				op = &req->r_ops[0];
+-				if (op->extent.sparse_ext_cnt == 0) {
+-					if (first)
+-						zero_user_segment(pages[0], 0,
+-								  offset_in_page(first_pos));
+-					else
+-						zero_user_segment(pages[num_pages - 1],
+-								  offset_in_page(last_pos),
+-								  PAGE_SIZE);
+-				} else if (op->extent.sparse_ext_cnt != 1 ||
+-					   ceph_sparse_ext_map_end(op) !=
+-						CEPH_FSCRYPT_BLOCK_SIZE) {
+-					ret = -EIO;
+-					ceph_osdc_put_request(req);
+-					ceph_release_page_vector(pages, num_pages);
+-					break;
+-				}
+-
+-				if (first && last) {
+-					op = &req->r_ops[1];
+-					if (op->extent.sparse_ext_cnt == 0) {
+-						zero_user_segment(pages[num_pages - 1],
+-								  offset_in_page(last_pos),
+-								  PAGE_SIZE);
+-					} else if (op->extent.sparse_ext_cnt != 1 ||
+-						   ceph_sparse_ext_map_end(op) !=
+-							CEPH_FSCRYPT_BLOCK_SIZE) {
+-						ret = -EIO;
+-						ceph_osdc_put_request(req);
+-						ceph_release_page_vector(pages, num_pages);
+-						break;
+-					}
+-				}
+-
+ 				/* Grab assert version. It must be non-zero. */
+ 				assert_ver = req->r_version;
+ 				WARN_ON_ONCE(ret > 0 && assert_ver == 0);
+ 
+-				ceph_osdc_put_request(req);
++				op = &req->r_ops[0];
+ 				if (first) {
+-					ret = ceph_fscrypt_decrypt_block_inplace(inode,
+-							pages[0], CEPH_FSCRYPT_BLOCK_SIZE,
+-							offset_in_page(first_pos),
+-							first_pos >> CEPH_FSCRYPT_BLOCK_SHIFT);
+-					if (ret < 0) {
+-						ceph_release_page_vector(pages, num_pages);
+-						break;
+-					}
++					ret = ceph_fscrypt_rmw_block(inode, op, pages[0],
++								     first_pos);
++					op++;
+ 				}
+-				if (last) {
+-					ret = ceph_fscrypt_decrypt_block_inplace(inode,
+-							pages[num_pages - 1],
+-							CEPH_FSCRYPT_BLOCK_SIZE,
+-							offset_in_page(last_pos),
+-							last_pos >> CEPH_FSCRYPT_BLOCK_SHIFT);
+-					if (ret < 0) {
+-						ceph_release_page_vector(pages, num_pages);
+-						break;
+-					}
++				if (ret >= 0 && last)
++					ret = ceph_fscrypt_rmw_block(inode, op,
++								     pages[num_pages - 1],
++								     last_pos);
++				if (ret < 0) {
++					ceph_osdc_put_request(req);
++					ceph_release_page_vector(pages, num_pages);
++					break;
+ 				}
++				ceph_osdc_put_request(req);
+ 			}
+ 		}
+ 
 
--- 
-2.53.0
+---
+base-commit: 5f079b892c317c89c2dbc0d0135e55b33d11a9dc
+change-id: 20270102-ceph-fscrypt-rmw-hole-2375b8cb464b
+
+Best regards,
+--  
+Xiubo Li <xiubo.li@clyso.com>
 
