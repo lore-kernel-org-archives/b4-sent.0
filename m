@@ -1,131 +1,50 @@
-From: Joseph Morse <still_@mailum.com>
-Date: Sat, 02 Jan 2027 03:32:20 -0500
-Subject: [PATCH v2] ASoC: dt-bindings: nxp,uda1334: convert to DT schema
+From: Emir Faruk Topal <topalemirfaruk1@gmail.com>
+Subject: [PATCH RESEND 0/2] insert-sys-cert: fix certificate comparison and
+ System.map lookup
+Date: Sat, 02 Jan 2027 11:47:28 +0300
+Message-Id: <20270102-insert-sys-cert-fixes-v1-0-3b2a340ace84@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270102-dt-yaml-uda1334-v2-1-1d7b1b089c2f@mailum.com>
-X-B4-Tracking: v=1; b=H4sIABO2OGsC/3WNQQ6CMBBFr0Jm7ZhOERFX3sOwaNpBJqFgWmgkh
- Ltb2bt8L/nvbxA5CEe4FxsEThJlGjPoUwG2N+OLUVxm0ErXipRGN+Nq/ICLM1SWF7RUXitbdTU
- 3BvLqHbiTz1F8tpl7ifMU1uMg0c/+byVCwqZyTMSWbto+vJFh8Wc7eWj3ff8CtCCJhK8AAAA=
-X-Change-ID: 20270102-dt-yaml-uda1334-c1365c5f7e9a
-To: Liam Girdwood <lgirdwood@gmail.com>, Mark Brown <broonie@kernel.org>, 
- Rob Herring <robh@kernel.org>, Krzysztof Kozlowski <krzk+dt@kernel.org>, 
- Conor Dooley <conor+dt@kernel.org>, 
- Andra Danciu <andradanciu1997@gmail.com>
-Cc: linux-sound@vger.kernel.org, devicetree@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Joseph Morse <still_@mailum.com>
-X-Mailer: b4 0.14.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798878741; l=3106;
- i=still_@mailum.com; h=from:subject:message-id;
- bh=FpfZtfKCNLugridzJ061A88+Jr6hVbdwjTQqVqY++l0=;
- b=URK45b3F3H6LdrgboOOmEgEtSCTcXcbHls028YcTOWGBQ6HwT2q827H4xxKCE9oosA5/hHz5p
- PT46KRfygxxDkMArGtqQRxpxyg95nuF+/kpfdYzKbkVGiMCt8Xnf4yf
-X-Developer-Key: i=still_@mailum.com; a=ed25519;
- pk=d7bcGc+qnTDxWd1aJoR3V3NFdLQI+2CPCFcfY0+641o=
-X-Endpoint-Received: by B4 Relay for still_@mailum.com/default with auth_id=2077
+X-B4-Tracking: v=1; b=H4sIAKC5OGsC/6tWKk4tykwtVrJSqFYqSi3LLM7MzwNyDHUUlJIzE
+ vPSU3UzU4B8JSMDI3MDQwMj3cw8oI4S3eLKYt1kECMtsyK1WNfYwtwyNcnYKNUkzVAJqLegKBU
+ sAdQarRTkGuzq56IUCxEvLk3KSk0uARmqVFsLAFypfAiBAAAA
+X-Change-ID: 20270102-insert-sys-cert-fixes-3879eb32e4f1
+To: jarkko@kernel.org, zohar@linux.ibm.com, dhowells@redhat.com
+Cc: linux-kernel@vger.kernel.org, keyrings@vger.kernel.org
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798879648; l=853;
+ i=topalemirfaruk1@gmail.com; s=20270102; h=from:subject:message-id;
+ bh=rZ3IM5d0WE3U4s82Q7I309FHRoTF0qKcxB4Igdj7npk=;
+ b=RGX6fccQz4HOeDIh/Dn9SbFa3CIochoyh4Y1DIrsNgsEZ2K3Tp/rZ+gVMyAssCkohv4pOiq75
+ 8nOELxT4d6ICag82Pn/YtJrKMfbhyjR60GcfE0Fruyc+L/O/1Xnw9/X
+X-Developer-Key: i=topalemirfaruk1@gmail.com; a=ed25519;
+ pk=sJyGqxY2+7IhwfepHMbk+wkQRiIqWUk3jbsPfB4XWlc=
+X-Endpoint-Received: by B4 Relay for topalemirfaruk1@gmail.com/20270102 with auth_id=2091
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Rewrite the UDA1334 audio CODEC binding from plain text to YAML schema
-so dt_binding_check can validate it automatically instead of relying on
-manual reading.
+Two fixes for scripts/insert-sys-cert.c:
 
-Signed-off-by: Joseph Morse <still_@mailum.com>
----
-Changes in v2:
-- Use unevaluatedProperties: false instead of additionalProperties: false
-  so properties inherited via dai-common.yaml (such as sound-name-prefix)
-  are permitted.
-- Link to v1: https://lore.kernel.org/r/20270102-dt-yaml-uda1334-v1-1-95de11ec182c@mailum.com
----
- .../devicetree/bindings/sound/nxp,uda1334.yaml     | 49 ++++++++++++++++++++++
- .../devicetree/bindings/sound/uda1334.txt          | 17 --------
- 2 files changed, 49 insertions(+), 17 deletions(-)
+- Compare stored and new certificates with memcmp() instead of strncmp(),
+  so DER data containing NUL bytes is compared in full.
+- Match System.map symbol names exactly instead of with strstr(), so
+  system_extra_cert is not confused with system_extra_cert_used.
 
-diff --git a/Documentation/devicetree/bindings/sound/nxp,uda1334.yaml b/Documentation/devicetree/bindings/sound/nxp,uda1334.yaml
-new file mode 100644
-index 0000000000000000000000000000000000000000..5f5556d13f73f49a10fe17e1602c921cc713251f
---- /dev/null
-+++ b/Documentation/devicetree/bindings/sound/nxp,uda1334.yaml
-@@ -0,0 +1,49 @@
-+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
-+%YAML 1.2
-+---
-+$id: http://devicetree.org/schemas/sound/nxp,uda1334.yaml#
-+$schema: http://devicetree.org/meta-schemas/core.yaml#
-+
-+title: NXP UDA1334 Audio CODEC
-+
-+maintainers:
-+  - Andra Danciu <andradanciu1997@gmail.com>
-+
-+description:
-+  The NXP UDA1334 is a low-power audio DAC controlled via simple GPIO pins
-+  for mute and de-emphasis settings.
-+
-+properties:
-+  compatible:
-+    const: nxp,uda1334
-+
-+  nxp,mute-gpios:
-+    description: GPIO specifier for the MUTE pin.
-+    maxItems: 1
-+
-+  nxp,deemph-gpios:
-+    description: GPIO specifier for the De-emphasis pin.
-+    maxItems: 1
-+
-+  "#sound-dai-cells":
-+    const: 0
-+
-+required:
-+  - compatible
-+  - nxp,mute-gpios
-+  - nxp,deemph-gpios
-+
-+allOf:
-+  - $ref: dai-common.yaml#
-+
-+unevaluatedProperties: false
-+
-+examples:
-+  - |
-+    #include <dt-bindings/gpio/gpio.h>
-+
-+    audio-codec {
-+        compatible = "nxp,uda1334";
-+        nxp,mute-gpios = <&gpio1 8 GPIO_ACTIVE_LOW>;
-+        nxp,deemph-gpios = <&gpio3 3 GPIO_ACTIVE_LOW>;
-+    };
-diff --git a/Documentation/devicetree/bindings/sound/uda1334.txt b/Documentation/devicetree/bindings/sound/uda1334.txt
-deleted file mode 100644
-index f64071b25e8d271f764cd6c419bc21085ea3766c..0000000000000000000000000000000000000000
---- a/Documentation/devicetree/bindings/sound/uda1334.txt
-+++ /dev/null
-@@ -1,17 +0,0 @@
--UDA1334 audio CODEC
--
--This device uses simple GPIO pins for controlling codec settings.
--
--Required properties:
--
--  - compatible : "nxp,uda1334"
--  - nxp,mute-gpios: a GPIO spec for the MUTE pin.
--  - nxp,deemph-gpios: a GPIO spec for the De-emphasis pin
--
--Example:
--
--uda1334: audio-codec {
--	compatible = "nxp,uda1334";
--	nxp,mute-gpios = <&gpio1 8 GPIO_ACTIVE_LOW>;
--	nxp,deemph-gpios = <&gpio3 3 GPIO_ACTIVE_LOW>;
--};
+Resending because the first posting was rejected by the vger lists for
+containing an HTML part. No changes.
 
 ---
-base-commit: 7fb701e686ca2395cb196a473617499557d0e56c
-change-id: 20270102-dt-yaml-uda1334-c1365c5f7e9a
+Emir Faruk Topal (2):
+      insert-sys-cert: compare certificates with memcmp()
+      insert-sys-cert: match System.map symbol names exactly
 
-Abra cadabra,
--- 
-Joseph Morse <still_@mailum.com>
+ scripts/insert-sys-cert.c | 8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
+---
+base-commit: 4282ca8931bb8199f569bb2bb46752b22b6b31f4
+change-id: 20270102-insert-sys-cert-fixes-3879eb32e4f1
+
+Best regards,
+--  
+Emir Faruk Topal <topalemirfaruk1@gmail.com>
 
