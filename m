@@ -1,11 +1,11 @@
 From: Artur Serhieiev <as211303@gmail.com>
-Date: Sat, 02 Jan 2027 15:30:51 +0000
-Subject: [PATCH 7.3.y 06/11] exfat: fix iomap mapping when writeback races
- with truncate
+Date: Sat, 02 Jan 2027 15:30:52 +0000
+Subject: [PATCH 7.3.y 07/11] exfat: don't map EXFAT_EOF_CLUSTER as a
+ physical cluster
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270102-exfat-data-loss-7-3-y-v1-6-8acfe1496b50@gmail.com>
+Message-Id: <20270102-exfat-data-loss-7-3-y-v1-7-8acfe1496b50@gmail.com>
 References: <20270102-exfat-data-loss-7-3-y-v1-0-8acfe1496b50@gmail.com>
 In-Reply-To: <20270102-exfat-data-loss-7-3-y-v1-0-8acfe1496b50@gmail.com>
 To: stable@vger.kernel.org, Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
@@ -18,11 +18,11 @@ Cc: Chi Zhiling <chizhiling@kylinos.cn>,
  linux-fsdevel@vger.kernel.org, linux-xfs@vger.kernel.org, 
  linux-kernel@vger.kernel.org, Artur Serhieiev <as211303@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798903848; l=1945;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798903848; l=3627;
  i=as211303@gmail.com; s=20261221; h=from:subject:message-id;
- bh=p4Iu8faTXHntb7BFeMRf650GuBVRvVvNybVI3D1pOeU=;
- b=R1akE6fBMkBDZXJWkVLZRIVKqgJGxY1oOaCoNVHDbs63fX5fOWxwgFMvGwLpdZ2X/j7DWOR3d
- zID7ttgPcLsCMJBUGA52P/HMGi8A+Rq/6+LdGO96UKs3hADfoefUqeS
+ bh=vv5RmM38nmot/WFegzRDr3xaHLhEjwPgN710A8FBWU4=;
+ b=k7R0nSGevdAKcC7AXnJBd6kmiIaBZVxLwo7S1kHGuHkEIdrt4nugp5lYDIX8WjPp3ffJ2s+E0
+ jiBT9cqH0bDDlOU6MYmuGWHcy5TfNOPWWe7m9YE7JpvFdJ6lgf6j+jP
 X-Developer-Key: i=as211303@gmail.com; a=ed25519;
  pk=oseO+TYUSXnekPutnatxoBBHJQJtL3v6MiPDrEoNTVc=
 X-Endpoint-Received: by B4 Relay for as211303@gmail.com/20261221 with auth_id=1955
@@ -30,56 +30,100 @@ List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
 From: Youling Tang <tangyouling@kylinos.cn>
 
-commit 420dddfcd466fadef632380459f8b1710d221ba9 upstream.
+commit cce7ec5667c54fa043cb4bb93b529c94d9c3e521 upstream.
 
-__exfat_iomap_begin() reads i_size twice: once to detect a range that
-starts beyond EOF, and once to clamp the mapping to EOF.  A concurrent
-truncate can shrink i_size between the two reads, so the clamp can
-produce a negative length.  The unsigned cluster index subtraction then
-underflows, making exfat_map_cluster() believe it has to allocate a huge
-number of clusters and report a hole.
+exfat_map_cluster() reports a hole by returning success with
+*clu == EXFAT_EOF_CLUSTER for !create.  __exfat_iomap_begin() does not
+check that sentinel and converts it into a physical address far beyond
+the device.  A writeback that races with the i_size/i_blocks window in
+exfat_cont_expand() can hit this: the writeback submits a bio past the
+end of the device, and fsync() or msync() returns -EIO.  If the
+resulting iomap length is zero, iomap_add_to_ioend() can loop on a
+zero-length bio and hang a concurrent truncate.
 
-Fix this by reading i_size once for both the EOF check and the
-block-aligned clamp.
+When a range starts before the end of the cluster chain but extends past
+it, exfat_map_cluster() returns the sentinel for the whole range.  Make
+it map the valid prefix in that case, and return the sentinel only if
+the whole range is beyond the chain:
+
+    offset         chain end       offset+len
+      |--- prefix ----|--- tail ---|
+      |== allocated ==|
+            MAPPED         HOLE
+
+Reporting the whole straddling range as a hole instead would skip
+valid dirty data.
+
+Report the remaining range as a hole instead of turning the sentinel
+into an address, matching the old exfat_get_block() behavior.
 
 Fixes: 82a81a7352bc ("exfat: add iomap buffered I/O support")
 Cc: stable@vger.kernel.org
-Reviewed-by: Chi Zhiling <chizhiling@kylinos.cn>
 Signed-off-by: Youling Tang <tangyouling@kylinos.cn>
+Reviewed-by: Chi Zhiling <chizhiling@kylinos.cn>
 Signed-off-by: Namjae Jeon <linkinjeon@kernel.org>
 Signed-off-by: Artur Serhieiev <as211303@gmail.com>
 ---
- fs/exfat/iomap.c | 9 +++++----
- 1 file changed, 5 insertions(+), 4 deletions(-)
+ fs/exfat/inode.c | 15 ++++++++++++---
+ fs/exfat/iomap.c | 12 ++++++++++++
+ 2 files changed, 24 insertions(+), 3 deletions(-)
 
-diff --git a/fs/exfat/iomap.c b/fs/exfat/iomap.c
-index f07037c33..55d6819e2 100644
---- a/fs/exfat/iomap.c
-+++ b/fs/exfat/iomap.c
-@@ -51,8 +51,10 @@ static int __exfat_iomap_begin(struct inode *inode, loff_t offset, loff_t length
- 	bool balloc = false;
+diff --git a/fs/exfat/inode.c b/fs/exfat/inode.c
+index 87aed329c..8011c08e1 100644
+--- a/fs/exfat/inode.c
++++ b/fs/exfat/inode.c
+@@ -135,6 +135,9 @@ void exfat_sync_inode(struct inode *inode)
+  * Input: inode, (logical) clu_offset, target allocation area
+  * Output: errcode, cluster number
+  * *clu = (~0), if it's unable to allocate a new cluster
++ *
++ * For !create, *count is limited to the part of the range backed by the
++ * cluster chain; the caller reports the remainder as a hole.
+  */
+ int exfat_map_cluster(struct inode *inode, unsigned int clu_offset,
+ 		unsigned int *clu, unsigned int *count, int create,
+@@ -154,9 +157,15 @@ int exfat_map_cluster(struct inode *inode, unsigned int clu_offset,
+ 	    *count > num_clusters - clu_offset)
+ 		num_to_be_allocated = clu_offset + *count - num_clusters;
  
- 	if (!may_alloc) {
-+		loff_t isize = i_size_read(inode);
+-	if (!create && (num_to_be_allocated > 0)) {
+-		*clu = EXFAT_EOF_CLUSTER;
+-		return 0;
++	if (!create && num_to_be_allocated > 0) {
++		if (clu_offset >= num_clusters) {
++			*clu = EXFAT_EOF_CLUSTER;
++			return 0;
++		}
 +
- 		/* Completely beyond EOF. Treat as hole */
--		if (i_size_read(inode) <= offset) {
-+		if (offset >= isize) {
- 			iomap->type = IOMAP_HOLE;
- 			iomap->addr = IOMAP_NULL_ADDR;
- 			iomap->offset = offset;
-@@ -61,9 +63,8 @@ static int __exfat_iomap_begin(struct inode *inode, loff_t offset, loff_t length
- 		}
- 
- 		/* Clamp length if the requested range goes beyond i_size */
--		if (offset + length > i_size_read(inode))
--			length = round_up(i_size_read(inode),
--					  i_blocksize(inode)) - offset;
-+		if (offset + length > isize)
-+			length = round_up(isize, i_blocksize(inode)) - offset;
++		/* Range straddles the chain end: map the valid prefix only. */
++		*count = num_clusters - clu_offset;
++		num_to_be_allocated = 0;
  	}
  
- 	num_clusters = exfat_bytes_to_cluster_round_up(sbi,
+ 	*clu = last_clu = ei->start_clu;
+diff --git a/fs/exfat/iomap.c b/fs/exfat/iomap.c
+index 55d6819e2..66c9d89eb 100644
+--- a/fs/exfat/iomap.c
++++ b/fs/exfat/iomap.c
+@@ -90,6 +90,18 @@ static int __exfat_iomap_begin(struct inode *inode, loff_t offset, loff_t length
+ 	if (err)
+ 		goto out;
+ 
++	/*
++	 * exfat_map_cluster() can return EXFAT_EOF_CLUSTER when racing with
++	 * exfat_cont_expand().  Report it as a hole.
++	 */
++	if (!may_alloc && cluster == EXFAT_EOF_CLUSTER) {
++		iomap->type = IOMAP_HOLE;
++		iomap->addr = IOMAP_NULL_ADDR;
++		iomap->offset = offset;
++		iomap->length = length;
++		goto out;
++	}
++
+ 	cluster_offset = exfat_cluster_offset(sbi, offset);
+ 	cluster_length = exfat_cluster_to_bytes(sbi, num_clusters);
+ 
 
 -- 
 2.98.0
