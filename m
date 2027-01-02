@@ -1,108 +1,142 @@
-From: Peter Favrholdt <linux@how.dk>
-Date: Sat, 02 Jan 2027 18:50:38 +0100
-Subject: [PATCH v3 2/2] ACPI: TAD: Fall back to _STV(0) when disabling wake
- timers
+From: cross-blip <logoxtaow@proton.me>
+Subject: [PATCH RFC 0/4] platform/x86: hp-wmi: OMEN profiles on 8A1A
+Date: Sat, 02 Jan 2027 21:10:46 +0300
+Message-Id: <20270102-omen-rfc-v1-0-d615a97180f3@proton.me>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270102-acpi-tad-clear-wake-status-v3-2-db1b928d709f@how.dk>
-References: <20270102-acpi-tad-clear-wake-status-v3-0-db1b928d709f@how.dk>
-In-Reply-To: <20270102-acpi-tad-clear-wake-status-v3-0-db1b928d709f@how.dk>
-To: "Rafael J. Wysocki" <rafael@kernel.org>, Len Brown <lenb@kernel.org>
-Cc: linux-acpi@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Peter Favrholdt <linux@how.dk>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yWMQQrCMBAAv1L27EKSggleBR/gtXhItlsbwbRsV
+ AqlfzdpjzMMs0JmiZzh0qwg/Is5TqmAPjVAo09PxtgXBqOMVVoZnN6cUAZC11Lwmqx2rYWSz8J
+ DXPZVB/fbFR6HzN/wYvrUSc2Cz4xBfKKxqrlf3BmrhG37A8ZQE2uOAAAA
+X-Change-ID: 20270102-omen-rfc-83cba1c71837
+To: Hans de Goede <hansg@kernel.org>, 
+ =?utf-8?q?Ilpo_J=C3=A4rvinen?= <ilpo.jarvinen@linux.intel.com>
+Cc: platform-driver-x86@vger.kernel.org
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798912236; l=3420;
- i=linux@how.dk; s=20261224; h=from:subject:message-id;
- bh=F7udGYxI/fkktcUreH6AhFkfbcQtFm3ji9CSnmNhTdE=;
- b=u2DKUfCkowMW3sHHCNrmnbO2NOVMQ5NFlpC0MaeZR10F8o6j7LgUs4R+Li1BmzzJqWE+c7w65
- /ifTAn5BYh2APZByoBM+m7ZPWzZIJh02Sd4ZTW6JC/FoRfcEUkiv636
-X-Developer-Key: i=linux@how.dk; a=ed25519;
- pk=cbkfs6tFdODedO7bUx/BY9J8nSjRKU9ajNzIcwblsC8=
-X-Endpoint-Received: by B4 Relay for linux@how.dk/20261224 with auth_id=1987
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798913477; l=5578;
+ i=logoxtaow@proton.me; s=omen8a1a; h=from:subject:message-id;
+ bh=ycKiIBWkBNm6M9nJgWo6yp1/pFs7EPGlqyyjfN1/X7o=;
+ b=6jHrNA4ex362x07/m+UCkQx/xbl4RFsHwz5pYRUlllX0QFioCox9QMwhJRyRDUnI6hTpT3EhM
+ Z/xD63wzvZQA+LL1DOTpP1A4k5a2XmLDzOFDjH6gwo+X0Uui2YrPgp5
+X-Developer-Key: i=logoxtaow@proton.me; a=ed25519;
+ pk=IEZjTGVBJht+d7k1vbwGfrxEhdKeQjr8MPCEZSJtNZw=
+X-Endpoint-Received: by B4 Relay for logoxtaow@proton.me/omen8a1a with auth_id=2100
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Per ACPI 6.6 Section 9.17.10, passing ACPI_TAD_WAKE_DISABLED (0xffffffff)
-to _STV disables a TAD wake timer. However, on some platforms (such as the
-Lenovo Yoga Pro 9 15N1X11, 83SR), the embedded controller firmware rejects
-_STV(0xffffffff) with a non-zero failure status (mapped to -EIO by
-__acpi_tad_wake_set()), leaving the timer armed in the EC and causing an
-unwanted wake from S4/S5 if an alarm was previously programmed and then
-disabled. On this firmware, passing 0 to _STV succeeds and disarms the
-timer.
+On the HP OMEN 17-ck1xxx tested here, the generic hp-wmi handler
+reported performance while the embedded controller (EC) still
+reported balanced. In an early test on board 8A1A with BIOS F.23,
+selecting the OMEN v1 performance mode changed the EC mode to 0x31
+but the GPU limit stayed at 140 W. In a separate test, a GM21 read
+after the thermal mode request showed that the GPU power permission
+(cTGP) was off. After enabling cTGP with GM22, the reported limit
+was 175 W. This series manages both settings through platform_profile.
 
-Update __acpi_tad_disable_timer() to fall back to _STV(0) when
-_STV(ACPI_TAD_WAKE_DISABLED) fails, and route writing "disabled" to the
-sysfs {ac,dc}_alarm attributes through acpi_tad_disable_timer() so all
-timer-disable paths (RTC, sysfs, and driver removal) use the fallback
-consistently.
+The first patch adds opt-in checking of fixed-size WMI replies.
+The second prepares the OMEN v1 path. The third verifies transitions
+and attempts a return to balanced on failure. The fourth enables this
+path only for the tested DMI combination and handles AC and resume
+events. No new userspace interface, CPU power policy, fan curve or
+fixed GPU wattage is introduced.
 
-Also treat a _TIV return value of 0 (no seconds remaining, or disabled via
-_STV(0)) as disabled in acpi_tad_rtc_read_alarm() rather than reporting an
-active alarm expiring at the current timestamp.
+On battery the hardware runs in balanced mode. The selected profile
+remains visible so the driver can restore performance on AC. A new
+performance request fails if the adapter cannot be read. If both a
+transition and recovery fail, the getter reports an error.
 
-Signed-off-by: Peter Favrholdt <linux@how.dk>
+Questions for reviewers
+-----------------------
+
+* Is hp-wmi the right place to manage this board's cTGP switch?
+* Is the ACPI mains supply name a suitable board property given
+  the separate USB supply? Should the BIOS match remain exact
+  pending tests on other revisions?
+* After a failed repeat request as described below, should the driver
+  wait for a power event, resume or explicit write before retrying?
+
+Build and simulated tests
+-------------------------
+
+Each patch was built with LLVM W=1 and KCFLAGS=-Werror. A minimal
+x86-64 kernel and its modules linked. Additional hp-wmi object builds
+covered GCC, i386, x86-64 allmodconfig, built-in hp-wmi, and modular
+and disabled AC adapter support.
+
+Tests with simulated WMI, EC and power supplies covered probe, GM28
+read errors, a supply with the right name but wrong type, repeated
+events, recovery, resume and concurrent removal. In a repeat of an
+existing performance request, a failed ADP1 read returned -EIO and
+left the simulated hardware balanced. The previous preference stayed
+visible. Reads alone did not retry it. A new AC event, a resume or
+a successful write reapplied performance. An explicit balanced write
+cancelled the preference.
+
+Physical validation of the preceding draft
+------------------------------------------
+
+Only C comments and submission text changed after the tests below.
+
+A minimal kernel built from the patched upstream tree booted via UEFI
+with Secure Boot enabled. With hp-wmi built in, the provider exposed
+balanced and performance. ADP1 was online, the initial profile was
+balanced and the kernel taint value was zero. This boot only checked
+registration and readback.
+
+The following measurements used a port to 7.4.0-6-cachyos. The
+profile functions matched the preceding draft. The surrounding driver
+differs in probe ordering and the resume path for other boards.
+
+With performance selected, EC bytes 0x95, 0x62 and 0x63 read
+31 06 00 on AC, 30 00 00 on battery and 31 06 00 after reconnect.
+All 56 samples with consistent ADP1 readings agreed with the expected
+EC state. One more sample spanned the unplug. The requested profile
+stayed at performance. There was no independent cTGP readout.
+
+A separate BAT0 check failed on the first of 26 battery samples.
+It reported Full. The next sample, 789 ms later, reported Discharging.
+Reported capacity later dropped from 100% to 94% between consecutive
+samples. The cause remains undetermined.
+
+One AC-powered s2idle cycle completed. The EC read 31 06 00 about
+32 ms after the logged suspend exit and again at 2, 6 and 10 seconds.
+A subsequent balanced request read 30 00 00. NVIDIA powerd logged
+JPAC messages before, during and after the module test.
+
+In a separate AC test, each driver ran three 15-second glmark2
+Refract scenes at 2560x1440 off-screen, stock first. Both used the
+performance profile, maximum fans and a 60% Intel CPU speed cap.
+Over the 10.5 seconds ending 0.5 seconds before each run finished,
+NVIDIA reported an enforced limit of 140 W with the stock driver and
+175 W with the port. Mean GPU draw was 139.51 W and 166.22 W, and
+median frame rates were 3008 and 3025 FPS respectively. These short
+runs do not establish sustained power or game performance.
+
+Tool use
+--------
+
+I requested Linux platform profile support for my laptop and took
+part in physical tests, including AC transitions and checking the
+boot result. OpenAI Codex drafted the C changes, commit messages, cover
+letter and tests. The investigation included the existing hp-wmi
+driver, prior OMEN patches, local ACPI tables, hardware observations
+and a study of OMEN Gaming Hub behavior. The goal was to retain the
+AC preference on battery and check for regressions on other HP
+systems.
+
 ---
- drivers/acpi/acpi_tad.c | 24 ++++++++++++++++++++----
- 1 file changed, 20 insertions(+), 4 deletions(-)
+cross-blip (4):
+      platform/x86: hp-wmi: Support fixed-size WMI replies
+      platform/x86: hp-wmi: Prepare OMEN v1 profiles for cTGP control
+      platform/x86: hp-wmi: Verify OMEN profile and cTGP transitions
+      platform/x86: hp-wmi: Enable OMEN profiles on 8A1A with BIOS F.23
 
-diff --git a/drivers/acpi/acpi_tad.c b/drivers/acpi/acpi_tad.c
-index 7c61805d1..64fe4bc75 100644
---- a/drivers/acpi/acpi_tad.c
-+++ b/drivers/acpi/acpi_tad.c
-@@ -206,8 +206,20 @@ static int __acpi_tad_wake_set(struct device *dev, char *method, u32 timer_id,
- 
- static int __acpi_tad_disable_timer(struct device *dev, u32 timer_id)
- {
--	return __acpi_tad_wake_set(dev, "_STV", timer_id,
--				   ACPI_TAD_WAKE_DISABLED);
-+	int ret;
-+
-+	/*
-+	 * Per ACPI 6.6 Section 9.17.10, passing ACPI_TAD_WAKE_DISABLED
-+	 * (0xffffffff) to _STV disables the timer.  However, some embedded
-+	 * controller firmwares (e.g. Lenovo Yoga Pro 9 15N1X11) reject
-+	 * 0xffffffff and expect a timer value of 0 to disable the countdown.
-+	 */
-+	ret = __acpi_tad_wake_set(dev, "_STV", timer_id,
-+				  ACPI_TAD_WAKE_DISABLED);
-+	if (ret)
-+		ret = __acpi_tad_wake_set(dev, "_STV", timer_id, 0);
-+
-+	return ret;
- }
- 
- static int __acpi_tad_wake_read(struct device *dev, char *method, u32 timer_id,
-@@ -397,6 +409,9 @@ static const char *alarm_specval = "disabled";
- static int acpi_tad_alarm_write(struct device *dev, const char *buf,
- 				u32 timer_id)
- {
-+	if (sysfs_streq(buf, alarm_specval))
-+		return acpi_tad_disable_timer(dev, timer_id);
-+
- 	return acpi_tad_wake_write(dev, buf, "_STV", timer_id, alarm_specval);
- }
- 
-@@ -823,7 +838,8 @@ static int acpi_tad_rtc_read_alarm(struct device *dev, struct rtc_wkalrm *t)
- 	 * The value returned by _TIV should be the number of seconds till the
- 	 * expiration of the timer, represented as a 32-bit integer, or the
- 	 * special ACPI_TAD_WAKE_DISABLED value meaning that the timer has
--	 * been disabled.
-+	 * been disabled.  Some firmwares return 0 when the timer is expired
-+	 * or disabled via the _STV(0) fallback, so treat 0 as disabled too.
- 	 */
- 	ret = __acpi_tad_wake_read(dev, "_TIV", ACPI_TAD_AC_TIMER, &retval);
- 	if (ret)
-@@ -834,7 +850,7 @@ static int acpi_tad_rtc_read_alarm(struct device *dev, struct rtc_wkalrm *t)
- 
- 	t->pending = 0;
- 
--	if (retval != ACPI_TAD_WAKE_DISABLED) {
-+	if (retval && retval != ACPI_TAD_WAKE_DISABLED) {
- 		t->enabled = 1;
- 		rtc_time64_to_tm(rtc_tm_to_time64(&tm_now) + retval, &t->time);
- 	} else {
+ drivers/platform/x86/hp/hp-wmi.c | 440 +++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 419 insertions(+), 21 deletions(-)
+---
+base-commit: 47c288728a64eb14e1a8f739bcb6309dcb0173e7
+change-id: 20270102-omen-rfc-83cba1c71837
 
--- 
-2.98.0
+Best regards,
+--  
+cross-blip <logoxtaow@proton.me>
 
