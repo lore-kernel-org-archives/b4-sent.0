@@ -1,120 +1,94 @@
-From: Tyler Ross <ardentsynapse@vinculumcloud.com>
-Date: Sat, 02 Jan 2027 03:52:30 -0600
-Subject: [PATCH v2] vt: don't draw the cursor of a hidden console
+From: Gleb Pesin <dormancygrace@gmail.com>
+Subject: [PATCH net v2 0/3] net: ethernet: mtk_eth_soc: fix stale and
+ unbound offloaded flows
+Date: Sat, 02 Jan 2027 09:59:44 +0000
+Message-Id: <20270102-mtk-ppe-flow-fixes-v2-0-f1dba0cd65bf@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270102-hidden-console-cursor-v2-1-3f93c3eb456d@vinculumcloud.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/4WNQQ6CMBBFr0K6tmZaTAiuvIdhQaeDjIHWtLTRk
- N5dwAO4fMn7768iUmCK4lqtIlDmyN5toE+VwLF3D5JsNxYadAMKlBzZWnISvYt+IokpRB9kX19
- 6QoBaq0Zs21eggd9H9979OCbzJFz22G6MHBcfPsdxVrv37yMrCdLWgK0xg2mgvWV2mKY04+STP
- aOfRVdK+QKZ6Q9E1AAAAA==
-X-Change-ID: 20270101-hidden-console-cursor-a34aec003217
-To: Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
- Jiri Slaby <jirislaby@kernel.org>, Helge Deller <deller@gmx.de>, 
- Andrew Morton <akpm@linux-foundation.org>, 
- Antonino Daplas <adaplas@pol.net>
-Cc: Thomas Zimmermann <tzimmermann@suse.de>, linux-serial@vger.kernel.org, 
- linux-fbdev@vger.kernel.org, dri-devel@lists.freedesktop.org, 
- linux-kernel@vger.kernel.org, stable@vger.kernel.org, 
- Tyler Ross <ardentsynapse@vinculumcloud.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/31OOxKCMBC9CrO1qyQIopX3cCgS2EAUCJNE1GG4u
+ wn2dvvevt8CjqwmB5dkAUuzdtqMAfBdAnUnxpZQNwEDT3nBeMZw8A+cJkLVmxcq/SaHRX4qz1J
+ lQjUKgnGytD2C7wYjeah+pHvKO9U+xkWZFI5QWjHWXaQkhePgvLA+Fmz5M4/CTjtv7GfbOLMt9
+ d+cmWGKx0ayJk+poJKu7SB0v6/NANW6rl+51KHq9AAAAA==
+X-Change-ID: 20261231-mtk-ppe-flow-fixes-65789bf3afdf
+To: Felix Fietkau <nbd@nbd.name>, Lorenzo Bianconi <lorenzo@kernel.org>, 
+ Andrew Lunn <andrew+netdev@lunn.ch>, 
+ "David S. Miller" <davem@davemloft.net>, Eric Dumazet <edumazet@kernel.org>, 
+ Jakub Kicinski <kuba@kernel.org>, Paolo Abeni <pabeni@redhat.com>, 
+ Pablo Neira Ayuso <pablo@netfilter.org>
+Cc: Matthias Brugger <matthias.bgg@gmail.com>, 
+ AngeloGioacchino Del Regno <angelogioacchino.delregno@collabora.com>, 
+ netfilter-devel@vger.kernel.org, netdev@vger.kernel.org, 
+ linux-kernel@vger.kernel.org, linux-arm-kernel@lists.infradead.org, 
+ linux-mediatek@lists.infradead.org, Gleb Pesin <dormancygrace@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798883560; l=3467;
- i=ardentsynapse@vinculumcloud.com; s=20270101; h=from:subject:message-id;
- bh=EN0vAJ6Sh8W1HhKxGRRG4DH42zb+1vejQ/G3BKhX5is=;
- b=63T+uAkyMIfWo7ke9z5ZuZ0lApNw/hVNB5uy8uMa3wIoDcCvEqWxuxK3SNAybIcHMPipUnm//
- fyhjgGqboOVB78vCXOd+HAr+mIZQGXfFL4LmEvCGbhqYHkLVhydSd6v
-X-Developer-Key: i=ardentsynapse@vinculumcloud.com; a=ed25519;
- pk=T75MVYUwOiAsrzkIcb+Jj/hBrR1Prw3wsypChVg+tjE=
-X-Endpoint-Received: by B4 Relay for ardentsynapse@vinculumcloud.com/20270101 with auth_id=2088
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798883987; l=2735;
+ i=dormancygrace@gmail.com; s=netdev; h=from:subject:message-id;
+ bh=2klmgGFf9YP5uuH8m5dj9Qs4nUof2gLt9QOzazIVG1U=;
+ b=kMlzqrk5BA443LiReWwQMtQD2nhFk5YlCYUYwA1T3IVqguVrQMHMnLaQzzI3nGbCb9OODN6Bx
+ Gvp5tYDxQU6DPmXzBMMeVUgKcNUNZ0DVz7bur5HjTYWMju7r3XdeukW
+X-Developer-Key: i=dormancygrace@gmail.com; a=ed25519;
+ pk=A9dcnfxBrYDlj5dPQTucdRt6lwNSvfpq1s18faLUrSk=
+X-Endpoint-Received: by B4 Relay for dormancygrace@gmail.com/netdev with auth_id=1799
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Setting a font on a background console with KDFONTOP, or writing its
-cursor position through /dev/vcsaN, puts a stray character on the
-visible console. To reproduce: place the cursor of tty3 on a letter,
-switch to tty1 and set a font on tty3. The letter shows up on tty1, at
-the cursor position of tty3, and stays until that cell is redrawn.
+Three fixes for the flowtable offload of mtk_eth_soc.
 
-Both paths call hide_cursor() for a console that may not be visible. To
-hide the cursor, fbcon draws the character below it, without checking
-whether the console is on the screen. The soft cursor has a similar
-problem: its saved character is shared by all consoles, so it can end up
-in the text of the wrong one.
+Patch 1: flows that are still offloaded when the flowtable is deleted
+stay in the PPE and in the driver's table, and new flows that reuse
+their cookie are rejected.
 
-Touch the cursor in hide_cursor() only if the console is visible. Still
-clear the selection in any case, as before.
+Patch 2: lastused is computed from a timestamp that was never written
+for a flow direction the PPE has not bound. On 32-bit kernels one-way
+UDP flows are then removed and added again every few seconds.
 
-redraw_screen() relied on hiding the cursor of a console that is no
-longer visible: it changed vc_display_fg first and then called
-hide_cursor() for the old console. With the new check, the soft cursor
-would stay in the text of the old console. Hide the cursor before the
-switch instead.
+Patch 3: a flow that the PPE has aged out is written back as unbound
+when its traffic resumes, and stays in software.
 
-Found by LLM-written console tests in QEMU, which compare the screen
-with a full redraw.
+The series was compared with net/main on a Zbtlink Z8102AX (MT7981). The
+bug of patch 2 needs a 32-bit kernel; it was seen and tested on a
+WE826-T2 (MT7620A) with an out-of-tree port of the PPE code to that SoC.
+The numbers are in the changelogs. The WED part of patch 1 is only
+compile-tested.
 
-Fixes: 3c0ebc4c07ff ("vt: hide cursor prior to font changes to avoid out-of-bound reads")
-Fixes: 9477e260b7ca ("[PATCH] fbcon: Fix screen artifacts when moving cursor")
-Cc: stable@vger.kernel.org
-Suggested-by: Helge Deller <deller@gmx.de>
-Assisted-by: LLM
-Signed-off-by: Tyler Ross <ardentsynapse@vinculumcloud.com>
----
-Tested in QEMU only (bochs-drm, fbcon), with KASAN and lockdep: font
-changes and /dev/vcsa* on hidden consoles, normal and VT_PROCESS
-switches with the soft cursor, and random console operations. Not tested
-on real hardware or vgacon.
+Patch 1 works around the flow block being unbound before the flows are
+destroyed. Other drivers that keep per-flow state may see the same, so
+a fix in the flowtable core might be preferable. Comments welcome.
 
-An LLM wrote the tests and helped with the analysis, the code and the 
-messages. I tried a different fix first, and reviewed this one before 
-sending it.
----
+The patches were written with Claude (claude-fable-5-2,
+claude-opus-5-6).
+
 Changes in v2:
-- Check in hide_cursor() instead of in a new function (Helge Deller).
-- Hide the old cursor in redraw_screen() before the switch, so that the
-  soft cursor is still removed from the old console.
-- Now a single patch: the check also covers putconsxy(), which was
-  patch 2 in v1.
-- Link to v1: https://patch.msgid.link/20270101-hidden-console-cursor-v1-0-d30c9bbfb709@vinculumcloud.com
----
- drivers/tty/vt/vt.c | 9 ++++++---
- 1 file changed, 6 insertions(+), 3 deletions(-)
-
-diff --git a/drivers/tty/vt/vt.c b/drivers/tty/vt/vt.c
-index e949c8474137..1bc100cf34f5 100644
---- a/drivers/tty/vt/vt.c
-+++ b/drivers/tty/vt/vt.c
-@@ -997,8 +997,10 @@ static void hide_cursor(struct vc_data *vc)
- 	if (vc_is_sel(vc))
- 		clear_selection();
- 
--	vc->vc_sw->con_cursor(vc, false);
--	hide_softcursor(vc);
-+	if (con_is_visible(vc)) {
-+		vc->vc_sw->con_cursor(vc, false);
-+		hide_softcursor(vc);
-+	}
- }
- 
- static void set_cursor(struct vc_data *vc)
-@@ -1089,9 +1091,10 @@ void redraw_screen(struct vc_data *vc, int is_switch)
- 			return;
- 		if (!con_is_visible(vc))
- 			redraw = 1;
-+		/* hide_cursor() skips a console that is no longer visible. */
-+		hide_cursor(old_vc);
- 		*vc->vc_display_fg = vc;
- 		fg_console = vc->vc_num;
--		hide_cursor(old_vc);
- 		if (!con_is_visible(old_vc)) {
- 			save_screen(old_vc);
- 			set_origin(old_vc);
+- Patch 1: remove leftover flows from the release callback of the block
+  instead of on FLOW_BLOCK_UNBIND, so that tc can still destroy its
+  filters and keep its offload counters. Track flows in a list per block
+  instead of walking the whole table. Cover the WED block callback. Do
+  not access PPE registers once the clocks are off. Read the counters of
+  a removed flow, so that they are not added to the next one in the slot.
+- Patch 2: check the bound state and read the timestamp under ppe_lock.
+  Correct the Fixes tag.
+- Patch 3: keep the slot of an aged-out entry, so that its last counters
+  are still read.
+- Update the test results.
+- Link to v1: https://lore.kernel.org/r/20261231-mtk-ppe-flow-fixes-v1-0-4db1d50e6e8e@gmail.com
 
 ---
-base-commit: 4282ca8931bb8199f569bb2bb46752b22b6b31f4
-change-id: 20270101-hidden-console-cursor-a34aec003217
+Gleb Pesin (3):
+      net: ethernet: mtk_eth_soc: remove offloaded flows when their block is unbound
+      net: ethernet: mtk_eth_soc: report lastused only for bound flows
+      net: ethernet: mtk_eth_soc: do not copy ib1 from an unbound FOE entry
+
+ drivers/net/ethernet/mediatek/mtk_eth_soc.h     |  14 ++-
+ drivers/net/ethernet/mediatek/mtk_ppe.c         |  35 ++++++--
+ drivers/net/ethernet/mediatek/mtk_ppe.h         |   1 +
+ drivers/net/ethernet/mediatek/mtk_ppe_offload.c | 111 +++++++++++++++++-------
+ drivers/net/ethernet/mediatek/mtk_wed.c         |  21 +++--
+ 5 files changed, 135 insertions(+), 47 deletions(-)
+---
+base-commit: a3aa9c4fb37098bc972a552399045aedb911300c
+change-id: 20261231-mtk-ppe-flow-fixes-65789bf3afdf
 
 Best regards,
 --  
-Tyler Ross <ardentsynapse@vinculumcloud.com>
+Gleb Pesin <dormancygrace@gmail.com>
 
