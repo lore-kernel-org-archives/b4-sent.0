@@ -1,84 +1,85 @@
 From: Edward Jessen <edwardjessen@gmail.com>
-Date: Fri, 01 Jan 2027 20:55:23 -0600
-Subject: [PATCH] iommu/arm-smmu-qcom: Fix A2NOC SMMU context bank count on
- SDM630
+Date: Fri, 01 Jan 2027 20:55:31 -0600
+Subject: [PATCH] drm/msm/a5xx: Program UCHE highest_bank_bit on Adreno 508
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270101-sdm630-a2noc-smmu-cb-v1-1-ef7b412e1618@gmail.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqDMBCF4avIrB1IomjxKsVFHMd2CokloyKId
- ze2y4/H+w9QTsIKXXFA4k1U5phhywLo7eOLUcZscMa1xhqLOoamMuhdnAk1hBVpQKa8uto/pqa
- FfP0mnmT/ZZ/937oOH6blbsF5XmXOfCV4AAAA
-X-Change-ID: 20270101-sdm630-a2noc-smmu-cb-ec27024a8f67
-To: Rob Clark <robin.clark@oss.qualcomm.com>, Will Deacon <will@kernel.org>, 
- Robin Murphy <robin.murphy@arm.com>, "Joerg Roedel (AMD)" <joro@8bytes.org>, 
- Dmitry Baryshkov <lumag@kernel.org>, Bjorn Andersson <andersson@kernel.org>
-Cc: iommu@lists.linux.dev, linux-arm-msm@vger.kernel.org, 
- linux-arm-kernel@lists.infradead.org, 
- Edward Jessen <edwardjessen@gmail.com>
+Message-Id: <20270101-a508-uche-hbb-v1-1-2811a0a50254@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqEMAxA0atI1hNoI1XxKjKLtkYbFyqtiiDe3
+ Y6zfIv/L0gchRO0xQWRD0myzBn6U4APdh4Zpc8GUlQrrTRaoxrcfWAMzqFpqCdb0mCogtyskQc
+ 531/3/TvtbmK//SZw3w9A25IQcQAAAA==
+X-Change-ID: 20270101-a508-uche-hbb-582d2a32f526
+To: Rob Clark <robin.clark@oss.qualcomm.com>, Sean Paul <sean@poorly.run>, 
+ Konrad Dybcio <konradybcio@kernel.org>, 
+ Akhil P Oommen <akhilpo@oss.qualcomm.com>, 
+ Dmitry Baryshkov <lumag@kernel.org>, 
+ Abhinav Kumar <abhinav.kumar@linux.dev>, 
+ Jessica Zhang <jesszhan0024@gmail.com>, 
+ Marijn Suijten <marijn.suijten@somainline.org>, 
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>, 
+ Jordan Crouse <jordan@cosmicpenguin.net>, 
+ AngeloGioacchino Del Regno <angelogioacchino.delregno@somainline.org>
+Cc: linux-arm-msm@vger.kernel.org, dri-devel@lists.freedesktop.org, 
+ freedreno@lists.freedesktop.org, Edward Jessen <edwardjessen@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798858523; l=2566;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798858530; l=2259;
  i=edwardjessen@gmail.com; h=from:subject:message-id;
- bh=BqWeCQ6EYzL2xn284OVBYJRki6Oq+uk0F3l90pw5LEU=;
- b=9PEjiT6/NQR1kr8/gV6xRsxfq1gZ0emnz+npjUoU74LVaADKUMHVgEc3YeDnpphLAjrWKKxSE
- 7ZRACiqb5huDTqghx+jEZZSyHk1sKfuNbn5Xh9KTvHv+QvU2andnpgC
+ bh=cW/YgKpQLi0qN+snI/I/9nrR1qD6ErpbqRxOEEkCXpA=;
+ b=BjmByRFArLZ3CLxBiTlDrPmYRX+gZV5ks8QCQ8wOmansk+uHo39NQuTUaNkh+RclkVaWRuGMJ
+ Qj9lo2zNy/yBgJPw9F0pBJrN3yWm6VqE7QEKfHgdU8IlBroQ8rJUMLR
 X-Developer-Key: i=edwardjessen@gmail.com; a=ed25519;
  pk=i/CaLjB/3M5LmIrYjEEcl4NadtmQXb5CS2fgn8A5PkQ=
 X-Endpoint-Received: by B4 Relay for edwardjessen@gmail.com/default with auth_id=2081
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On actual Qualcomm SDM630 silicon (tested on Motorola Moto X4 / payton),
-the A2NOC SMMU (16c0000.iommu, compatible "qcom,sdm630-smmu-v2") reports
-11 context banks in IDR1.NUMCB rather than the 21 context banks reported
-on SDM660 / SDM636.
+On Qualcomm SDM630 (Adreno 508 / A508), ubwc_config reports
+highest_bank_bit = 14 (hbb = 1), which a5xx_hw_init() writes into
+REG_A5XX_TPL1_MODE_CNTL and REG_A5XX_RB_MODE_CNTL.
 
-Inspection of the QHEE hypervisor (hyp.mbn) Stage-2 MMIO page tables on
-SDM630 confirms that, just like SDM660, only the first 7 context banks
-(CB 0..6, 0x016e0000..0x016e6fff) are mapped to HLOS, while CB 7..10
-(0x016e7000..0x016eafff) are unmapped/protected.
+However, Adreno 508 was omitted from the condition programming
+REG_A5XX_UCHE_DBG_ECO_CNTL_2 (which listed only A509, A512, and A540),
+leaving UCHE's bank-bit configuration mismatched against TPL1 and RB.
+With Mesa Freedreno's TILE5_3 hardware texture macrotiling enabled, this
+bank-swizzle mismatch corrupts 2D tiled textures (such as Wayland/Phosh
+launcher icons).
 
-Because qcom_smmu_cfg_probe() previously only checked for
-num_context_banks == 21, SDM630 fell through unclamped and selected
-bypass_cbndx = 10 (11 - 1) for the S2CR bypass quirk, causing an
-immediate CPU hard-lockup on the first write to CB 10's SCTLR register
-during arm_smmu_init.
+Include adreno_is_a508() alongside A509, A512, and A540 when writing
+REG_A5XX_UCHE_DBG_ECO_CNTL_2 so hardware macrotiling renders cleanly on
+SDM630 / Adreno 508.
 
-Clamp num_context_banks to 7 when num_context_banks == 11 as well,
-allowing all four SDM630 SMMUs (A2NOC, KGSL/Adreno 508, LPASS, and MMSS)
-to probe cleanly.
-
-Fixes: 19eb465c969f ("iommu/arm-smmu-qcom: apply num_context_bank fixes for SDM630 / SDM660")
+Fixes: 1d832ab30ce6 ("drm/msm/a5xx: Add support for Adreno 508, 509, 512 GPUs")
 Signed-off-by: Edward Jessen <edwardjessen@gmail.com>
 ---
-Tested on Motorola Moto X4 (XT1900-1, SDM630): all four SDM630 SMMUs
-(A2NOC, KGSL, LPASS, MMSS) probe cleanly without hard-locking on
-bypass_cbndx = 10.
+Tested on Motorola Moto X4 (XT1900-1, SDM630 / Adreno 508) with Mesa
+Freedreno TILE5_3 hardware macrotiling enabled: eliminates 2D tiled
+texture corruption in Wayland/Phosh.
 
 Tool-Generated Content Disclosure: Patch analysis and commit message
 drafted with assistance from Google Antigravity and reviewed,
 hardware-tested, and signed off by Edward Jessen.
 ---
- drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c | 3 ++-
- 1 file changed, 2 insertions(+), 1 deletion(-)
+ drivers/gpu/drm/msm/adreno/a5xx_gpu.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
 
-diff --git a/drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c b/drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c
-index 795e8ec7e8fa..714c28e470a1 100644
---- a/drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c
-+++ b/drivers/iommu/arm/arm-smmu/arm-smmu-qcom.c
-@@ -464,7 +464,8 @@ static int qcom_smmu_cfg_probe(struct arm_smmu_device *smmu)
- 	    smmu->num_context_banks == 13) {
- 		smmu->num_context_banks = 12;
- 	} else if (of_device_is_compatible(smmu->dev->of_node, "qcom,sdm630-smmu-v2")) {
--		if (smmu->num_context_banks == 21) /* SDM630 / SDM660 A2NOC SMMU */
-+		if (smmu->num_context_banks == 21 ||
-+		    smmu->num_context_banks == 11) /* SDM630 / SDM660 A2NOC SMMU */
- 			smmu->num_context_banks = 7;
- 		else if (smmu->num_context_banks == 14) /* SDM630 / SDM660 LPASS SMMU */
- 			smmu->num_context_banks = 13;
+diff --git a/drivers/gpu/drm/msm/adreno/a5xx_gpu.c b/drivers/gpu/drm/msm/adreno/a5xx_gpu.c
+index 4af6501ef463..ae22d46171ad 100644
+--- a/drivers/gpu/drm/msm/adreno/a5xx_gpu.c
++++ b/drivers/gpu/drm/msm/adreno/a5xx_gpu.c
+@@ -840,8 +840,8 @@ static int a5xx_hw_init(struct msm_gpu *gpu)
+ 	gpu_write(gpu, REG_A5XX_TPL1_MODE_CNTL, hbb << 7);
+ 	gpu_write(gpu, REG_A5XX_RB_MODE_CNTL, hbb << 1);
+ 
+-	if (adreno_is_a509(adreno_gpu) || adreno_is_a512(adreno_gpu) ||
+-	    adreno_is_a540(adreno_gpu))
++	if (adreno_is_a508(adreno_gpu) || adreno_is_a509(adreno_gpu) ||
++	    adreno_is_a512(adreno_gpu) || adreno_is_a540(adreno_gpu))
+ 		gpu_write(gpu, REG_A5XX_UCHE_DBG_ECO_CNTL_2, hbb);
+ 
+ 	/* Disable All flat shading optimization (ALLFLATOPTDIS) */
 
 ---
 base-commit: 87b69755cfd30f028f8f8822a7f1ea88036f7d88
-change-id: 20270101-sdm630-a2noc-smmu-cb-ec27024a8f67
+change-id: 20270101-a508-uche-hbb-582d2a32f526
 
 Best regards,
 --  
