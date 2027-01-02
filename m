@@ -1,137 +1,75 @@
-From: Joseph Morse <still_@mailum.com>
-Date: Sat, 02 Jan 2027 12:25:51 -0500
-Subject: [PATCH 3/3] iio: amplifiers: hmc425a: use guard(mutex) and
- scoped_guard() for locking
+From: Matt Cabrices <mattcabrices@gmail.com>
+Date: Sat, 02 Jan 2027 12:39:25 -0500
+Subject: [PATCH] drm/imagination: Free MMU context if L2 page table init
+ fails
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270102-iio-guard-mutex-series-v1-3-53fb28228eef@mailum.com>
-References: <20270102-iio-guard-mutex-series-v1-0-53fb28228eef@mailum.com>
-In-Reply-To: <20270102-iio-guard-mutex-series-v1-0-53fb28228eef@mailum.com>
-To: =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
- Michael Hennerich <Michael.Hennerich@analog.com>, 
- Jonathan Cameron <jic23@kernel.org>, David Lechner <dlechner@baylibre.com>, 
- Andy Shevchenko <andy@kernel.org>, Andreas Klinger <ak@it-klinger.de>
-Cc: linux@analog.com, linux-iio@vger.kernel.org, 
- Joseph Morse <still_@mailum.com>
-X-Mailer: b4 0.14.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798910767; l=2968;
- i=still_@mailum.com; h=from:subject:message-id;
- bh=OWg8J7peCaZLyq8bn6mGyeKKPB4ruF/g5skkoCxRu5Q=;
- b=nRr0OU8Z2+0jjCGtDqz9TK88h6QRSpsXYXKtaPQZTGCWeonAzqgBK83FhBjhYb4vkMXaBbcu2
- Nzs5FPlcw1uDWaChHEpTAHvqpAdSEzqpM2xweL0oYPsrrGg60gdBzTb
-X-Developer-Key: i=still_@mailum.com; a=ed25519;
- pk=d7bcGc+qnTDxWd1aJoR3V3NFdLQI+2CPCFcfY0+641o=
-X-Endpoint-Received: by B4 Relay for still_@mailum.com/default with auth_id=2077
+Message-Id: <20270102-imagination-mmu-context-leak-v1-1-3d04f4d24d29@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQ6CMBBA0auQWTNJOxJBr0Jc1HHEQVtIWwwJ4
+ e5WXb7k52+QJKokOFcbRHlr0ikU2LoCfrgwCOqtGMhQa6whVO8GDS6XDr1fkKeQZc34EvdEe+K
+ uoQMf24agLOYod11/+/7yd1quo3D+PmHfP09qKVKAAAAA
+X-Change-ID: 20270102-imagination-mmu-context-leak-19c8423c6742
+To: Alessio Belle <alessio.belle@imgtec.com>, 
+ Luigi Santivetti <luigi.santivetti@imgtec.com>, 
+ Maarten Lankhorst <maarten.lankhorst@linux.intel.com>, 
+ Maxime Ripard <mripard@kernel.org>, Thomas Zimmermann <tzimmermann@suse.de>, 
+ David Airlie <airlied@gmail.com>, Simona Vetter <simona@ffwll.ch>
+Cc: imagination@lists.freedesktop.org, dri-devel@lists.freedesktop.org, 
+ Matt Cabrices <mattcabrices@gmail.com>
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798911636; l=1493;
+ i=mattcabrices@gmail.com; s=20261227; h=from:subject:message-id;
+ bh=jhV7j/mx0N7lF3dAbnQfYLZJ5AIbWP6bv+PTXpvM8Nc=;
+ b=lw6ck4Csk4yay5N7kyBP+MV0BPqG7nbrBBe779grmRFdZwK7uhRUFdMHr4BY417TGDYaE5qKb
+ bU/QPNqb9MtBr+a1KX2N54BoDd+3oOW/VPGQ2A+wlHnpiqMjeyg0Epo
+X-Developer-Key: i=mattcabrices@gmail.com; a=ed25519;
+ pk=O3EYwFJ6RGuQV3rCuhEBLpdFyMKFDsZy/HLXUaj1LU8=
+X-Endpoint-Received: by B4 Relay for mattcabrices@gmail.com/20261227 with auth_id=2005
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Replace manual mutex_lock() and mutex_unlock() calls with guard(mutex)
-and scoped_guard(mutex) in the read, write, and powerdown callbacks.
-This lets each branch return directly instead of breaking out to a
-shared unlock dance at the bottom of the function. As a bonus, nobody
-can accidentally add a new early return later and leave the mutex
-locked forever.
+In pvr_mmu_context_create(), if pvr_page_table_l2_init() fails, the
+function returns ERR_PTR(err) without freeing the newly allocated
+struct pvr_mmu_context.
 
-Signed-off-by: Joseph Morse <still_@mailum.com>
+Free ctx on the error path, matching pvr_page_table_l1_alloc() and
+pvr_page_table_l0_alloc().
+
+Found by code review with AI tools. Reproduced with a KUnit test under
+QEMU that makes the DMA mapping fail: 1000 failed calls lose 16 MiB
+without this change and nothing measurable with it. Not tested on real
+hardware.
+
+Fixes: ff5f643de0bf ("drm/imagination: Add GEM and VM related code")
+Assisted-by: Gemini:gemini-4-neon
+Assisted-by: Claude:claude-opus-5-6
+Signed-off-by: Matt Cabrices <mattcabrices@gmail.com>
 ---
- drivers/iio/amplifiers/hmc425a.c | 42 +++++++++++++++++++---------------------
- 1 file changed, 20 insertions(+), 22 deletions(-)
+ drivers/gpu/drm/imagination/pvr_mmu.c | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
 
-diff --git a/drivers/iio/amplifiers/hmc425a.c b/drivers/iio/amplifiers/hmc425a.c
-index 85bfc8dcc5fb00b0b0753ceee5bfae90b7dd171a..094ee64a70f22b9b51f4dfabbb430ad37c242d54 100644
---- a/drivers/iio/amplifiers/hmc425a.c
-+++ b/drivers/iio/amplifiers/hmc425a.c
-@@ -6,6 +6,7 @@
-  */
+diff --git a/drivers/gpu/drm/imagination/pvr_mmu.c b/drivers/gpu/drm/imagination/pvr_mmu.c
+index 67e73d7d5..347b0f62f 100644
+--- a/drivers/gpu/drm/imagination/pvr_mmu.c
++++ b/drivers/gpu/drm/imagination/pvr_mmu.c
+@@ -1836,8 +1836,10 @@ struct pvr_mmu_context *pvr_mmu_context_create(struct pvr_device *pvr_dev)
+ 		return ERR_PTR(-ENOMEM);
  
- #include <linux/bits.h>
-+#include <linux/cleanup.h>
- #include <linux/bitops.h>
- #include <linux/device.h>
- #include <linux/err.h>
-@@ -15,6 +16,7 @@
- #include <linux/kernel.h>
- #include <linux/math.h>
- #include <linux/module.h>
-+#include <linux/mutex.h>
- #include <linux/platform_device.h>
- #include <linux/property.h>
- #include <linux/slab.h>
-@@ -171,20 +173,18 @@ static int hmc425a_read_raw(struct iio_dev *indio_dev,
- 	struct hmc425a_state *st = iio_priv(indio_dev);
- 	int ret;
- 
--	mutex_lock(&st->lock);
-+	guard(mutex)(&st->lock);
-+
- 	switch (m) {
- 	case IIO_CHAN_INFO_HARDWAREGAIN:
- 		ret = code_to_gain_dB(st, val, val2);
- 		if (ret)
--			break;
--		ret = IIO_VAL_INT_PLUS_MICRO_DB;
--		break;
-+			return ret;
-+
-+		return IIO_VAL_INT_PLUS_MICRO_DB;
- 	default:
--		ret = -EINVAL;
-+		return -EINVAL;
- 	}
--	mutex_unlock(&st->lock);
--
--	return ret;
- };
- 
- static int hmc425a_write_raw(struct iio_dev *indio_dev,
-@@ -194,22 +194,19 @@ static int hmc425a_write_raw(struct iio_dev *indio_dev,
- 	struct hmc425a_state *st = iio_priv(indio_dev);
- 	int code = 0, ret;
- 
--	mutex_lock(&st->lock);
-+	guard(mutex)(&st->lock);
-+
- 	switch (mask) {
- 	case IIO_CHAN_INFO_HARDWAREGAIN:
- 		ret = gain_dB_to_code(st, val, val2, &code);
- 		if (ret)
--			break;
--		st->gain = code;
-+			return ret;
- 
--		ret = hmc425a_write(indio_dev, st->gain);
--		break;
-+		st->gain = code;
-+		return hmc425a_write(indio_dev, st->gain);
- 	default:
--		ret = -EINVAL;
-+		return -EINVAL;
- 	}
--	mutex_unlock(&st->lock);
--
--	return ret;
- }
- 
- static int hmc425a_write_raw_get_fmt(struct iio_dev *indio_dev,
-@@ -254,11 +251,12 @@ static ssize_t ltc6373_write_powerdown(struct iio_dev *indio_dev,
- 	if (ret)
- 		return ret;
- 
--	mutex_lock(&st->lock);
--	st->powerdown = powerdown;
--	code = (powerdown) ? LTC6373_SHUTDOWN : st->gain;
--	hmc425a_write(indio_dev, code);
--	mutex_unlock(&st->lock);
-+	scoped_guard(mutex, &st->lock) {
-+		st->powerdown = powerdown;
-+		code = (powerdown) ? LTC6373_SHUTDOWN : st->gain;
-+		hmc425a_write(indio_dev, code);
+ 	err = pvr_page_table_l2_init(&ctx->page_table_l2, pvr_dev);
+-	if (err)
++	if (err) {
++		kfree(ctx);
+ 		return ERR_PTR(err);
 +	}
-+
- 	return len;
- }
+ 
+ 	ctx->pvr_dev = pvr_dev;
  
 
--- 
-2.47.3
+---
+base-commit: 87b69755cfd30f028f8f8822a7f1ea88036f7d88
+change-id: 20270102-imagination-mmu-context-leak-19c8423c6742
+
+Best regards,
+--  
+Matt Cabrices <mattcabrices@gmail.com>
 
