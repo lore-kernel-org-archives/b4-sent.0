@@ -1,11 +1,10 @@
 From: Artur Serhieiev <as211303@gmail.com>
-Date: Sat, 02 Jan 2027 15:30:49 +0000
-Subject: [PATCH 7.3.y 04/11] iomap: export
- iomap_bio_read_folio_range_sync()
+Date: Sat, 02 Jan 2027 15:30:50 +0000
+Subject: [PATCH 7.3.y 05/11] exfat: drain dirty pages after forced shutdown
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270102-exfat-data-loss-7-3-y-v1-4-8acfe1496b50@gmail.com>
+Message-Id: <20270102-exfat-data-loss-7-3-y-v1-5-8acfe1496b50@gmail.com>
 References: <20270102-exfat-data-loss-7-3-y-v1-0-8acfe1496b50@gmail.com>
 In-Reply-To: <20270102-exfat-data-loss-7-3-y-v1-0-8acfe1496b50@gmail.com>
 To: stable@vger.kernel.org, Greg Kroah-Hartman <gregkh@linuxfoundation.org>, 
@@ -16,14 +15,13 @@ Cc: Chi Zhiling <chizhiling@kylinos.cn>,
  Christian Brauner <brauner@kernel.org>, 
  "Darrick J. Wong" <djwong@kernel.org>, exfat@lists.linux.dev, 
  linux-fsdevel@vger.kernel.org, linux-xfs@vger.kernel.org, 
- linux-kernel@vger.kernel.org, Christoph Hellwig <hch@lst.de>, 
- Artur Serhieiev <as211303@gmail.com>
+ linux-kernel@vger.kernel.org, Artur Serhieiev <as211303@gmail.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798903848; l=3225;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798903848; l=2754;
  i=as211303@gmail.com; s=20261221; h=from:subject:message-id;
- bh=dzIUj8g/95sfsDCJsZQr6enrVdMrm9xBcVyai2mBFI8=;
- b=8jaJ4A8mSMzjpf3lbv75iE0W4HJdt6ijMNLUUxOQS2DplCi1jqkxlCB0as/09b2KUEwaxkXGh
- Zj9tpdMuQhVAuBNQgbmTWS4RlzFgpWyQGR6V/ihyYyxUvRIzqn2vEgl
+ bh=xcFXDZhS7i37x6PK4gHNmxnBWc0hMw8YKqSQuvDntjI=;
+ b=IheTdJGb4FbpifCCWmqUx8WsFmpQzj9QM3bXoVXNzGoRuu85QlqAggtp0NUXKDhAtQJSSVq/2
+ k3NhJIx0BJNCH2YUfnwZ9LRWE0fIznd5xMJsyvZmVmzCp66ZEkB0CRN
 X-Developer-Key: i=as211303@gmail.com; a=ed25519;
  pk=oseO+TYUSXnekPutnatxoBBHJQJtL3v6MiPDrEoNTVc=
 X-Endpoint-Received: by B4 Relay for as211303@gmail.com/20261221 with auth_id=1955
@@ -31,88 +29,86 @@ List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
 From: Chi Zhiling <chizhiling@kylinos.cn>
 
-commit f9966914f69aa7ac14dd953a71b2b58ebc3b34f3 upstream.
+commit 8948c0630bdde55574e8b47eaa8e587dadb6ae06 upstream.
 
-Filesystems that provide a buffered write ->read_folio_range handler
-need to perform the same synchronous bio read as the default handler.
-Move the declaration of iomap_bio_read_folio_range_sync() from the
-internal header to <linux/iomap.h>, together with the !CONFIG_BLOCK
-fallback, and export it so that modular filesystems can call it.
+A forced shutdown sets EXFAT_FLAGS_SHUTDOWN, after which
+exfat_writepages() returns -EIO.  Pages dirtied before the shutdown can
+then never be written back, so a writer throttled in
+balance_dirty_pages() while extending valid_size sleeps forever.
 
-exfat will call it from its own ->read_folio_range handler to zero
-the stale bytes between valid_size and the end of the block under
-the folio lock during buffered writes.
+Stuck stack:
+  balance_dirty_pages+0x4f0/0xb40
+  exfat_prepare_valid_range+0x43/0x140
+  exfat_file_write_iter+0x413/0x520
+  iter_file_splice_write+0x32d/0x5a0
+  direct_splice_actor+0x51/0x270
+  splice_direct_to_actor+0xf5/0x270
+  do_splice_direct+0x76/0xc0
+  vfs_copy_file_range+0x244/0x710
+  __do_sys_copy_file_range+0xe6/0x240
+  do_syscall_64+0x106/0x5f0
+  entry_SYSCALL_64_after_hwframe+0x77/0x7f
 
-Reviewed-by: Christoph Hellwig <hch@lst.de>
+Do not reject writeback up front.  Reject it per folio from
+->writeback_range() instead: iomap then ends writeback and clears the
+dirty state without issuing I/O, which lets the dirty limits drain and
+unblocks the writer.
+
+Write syscalls and page faults are still rejected in
+exfat_file_write_iter() and exfat_page_mkwrite().  A write that is
+already in progress may continue to dirty folios; writeback retires
+them without I/O as described above.
+
+Fixes: f761fcdd289d0 ("exfat: Implement sops->shutdown and ioctl")
 Signed-off-by: Chi Zhiling <chizhiling@kylinos.cn>
 Signed-off-by: Namjae Jeon <linkinjeon@kernel.org>
-Link: https://patch.msgid.link/20261116085752.3908082-2-chizhiling@163.com
-Reviewed-by: Namjae Jeon <linkinjeon@kernel.org>
-Signed-off-by: Christian Brauner (Amutable) <brauner@kernel.org>
 Signed-off-by: Artur Serhieiev <as211303@gmail.com>
 ---
- fs/iomap/bio.c        |  1 +
- fs/iomap/internal.h   | 12 ------------
- include/linux/iomap.h |  9 +++++++++
- 3 files changed, 10 insertions(+), 12 deletions(-)
+ fs/exfat/inode.c |  6 ------
+ fs/exfat/iomap.c | 11 ++++++++---
+ 2 files changed, 8 insertions(+), 9 deletions(-)
 
-diff --git a/fs/iomap/bio.c b/fs/iomap/bio.c
-index eed19277f..a79534e96 100644
---- a/fs/iomap/bio.c
-+++ b/fs/iomap/bio.c
-@@ -189,3 +189,4 @@ int iomap_bio_read_folio_range_sync(const struct iomap_iter *iter,
- 	bio_uninit(&bio);
- 	return error;
- }
-+EXPORT_SYMBOL_GPL(iomap_bio_read_folio_range_sync);
-diff --git a/fs/iomap/internal.h b/fs/iomap/internal.h
-index e69b3ac02..4c9a720e8 100644
---- a/fs/iomap/internal.h
-+++ b/fs/iomap/internal.h
-@@ -29,16 +29,4 @@ static inline bool iomap_bio_has_room(const struct iomap *iomap,
- u32 iomap_finish_ioend_buffered_read(struct iomap_ioend *ioend);
- u32 iomap_finish_ioend_direct(struct iomap_ioend *ioend);
- 
--#ifdef CONFIG_BLOCK
--int iomap_bio_read_folio_range_sync(const struct iomap_iter *iter,
--		struct folio *folio, loff_t pos, size_t len);
--#else
--static inline int iomap_bio_read_folio_range_sync(const struct iomap_iter *iter,
--		struct folio *folio, loff_t pos, size_t len)
--{
--	WARN_ON_ONCE(1);
--	return -EIO;
--}
--#endif /* CONFIG_BLOCK */
+diff --git a/fs/exfat/inode.c b/fs/exfat/inode.c
+index 3f24e5bd3..87aed329c 100644
+--- a/fs/exfat/inode.c
++++ b/fs/exfat/inode.c
+@@ -283,12 +283,6 @@ static int exfat_writepages(struct address_space *mapping,
+ 		.wbc		= wbc,
+ 		.ops		= &exfat_writeback_ops,
+ 	};
+-	int ret;
 -
- #endif /* _IOMAP_INTERNAL_H */
-diff --git a/include/linux/iomap.h b/include/linux/iomap.h
-index e9b766477..3b68c1783 100644
---- a/include/linux/iomap.h
-+++ b/include/linux/iomap.h
-@@ -772,6 +772,8 @@ extern struct bio_set iomap_ioend_bioset;
- #ifdef CONFIG_BLOCK
- int iomap_bio_read_folio_range(const struct iomap_iter *iter,
- 		struct iomap_read_folio_ctx *ctx, size_t plen);
-+int iomap_bio_read_folio_range_sync(const struct iomap_iter *iter,
-+		struct folio *folio, loff_t pos, size_t len);
- void iomap_bio_submit_read_endio(const struct iomap_iter *iter,
- 		struct iomap_read_folio_ctx *ctx, bio_end_io_t end_io);
- 
-@@ -798,6 +800,13 @@ static inline void iomap_bio_readahead(struct readahead_control *rac,
- 
- 	iomap_readahead(ops, &ctx, NULL);
+-	ret = exfat_emergency_state(mapping->host->i_sb);
+-	if (unlikely(ret))
+-		return ret;
+-
+ 	return iomap_writepages(&wpc);
  }
-+#else /* !CONFIG_BLOCK */
-+static inline int iomap_bio_read_folio_range_sync(const struct iomap_iter *iter,
-+		struct folio *folio, loff_t pos, size_t len)
-+{
-+	WARN_ON_ONCE(1);
-+	return -EIO;
-+}
- #endif /* CONFIG_BLOCK */
  
- #endif /* LINUX_IOMAP_H */
+diff --git a/fs/exfat/iomap.c b/fs/exfat/iomap.c
+index e50ecbfbf..f07037c33 100644
+--- a/fs/exfat/iomap.c
++++ b/fs/exfat/iomap.c
+@@ -261,11 +261,16 @@ const struct iomap_ops exfat_write_iomap_ops = {
+ static ssize_t exfat_writeback_range(struct iomap_writepage_ctx *wpc,
+ 		struct folio *folio, u64 offset, unsigned int len, u64 end_pos)
+ {
++	struct inode *inode = wpc->inode;
++	int error;
++
++	error = exfat_emergency_state(inode->i_sb);
++	if (unlikely(error))
++		return error;
++
+ 	if (offset < wpc->iomap.offset ||
+ 	    offset >= wpc->iomap.offset + wpc->iomap.length) {
+-		int error;
+-
+-		error = __exfat_iomap_begin(wpc->inode, offset, len,
++		error = __exfat_iomap_begin(inode, offset, len,
+ 				0, &wpc->iomap, false);
+ 		if (error)
+ 			return error;
 
 -- 
 2.98.0
