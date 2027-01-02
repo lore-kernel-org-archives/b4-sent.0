@@ -1,229 +1,120 @@
 From: Xiubo Li <xiubo.li@clyso.com>
-Date: Sat, 02 Jan 2027 03:48:22 +0100
-Subject: [PATCH] ceph: zero the holes that a partial write to an encrypted
- file reads
+Date: Sat, 02 Jan 2027 03:50:27 +0100
+Subject: [PATCH] ceph: get the dirty range of a lazy I/O write in
+ write_begin
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270102-ceph-fscrypt-rmw-hole-v1-1-2b4dcb7ba25d@clyso.com>
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMTQ6CQAxA4auQrmkyjCjGqxAWTi1OjcKkHf9Cu
- LujLr/FewsYq7DBoVpA+SEm81TQ1BVQPE5nRjkVg3e+c43zSJwijkb6Thn19sQ4Xxn9ptuGPYV
- 21wYobVIe5fX79sPfdg8Xpvydwbp+ABePyKN5AAAA
-X-Change-ID: 20270102-ceph-fscrypt-rmw-hole-2375b8cb464b
+Message-Id: <20270102-ceph-lazyio-dirty-range-enomem-v1-1-989b4e4f0687@clyso.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXNQQqDMBCF4avIrDsQR1ToVUoXaTLWKTWRiS1V8
+ e6muvzg8b8VEqtwgmuxgvJXksSQUV4KcL0NT0bx2UCGWlMaQsdjj2+7zBLRi04z6jHjEAcekJq
+ uqhtTk7cV5Mio3MnvOLjdT6fP48Vu+ldh23bcgOGdggAAAA==
+X-Change-ID: 20270102-ceph-lazyio-dirty-range-enomem-26f356052da3
 To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
  Viacheslav Dubeyko <slava@dubeyko.com>
 Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
- stable@vger.kernel.org, Xiubo Li <xiubo.li@clyso.com>
+ Xiubo Li <xiubo.li@clyso.com>
 X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798858104; l=7353;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798858229; l=3528;
  i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
- bh=VZThY7OsTNo229PwCpz5UWCtD377f089OW9N8qFjYC0=;
- b=5gtZ61u2Ay2Z7KKUzwSS0/tx9y5WfSbR/xNA0tXBiSPGxmAL2F9CQW8pgXv/jYbkuxZZQU9sV
- LcoChR50WDBCxX+o+TJc3nJTNshKA/s/bM6bHG2JKi38Jd4XdwSWPni
+ bh=wLd+rTzmwvEWPnsdHltvtMtkGO6T8yXqrqX87gycwHw=;
+ b=C1dN67uBMG2zDf3fZplgTHMMW/Vyy1cbw9KrFaRjNeWrIG9gbsyBQ3OamZQJACZ+pEpjPlIWJ
+ I+M368wUY4GA8ySvyiSDc+6erwDUeGfFO9wfpllYRhE5BX49MgWFDVZ
 X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
  pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
 X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-A synchronous write to part of a crypto block reads the block, decrypts it,
-copies the data over it and writes it back encrypted.  If the block is a
-hole there is no ciphertext: the sparse read puts nothing in the page and
-returns no extent.  The code then zeroes the page only up to the start of
-the block (nothing at all with 4K pages) if it is the first block, and
-decrypts the first and the last block regardless.  So the bytes around the
-data become garbage, which is written to the file: silent corruption of
-data that should read as zeroes.
+With lazy I/O the page around the data of a write may be stale: another
+client may have written there.  So a lazy I/O write into part of a clean
+folio gives it a dirty range, and writeback sends only that.
 
-If the object does not exist there is no decryption, but for the first
-block the same wrong range is zeroed.  What was in the newly allocated
-page is then written to the file, unless init_on_alloc has zeroed it.
+ceph_write_end() allocates the range, unless the folio was not read in.
+If that fails, the whole folio is written back, and the stale bytes
+overwrite the data of the other client.  A small GFP_NOFS allocation
+hardly ever fails, but if it does the data is lost without an error.
 
-Zero the whole block in both cases, and only decrypt a block that was read.
-Put that in a helper, as the first and the last block need the same.
+Allocate the range in ceph_write_begin(), where the write can still fail
+with -ENOMEM.  ceph_write_begin_noread() has mostly allocated it already,
+and it was freed again if the folio turned out to be uptodate: pass it on
+instead, and note in it whether the folio was read.
 
-Tested with a test_dummy_encryption mount, 4M objects and a second client
-that has the file open, which makes the writes synchronous.  Each write is
-compared with what the second client reads, 20 tries each, number of tries
-with wrong data (release kernel, init_on_alloc=0, Ceph main 764a27d2e60b):
+Tested with a test-only parameter that makes the allocations fail.  Client
+A has a clean page cached, client B changes 100 bytes of it, then A writes
+100 other bytes of the page while the allocation fails (KASAN kernel, both
+mounts with -o lazyio, Ceph main 764a27d2e60b, 20 tries):
 
-  written to                            without this patch   with it
-  a hole in an existing object
-    50 bytes at 100 of a block                          20         0
-    50 bytes at 0 of a block                            20         0
-    the last 96 bytes of a block                        20         0
-    3000 bytes over two blocks                          20         0
-  a missing object
-    50 bytes at 100 of a block                          20         0
-    50 bytes at 0 of a block                             0         0
-    the last 96 bytes of a block                        20         0
-    3000 bytes over two blocks                          20         0
-  3000 bytes over two blocks
-    data and data                                        0         0
-    data and a hole                                     20         0
-    a hole and data                                     20         0
+                           without this patch   with it
+  write of A                         succeeds   -ENOMEM
+  data of B lost                           20         0
 
-With init_on_alloc=1 the writes to a missing object are right without this
-patch too, those to a hole in an existing object are not.
+With the patch A's write then works when it is tried again.
 
-Fixes: 33a5f1709a44 ("ceph: add read/modify/write to ceph_sync_write")
-Cc: stable@vger.kernel.org
+Fixes: 56102721df82 ("ceph: write back only the dirty bytes of a lazy I/O write")
 Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
 ---
-Testing this needs "ceph: don't decrypt a sync read that found no object",
-sent separately: without it, reading a hole can crash the kernel.  The two
-patches do not depend on each other otherwise.
+The commit this fixes was merged after v7.4, so there is no Cc: stable.
 ---
- fs/ceph/file.c | 109 ++++++++++++++++++++++++++-------------------------------
- 1 file changed, 49 insertions(+), 60 deletions(-)
+ fs/ceph/addr.c | 27 ++++++++++++++++++++-------
+ 1 file changed, 20 insertions(+), 7 deletions(-)
 
-diff --git a/fs/ceph/file.c b/fs/ceph/file.c
-index 09993acee60a..3b7cdc3577a3 100644
---- a/fs/ceph/file.c
-+++ b/fs/ceph/file.c
-@@ -1854,6 +1854,37 @@ ceph_direct_read_write(struct kiocb *iocb, struct iov_iter *iter,
- 	return ret;
- }
+diff --git a/fs/ceph/addr.c b/fs/ceph/addr.c
+index 7ded6c7d5bc8..34903c43c0cb 100644
+--- a/fs/ceph/addr.c
++++ b/fs/ceph/addr.c
+@@ -91,6 +91,7 @@ struct ceph_dirty_range {
+ 	struct ceph_snap_context *snapc;
+ 	unsigned int start, end;	/* dirty bytes within the folio */
+ 	bool whole;			/* dirtied as a whole after all */
++	bool noread;			/* from ceph_write_begin_noread() */
+ 	struct rcu_head rcu;
+ };
  
-+static void ceph_fscrypt_zero_block(struct page *page, u64 pos)
-+{
-+	unsigned int off = offset_in_page(pos);
-+
-+	zero_user_segment(page, off, off + CEPH_FSCRYPT_BLOCK_SIZE);
-+}
-+
-+/*
-+ * Prepare the crypto block at @pos for a partial overwrite, after the sparse
-+ * read @op of just that block: decrypt it, or zero it if it is a hole.  There
-+ * is no ciphertext for a hole, and nothing was received into the page.
-+ */
-+static int ceph_fscrypt_rmw_block(struct inode *inode,
-+				  struct ceph_osd_req_op *op,
-+				  struct page *page, u64 pos)
-+{
-+	if (op->extent.sparse_ext_cnt == 0) {
-+		ceph_fscrypt_zero_block(page, pos);
-+		return 0;
-+	}
-+
-+	if (op->extent.sparse_ext_cnt != 1 ||
-+	    ceph_sparse_ext_map_end(op) != CEPH_FSCRYPT_BLOCK_SIZE)
-+		return -EIO;
-+
-+	return ceph_fscrypt_decrypt_block_inplace(inode, page,
-+						  CEPH_FSCRYPT_BLOCK_SIZE,
-+						  offset_in_page(pos),
-+						  pos >> CEPH_FSCRYPT_BLOCK_SHIFT);
-+}
-+
- /*
-  * Synchronous write, straight from __user pointer or user pages.
-  *
-@@ -2052,16 +2083,14 @@ ceph_sync_write(struct kiocb *iocb, struct iov_iter *from, loff_t pos,
- 				ret = 0;
- 
- 				/*
--				 * zero out the soon-to-be uncopied parts of the
--				 * first and last pages.
-+				 * zero out the first and last blocks, the data
-+				 * is copied over them.
- 				 */
- 				if (first)
--					zero_user_segment(pages[0], 0,
--							  offset_in_page(first_pos));
-+					ceph_fscrypt_zero_block(pages[0], first_pos);
- 				if (last)
--					zero_user_segment(pages[num_pages - 1],
--							  offset_in_page(last_pos),
--							  PAGE_SIZE);
-+					ceph_fscrypt_zero_block(pages[num_pages - 1],
-+								last_pos);
- 			} else {
- 				if (ret < 0) {
- 					ceph_osdc_put_request(req);
-@@ -2069,66 +2098,26 @@ ceph_sync_write(struct kiocb *iocb, struct iov_iter *from, loff_t pos,
- 					break;
- 				}
- 
--				op = &req->r_ops[0];
--				if (op->extent.sparse_ext_cnt == 0) {
--					if (first)
--						zero_user_segment(pages[0], 0,
--								  offset_in_page(first_pos));
--					else
--						zero_user_segment(pages[num_pages - 1],
--								  offset_in_page(last_pos),
--								  PAGE_SIZE);
--				} else if (op->extent.sparse_ext_cnt != 1 ||
--					   ceph_sparse_ext_map_end(op) !=
--						CEPH_FSCRYPT_BLOCK_SIZE) {
--					ret = -EIO;
--					ceph_osdc_put_request(req);
--					ceph_release_page_vector(pages, num_pages);
--					break;
--				}
--
--				if (first && last) {
--					op = &req->r_ops[1];
--					if (op->extent.sparse_ext_cnt == 0) {
--						zero_user_segment(pages[num_pages - 1],
--								  offset_in_page(last_pos),
--								  PAGE_SIZE);
--					} else if (op->extent.sparse_ext_cnt != 1 ||
--						   ceph_sparse_ext_map_end(op) !=
--							CEPH_FSCRYPT_BLOCK_SIZE) {
--						ret = -EIO;
--						ceph_osdc_put_request(req);
--						ceph_release_page_vector(pages, num_pages);
--						break;
--					}
--				}
--
- 				/* Grab assert version. It must be non-zero. */
- 				assert_ver = req->r_version;
- 				WARN_ON_ONCE(ret > 0 && assert_ver == 0);
- 
--				ceph_osdc_put_request(req);
-+				op = &req->r_ops[0];
- 				if (first) {
--					ret = ceph_fscrypt_decrypt_block_inplace(inode,
--							pages[0], CEPH_FSCRYPT_BLOCK_SIZE,
--							offset_in_page(first_pos),
--							first_pos >> CEPH_FSCRYPT_BLOCK_SHIFT);
--					if (ret < 0) {
--						ceph_release_page_vector(pages, num_pages);
--						break;
--					}
-+					ret = ceph_fscrypt_rmw_block(inode, op, pages[0],
-+								     first_pos);
-+					op++;
- 				}
--				if (last) {
--					ret = ceph_fscrypt_decrypt_block_inplace(inode,
--							pages[num_pages - 1],
--							CEPH_FSCRYPT_BLOCK_SIZE,
--							offset_in_page(last_pos),
--							last_pos >> CEPH_FSCRYPT_BLOCK_SHIFT);
--					if (ret < 0) {
--						ceph_release_page_vector(pages, num_pages);
--						break;
--					}
-+				if (ret >= 0 && last)
-+					ret = ceph_fscrypt_rmw_block(inode, op,
-+								     pages[num_pages - 1],
-+								     last_pos);
-+				if (ret < 0) {
-+					ceph_osdc_put_request(req);
-+					ceph_release_page_vector(pages, num_pages);
-+					break;
- 				}
-+				ceph_osdc_put_request(req);
- 			}
+@@ -2557,13 +2558,25 @@ static int ceph_write_begin(const struct kiocb *iocb,
  		}
+ 	}
  
+-	if (noread) {
+-		/* not read: ceph_write_end() starts or widens the range */
+-		*fsdata = dr;
+-	} else {
+-		kfree(dr);
+-		folio_wait_private_2(*foliop); /* [DEPRECATED] */
++	/*
++	 * ceph_write_end() starts the range of a clean folio, and cannot fail
++	 * the write any more: get it now, or the folio would go out whole,
++	 * other clients' data with it.
++	 */
++	if (lazy && !dr && !folio_test_dirty(*foliop) && !IS_ENCRYPTED(inode)) {
++		dr = kmalloc_obj(*dr, GFP_NOFS);
++		if (!dr) {
++			folio_unlock(*foliop);
++			folio_put(*foliop);
++			*foliop = NULL;
++			return -ENOMEM;
++		}
+ 	}
++	if (dr)
++		dr->noread = noread;
++	*fsdata = dr;
++	if (!noread)
++		folio_wait_private_2(*foliop); /* [DEPRECATED] */
+ 	WARN_ON_ONCE(!folio_test_locked(*foliop));
+ 	return 0;
+ }
+@@ -2582,7 +2595,7 @@ static int ceph_write_end(const struct kiocb *iocb,
+ 	struct ceph_client *cl = ceph_inode_to_client(inode);
+ 	struct ceph_dirty_range *dr = fsdata;
+ 	bool check_cap = false, was_dirty, lazy = ceph_file_is_lazy(file);
+-	bool noread = dr;
++	bool noread = dr && dr->noread;
+ 
+ 	doutc(cl, "%llx.%llx file %p folio %p %d~%d (%d)\n", ceph_vinop(inode),
+ 	      file, folio, (int)pos, (int)copied, (int)len);
 
 ---
 base-commit: 5f079b892c317c89c2dbc0d0135e55b33d11a9dc
-change-id: 20270102-ceph-fscrypt-rmw-hole-2375b8cb464b
+change-id: 20270102-ceph-lazyio-dirty-range-enomem-26f356052da3
 
 Best regards,
 --  
