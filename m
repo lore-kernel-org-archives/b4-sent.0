@@ -1,90 +1,125 @@
-From: Xiubo Li <xiubo.li@clyso.com>
-Date: Sat, 02 Jan 2027 05:24:36 +0100
-Subject: [PATCH v6 3/3] libceph: advertise SERVER_REEF
+From: Edward Jessen <edwardjessen@gmail.com>
+Subject: [PATCH v3 0/4] media: venus: CP IOVA and HFI 1xx/3xx encoder
+ buffer fixes
+Date: Fri, 01 Jan 2027 22:27:12 -0600
+Message-Id: <20270101-venus-hfi3xx-v3-0-723af9df0770@gmail.com>
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270102-b4-libceph-upmap-primary-v6-3-e678bc3fc8a7@clyso.com>
-References: <20270102-b4-libceph-upmap-primary-v6-0-e678bc3fc8a7@clyso.com>
-In-Reply-To: <20270102-b4-libceph-upmap-primary-v6-0-e678bc3fc8a7@clyso.com>
-To: Ilya Dryomov <idryomov@gmail.com>, Alex Markuze <amarkuze@redhat.com>, 
- Viacheslav Dubeyko <slava@dubeyko.com>
-Cc: ceph-devel@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Xiubo Li <xiubo.li@clyso.com>
-X-Mailer: b4 0.15.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798863880; l=3156;
- i=xiubo.li@clyso.com; s=20260625; h=from:subject:message-id;
- bh=UlSPXT5LKbM68fvpA3AoOqo5WRMIpeEmI8oGxpSoJEs=;
- b=rd5kHx4Sa9g9cGoQ492Ma+EzEAi4jRkqasUI2ZqtJpr1G0Dg4E0Pi8zRgu0yhcNjz5LfgKVeP
- mz6PZ3veSZiBS0FWeca2gbFSAqRyAQQ0yZ29Am+GrSiUuJW2Ue2SfAC
-X-Developer-Key: i=xiubo.li@clyso.com; a=ed25519;
- pk=V3NGr0AgAopiUhaLY51ipBkLN5LlcLhjOEfLEq1RoZ8=
-X-Endpoint-Received: by B4 Relay for xiubo.li@clyso.com/20260625 with auth_id=840
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/32NwQ6CMBAFf4X0bE23jWI9+R/GQykLrBFqWmgwh
+ H+3xZMHPU7yZt7CAnrCwM7FwjxGCuSGBGpXMNuZoUVOdWImhSwFCOARhynwriE1z1yX1hgDIMG
+ ULClPjw3NW+56+3CYqjvaMTfyoqMwOv/a/iLk3Y90BC64ruGgBciTBH1pe0OPvXU9y+ko/8kyy
+ YDHCqxQtVJf8rqub868ckr3AAAA
+X-Change-ID: 20270101-venus-hfi3xx-97caaa1121a7
+To: Vikash Garodia <vikash.garodia@oss.qualcomm.com>, 
+ Dikshita Agarwal <dikshita.agarwal@oss.qualcomm.com>, 
+ Bryan O'Donoghue <bod@kernel.org>, 
+ Mauro Carvalho Chehab <mchehab@kernel.org>, 
+ Vishnu Reddy <busanna.reddy@oss.qualcomm.com>, 
+ Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>, 
+ Stanimir Varbanov <stanimir.varbanov@linaro.org>, 
+ Hans Verkuil <hverkuil@kernel.org>, Tomasz Figa <tfiga@chromium.org>, 
+ Alexandre Courbot <acourbot@chromium.org>
+Cc: linux-media@vger.kernel.org, linux-arm-msm@vger.kernel.org, 
+ Mauro Carvalho Chehab <mchehab+samsung@kernel.org>, 
+ Edward Jessen <edwardjessen@gmail.com>
+X-Mailer: b4 0.16.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798864032; l=4391;
+ i=edwardjessen@gmail.com; h=from:subject:message-id;
+ bh=AfMjgCMxl2PYKZpxYEOiRCDlS+mInruD2NSdFrWi1Es=;
+ b=3P93voTYCjrsWFJL85wOXsB43h16DKRgRn4ct3fBAx2frKqOwlr99j0SnNMApd2mPC8LCZRmN
+ Yu1yZDtGw/lByu8wjyOPYnv6zMTJ3qbT9j2yeogiSwKaTopTXlNM0bW
+X-Developer-Key: i=edwardjessen@gmail.com; a=ed25519;
+ pk=i/CaLjB/3M5LmIrYjEEcl4NadtmQXb5CS2fgn8A5PkQ=
+X-Endpoint-Received: by B4 Relay for edwardjessen@gmail.com/default with auth_id=2081
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Once the OSDMap holds a pg_upmap_primary entry, the monitors require
-the SERVER_REEF feature from every client, and "ceph osd
-set-require-min-compat-client reef", which pg-upmap-primary needs
-first, is refused while clients without it are connected.  So a
-cluster with kernel clients cannot use the read balancer, and a kernel
-client cannot connect to a cluster that already uses it.
+This series fixes CP IOVA reservation and HFI 1xx/3xx encoder buffer
+handling uncovered during Venus 4.4 bring-up on SDM630 (Motorola Moto X4,
+sdm630-motorola-payton).
 
-SERVER_REEF reuses bit 31, whose first incarnation MON_SINGLE_PAXOS is
-retired.  Towards clients it only selects the OSDMap encodings that
-carry pg_upmap_primary, which libceph decodes now, so advertise it.
+Tested on Motorola Moto X4 (XT1900-1, SDM630 / Venus 4.4 /
+VIDEO.VE.4.4-00060): verified REQBUFS restricts capture to VB2_MMAP with
+dynamic HFI_BUFFER_OUTPUT sizing (4 buffers) even with
+autosuspend_delay_ms=0, VIDIOC_CREATE_BUFS returns -ENOTTY,
+STREAMOFF/STREAMON reuse without re-running REQBUFS encodes cleanly on
+the reused static capture buffers, and back-to-back GStreamer
+v4l2h264enc 720p30 H.264 encodes validate cleanly in ffmpeg with zero
+dmesg errors.
 
-Tested on a 3-OSD tentacle cluster with the read balancer
-(osdmaptool --read) applied to its pools.  Without this series the
-monitors drop the session ("missing required protocol features",
-0x80000000), so neither a CephFS mount nor an rbd map succeeds.  With
-it, both work; after the full map at mount time and after a burst of
-22 incrementals the kernel's pg_upmap_primary list matches the
-cluster's, all reads and writes of a PG go to the chosen primary, and
-no OSD logs a misdirected op.
+Tool-Generated Content Disclosure: Patches and commit messages were
+reworked with assistance from Google Antigravity addressing Sashiko AI
+review feedback on v1 and v2; reviewed, hardware-tested, and signed off
+by Edward Jessen.
 
-krbd fio on a 128-PG pool whose primaries were split 40/48/40, and
-43/43/42 after the read balancer added 5 entries (O_DIRECT, 30 s,
-median of 3 runs, MiB/s with p99 latency):
-
-  +-----------------------------+------------------+------------------+
-  |                             | primary reads    | read balancer    |
-  +-----------------------------+------------------+------------------+
-  | 4M seq read, 4 x qd16       | 4713 (163 ms)    | 4995 (128 ms)    |
-  | 4K random read, 4 x qd32    |  586 (1.93 ms)   |  594 (1.73 ms)   |
-  +-----------------------------+------------------+------------------+
-
-4K random writes do not change beyond the run-to-run spread.  The gain
-follows how uneven the primaries were: the busiest OSD went from 37.5%
-to 33.6% of the primaries here.
-
-Signed-off-by: Xiubo Li <xiubo.li@clyso.com>
+Signed-off-by: Edward Jessen <edwardjessen@gmail.com>
 ---
- include/linux/ceph/ceph_features.h | 4 +++-
- 1 file changed, 3 insertions(+), 1 deletion(-)
+Changes in v3:
+- Patch 1 (core): Only expand the IOVA reservation to core->res->cp_size
+  when no video-firmware child DT node is present, preserving usable
+  IOVA space on non-TZ platforms such as sc7180-trogdor.
+- Patch 3 (helpers/venc): New patch keeping capture buffers on
+  inst->registeredbufs across venus_helper_unregister_bufs() /
+  venus_helper_vb2_stop_streaming() and re-initializing the encoder HFI
+  session in venc_start_streaming() so STREAMON retries and
+  STREAMOFF/STREAMON reuse work in static buffer mode.
+- Patch 4 (venc): Account for hfi_bufreq_get_count_min() in
+  venc_cap_num_buffers(), keep runtime PM held across buffer-requirement
+  queries in venc_queue_setup(), and deinit/abort the HFI session on
+  error when no buffers are allocated yet.
+- Link to v2: https://patch.msgid.link/20270101-venus-hfi3xx-v2-0-1e6b1c03d339@gmail.com
 
-diff --git a/include/linux/ceph/ceph_features.h b/include/linux/ceph/ceph_features.h
-index 1e4dce93a8a1..9202749a820d 100644
---- a/include/linux/ceph/ceph_features.h
-+++ b/include/linux/ceph/ceph_features.h
-@@ -118,7 +118,8 @@ DEFINE_CEPH_FEATURE_RETIRED(28, 1, OSD_HBMSGS, HAMMER, JEWEL)
- DEFINE_CEPH_FEATURE(28, 2, SERVER_MIMIC)
- DEFINE_CEPH_FEATURE(29, 1, MDSENC)
- DEFINE_CEPH_FEATURE(30, 1, OSDHASHPSPOOL)
--DEFINE_CEPH_FEATURE(31, 1, MON_SINGLE_PAXOS)  // deprecate me
-+DEFINE_CEPH_FEATURE_RETIRED(31, 1, MON_SINGLE_PAXOS, NAUTILUS, PACIFIC)
-+DEFINE_CEPH_FEATURE(31, 3, SERVER_REEF)
- DEFINE_CEPH_FEATURE_RETIRED(32, 1, OSD_SNAPMAPPER, JEWEL, LUMINOUS)
- 
- DEFINE_CEPH_FEATURE_RETIRED(33, 1, MON_SCRUB, JEWEL, LUMINOUS)
-@@ -210,6 +211,7 @@ DEFINE_CEPH_FEATURE_DEPRECATED(63, 1, RESERVED_BROKEN, LUMINOUS) // client-facin
- 	 CEPH_FEATURE_CRUSH_TUNABLES2 |		\
- 	 CEPH_FEATURE_REPLY_CREATE_INODE |	\
- 	 CEPH_FEATURE_SERVER_MIMIC |		\
-+	 CEPH_FEATURE_SERVER_REEF |		\
- 	 CEPH_FEATURE_MDSENC |			\
- 	 CEPH_FEATURE_OSDHASHPSPOOL |		\
- 	 CEPH_FEATURE_OSD_CACHEPOOL |		\
+Changes in v2:
+- Patch 1 (core): Dropped the IS_V3() guard so HFI 4xx platforms with
+  cp_size > VENUS_NP_RESERVE_IOVA_SIZE are also covered, and added the
+  Fixes tag (953439251b59).
+- Patch 2 (venc): Split out the m2m double-submit fix, set
+  inst->enc_state = VENUS_ENC_STATE_ENCODING before submitting initial
+  buffers, signal venus_helper_vb2_queue_error() and return 0 on initial
+  submit failure so stop_streaming() tears down HFI cleanly, removed the
+  now-unused venus_helper_m2m_device_run() helper, and added the Fixes
+  tag (aaaa93eda64b).
+- Patch 3 (venc): Split out static capture mode on HFI 1xx/3xx,
+  restricted dst_vq->io_modes to VB2_MMAP on IS_V1() || IS_V3(), disabled
+  VIDIOC_CREATE_BUFS cleanly via v4l2_disable_ioctl() in venc_probe()
+  (verified with GStreamer v4l2bufferpool), queried HFI_BUFFER_OUTPUT
+  dynamically via venc_cap_num_buffers(), and added the Fixes tag
+  (f03835204f70).
+- Dropped v1 Patch 3/3 (untagged EOS FBD) to redesign separately after
+  Sashiko review identified locking, DPB, and startup-state issues.
+- Link to v1: https://patch.msgid.link/20270101-venus-hfi3xx-v1-0-9d1590128219@gmail.com
 
--- 
-2.53.0
+To: Vikash Garodia <vikash.garodia@oss.qualcomm.com>
+To: Dikshita Agarwal <dikshita.agarwal@oss.qualcomm.com>
+To: Bryan O'Donoghue <bod@kernel.org>
+To: Mauro Carvalho Chehab <mchehab@kernel.org>
+To: Vishnu Reddy <busanna.reddy@oss.qualcomm.com>
+To: Dmitry Baryshkov <dmitry.baryshkov@oss.qualcomm.com>
+To: Stanimir Varbanov <stanimir.varbanov@linaro.org>
+To: Hans Verkuil <hverkuil@kernel.org>
+To: Tomasz Figa <tfiga@chromium.org>
+To: Alexandre Courbot <acourbot@chromium.org>
+Cc: linux-media@vger.kernel.org
+Cc: linux-arm-msm@vger.kernel.org
+Cc: Mauro Carvalho Chehab <mchehab+samsung@kernel.org>
+
+---
+Edward Jessen (4):
+      media: venus: core: reserve full CP IOVA region
+      media: venus: venc: avoid double-submitting buffers in m2m device_run
+      media: venus: keep registeredbufs and re-init encoder session on STREAMON
+      media: venus: venc: use static capture buffer mode on HFI 1xx/3xx
+
+ drivers/media/platform/qcom/venus/core.c    | 12 ++++-
+ drivers/media/platform/qcom/venus/helpers.c | 40 +++++-----------
+ drivers/media/platform/qcom/venus/helpers.h |  1 -
+ drivers/media/platform/qcom/venus/venc.c    | 72 +++++++++++++++++++++++++----
+ 4 files changed, 84 insertions(+), 41 deletions(-)
+---
+base-commit: 87b69755cfd30f028f8f8822a7f1ea88036f7d88
+change-id: 20270101-venus-hfi3xx-97caaa1121a7
+
+Best regards,
+--  
+Edward Jessen <edwardjessen@gmail.com>
 
