@@ -1,11 +1,11 @@
 From: Anatoliy Oleinikov <admin@wizle.tech>
-Date: Sat, 02 Jan 2027 00:37:29 +0000
-Subject: [PATCH wireless 1/2] wifi: mac80211: validate NSS, bandwidth and
- HE GI in ieee80211_get_rate_duration()
+Date: Sat, 02 Jan 2027 00:37:30 +0000
+Subject: [PATCH wireless 2/2] wifi: mac80211: include EHT in maximum AQL
+ aggregation
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270102-mac80211-airtime-fixes-v1-1-0889005a77f7@wizle.tech>
+Message-Id: <20270102-mac80211-airtime-fixes-v1-2-0889005a77f7@wizle.tech>
 References: <20270102-mac80211-airtime-fixes-v1-0-0889005a77f7@wizle.tech>
 In-Reply-To: <20270102-mac80211-airtime-fixes-v1-0-0889005a77f7@wizle.tech>
 To: Johannes Berg <johannes@sipsolutions.net>, 
@@ -16,97 +16,59 @@ To: Johannes Berg <johannes@sipsolutions.net>,
 Cc: linux-wireless@vger.kernel.org, Felix Fietkau <nbd@nbd.name>, 
  stable@vger.kernel.org, Anatoliy Oleinikov <admin@wizle.tech>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798850250; l=3326;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798850250; l=1891;
  i=admin@wizle.tech; s=20261202; h=from:subject:message-id;
- bh=l3gOLpd3LYBpwep/2v/VPaqLjAT8av6nN+qpQsAZU+o=;
- b=x7XUqYqEFVYaEoZU6UGwu9zUDNaRQ03iO8hXHRxv8jB1j+cm34XPT1S6nnOKsBewYJW4AwhMe
- XXyaES31zcDD8GsJBghCbsRAETfXbxUTqVlrHxa46+8xyS7PYUpPJxd
+ bh=5FtKs1ElryAjw69KwkQCfu4RQdIT/jECh7pTEXItaP8=;
+ b=PK6oQDe8gFHkQnrWXunkOQ4MBjxJFTS+mRO0zzRd+eu2+4/MCV0f+F6LUCW1/JEpHTPXB89nZ
+ 736iF8kuSkGC+15xzUCG8es1bLaZZhlwmD2JUQFiVAL8Uy0gs4X/LLY
 X-Developer-Key: i=admin@wizle.tech; a=ed25519;
  pk=hbyYTn3b70/Mc+SQK74Eisxf7NdLpEDQYKQqi8345mA=
 X-Endpoint-Received: by B4 Relay for admin@wizle.tech/20261202 with auth_id=1720
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-ieee80211_get_rate_duration() computes an index into airtime_mcs_groups
-from the stream count, guard interval and bandwidth of a rate. The table
-holds the groups of all encodings back to back: HT in 0-15, VHT in
-16-47, HE in 48-143 and EHT in 144-263. A value that the encoding does
-not support selects a group of another rate, often of another encoding,
-and gives a plausible but wrong duration:
+ieee80211_rate_expected_tx_airtime() spreads the PHY overhead over an
+assumed number of aggregated frames. For the fastest rates, where the
+data of an average frame takes at most 20 us, it assumes 64 frames for
+HE but only 32 for HT and VHT. EHT was added to the rate tables, but not
+to this check, so it is handled like HT and VHT. EHT aggregates at least
+as much as HE, so this doubles the overhead per frame for no reason.
 
-- HE guard interval 3 selects the next wider bandwidth with a 0.8 us
-  guard interval. At 160 MHz, it selects EHT 20 MHz (groups 144-151).
-- No streams selects the group before the intended one. With the first
-  guard interval at 20 MHz, that is HT40 (group 15) for VHT, VHT 160 MHz
-  (group 47) for HE and HE 160 MHz (group 143) for EHT. Otherwise, it is
-  the group with the most streams of the previous guard interval or
-  bandwidth.
-- HT at 80, 160 or 320 MHz selects VHT at 20, 40 or 80 MHz (groups
-  16-39), VHT at 320 MHz selects HE at 20 MHz (groups 48-55), and HE at
-  320 MHz selects EHT at 20 MHz (groups 144-167).
+For a 1024 byte frame with 2 streams and a 0.8 us guard interval, this
+gives, in units of 1/1024 us:
 
-All of these stay within the table, so this is not an out-of-bounds
-read, unlike the EHT guard interval fixed by commit 582edbdbc5d2 ("wifi:
-mac80211: reject invalid EHT guard intervals in airtime estimates").
+                       data   overhead        total
+  HE  160 MHz MCS 11   3495        704         4199
+  EHT 160 MHz MCS 11   3495       1408 -> 704  4903 -> 4199
+  EHT 320 MHz MCS 13   1455       1408 -> 704  2863 -> 2159
 
-mt7915, mt7921 and mt7925 copy the 2-bit guard interval field of the
-hardware rate table to he_gi without a check. ath11k and ath12k fall back
-to the NSS known from the association if they have no better value, and
-do not check that it is set. The TX status validation does not look at
-HE and EHT rates, so both can reach this function. I do not know of a
-driver that reports an unsupported bandwidth, but the exported
-ieee80211_calc_rx_airtime() does not rule it out either.
+So the estimate for EHT is about 17% above HE at the same PHY rate, and
+about 33% too high for the 320 MHz rate. AQL then lets fewer frames into
+the hardware queues, and the expected throughput derived from this
+estimate is about 14% and 25% too low.
 
-Return 0 in all of these cases, as for an invalid EHT guard interval.
-Do not warn, as the values come from the hardware or the firmware.
+Use the same aggregation size for EHT as for HE.
 
-Found by code inspection.
-
-Fixes: db3e1c40cf2f ("mac80211: Import airtime calculation code from mt76")
 Fixes: 3702a33216e6 ("wifi: mac80211: introduce EHT rate support in AQL airtime")
 Cc: stable@vger.kernel.org
 Signed-off-by: Anatoliy Oleinikov <admin@wizle.tech>
 ---
- net/mac80211/airtime.c | 10 ++++++++++
- 1 file changed, 10 insertions(+)
+ net/mac80211/airtime.c | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
 
 diff --git a/net/mac80211/airtime.c b/net/mac80211/airtime.c
-index c31540ff42e0c..fb3cabbcff77f 100644
+index fb3cabbcff77f..595f125e5d116 100644
 --- a/net/mac80211/airtime.c
 +++ b/net/mac80211/airtime.c
-@@ -535,16 +535,23 @@ static u32 ieee80211_get_rate_duration(struct ieee80211_hw *hw,
- 
- 	switch (status->encoding) {
- 	case RX_ENC_VHT:
-+		if (bw > BW_160)
-+			return 0;
- 		streams = status->nss;
- 		idx = status->rate_idx;
- 		group = VHT_GROUP_IDX(streams, sgi, bw);
- 		break;
- 	case RX_ENC_HT:
-+		if (bw > BW_40)
-+			return 0;
- 		streams = ((status->rate_idx >> 3) & 3) + 1;
- 		idx = status->rate_idx & 7;
- 		group = HT_GROUP_IDX(streams, sgi, bw);
- 		break;
- 	case RX_ENC_HE:
-+		if (bw > BW_160 ||
-+		    status->he_gi > NL80211_RATE_INFO_HE_GI_3_2)
-+			return 0;
- 		streams = status->nss;
- 		idx = status->rate_idx;
- 		group = HE_GROUP_IDX(streams, status->he_gi, bw);
-@@ -561,6 +568,9 @@ static u32 ieee80211_get_rate_duration(struct ieee80211_hw *hw,
- 		return 0;
- 	}
- 
-+	if (!streams)
-+		return 0;
-+
- 	switch (status->encoding) {
- 	case RX_ENC_EHT:
- 	case RX_ENC_HE:
+@@ -817,7 +817,8 @@ u32 ieee80211_rate_expected_tx_airtime(struct ieee80211_hw *hw,
+ 		agg_shift = 3;
+ 	else if (duration > 70 * 1024) /* <= VHT20 MCS5 2S */
+ 		agg_shift = 4;
+-	else if (stat.encoding != RX_ENC_HE ||
++	else if ((stat.encoding != RX_ENC_HE &&
++		  stat.encoding != RX_ENC_EHT) ||
+ 		 duration > 20 * 1024) /* <= HE40 MCS6 2S */
+ 		agg_shift = 5;
+ 	else
 
 -- 
 2.47.3
