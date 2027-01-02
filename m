@@ -1,11 +1,11 @@
 From: Joseph Morse <still_@mailum.com>
-Date: Sat, 02 Jan 2027 12:25:50 -0500
-Subject: [PATCH 2/3] iio: proximity: srf08: use guard(mutex) and
+Date: Sat, 02 Jan 2027 12:25:51 -0500
+Subject: [PATCH 3/3] iio: amplifiers: hmc425a: use guard(mutex) and
  scoped_guard() for locking
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270102-iio-guard-mutex-series-v1-2-53fb28228eef@mailum.com>
+Message-Id: <20270102-iio-guard-mutex-series-v1-3-53fb28228eef@mailum.com>
 References: <20270102-iio-guard-mutex-series-v1-0-53fb28228eef@mailum.com>
 In-Reply-To: <20270102-iio-guard-mutex-series-v1-0-53fb28228eef@mailum.com>
 To: =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>, 
@@ -15,142 +15,122 @@ To: =?utf-8?q?Nuno_S=C3=A1?= <nuno.sa@analog.com>,
 Cc: linux@analog.com, linux-iio@vger.kernel.org, 
  Joseph Morse <still_@mailum.com>
 X-Mailer: b4 0.14.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798910767; l=3864;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798910767; l=2968;
  i=still_@mailum.com; h=from:subject:message-id;
- bh=NhioDNetfhV5AfJszJtryIi+BW0WXlBIXtrHu+dY854=;
- b=1r2qCOTcpjBeBr1d0FMzF+TGWdAsCHPUFhKa06DwfZWTX3q2GaNQIz0uDBghqUWdkY+/e7C95
- JsLpTiz4VT3DxBgb/UyRStGhyDMKoO5cFfkY/EQZOAu1kbyzjt20S2j
+ bh=OWg8J7peCaZLyq8bn6mGyeKKPB4ruF/g5skkoCxRu5Q=;
+ b=nRr0OU8Z2+0jjCGtDqz9TK88h6QRSpsXYXKtaPQZTGCWeonAzqgBK83FhBjhYb4vkMXaBbcu2
+ Nzs5FPlcw1uDWaChHEpTAHvqpAdSEzqpM2xweL0oYPsrrGg60gdBzTb
 X-Developer-Key: i=still_@mailum.com; a=ed25519;
  pk=d7bcGc+qnTDxWd1aJoR3V3NFdLQI+2CPCFcfY0+641o=
 X-Endpoint-Received: by B4 Relay for still_@mailum.com/default with auth_id=2077
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Replace manual mutex_lock() and mutex_unlock() calls in srf08 with
-guard(mutex) and scoped_guard(mutex). Right now, functions like
-srf08_read_ranging(), srf08_write_range_mm(), and
-srf08_write_sensitivity() have to repeat mutex_unlock() before every
-single error return. Switching to guard(mutex) lets the compiler drop the
-lock automatically as soon as each function exits, while scoped_guard()
-keeps the buffer push in srf08_trigger_handler() neatly wrapped without
-jumping over a goto label. This trims repetitive unlock boilerplate and
-ensures future edits cannot accidentally return with data->lock still
-held. Include linux/cleanup.h and linux/mutex.h explicitly.
+Replace manual mutex_lock() and mutex_unlock() calls with guard(mutex)
+and scoped_guard(mutex) in the read, write, and powerdown callbacks.
+This lets each branch return directly instead of breaking out to a
+shared unlock dance at the bottom of the function. As a bonus, nobody
+can accidentally add a new early return later and leave the mutex
+locked forever.
 
 Signed-off-by: Joseph Morse <still_@mailum.com>
 ---
- drivers/iio/proximity/srf08.c | 27 +++++++++------------------
- 1 file changed, 9 insertions(+), 18 deletions(-)
+ drivers/iio/amplifiers/hmc425a.c | 42 +++++++++++++++++++---------------------
+ 1 file changed, 20 insertions(+), 22 deletions(-)
 
-diff --git a/drivers/iio/proximity/srf08.c b/drivers/iio/proximity/srf08.c
-index 35eb3fd7e700c42043b55abbf7ff55dd58112111..1fb02f2f2946e7b4acc120d4790862a14d070273 100644
---- a/drivers/iio/proximity/srf08.c
-+++ b/drivers/iio/proximity/srf08.c
-@@ -12,10 +12,12 @@
-  * https://www.robot-electronics.co.uk/htm/srf02tech.htm
+diff --git a/drivers/iio/amplifiers/hmc425a.c b/drivers/iio/amplifiers/hmc425a.c
+index 85bfc8dcc5fb00b0b0753ceee5bfae90b7dd171a..094ee64a70f22b9b51f4dfabbb430ad37c242d54 100644
+--- a/drivers/iio/amplifiers/hmc425a.c
++++ b/drivers/iio/amplifiers/hmc425a.c
+@@ -6,6 +6,7 @@
   */
  
+ #include <linux/bits.h>
 +#include <linux/cleanup.h>
+ #include <linux/bitops.h>
+ #include <linux/device.h>
  #include <linux/err.h>
- #include <linux/i2c.h>
- #include <linux/delay.h>
+@@ -15,6 +16,7 @@
+ #include <linux/kernel.h>
+ #include <linux/math.h>
  #include <linux/module.h>
 +#include <linux/mutex.h>
- #include <linux/bitops.h>
- #include <linux/iio/iio.h>
- #include <linux/iio/sysfs.h>
-@@ -120,13 +122,12 @@ static int srf08_read_ranging(struct srf08_data *data)
- 	int ret, i;
- 	int waittime;
+ #include <linux/platform_device.h>
+ #include <linux/property.h>
+ #include <linux/slab.h>
+@@ -171,20 +173,18 @@ static int hmc425a_read_raw(struct iio_dev *indio_dev,
+ 	struct hmc425a_state *st = iio_priv(indio_dev);
+ 	int ret;
  
--	mutex_lock(&data->lock);
-+	guard(mutex)(&data->lock);
- 
- 	ret = i2c_smbus_write_byte_data(data->client,
- 			SRF08_WRITE_COMMAND, SRF08_CMD_RANGING_CM);
- 	if (ret < 0) {
- 		dev_err(&client->dev, "write command - err: %d\n", ret);
--		mutex_unlock(&data->lock);
- 		return ret;
+-	mutex_lock(&st->lock);
++	guard(mutex)(&st->lock);
++
+ 	switch (m) {
+ 	case IIO_CHAN_INFO_HARDWAREGAIN:
+ 		ret = code_to_gain_dB(st, val, val2);
+ 		if (ret)
+-			break;
+-		ret = IIO_VAL_INT_PLUS_MICRO_DB;
+-		break;
++			return ret;
++
++		return IIO_VAL_INT_PLUS_MICRO_DB;
+ 	default:
+-		ret = -EINVAL;
++		return -EINVAL;
  	}
- 
-@@ -154,7 +155,6 @@ static int srf08_read_ranging(struct srf08_data *data)
- 
- 	if (ret >= 255 || ret <= 0) {
- 		dev_err(&client->dev, "device not ready\n");
--		mutex_unlock(&data->lock);
- 		return -EIO;
- 	}
- 
-@@ -162,13 +162,10 @@ static int srf08_read_ranging(struct srf08_data *data)
- 						SRF08_READ_ECHO_1_HIGH);
- 	if (ret < 0) {
- 		dev_err(&client->dev, "cannot read distance: ret=%d\n", ret);
--		mutex_unlock(&data->lock);
- 		return ret;
- 	}
- 
--	mutex_unlock(&data->lock);
+-	mutex_unlock(&st->lock);
 -
 -	return ret;
-+		return ret;
- }
+ };
  
- static irqreturn_t srf08_trigger_handler(int irq, void *p)
-@@ -185,7 +182,7 @@ static irqreturn_t srf08_trigger_handler(int irq, void *p)
- 	if (scan.chan < 0)
- 		goto err;
+ static int hmc425a_write_raw(struct iio_dev *indio_dev,
+@@ -194,22 +194,19 @@ static int hmc425a_write_raw(struct iio_dev *indio_dev,
+ 	struct hmc425a_state *st = iio_priv(indio_dev);
+ 	int code = 0, ret;
  
--	mutex_lock(&data->lock);
-+	guard(mutex)(&data->lock);
+-	mutex_lock(&st->lock);
++	guard(mutex)(&st->lock);
++
+ 	switch (mask) {
+ 	case IIO_CHAN_INFO_HARDWAREGAIN:
+ 		ret = gain_dB_to_code(st, val, val2, &code);
+ 		if (ret)
+-			break;
+-		st->gain = code;
++			return ret;
  
- 	iio_push_to_buffers_with_ts(indio_dev, &scan, sizeof(scan),
- 				    pf->timestamp);
-@@ -268,20 +265,17 @@ static ssize_t srf08_write_range_mm(struct srf08_data *data, unsigned int val)
- 
- 	regval = ret;
- 
--	mutex_lock(&data->lock);
-+	guard(mutex)(&data->lock);
- 
- 	ret = i2c_smbus_write_byte_data(client, SRF08_WRITE_RANGE, regval);
- 	if (ret < 0) {
- 		dev_err(&client->dev, "write_range - err: %d\n", ret);
--		mutex_unlock(&data->lock);
- 		return ret;
+-		ret = hmc425a_write(indio_dev, st->gain);
+-		break;
++		st->gain = code;
++		return hmc425a_write(indio_dev, st->gain);
+ 	default:
+-		ret = -EINVAL;
++		return -EINVAL;
  	}
- 
- 	data->range_mm = val;
- 
--	mutex_unlock(&data->lock);
+-	mutex_unlock(&st->lock);
 -
--	return 0;
-+		return 0;
+-	return ret;
  }
  
- static ssize_t srf08_store_range_mm(struct device *dev,
-@@ -355,20 +349,17 @@ static ssize_t srf08_write_sensitivity(struct srf08_data *data,
- 	if (i >= data->chip_info->num_sensitivity_avail)
- 		return -EINVAL;
- 
--	mutex_lock(&data->lock);
-+	guard(mutex)(&data->lock);
- 
- 	ret = i2c_smbus_write_byte_data(client, SRF08_WRITE_MAX_GAIN, regval);
- 	if (ret < 0) {
- 		dev_err(&client->dev, "write_sensitivity - err: %d\n", ret);
--		mutex_unlock(&data->lock);
+ static int hmc425a_write_raw_get_fmt(struct iio_dev *indio_dev,
+@@ -254,11 +251,12 @@ static ssize_t ltc6373_write_powerdown(struct iio_dev *indio_dev,
+ 	if (ret)
  		return ret;
- 	}
  
- 	data->sensitivity = val;
- 
--	mutex_unlock(&data->lock);
--
--	return 0;
-+		return 0;
+-	mutex_lock(&st->lock);
+-	st->powerdown = powerdown;
+-	code = (powerdown) ? LTC6373_SHUTDOWN : st->gain;
+-	hmc425a_write(indio_dev, code);
+-	mutex_unlock(&st->lock);
++	scoped_guard(mutex, &st->lock) {
++		st->powerdown = powerdown;
++		code = (powerdown) ? LTC6373_SHUTDOWN : st->gain;
++		hmc425a_write(indio_dev, code);
++	}
++
+ 	return len;
  }
  
- static ssize_t srf08_store_sensitivity(struct device *dev,
 
 -- 
 2.47.3
