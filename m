@@ -1,83 +1,180 @@
-From: Pavee Zheng <pavee.zheng@gmail.com>
-Date: Sat, 02 Jan 2027 22:07:50 +0800
-Subject: [PATCH 2/2] Bluetooth: hci_sync: Cache EIR data after success
+From: Fedor Truntsev <ftruncev@gmail.com>
+Date: Sat, 02 Jan 2027 08:54:18 -0600
+Subject: [PATCH] mm/rmap: batch TLB flushes in page_vma_mkclean_one()
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270102-patch-fix-bt-hci-sync-cache-after-success-v1-2-98c36d86af92@gmail.com>
-References: <20270102-patch-fix-bt-hci-sync-cache-after-success-v1-0-98c36d86af92@gmail.com>
-In-Reply-To: <20270102-patch-fix-bt-hci-sync-cache-after-success-v1-0-98c36d86af92@gmail.com>
-To: Marcel Holtmann <marcel@holtmann.org>, 
- Luiz Augusto von Dentz <luiz.dentz@gmail.com>
-Cc: Luiz Augusto von Dentz <luiz.von.dentz@intel.com>, 
- linux-bluetooth@vger.kernel.org, linux-kernel@vger.kernel.org, 
- Pavee Zheng <pavee.zheng@gmail.com>
-X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798898875; l=1791;
- i=pavee.zheng@gmail.com; s=20261203; h=from:subject:message-id;
- bh=N2sSrTpgkNGhv8tEBCKeP5HoHKepUG76BYbbpBae1ns=;
- b=8gVc7uQ6nJpXdBR4LxWQrxgHKJZqZVFiJXzmenDaQONxWWBftIaECjYvA4vSX5xiYGCncZuG1
- SAZMGBo5XP0BViLZ4BcXncmuhtDJVLY2GK3d0wH1jt7mXEmbAHZI8BR
-X-Developer-Key: i=pavee.zheng@gmail.com; a=ed25519;
- pk=tKWX/JHvHgKJscWsVefc3+t39eSysVDI8/ZkQl1Rlyo=
-X-Endpoint-Received: by B4 Relay for pavee.zheng@gmail.com/20261203 with auth_id=1729
+Message-Id: <20270102-mm-rmap-mkclean-batch-tlb-v1-1-c41dd0132d1a@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAJkPOWsC/x3MwQqEIBCA4VeJOTegbmzaq8QezB1rKC00loXw3
+ ZOO3+H/L8iUmDIMzQWJfpx5jxWybcAtNs6E/K0GJVQvpFAYAqZgDwyr28hGnOzpFjy3CTsjvXb
+ m9TZaQ+2PRJ7/z3v8lHIDixQsPGsAAAA=
+To: ljs@kernel.org, david@kernel.org, akpm@linux-foundation.org
+Cc: lance.yang@linux.dev, linux-mm@kvack.org, riel@surriel.com, 
+ vbabka@kernel.org, harry@kernel.org, willy@infradead.org, 
+ liam@infradead.org, linux-kernel@vger.kernel.org, 
+ Fedor Truntsev <ftruncev@gmail.com>
+X-Mailer: b4 0.13.0
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798901657; l=5642;
+ i=ftruncev@gmail.com; s=20270101; h=from:subject:message-id;
+ bh=GRts7LAwE1crk2HAJKhMo0Qdy/sNrjfw8/er05kUj1g=;
+ b=ndQaC7AUqYE0sgJgyrJa/J2o3BbdYbrmT8U20oJn11jkauxDz6BPZNUr0qpKbkQbvMoI8/n5A
+ ya+XHxZUO5MAunepUnw1JBTqvs9Crmm9Ox83EFCBWrgFto/jZ5+3+Dt
+X-Developer-Key: i=ftruncev@gmail.com; a=ed25519;
+ pk=gOiF6ZDBg7UvEnd2gP8u7/MWbBAQrRWPdd7GOrA51t4=
+X-Endpoint-Received: by B4 Relay for ftruncev@gmail.com/20270101 with auth_id=2089
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-If suspend cancels Write Extended Inquiry Response or the controller
-returns an error, caching cp.data into hdev->eir before sending the
-command makes a subsequent retry hit the memcmp() fast path and skip
-the write, leaving the controller with stale EIR data.
+When cleaning a PTE-mapped large folio (via folio_mkclean()) or a
+multi-page range (via mapping_wrprotect_range()), page_vma_mkclean_one()
+currently calls ptep_clear_flush() on every single PTE inside the
+page_vma_mapped_walk() loop while holding the PTE spinlock.
 
-Release hdev->lock right after eir_create(), since all hdev->eir
-accesses are serialized by hci_req_sync_lock(), and update hdev->eir
-only after __hci_cmd_sync_status() succeeds.
+On multi-CPU processes with shared file mappings, writeback / fsync() /
+msync() of a single 2 MiB large folio fires up to 512 synchronous
+cross-CPU TLB shootdown IPIs under the PTE lock.
 
-Fixes: 161510ccf91c ("Bluetooth: hci_sync: Make use of hci_cmd_sync_queue set 1")
-Cc: stable@vger.kernel.org
-Signed-off-by: Pavee Zheng <pavee.zheng@gmail.com>
+On architectures that use the generic ptep_clear_flush()
+(!defined(__HAVE_ARCH_PTEP_CLEAR_FLUSH)), batch PTE TLB invalidations
+when pvmw->nr_pages > 1 following the same pattern as
+mm/mapping_dirty_helpers.c:
+
+- Bracket the walk with inc_tlb_flush_pending(mm) /
+  dec_tlb_flush_pending(mm) so concurrent walkers observe the pending
+  flush.
+- Use ptep_get_and_clear() + set_pte_at() inside the loop and track the
+  dirty/writable virtual address span [flush_start, flush_end).
+- Perform a single flush_tlb_range() after releasing the PTE lock and
+  before mmu_notifier_invalidate_range_end(&range) (flushing the full
+  range if mm_tlb_flush_nested(mm) is set; single-page walkers also
+  check mm_tlb_flush_pending(mm)).
+- Preserve single-page (pvmw->nr_pages == 1) and arch-specific
+  ptep_clear_flush() behavior unchanged.
+
+Tested on Linux 7.4.0 x86_64 KVM (AMD Ryzen 9 7950X, 16 vCPU,
+CONFIG_TRANSPARENT_HUGEPAGE=y, CONFIG_LOCKDEP=y, 0 warnings) with 16
+threads sharing an mm, dirtying a 32 MiB MAP_SHARED file on Btrfs and
+running msync(MS_SYNC) across 5 rounds (2 interleaved pairs):
+
+  Pair 1:
+    Before: 21684.56 ms (4336.91 ms/rnd) | TLB IPIs: 289,909 (57,981/rnd)
+    After:    441.66 ms (  88.33 ms/rnd) | TLB IPIs:   3,883 (   776/rnd)
+            (49.1x faster msync, 74.7x fewer TLB shootdown IPIs)
+
+  Pair 2:
+    Before: 15359.04 ms (3071.81 ms/rnd) | TLB IPIs: 310,851 (62,170/rnd)
+    After:    524.41 ms ( 104.88 ms/rnd) | TLB IPIs:   4,120 (   824/rnd)
+            (29.3x faster msync, 75.4x fewer TLB shootdown IPIs)
+
+Verified data integrity with a 12-thread concurrent dirty-write +
+4-thread concurrent msync(MS_SYNC) stress test followed by post-msync
+write-protect re-dirtying and drop_caches=3 disk read-back across 5
+rounds (20,480/20,480 pages matched, 0 mismatches, 0 lockdep warnings).
+
+Compiled with W=1 (0 warnings) for CONFIG_TRANSPARENT_HUGEPAGE=y/n and
+CONFIG_MMU_NOTIFIER=y/n.
+
+Signed-off-by: Fedor Truntsev <ftruncev@gmail.com>
 ---
- net/bluetooth/hci_sync.c | 15 +++++++++------
- 1 file changed, 9 insertions(+), 6 deletions(-)
+mm/rmap: batch TLB flushes in page_vma_mkclean_one()
+---
+ mm/rmap.c | 44 +++++++++++++++++++++++++++++++++++++++++---
+ 1 file changed, 41 insertions(+), 3 deletions(-)
 
-diff --git a/net/bluetooth/hci_sync.c b/net/bluetooth/hci_sync.c
-index 284775e0ddf8..4091233a92d9 100644
---- a/net/bluetooth/hci_sync.c
-+++ b/net/bluetooth/hci_sync.c
-@@ -925,6 +925,7 @@ EXPORT_SYMBOL(hci_cmd_sync_dequeue);
- int hci_update_eir_sync(struct hci_dev *hdev)
+diff --git a/mm/rmap.c b/mm/rmap.c
+index 93355f076..e3fb9125e 100644
+--- a/mm/rmap.c
++++ b/mm/rmap.c
+@@ -1123,16 +1123,26 @@ static int page_vma_mkclean_one(struct page_vma_mapped_walk *pvmw)
  {
- 	struct hci_cp_write_eir cp;
-+	int err;
+ 	int cleaned = 0;
+ 	struct vm_area_struct *vma = pvmw->vma;
++	struct mm_struct *mm = vma->vm_mm;
+ 	struct mmu_notifier_range range;
+ 	unsigned long address = pvmw->address;
++#ifndef __HAVE_ARCH_PTEP_CLEAR_FLUSH
++	unsigned long flush_start = ULONG_MAX;
++	unsigned long flush_end = 0;
++	bool batch = pvmw->nr_pages > 1;
++#endif
  
- 	bt_dev_dbg(hdev, "");
+ 	/*
+ 	 * We have to assume the worse case ie pmd for invalidation. Note that
+ 	 * the folio can not be freed from this function.
+ 	 */
+ 	mmu_notifier_range_init(&range, MMU_NOTIFY_PROTECTION_PAGE, 0,
+-				vma->vm_mm, address, vma_address_end(pvmw));
++				mm, address, vma_address_end(pvmw));
+ 	mmu_notifier_invalidate_range_start(&range);
++#ifndef __HAVE_ARCH_PTEP_CLEAR_FLUSH
++	if (batch)
++		inc_tlb_flush_pending(mm);
++#endif
  
-@@ -944,17 +945,19 @@ int hci_update_eir_sync(struct hci_dev *hdev)
+ 	while (page_vma_mapped_walk(pvmw)) {
+ 		int ret = 0;
+@@ -1154,10 +1164,23 @@ static int page_vma_mkclean_one(struct page_vma_mapped_walk *pvmw)
+ 				continue;
  
- 	hci_dev_lock(hdev);
- 	eir_create(hdev, cp.data);
-+	hci_dev_unlock(hdev);
+ 			flush_cache_page(vma, address, pte_pfn(entry));
++#ifndef __HAVE_ARCH_PTEP_CLEAR_FLUSH
++			if (batch) {
++				entry = ptep_get_and_clear(mm, address, pte);
++				if (pte_accessible(mm, entry)) {
++					flush_start = min(flush_start, address);
++					flush_end = max(flush_end,
++							address + PAGE_SIZE);
++				}
++			} else {
++				entry = ptep_clear_flush(vma, address, pte);
++			}
++#else
+ 			entry = ptep_clear_flush(vma, address, pte);
++#endif
+ 			entry = pte_wrprotect(entry);
+ 			entry = pte_mkclean(entry);
+-			set_pte_at(vma->vm_mm, address, pte, entry);
++			set_pte_at(mm, address, pte, entry);
+ 			ret = 1;
+ 		} else {
+ #ifdef CONFIG_TRANSPARENT_HUGEPAGE
+@@ -1179,7 +1202,7 @@ static int page_vma_mkclean_one(struct page_vma_mapped_walk *pvmw)
+ 			entry = pmdp_invalidate(vma, address, pmd);
+ 			entry = pmd_wrprotect(entry);
+ 			entry = pmd_mkclean(entry);
+-			set_pmd_at(vma->vm_mm, address, pmd, entry);
++			set_pmd_at(mm, address, pmd, entry);
+ 			ret = 1;
+ #else
+ 			/* unexpected pmd-mapped folio? */
+@@ -1191,7 +1214,22 @@ static int page_vma_mkclean_one(struct page_vma_mapped_walk *pvmw)
+ 			cleaned++;
+ 	}
  
--	if (memcmp(cp.data, hdev->eir, sizeof(cp.data)) == 0) {
--		hci_dev_unlock(hdev);
-+	if (memcmp(cp.data, hdev->eir, sizeof(cp.data)) == 0)
- 		return 0;
--	}
++#ifndef __HAVE_ARCH_PTEP_CLEAR_FLUSH
++	if (batch) {
++		if (mm_tlb_flush_nested(mm))
++			flush_tlb_range(vma, range.start, range.end);
++		else if (flush_start < flush_end)
++			flush_tlb_range(vma, flush_start, flush_end);
++	} else if (mm_tlb_flush_pending(mm)) {
++		flush_tlb_range(vma, range.start, range.end);
++	}
++#endif
 +
-+	err = __hci_cmd_sync_status(hdev, HCI_OP_WRITE_EIR, sizeof(cp), &cp,
-+				    HCI_CMD_TIMEOUT);
-+	if (err)
-+		return err;
+ 	mmu_notifier_invalidate_range_end(&range);
++#ifndef __HAVE_ARCH_PTEP_CLEAR_FLUSH
++	if (batch)
++		dec_tlb_flush_pending(mm);
++#endif
  
- 	memcpy(hdev->eir, cp.data, sizeof(cp.data));
--	hci_dev_unlock(hdev);
- 
--	return __hci_cmd_sync_status(hdev, HCI_OP_WRITE_EIR, sizeof(cp), &cp,
--				     HCI_CMD_TIMEOUT);
-+	return 0;
+ 	return cleaned;
  }
- 
- static u8 get_service_classes(struct hci_dev *hdev)
 
+---
+base-commit: 4282ca8931bb8199f569bb2bb46752b22b6b31f4
+change-id: 20270102-mm-rmap-mkclean-batch-tlb-491f8c936988
+
+Best regards,
 -- 
-Git-157)
+Fedor Truntsev <ftruncev@gmail.com>
 
