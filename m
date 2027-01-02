@@ -1,123 +1,75 @@
-From: Joseph Morse <still_@mailum.com>
-Date: Sat, 02 Jan 2027 01:37:51 -0500
-Subject: [PATCH v2] Input: iqs7222 - use __free(kfree) for temporary
- buffers
+From: Jiatao Shen <qq2524715857@gmail.com>
+Date: Sat, 02 Jan 2027 15:34:06 +0800
+Subject: [PATCH] ALSA: usb-audio: Add QUIRK_FLAG_GET_SAMPLE_RATE for Razer
+ Kraken V4
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-Message-Id: <20270102-input-iqs7222-free-v2-1-df49a116a2a2@mailum.com>
-X-B4-Tracking: v=1; b=H4sIAD6bOGsC/32NQQ6CMBBFr0Jm7Zh2iDa48h6GRalTmUQKttBoC
- He3cgCX7yX//RUSR+EEl2qFyFmSjKEAHSpwvQ0PRrkXBlJklFaEEqZlRnklQ0ToIzP6pmuUP9f
- 1qXNQhlNkL+89emsL95LmMX72j6x/9m8ua9Ro2Wi2vjG1o+tg5bkMRzcO0G7b9gXRp+GqtQAAA
- A==
-X-Change-ID: 20270102-input-iqs7222-free-f9b90f6335bc
-To: Dmitry Torokhov <dmitry.torokhov@gmail.com>
-Cc: linux-input@vger.kernel.org, Joseph Morse <still_@mailum.com>
-X-Mailer: b4 0.14.2
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798871892; l=2850;
- i=still_@mailum.com; h=from:subject:message-id;
- bh=bCbUUAlIgyX68LrepgAKaOfoSnirS/EsH529AG0qvSc=;
- b=DADHEW3sbR9TlWvt63ff2hhHPCyEWERTnA2IaDq5bccYQmkArEQe7UzSdnM8NM5LuZ7aY1LpO
- AE1gIACY9TGB7vmUYuP86e8/peSqZKG6XQW/iaoZTPF8EcbHwPMo3QG
-X-Developer-Key: i=still_@mailum.com; a=ed25519;
- pk=d7bcGc+qnTDxWd1aJoR3V3NFdLQI+2CPCFcfY0+641o=
-X-Endpoint-Received: by B4 Relay for still_@mailum.com/default with auth_id=2077
+Message-Id: <20270102-kraken-v4-quirk-v1-1-fae39333a64d@gmail.com>
+X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMQQqDMBBA0avIrB1IUsXSqxQXOo46DaR1olIQ7
+ 27U5Vv8v0FkFY7wyjZQXiXKNyTYPAMamzAwSpcMzrjKWOPQa+M54FrgtIh6JCq5KB/PlixBqn7
+ Kvfyv47u+HZf2wzSfG9j3A2WJnLVzAAAA
+X-Change-ID: 20270102-kraken-v4-quirk-cc5e4538bc1c
+To: Takashi Iwai <tiwai@suse.com>, Jaroslav Kysela <perex@perex.cz>
+Cc: linux-kernel@vger.kernel.org, linux-sound@vger.kernel.org
+X-Mailer: b4 0.15.2
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798875245; l=2043;
+ i=qq2524715857@gmail.com; s=20270102; h=from:subject:message-id;
+ bh=SLWm0YwQXIzSKMZLoLYyDh8uiNaB7ZRq9gsl/LxeDYg=;
+ b=ZO1321YuHNFah8eQ9IHIDE/jLHiz2bKUhlulUS5hMfWAeNgnSR5V55nGLKBo2VTvV9GNH3F5K
+ V1DNKe7QXQZCvEV6xugESuvq6jSZ3jUoIV9XrA6eaDH4JiJTogw2h/A
+X-Developer-Key: i=qq2524715857@gmail.com; a=ed25519;
+ pk=/7ob3RBfoU53LRk1SjKeSwtO2sYiPZOTAmyWx6i+rWg=
+X-Endpoint-Received: by B4 Relay for qq2524715857@gmail.com/20270102 with auth_id=2090
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-Tag msg_buf and val_buf with __free(kfree) so they clean themselves up
-when leaving scope instead of calling kfree() manually.
+The Razer Kraken V4 headset in both wired USB mode (1532:056b, "Razer
+Kraken V4 USB") and 2.4GHz wireless dongle mode (1532:056c, "Razer
+Kraken V4") exposes two UAC1 playback interfaces: Chat (interface 1,
+ep 0x01) and Game (interface 4, ep 0x02), plus a mono capture
+interface (interface 2, ep 0x81), all with a single fixed 48000 Hz
+rate.
 
-Signed-off-by: Joseph Morse <still_@mailum.com>
----
-Changes in v2:
-- Define and initialize val_buf directly at the kzalloc_objs() call
-  instead of initializing it to NULL at the top of the loop.
-- Return error directly from the inner loop instead of breaking out.
-- Link to v1: https://lore.kernel.org/r/20270102-input-iqs7222-free-v1-1-ae71eaf973c2@mailum.com
----
- drivers/input/misc/iqs7222.c | 21 +++++++--------------
- 1 file changed, 7 insertions(+), 14 deletions(-)
+On both PIDs, the Game playback endpoint (ep 0x02) advertises the
+Sampling Frequency control (bmAttributes = 0x01), accepts SET_CUR for
+48000 Hz, but STALLs (-EPIPE) every GET_CUR readback request (bmRequestType
+0xa2, bRequest 0x81, wValue 0x0100, wIndex 0x0002), logging:
 
-diff --git a/drivers/input/misc/iqs7222.c b/drivers/input/misc/iqs7222.c
-index 0671542ef8ded536725597ca0253e0643b19e8d6..473d7050fdfc44cae0b07aba54e64697110ebb4d 100644
---- a/drivers/input/misc/iqs7222.c
-+++ b/drivers/input/misc/iqs7222.c
-@@ -6,6 +6,7 @@
-  */
- 
- #include <linux/bits.h>
-+#include <linux/cleanup.h>
- #include <linux/delay.h>
- #include <linux/device.h>
- #include <linux/err.h>
-@@ -1703,9 +1704,7 @@ static int iqs7222_write_burst(struct iqs7222_private *iqs7222,
- 	int msg_len = reg_len + val_len;
- 	int ret, i;
- 	struct i2c_client *client = iqs7222->client;
--	u8 *msg_buf;
--
--	msg_buf = kzalloc(msg_len, GFP_KERNEL);
-+	u8 *msg_buf __free(kfree) = kzalloc(msg_len, GFP_KERNEL);
- 	if (!msg_buf)
- 		return -ENOMEM;
- 
-@@ -1743,8 +1742,6 @@ static int iqs7222_write_burst(struct iqs7222_private *iqs7222,
- 		break;
- 	}
- 
--	kfree(msg_buf);
--
- 	usleep_range(50, 100);
- 
- 	if (ret < 0)
-@@ -1877,8 +1874,7 @@ static int iqs7222_dev_init(struct iqs7222_private *iqs7222, int dir)
- 		int num_row = dev_desc->reg_grps[i].num_row;
- 		int num_col = dev_desc->reg_grps[i].num_col;
- 		u16 reg = dev_desc->reg_grps[i].base;
--		__le16 *val_buf;
--		u16 val_len = dev_desc->reg_grps[i].val_len ? : num_col * sizeof(*val_buf);
-+		u16 val_len;
- 		u16 *val;
- 
- 		if (!num_col)
-@@ -1888,10 +1884,12 @@ static int iqs7222_dev_init(struct iqs7222_private *iqs7222, int dir)
- 		if (!val)
- 			continue;
- 
--		val_buf = kzalloc_objs(__le16, num_col);
-+		__le16 *val_buf __free(kfree) = kzalloc_objs(__le16, num_col);
- 		if (!val_buf)
- 			return -ENOMEM;
- 
-+		val_len = dev_desc->reg_grps[i].val_len ? : num_col * sizeof(*val_buf);
-+
- 		for (j = 0; j < num_row; j++) {
- 			switch (dir) {
- 			case READ:
-@@ -1913,16 +1911,11 @@ static int iqs7222_dev_init(struct iqs7222_private *iqs7222, int dir)
- 			}
- 
- 			if (error)
--				break;
-+				return error;
- 
- 			reg += IQS7222_REG_OFFSET;
- 			val += iqs7222_max_cols[i];
- 		}
--
--		kfree(val_buf);
--
--		if (error)
--			return error;
- 	}
- 
- 	if (comms_offset) {
+  usb 1-10.3: 4:1: cannot get freq at ep 0x2
+  usb 1-3.3: 4:1: cannot get freq at ep 0x2
+
+Add both PIDs to quirk_flags_table with QUIRK_FLAG_GET_SAMPLE_RATE so
+the unsupported sample rate readback is skipped. Verified on both
+1532:056b and 1532:056c with usbmon and snd_usb_audio.quirk_flags that
+the errors disappear and playback/capture work normally.
+
+Cc: stable@vger.kernel.org
+Signed-off-by: Jiatao Shen <qq2524715857@gmail.com>
+---
+ sound/usb/quirks.c | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/sound/usb/quirks.c b/sound/usb/quirks.c
+index c6dbe5457..33aa207e6 100644
+--- a/sound/usb/quirks.c
++++ b/sound/usb/quirks.c
+@@ -2741,6 +2741,10 @@ static const struct usb_audio_quirk_flags_table quirk_flags_table[] = {
+ 		   0), /* Doesn't have the vendor quirk which would otherwise apply */
+ 	DEVICE_FLG(0x1532, 0x055e, /* Razer Nommo V2 X */
+ 		   QUIRK_FLAG_MIXER_PLAYBACK_MIN_MUTE),
++	DEVICE_FLG(0x1532, 0x056b, /* Razer Kraken V4 USB */
++		   QUIRK_FLAG_GET_SAMPLE_RATE),
++	DEVICE_FLG(0x1532, 0x056c, /* Razer Kraken V4 */
++		   QUIRK_FLAG_GET_SAMPLE_RATE),
+ 	DEVICE_FLG(0x1532, 0x0e06, /* Razer Kiyo X */
+ 		   QUIRK_FLAG_GET_SAMPLE_RATE),
+ 	DEVICE_FLG(0x154e, 0x1002, /* Denon DCD-1500RE */
 
 ---
-base-commit: 7fb701e686ca2395cb196a473617499557d0e56c
-change-id: 20270102-input-iqs7222-free-f9b90f6335bc
+base-commit: e98de5351ed1f153c653cd434b09554201607764
+change-id: 20270102-kraken-v4-quirk-cc5e4538bc1c
 
-Abra cadabra,
--- 
-Joseph Morse <still_@mailum.com>
+Best regards,
+--  
+Jiatao Shen <qq2524715857@gmail.com>
 
