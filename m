@@ -1,15 +1,12 @@
 From: Alex Novak <alx.linux.dev@gmail.com>
-Subject: [PATCH 0/2] drm/mediatek: mt8173: enable OVL SMI ID and RDMA
- direct-link ultra thresholds
-Date: Sat, 02 Jan 2027 01:33:37 +0100
-Message-Id: <20270102-mt8173-disp-qos-v1-0-7e7a764fc3d4@gmail.com>
+Date: Sat, 02 Jan 2027 01:33:38 +0100
+Subject: [PATCH 1/2] drm/mediatek: ovl: enable SMI ID on MT8173
 MIME-Version: 1.0
 Content-Type: text/plain; charset="utf-8"
 Content-Transfer-Encoding: 7bit
-X-B4-Tracking: v=1; b=H4sIAAAAAAAC/yXMTQ5AMBBA4avIrE3SVqTiKmJBDUbir4NIxN0Vy
- 2/x3gVCnkkgjy7wdLDwPAXoOALXV1NHyE0wGGWs0srguGXaJtiwLLjOglS1mbImTVztIFSLp5b
- P71iUv2WvB3Lbu4H7fgChHpREcwAAAA==
-X-Change-ID: 20270102-mt8173-disp-qos-eaf807253cbc
+Message-Id: <20270102-mt8173-disp-qos-v1-1-7e7a764fc3d4@gmail.com>
+References: <20270102-mt8173-disp-qos-v1-0-7e7a764fc3d4@gmail.com>
+In-Reply-To: <20270102-mt8173-disp-qos-v1-0-7e7a764fc3d4@gmail.com>
 To: Chun-Kuang Hu <chunkuang.hu@kernel.org>, 
  Philipp Zabel <p.zabel@pengutronix.de>, David Airlie <airlied@gmail.com>, 
  Simona Vetter <simona@ffwll.ch>, Matthias Brugger <matthias.bgg@gmail.com>, 
@@ -17,49 +14,44 @@ To: Chun-Kuang Hu <chunkuang.hu@kernel.org>,
 Cc: dri-devel@lists.freedesktop.org, linux-mediatek@lists.infradead.org, 
  linux-arm-kernel@lists.infradead.org, Alex Novak <alx.linux.dev@gmail.com>
 X-Mailer: b4 0.16.0
-X-Developer-Signature: v=1; a=ed25519-sha256; t=1798850017; l=1535;
+X-Developer-Signature: v=1; a=ed25519-sha256; t=1798850017; l=1150;
  i=alx.linux.dev@gmail.com; s=20261226; h=from:subject:message-id;
- bh=1hhXGvNf2x9BZ6VwIj/MFSE1R8A8PrRrnajHrz1pTWw=;
- b=lE4Fl7zK7ZVr9o/5Bm34BfW9h670+CzE2BbdrD89yuYkxNNxm0W69Kofw0DgLnHviGLiERVbv
- 7z76zevCi9IAzPa9g7DvRpryM4CSU4d1hZsGMBgcuhY1ukhYJrbYlBm
+ bh=8YX7qncIsIO4R/z8DpbfMxOxfDT+uQnXaDMH+epV89M=;
+ b=QANYHFXAV0n9ycJ3kHRgI3e5Iw2VOlhgWtjr9qfoDVwh+OLJpzxopXQEIoxcJ48dEF4kedFU3
+ WS9cERi7rVyDzB7+e6CElxqQzC4RJQGxwzppr8tiix4yC/H34BUNvAl
 X-Developer-Key: i=alx.linux.dev@gmail.com; a=ed25519;
  pk=G7jVgBc7XKQx+3Ek60SH4eVBlzoE+8TqkQ686Par6xk=
 X-Endpoint-Received: by B4 Relay for alx.linux.dev@gmail.com/20261226 with auth_id=2002
 List-Id: B4 Relay Submissions <b4-sent.feeds.kernel.org>
 
-On Xiaomi Mi Pad 3 (MT8176, using MT8173 compatible strings) driving a
-1536x2048@60 dual-DSI panel, DISP_RDMA0 suffers FIFO underflows
-(INT_STATUS bit 4 set, FIFO_LOG = 0) under concurrent 1080p60 hardware
-video decode and scaling (mtk-mdp and mtk-vcodec).
+MT8173 OVL currently leaves .smi_id_en unset, unlike MT8167, MT8192
+and MT8195. Without enabling the SMI ID bit in
+DISP_REG_OVL_DATAPATH_CON, OVL layer transactions lack SMI ID tagging
+for proper arbitration/QoS handling on the memory bus.
 
-This series addresses the display-side gaps:
-  1. Enable .smi_id_en on MT8173 OVL so layer transactions carry SMI ID
-     tags matching MT8167/MT8192/MT8195.
-  2. Configure MT8173 DISP_RDMA0 direct-link ultra/pre-ultra GMC
-     thresholds and matching FIFO output-valid threshold.
-
-There is no code or build dependency on memory/mtk-smi, so the
-companion patch configuring MT8173 SMI common/larb QoS and MMU1 bus
-routing ("memory: mtk-smi: configure MT8173 common/larb QoS and MMU1
-bus routing") is submitted separately to the memory-controller
-maintainers. Together, both changes reduce DISP_RDMA0 underflows to 0
-(FIFO_LOG stays at 275-279) both on cold boot and after deep
-suspend/resume with 0 IOMMU/M4U faults.
+Set .smi_id_en = true in mt8173_ovl_driver_data to match the other
+MediaTek SoCs and help prevent DISP_RDMA0 FIFO underflows under heavy
+concurrent memory traffic on Xiaomi Mi Pad 3 (MT8176, 1536x2048@60
+dual-DSI panel).
 
 Signed-off-by: Alex Novak <alx.linux.dev@gmail.com>
 ---
-Alex Novak (2):
-      drm/mediatek: ovl: enable SMI ID on MT8173
-      drm/mediatek: rdma: configure direct-link ultra thresholds on MT8173
+ drivers/gpu/drm/mediatek/mtk_disp_ovl.c | 1 +
+ 1 file changed, 1 insertion(+)
 
- drivers/gpu/drm/mediatek/mtk_disp_ovl.c  |  1 +
- drivers/gpu/drm/mediatek/mtk_disp_rdma.c | 47 ++++++++++++++++++++++++++++++++
- 2 files changed, 48 insertions(+)
----
-base-commit: 0c2bc7e77f8a46125d6da37a048612fe7dd4be24
-change-id: 20270102-mt8173-disp-qos-eaf807253cbc
+diff --git a/drivers/gpu/drm/mediatek/mtk_disp_ovl.c b/drivers/gpu/drm/mediatek/mtk_disp_ovl.c
+index efa19d02c..ea6eb4da0 100644
+--- a/drivers/gpu/drm/mediatek/mtk_disp_ovl.c
++++ b/drivers/gpu/drm/mediatek/mtk_disp_ovl.c
+@@ -685,6 +685,7 @@ static const struct mtk_disp_ovl_data mt8173_ovl_driver_data = {
+ 	.gmc_bits = 8,
+ 	.layer_nr = 4,
+ 	.fmt_rgb565_is_0 = true,
++	.smi_id_en = true,
+ 	.blend_modes = BIT(DRM_MODE_BLEND_COVERAGE),
+ 	.formats = mt8173_formats,
+ 	.num_formats = ARRAY_SIZE(mt8173_formats),
 
-Best regards,
---  
-Alex Novak <alx.linux.dev@gmail.com>
+-- 
+2.98.0
 
